@@ -75,7 +75,9 @@ mod tests {
     };
     use chrono::{NaiveDate, Utc};
     use http_body_util::BodyExt;
-    use jgexpenses_domain::{EventKind, FxSnapshot, FxSource, GroupEvent, Money, SplitShare};
+    use jgexpenses_domain::{
+        Decimal, EventKind, FxSnapshot, FxSource, GroupEvent, Money, SplitShare,
+    };
     use tower::ServiceExt;
 
     use super::*;
@@ -116,7 +118,7 @@ mod tests {
                 original_amount: Money::new(1500, Currency::GBP),
                 fx_snapshot: FxSnapshot {
                     rate_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-                    rate_micros: 1_000_000,
+                    rate: Decimal::ONE,
                     source: FxSource::DailyOfficial,
                     base_currency: Currency::GBP,
                     base_amount_minor: 1500,

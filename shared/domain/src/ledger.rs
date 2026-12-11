@@ -205,7 +205,7 @@ mod tests {
     use chrono::NaiveDate;
 
     use super::*;
-    use crate::{ExpensePatch, FxSource, split_equal};
+    use crate::{Decimal, ExpensePatch, FxSource, split_equal};
 
     #[test]
     fn merges_non_overlapping_offline_patches_and_simplifies_debts() {
@@ -230,7 +230,7 @@ mod tests {
                 original_amount: Money::new(4000, Currency::GBP),
                 fx_snapshot: FxSnapshot {
                     rate_date: date,
-                    rate_micros: 1_000_000,
+                    rate: Decimal::ONE,
                     source: FxSource::DailyOfficial,
                     base_currency: Currency::GBP,
                     base_amount_minor: 4000,

@@ -199,6 +199,7 @@ mod tests {
     use chrono::NaiveDate;
 
     use super::*;
+    use jgexpenses_domain::Decimal;
 
     #[test]
     fn two_offline_clients_converge_via_append_only_sync() {
@@ -215,7 +216,7 @@ mod tests {
             rate_date: date,
             from: Currency::EUR,
             to: Currency::GBP,
-            rate_micros: 850_000,
+            rate: Decimal::new(85, 2),
         };
         phone_a.upsert_fx_rate(eur_rate);
         phone_b.upsert_fx_rate(eur_rate);

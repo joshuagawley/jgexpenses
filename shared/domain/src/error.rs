@@ -1,3 +1,4 @@
+use rust_decimal::Decimal;
 use thiserror::Error;
 
 use crate::money::Currency;
@@ -29,7 +30,7 @@ pub enum DomainError {
     MissingFxRate { from: Currency, to: Currency },
 
     #[error("FX rate must be positive, got {0}")]
-    InvalidFxRate(i64),
+    InvalidFxRate(Decimal),
 
     #[error("split shares sum ({actual}) does not equal expected total ({expected})")]
     SplitSumMismatch { expected: i64, actual: i64 },

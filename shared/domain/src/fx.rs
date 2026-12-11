@@ -1,12 +1,11 @@
 use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
+pub use rust_decimal::Decimal;
+use rust_decimal::RoundingStrategy;
 use serde::{Deserialize, Serialize};
 
 use crate::{Currency, DomainError, Money};
-
-/// Scale factor for integer fixed-point FX rates (`1.0 = 1_000_000` micros).
-pub const FX_SCALE: i128 = 1_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -22,21 +21,23 @@ pub struct FxRate {
     pub rate_date: NaiveDate,
     pub from: Currency,
     pub to: Currency,
-    /// `1 unit of from = (rate_micros / 1_000_000) units of to`.
-    pub rate_micros: i64,
+    /// Exact decimal exchange rate: `1 major unit of from = rate major units of to`.
+    pub rate: Decimal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FxSnapshot {
     pub rate_date: NaiveDate,
-    pub rate_micros: i64,
+    pub rate: Decimal,
     pub source: FxSource,
     pub base_currency: Currency,
     pub base_amount_minor: i64,
 }
 
 impl FxRate {
-    /// Converts `amount` from `self.from` into `self.to` using deterministic half-up rounding.
+    /// Converts `amount` from `self.from` into `self.to`, respecting each currency's
+    /// ISO-4217 minor-unit exponent (e.g. 0 for JPY, 2 for GBP/EUR, 3 for BHD) and using
+    /// banker's rounding (`MidpointNearestEven`).
     pub fn convert(&self, amount: Money, source: FxSource) -> Result<FxSnapshot, DomainError> {
         if amount.currency != self.from {
             return Err(DomainError::CurrencyMismatch {
@@ -44,23 +45,28 @@ impl FxRate {
                 actual: amount.currency,
             });
         }
-        if self.rate_micros <= 0 {
-            return Err(DomainError::InvalidFxRate(self.rate_micros));
+        if self.rate <= Decimal::ZERO {
+            return Err(DomainError::InvalidFxRate(self.rate));
         }
 
-        let scaled = i128::from(amount.amount_minor)
-            .checked_mul(i128::from(self.rate_micros))
+        let from_exp = u32::from(self.from.exponent().unwrap_or(2));
+        let to_exp = u32::from(self.to.exponent().unwrap_or(2));
+
+        let from_major = Decimal::new(amount.amount_minor, from_exp);
+        let to_major = from_major
+            .checked_mul(self.rate)
             .ok_or(DomainError::Overflow)?;
-        let rounded = if scaled >= 0 {
-            (scaled + FX_SCALE / 2) / FX_SCALE
-        } else {
-            (scaled - FX_SCALE / 2) / FX_SCALE
-        };
+        let to_minor_scale = Decimal::from(10_i64.pow(to_exp));
+        let to_minor_exact = to_major
+            .checked_mul(to_minor_scale)
+            .ok_or(DomainError::Overflow)?;
+        let rounded =
+            to_minor_exact.round_dp_with_strategy(0, RoundingStrategy::MidpointNearestEven);
         let base_amount_minor = i64::try_from(rounded).map_err(|_| DomainError::Overflow)?;
 
         Ok(FxSnapshot {
             rate_date: self.rate_date,
-            rate_micros: self.rate_micros,
+            rate: self.rate,
             source,
             base_currency: self.to,
             base_amount_minor,
@@ -93,7 +99,7 @@ impl FxTable {
         if amount.currency == base_currency {
             return Ok(FxSnapshot {
                 rate_date: date,
-                rate_micros: 1_000_000,
+                rate: Decimal::ONE,
                 source,
                 base_currency,
                 base_amount_minor: amount.amount_minor,
@@ -122,7 +128,7 @@ mod tests {
             rate_date: date,
             from: Currency::EUR,
             to: Currency::GBP,
-            rate_micros: 855_000, // 1 EUR = 0.855 GBP
+            rate: Decimal::new(855, 3), // 0.855
         });
 
         let snap = table
@@ -136,5 +142,32 @@ mod tests {
         assert_eq!(snap.base_amount_minor, 2565);
         assert_eq!(snap.base_currency, Currency::GBP);
         assert_eq!(snap.source, FxSource::CachedEstimate);
+    }
+
+    #[test]
+    fn respects_currency_exponents_for_zero_decimal_jpy() {
+        let date = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+
+        let jpy_to_gbp = FxRate {
+            rate_date: date,
+            from: Currency::JPY,
+            to: Currency::GBP,
+            rate: Decimal::new(512, 5), // 0.00512 GBP per 1 JPY
+        };
+        let snap = jpy_to_gbp
+            .convert(Money::new(1000, Currency::JPY), FxSource::DailyOfficial)
+            .unwrap();
+        assert_eq!(snap.base_amount_minor, 512); // £5.12
+
+        let gbp_to_jpy = FxRate {
+            rate_date: date,
+            from: Currency::GBP,
+            to: Currency::JPY,
+            rate: Decimal::new(1954, 1), // 195.4 JPY per 1 GBP
+        };
+        let snap_jpy = gbp_to_jpy
+            .convert(Money::new(1000, Currency::GBP), FxSource::DailyOfficial)
+            .unwrap();
+        assert_eq!(snap_jpy.base_amount_minor, 1954); // ¥1954
     }
 }

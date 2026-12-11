@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::RwLock;
 
 use chrono::NaiveDate;
-use jgexpenses_domain::{Currency, FxRate, GroupEvent};
+use jgexpenses_domain::{Currency, Decimal, FxRate, GroupEvent};
 use uuid::Uuid;
 
 use crate::error::ApiError;
@@ -33,13 +33,13 @@ impl MemoryEventStore {
                 rate_date: today,
                 from: Currency::EUR,
                 to: Currency::GBP,
-                rate_micros: 855_000,
+                rate: Decimal::new(855, 3),
             });
             rates.push(FxRate {
                 rate_date: today,
                 from: Currency::USD,
                 to: Currency::GBP,
-                rate_micros: 785_000,
+                rate: Decimal::new(785, 3),
             });
         }
         store

@@ -7,6 +7,7 @@ license = "MIT"
 [dependencies]
 chrono = { version = "0.4", features = ["serde"] }
 iso_currency = { version = "0.7", features = ["with-serde"] }
+rust_decimal = { version = "1", features = ["serde-with-str"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

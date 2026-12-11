@@ -114,7 +114,7 @@ export class ExpenseSync extends Context.Service<
               rate_date: "2026-12-11",
               from: "EUR",
               to: "GBP",
-              rate_micros: 855_000,
+              rate: "0.855",
             }),
           );
           cachedClient = client;

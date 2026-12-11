@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS fx_rates (
     rate_date DATE NOT NULL,
     from_currency CHAR(3) NOT NULL,
     to_currency CHAR(3) NOT NULL,
-    rate_micros BIGINT NOT NULL CHECK (rate_micros > 0),
+    rate NUMERIC(18, 8) NOT NULL CHECK (rate > 0),
     PRIMARY KEY (rate_date, from_currency, to_currency)
 );
 
