@@ -1,0 +1,45 @@
+{
+  "color": {
+    "neutral": {
+      "950": { "$type": "color", "$value": "#090d16" },
+      "900": { "$type": "color", "$value": "#111827" },
+      "800": { "$type": "color", "$value": "#1f2937" },
+      "700": { "$type": "color", "$value": "#374151" },
+      "400": { "$type": "color", "$value": "#9ca3af" },
+      "200": { "$type": "color", "$value": "#e5e7eb" },
+      "50": { "$type": "color", "$value": "#f9fafb" }
+    },
+    "brand": {
+      "500": { "$type": "color", "$value": "#6366f1" },
+      "600": { "$type": "color", "$value": "#4f46e5" }
+    },
+    "emerald": {
+      "400": { "$type": "color", "$value": "#34d399" },
+      "600": { "$type": "color", "$value": "#059669" }
+    },
+    "amber": {
+      "400": { "$type": "color", "$value": "#fbbf24" },
+      "600": { "$type": "color", "$value": "#d97706" }
+    },
+    "rose": {
+      "400": { "$type": "color", "$value": "#fb7185" },
+      "600": { "$type": "color", "$value": "#e11d48" }
+    },
+    "sky": {
+      "400": { "$type": "color", "$value": "#38bdf8" }
+    }
+  },
+  "spacing": {
+    "xs": { "$type": "dimension", "$value": "4px" },
+    "sm": { "$type": "dimension", "$value": "8px" },
+    "md": { "$type": "dimension", "$value": "16px" },
+    "lg": { "$type": "dimension", "$value": "24px" },
+    "xl": { "$type": "dimension", "$value": "32px" }
+  },
+  "radius": {
+    "sm": { "$type": "dimension", "$value": "6px" },
+    "md": { "$type": "dimension", "$value": "10px" },
+    "lg": { "$type": "dimension", "$value": "14px" },
+    "pill": { "$type": "dimension", "$value": "9999px" }
+  }
+}

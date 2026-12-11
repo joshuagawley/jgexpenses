@@ -1,0 +1,74 @@
+{
+  "surface": {
+    "canvas": {
+      "$type": "color",
+      "$value": "{color.neutral.950}",
+      "$description": "Primary app background"
+    },
+    "card": {
+      "$type": "color",
+      "$value": "{color.neutral.900}",
+      "$description": "Elevated card / container surface"
+    },
+    "input": {
+      "$type": "color",
+      "$value": "{color.neutral.950}",
+      "$description": "Form input background"
+    },
+    "border": {
+      "$type": "color",
+      "$value": "{color.neutral.800}",
+      "$description": "Subtle structural hairline border"
+    }
+  },
+  "text": {
+    "primary": { "$type": "color", "$value": "{color.neutral.50}" },
+    "secondary": { "$type": "color", "$value": "{color.neutral.400}" },
+    "inverse": { "$type": "color", "$value": "{color.neutral.950}" }
+  },
+  "action": {
+    "primary": { "$type": "color", "$value": "{color.brand.600}" },
+    "primaryHover": { "$type": "color", "$value": "{color.brand.500}" }
+  },
+  "money": {
+    "credit": {
+      "$type": "color",
+      "$value": "{color.emerald.400}",
+      "$description": "Amount owed to the current user"
+    },
+    "debt": {
+      "$type": "color",
+      "$value": "{color.rose.400}",
+      "$description": "Amount the current user owes"
+    },
+    "neutral": {
+      "$type": "color",
+      "$value": "{color.neutral.200}",
+      "$description": "Settled or neutral expense total"
+    }
+  },
+  "sync": {
+    "synced": {
+      "$type": "color",
+      "$value": "{color.emerald.600}",
+      "$description": "All local events acknowledged by server"
+    },
+    "pending": {
+      "$type": "color",
+      "$value": "{color.amber.600}",
+      "$description": "Offline outbox events queued for sync"
+    },
+    "error": {
+      "$type": "color",
+      "$value": "{color.rose.600}",
+      "$description": "Sync or validation failure"
+    }
+  },
+  "bank": {
+    "privateAccent": {
+      "$type": "color",
+      "$value": "{color.sky.400}",
+      "$description": "Distinct visual marker for strictly owner-private UK Bank Inbox surfaces"
+    }
+  }
+}

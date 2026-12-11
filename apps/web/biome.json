@@ -20,6 +20,6 @@
     }
   },
   "files": {
-    "includes": ["**", "!dist", "!src/wasm", "!node_modules"]
+    "includes": ["**", "!dist", "!src/wasm", "!src/styles/tokens.css", "!node_modules"]
   }
 }
