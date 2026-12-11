@@ -1,0 +1,39 @@
+{
+  "secrets-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "../scripts/hooks/agy-guard-secrets.sh",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "auto-format": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "../scripts/hooks/agy-post-edit-format.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "lint-on-stop": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "../scripts/hooks/agy-stop-lint.sh",
+        "timeout": 60
+      }
+    ]
+  }
+}

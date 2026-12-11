@@ -1,0 +1,57 @@
+# Unified Git + AI coding hooks (single source of truth, delegating compound checks to `just`).
+# Run `just setup-hooks` (or `lefthook install`) to wire up Git hooks and supported AI harnesses.
+
+ai:
+  claude:
+    Stop: ai-validate
+  cursor:
+    stop: ai-validate
+  codex:
+    Stop: ai-validate
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: rust-domain-fmt
+      glob: "shared/domain/**/*.rs"
+      run: just fmt-check-domain
+    - name: rust-core-fmt
+      glob: "core/**/*.rs"
+      run: just fmt-check-core
+    - name: rust-backend-fmt
+      glob: "backend/**/*.rs"
+      run: just fmt-check-backend
+    - name: web-biome
+      glob: "apps/web/**/*.{ts,tsx,js,json,css}"
+      run: ./apps/web/node_modules/.bin/biome check --no-errors-on-unmatched {staged_files}
+    - name: terraform-fmt
+      glob: "infra/terraform/**/*.tf"
+      run: just fmt-check-infra
+    - name: secrets-scan
+      run: |
+        if command -v gitleaks >/dev/null 2>&1; then
+          gitleaks protect --staged --no-banner
+        fi
+
+pre-push:
+  parallel: false
+  jobs:
+    - name: domain-ci
+      glob: "shared/domain/**"
+      run: just ci-domain
+    - name: core-ci
+      glob: "{shared/domain,core}/**"
+      run: just ci-core
+    - name: backend-ci
+      glob: "{shared/domain,backend}/**"
+      run: just ci-backend
+    - name: web-ci
+      glob: "apps/web/**"
+      run: just lint-web && just test-web
+
+# Shared validation job triggered by AI coding harnesses (Claude/Cursor/Codex via `ai:` above,
+# and Antigravity via `.agents/hooks.json`).
+ai-validate:
+  jobs:
+    - name: lint-dirty-subprojects
+      run: ./scripts/hooks/lint-dirty.sh
