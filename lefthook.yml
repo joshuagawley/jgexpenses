@@ -22,8 +22,9 @@ pre-commit:
       glob: "backend/**/*.rs"
       run: just fmt-check-backend
     - name: web-biome
-      glob: "apps/web/**/*.{ts,tsx,js,json,css}"
-      run: ./apps/web/node_modules/.bin/biome check --no-errors-on-unmatched {staged_files}
+      root: "apps/web/"
+      glob: "**/*.{ts,tsx,js,json,css}"
+      run: ./node_modules/.bin/biome check --no-errors-on-unmatched {staged_files}
     - name: terraform-fmt
       glob: "infra/terraform/**/*.tf"
       run: just fmt-check-infra

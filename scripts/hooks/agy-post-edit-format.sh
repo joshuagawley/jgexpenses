@@ -15,7 +15,7 @@ if [[ -n "$TARGET_PATH" && -f "$TARGET_PATH" ]]; then
       ;;
     "$ROOT"/apps/web/*.ts|"$ROOT"/apps/web/*.tsx|"$ROOT"/apps/web/*.js|"$ROOT"/apps/web/*.json|"$ROOT"/apps/web/*.css)
       if [[ -x "$ROOT/apps/web/node_modules/.bin/biome" ]]; then
-        "$ROOT/apps/web/node_modules/.bin/biome" check --write --no-errors-on-unmatched "$TARGET_PATH" >/dev/null 2>&1 || true
+        (cd "$ROOT/apps/web" && ./node_modules/.bin/biome check --write --no-errors-on-unmatched "$TARGET_PATH") >/dev/null 2>&1 || true
       fi
       ;;
     *.tf)
