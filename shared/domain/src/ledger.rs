@@ -1,0 +1,293 @@
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::{Currency, EventKind, FxSnapshot, GroupEvent, Money, SplitShare};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Expense {
+    pub expense_id: Uuid,
+    pub description: String,
+    pub paid_by: Uuid,
+    pub original_amount: Money,
+    pub fx_snapshot: FxSnapshot,
+    pub splits: Vec<SplitShare>,
+    pub deleted: bool,
+    pub updated_at: DateTime<Utc>,
+    pub concurrent_edit_flagged: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DebtTransfer {
+    pub from: Uuid,
+    pub to: Uuid,
+    pub amount_minor: i64,
+}
+
+/// Deterministic materialized projection for a single group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupState {
+    pub group_id: Uuid,
+    pub base_currency: Currency,
+    pub last_seq: i64,
+    pub expenses: BTreeMap<Uuid, Expense>,
+    /// Recorded settlements affecting net balances: `(from, to, amount_minor)`.
+    pub settlements: BTreeMap<Uuid, DebtTransfer>,
+}
+
+impl GroupState {
+    pub fn new(group_id: Uuid, base_currency: Currency) -> Self {
+        Self {
+            group_id,
+            base_currency,
+            last_seq: 0,
+            expenses: BTreeMap::new(),
+            settlements: BTreeMap::new(),
+        }
+    }
+
+    /// Folds a single event into the materialized group projection.
+    pub fn apply(&mut self, event: &GroupEvent) {
+        if let Some(seq) = event.seq {
+            if seq <= self.last_seq {
+                return;
+            }
+            self.last_seq = seq;
+        }
+
+        match &event.kind {
+            EventKind::ExpenseCreated {
+                expense_id,
+                description,
+                paid_by,
+                original_amount,
+                fx_snapshot,
+                splits,
+            } => {
+                self.expenses.insert(
+                    *expense_id,
+                    Expense {
+                        expense_id: *expense_id,
+                        description: description.clone(),
+                        paid_by: *paid_by,
+                        original_amount: *original_amount,
+                        fx_snapshot: *fx_snapshot,
+                        splits: splits.clone(),
+                        deleted: false,
+                        updated_at: event.created_at,
+                        concurrent_edit_flagged: false,
+                    },
+                );
+            }
+            EventKind::ExpensePatched { expense_id, patch } => {
+                if let Some(expense) = self.expenses.get_mut(expense_id) {
+                    // Flag if an out-of-order offline edit arrived after a newer timestamp.
+                    if event.created_at < expense.updated_at {
+                        expense.concurrent_edit_flagged = true;
+                    }
+                    if let Some(desc) = &patch.description {
+                        expense.description.clone_from(desc);
+                    }
+                    if let Some(paid_by) = patch.paid_by {
+                        expense.paid_by = paid_by;
+                    }
+                    if let Some(orig) = patch.original_amount {
+                        expense.original_amount = orig;
+                    }
+                    if let Some(fx) = patch.fx_snapshot {
+                        expense.fx_snapshot = fx;
+                    }
+                    if let Some(splits) = &patch.splits {
+                        expense.splits.clone_from(splits);
+                    }
+                    if event.created_at > expense.updated_at {
+                        expense.updated_at = event.created_at;
+                    }
+                }
+            }
+            EventKind::ExpenseDeleted { expense_id } => {
+                if let Some(expense) = self.expenses.get_mut(expense_id) {
+                    expense.deleted = true;
+                    expense.updated_at = event.created_at;
+                }
+            }
+            EventKind::SettlementRecorded {
+                settlement_id,
+                from_user,
+                to_user,
+                base_amount_minor,
+            } => {
+                self.settlements.insert(
+                    *settlement_id,
+                    DebtTransfer {
+                        from: *from_user,
+                        to: *to_user,
+                        amount_minor: *base_amount_minor,
+                    },
+                );
+            }
+            EventKind::ReceiptParsed { .. } => {
+                // Parsed items are displayed for user confirmation before patching splits.
+            }
+        }
+    }
+
+    /// Computes net balance per member in `base_currency` minor units.
+    /// Positive = owed money; negative = owes money. Sum across all members is always 0.
+    pub fn net_balances(&self) -> BTreeMap<Uuid, i64> {
+        let mut balances: BTreeMap<Uuid, i64> = BTreeMap::new();
+
+        for expense in self.expenses.values().filter(|e| !e.deleted) {
+            *balances.entry(expense.paid_by).or_insert(0) += expense.fx_snapshot.base_amount_minor;
+            for share in &expense.splits {
+                *balances.entry(share.user_id).or_insert(0) -= share.amount_minor;
+            }
+        }
+
+        for settlement in self.settlements.values() {
+            *balances.entry(settlement.from).or_insert(0) += settlement.amount_minor;
+            *balances.entry(settlement.to).or_insert(0) -= settlement.amount_minor;
+        }
+
+        balances
+    }
+
+    pub fn simplified_debts(&self) -> Vec<DebtTransfer> {
+        simplify_debts(&self.net_balances())
+    }
+}
+
+/// Deterministic greedy min-cash-flow debt simplification per group.
+pub fn simplify_debts(net_balances: &BTreeMap<Uuid, i64>) -> Vec<DebtTransfer> {
+    let mut debtors: Vec<(Uuid, i64)> = net_balances
+        .iter()
+        .filter(|&(_, &bal)| bal < 0)
+        .map(|(&id, &bal)| (id, -bal))
+        .collect();
+    let mut creditors: Vec<(Uuid, i64)> = net_balances
+        .iter()
+        .filter(|&(_, &bal)| bal > 0)
+        .map(|(&id, &bal)| (id, bal))
+        .collect();
+
+    debtors.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    creditors.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+    let mut transfers = Vec::new();
+    let (mut di, mut ci) = (0, 0);
+
+    while di < debtors.len() && ci < creditors.len() {
+        let transfer_amount = debtors[di].1.min(creditors[ci].1);
+        if transfer_amount > 0 {
+            transfers.push(DebtTransfer {
+                from: debtors[di].0,
+                to: creditors[ci].0,
+                amount_minor: transfer_amount,
+            });
+            debtors[di].1 -= transfer_amount;
+            creditors[ci].1 -= transfer_amount;
+        }
+        if debtors[di].1 == 0 {
+            di += 1;
+        }
+        if creditors[ci].1 == 0 {
+            ci += 1;
+        }
+    }
+
+    transfers
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::NaiveDate;
+
+    use super::*;
+    use crate::{ExpensePatch, FxSource, split_equal};
+
+    #[test]
+    fn merges_non_overlapping_offline_patches_and_simplifies_debts() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let expense_id = Uuid::now_v7();
+        let now = Utc::now();
+        let date = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+
+        let mut state = GroupState::new(group_id, Currency::GBP);
+        state.apply(&GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: Some(1),
+            actor_id: alice,
+            created_at: now,
+            kind: EventKind::ExpenseCreated {
+                expense_id,
+                description: "Tesco".into(),
+                paid_by: alice,
+                original_amount: Money::new(4000, Currency::GBP),
+                fx_snapshot: FxSnapshot {
+                    rate_date: date,
+                    rate_micros: 1_000_000,
+                    source: FxSource::DailyOfficial,
+                    base_currency: Currency::GBP,
+                    base_amount_minor: 4000,
+                },
+                splits: split_equal(4000, &[alice, bob]).unwrap(),
+            },
+        });
+
+        // Alice patches description; Bob patches splits independently.
+        state.apply(&GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: Some(2),
+            actor_id: alice,
+            created_at: now,
+            kind: EventKind::ExpensePatched {
+                expense_id,
+                patch: ExpensePatch {
+                    description: Some("Tesco Extra".into()),
+                    ..Default::default()
+                },
+            },
+        });
+        state.apply(&GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: Some(3),
+            actor_id: bob,
+            created_at: now,
+            kind: EventKind::ExpensePatched {
+                expense_id,
+                patch: ExpensePatch {
+                    splits: Some(vec![
+                        SplitShare {
+                            user_id: alice,
+                            amount_minor: 1500,
+                        },
+                        SplitShare {
+                            user_id: bob,
+                            amount_minor: 2500,
+                        },
+                    ]),
+                    ..Default::default()
+                },
+            },
+        });
+
+        let exp = state.expenses.get(&expense_id).unwrap();
+        assert_eq!(exp.description, "Tesco Extra");
+        let debts = state.simplified_debts();
+        assert_eq!(
+            debts,
+            vec![DebtTransfer {
+                from: bob,
+                to: alice,
+                amount_minor: 2500
+            }]
+        );
+    }
+}

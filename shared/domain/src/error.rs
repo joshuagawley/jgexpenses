@@ -1,0 +1,36 @@
+use thiserror::Error;
+
+use crate::money::Currency;
+
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum DomainError {
+    #[error("invalid ISO-4217 currency code: {0}")]
+    InvalidCurrency(String),
+
+    #[error("currency mismatch: expected {expected}, got {actual}")]
+    CurrencyMismatch {
+        expected: Currency,
+        actual: Currency,
+    },
+
+    #[error("amount must be non-negative, got {0}")]
+    NegativeAmount(i64),
+
+    #[error("at least one participant is required")]
+    EmptyParticipants,
+
+    #[error("total weight must be positive")]
+    InvalidWeight,
+
+    #[error("arithmetic overflow")]
+    Overflow,
+
+    #[error("missing FX rate from {from} to {to}")]
+    MissingFxRate { from: Currency, to: Currency },
+
+    #[error("FX rate must be positive, got {0}")]
+    InvalidFxRate(i64),
+
+    #[error("split shares sum ({actual}) does not equal expected total ({expected})")]
+    SplitSumMismatch { expected: i64, actual: i64 },
+}
