@@ -1,0 +1,20 @@
+[package]
+name = "jgexpenses-core-uniffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+jgexpenses-domain = { path = "../../shared/domain" }
+jgexpenses-sync-core = { path = "../sync-core" }
+serde_json = "1"
+thiserror = "2"
+uniffi = "0.29"
+uuid = { version = "1", features = ["v7", "serde"] }
+
+[lints]
+workspace = true

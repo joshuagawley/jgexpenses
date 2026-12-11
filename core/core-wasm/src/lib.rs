@@ -1,0 +1,111 @@
+use chrono::Utc;
+use jgexpenses_domain::{Currency, FxRate, Money, ReceiptSplitInput, split_receipt};
+use jgexpenses_sync_core::{GroupSyncEngine, SyncResponse};
+use uuid::Uuid;
+use wasm_bindgen::prelude::*;
+
+/// Thin WASM handle wrapping `GroupSyncEngine` for `apps/web` (`@effect/ui`).
+///
+/// State snapshots and payloads pass as JSON strings so Effect `Schema` can decode
+/// and validate them with typed errors at the TypeScript boundary.
+#[wasm_bindgen]
+pub struct WasmGroupClient {
+    engine: GroupSyncEngine,
+}
+
+#[wasm_bindgen]
+impl WasmGroupClient {
+    #[wasm_bindgen(constructor)]
+    pub fn new(group_id: &str, base_currency: &str) -> Result<Self, JsValue> {
+        let group_id = Uuid::parse_str(group_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let currency =
+            Currency::new(base_currency).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(Self {
+            engine: GroupSyncEngine::new(group_id, currency),
+        })
+    }
+
+    pub fn from_snapshot_json(json: &str) -> Result<Self, JsValue> {
+        let engine: GroupSyncEngine =
+            serde_json::from_str(json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(Self { engine })
+    }
+
+    pub fn to_snapshot_json(&self) -> Result<String, JsValue> {
+        serde_json::to_string(&self.engine).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn upsert_fx_rate_json(&mut self, fx_rate_json: &str) -> Result<(), JsValue> {
+        let rate: FxRate =
+            serde_json::from_str(fx_rate_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        self.engine.upsert_fx_rate(rate);
+        Ok(())
+    }
+
+    pub fn record_equal_expense(
+        &mut self,
+        actor_id: &str,
+        paid_by: &str,
+        description: &str,
+        amount_minor: i64,
+        currency_code: &str,
+        participants_json: &str,
+    ) -> Result<String, JsValue> {
+        let actor_id = Uuid::parse_str(actor_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let paid_by = Uuid::parse_str(paid_by).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let currency =
+            Currency::new(currency_code).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let participants: Vec<Uuid> = serde_json::from_str(participants_json)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+
+        let event = self
+            .engine
+            .record_equal_expense(
+                actor_id,
+                paid_by,
+                description.to_owned(),
+                Money::new(amount_minor, currency),
+                &participants,
+                Utc::now(),
+            )
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+
+        serde_json::to_string(&event).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn effective_state_json(&self) -> Result<String, JsValue> {
+        let state = self.engine.effective_state();
+        serde_json::to_string(&state).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn simplified_debts_json(&self) -> Result<String, JsValue> {
+        let debts = self.engine.effective_state().simplified_debts();
+        serde_json::to_string(&debts).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn pending_count(&self) -> usize {
+        self.engine.pending_count()
+    }
+
+    pub fn build_sync_request_json(&self) -> Result<String, JsValue> {
+        let req = self.engine.build_sync_request();
+        serde_json::to_string(&req).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn apply_sync_response_json(&mut self, response_json: &str) -> Result<(), JsValue> {
+        let resp: SyncResponse =
+            serde_json::from_str(response_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        self.engine
+            .apply_sync_response(resp)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+}
+
+/// Pure receipt-split helper exposed directly to the Web UI for live item assignment previews.
+#[wasm_bindgen]
+pub fn preview_receipt_split_json(input_json: &str) -> Result<String, JsValue> {
+    let input: ReceiptSplitInput =
+        serde_json::from_str(input_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let shares = split_receipt(&input).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    serde_json::to_string(&shares).map_err(|e| JsValue::from_str(&e.to_string()))
+}

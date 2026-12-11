@@ -1,0 +1,15 @@
+[package]
+name = "jgexpenses-sync-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+jgexpenses-domain = { path = "../../shared/domain" }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+uuid = { version = "1", features = ["v7", "serde", "js"] }
+
+[lints]
+workspace = true
