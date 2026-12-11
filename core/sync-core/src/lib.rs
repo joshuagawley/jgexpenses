@@ -288,5 +288,10 @@ mod tests {
         assert_eq!(debts[0].from, alice);
         assert_eq!(debts[0].to, bob);
         assert_eq!(debts[0].amount_minor, 575);
+
+        // Verify full engine snapshot serializes cleanly to JSON (including FxTable).
+        let snap = serde_json::to_string(&phone_a).unwrap();
+        let restored: GroupSyncEngine = serde_json::from_str(&snap).unwrap();
+        assert_eq!(restored, phone_a);
     }
 }

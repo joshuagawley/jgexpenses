@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use chrono::NaiveDate;
 pub use rust_decimal::Decimal;
 use rust_decimal::RoundingStrategy;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{Currency, DomainError, Money};
 
@@ -75,9 +75,30 @@ impl FxRate {
 }
 
 /// Locally cached FX rate table carried inside `sync-core` for offline conversions.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Serializes as a JSON array of [`FxRate`] entries so snapshots remain valid JSON
+/// across Rust, TypeScript, Swift, and Kotlin (JSON object keys must be strings).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FxTable {
     rates: BTreeMap<(Currency, Currency), FxRate>,
+}
+
+impl Serialize for FxTable {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let entries: Vec<&FxRate> = self.rates.values().collect();
+        entries.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for FxTable {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let entries = Vec::<FxRate>::deserialize(deserializer)?;
+        let mut table = Self::default();
+        for rate in entries {
+            table.upsert(rate);
+        }
+        Ok(table)
+    }
 }
 
 impl FxTable {
@@ -169,5 +190,21 @@ mod tests {
             .convert(Money::new(1000, Currency::GBP), FxSource::DailyOfficial)
             .unwrap();
         assert_eq!(snap_jpy.base_amount_minor, 1954); // ¥1954
+    }
+
+    #[test]
+    fn fx_table_round_trips_through_json() {
+        let mut table = FxTable::default();
+        let date = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        table.upsert(FxRate {
+            rate_date: date,
+            from: Currency::EUR,
+            to: Currency::GBP,
+            rate: Decimal::new(855, 3),
+        });
+
+        let json = serde_json::to_string(&table).unwrap();
+        let decoded: FxTable = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, table);
     }
 }
