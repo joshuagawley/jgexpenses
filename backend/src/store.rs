@@ -42,6 +42,29 @@ impl MemoryEventStore {
                 rate: Decimal::new(785, 3),
             });
         }
+
+        // Seed the local dev demo group matching `apps/web` so Sync works immediately in-memory.
+        if let (Ok(group_id), Ok(alice), Ok(bob)) = (
+            Uuid::parse_str("0193b8a0-0000-7000-8000-000000000001"),
+            Uuid::parse_str("0193b8a0-0000-7000-8000-000000000010"),
+            Uuid::parse_str("0193b8a0-0000-7000-8000-000000000020"),
+        ) && let Ok(mut groups) = store.groups.write()
+        {
+            let mut members = HashSet::new();
+            members.insert(alice);
+            members.insert(bob);
+            groups.insert(
+                group_id,
+                GroupRecord {
+                    id: group_id,
+                    name: "Flat 4B (Offline Demo)".into(),
+                    base_currency: Currency::GBP,
+                    members,
+                    events: Vec::new(),
+                },
+            );
+        }
+
         store
     }
 
