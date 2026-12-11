@@ -1,6 +1,8 @@
 import { Command, Component, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Effect, Layer, Schema } from "effect";
+import { MoneyText } from "../design/MoneyText.ts";
+import { SyncStatusPill } from "../design/SyncStatusPill.ts";
 import { ExpenseSummary, ExpenseSync, SyncSnapshot } from "../services/ExpenseSync.ts";
 
 export const GroupLedgerMessage = UiSchema.TaggedEnum({
@@ -78,9 +80,6 @@ export class SyncGroup extends Command.Service<SyncGroup>()("ledger/SyncGroup", 
   );
 }
 
-const formatMinor = (minor: number, currency: string): string =>
-  new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(minor / 100);
-
 const GroupLedgerDef = Html.component({
   name: "GroupLedger",
   props: Schema.Struct({ groupName: Schema.String }),
@@ -153,40 +152,38 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
   },
   view: (h, model) =>
     h.main.class("mx-auto max-w-2xl px-6 py-10 space-y-8").children(
-      h.header.class("flex items-center justify-between border-b border-slate-800 pb-4").children(
-        h.div.children(
-          h.h1.class("text-2xl font-semibold tracking-tight").children(h.props.groupName),
-          h.p
-            .class("text-sm text-slate-400")
-            .children(`Offline-first WASM ledger · seq #${model.lastSeq}`),
-        ),
-        h.button
-          .attr("type", "button")
-          .class(
-            "rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50",
-          )
-          .disabled(h.isRunning(SyncGroup))
-          .on("click", GroupLedgerMessage.ClickedSync())
-          .children(
-            h.isRunning(SyncGroup)
-              ? "Syncing…"
-              : model.pendingCount > 0
-                ? `Sync (${model.pendingCount} offline)`
-                : "Synced",
+      h.header
+        .class("flex items-center justify-between border-b border-surface-border pb-4")
+        .children(
+          h.div.children(
+            h.h1
+              .class("text-2xl font-semibold tracking-tight text-text-primary")
+              .children(h.props.groupName),
+            h.p
+              .class("text-sm text-text-secondary")
+              .children(`Offline-first WASM ledger · seq #${model.lastSeq}`),
           ),
-      ),
+          SyncStatusPill(h, {
+            pendingCount: model.pendingCount,
+            syncing: h.isRunning(SyncGroup),
+            hasError: model.error !== null,
+            onClick: GroupLedgerMessage.ClickedSync(),
+          }),
+        ),
       h.form
-        .class("grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-5")
+        .class("grid grid-cols-1 gap-3 rounded-lg border border-surface-border bg-surface-card p-5")
         .on("submit", GroupLedgerMessage.SubmittedExpenseForm())
         .children(
-          h.h2.class("text-sm font-medium text-slate-300").children("Add Shared Expense"),
+          h.h2.class("text-sm font-medium text-text-secondary").children("Add Shared Expense"),
           h.div.class("flex flex-col gap-3 sm:flex-row").children(
             h.input
               .attrs({
                 type: "text",
                 placeholder: "Tesco Express, Eurostar coffee…",
               })
-              .class("flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm")
+              .class(
+                "flex-1 rounded-md border border-surface-border bg-surface-input px-3 py-2 text-sm text-text-primary",
+              )
               .value(model.description)
               .on("input", ({ value }) => GroupLedgerMessage.UpdatedDescription({ value })),
             h.input
@@ -196,11 +193,15 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
                 min: "0.01",
                 placeholder: "12.50",
               })
-              .class("w-28 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm")
+              .class(
+                "w-28 rounded-md border border-surface-border bg-surface-input px-3 py-2 text-sm font-mono tabular-nums text-text-primary",
+              )
               .value(model.amountInput)
               .on("input", ({ value }) => GroupLedgerMessage.UpdatedAmount({ value })),
             h.select
-              .class("rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm")
+              .class(
+                "rounded-md border border-surface-border bg-surface-input px-3 py-2 text-sm text-text-primary",
+              )
               .value(model.currency)
               .on("change", ({ value }) => GroupLedgerMessage.SelectedCurrency({ currency: value }))
               .children(
@@ -210,44 +211,41 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
             h.button
               .attr("type", "submit")
               .class(
-                "rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500",
+                "rounded-md bg-action-primary px-4 py-2 text-sm font-medium text-text-primary hover:bg-action-primary-hover",
               )
               .children("Add"),
           ),
           model.error !== null &&
-            h.p.attr("role", "alert").class("text-sm text-rose-400").children(model.error),
+            h.p.attr("role", "alert").class("text-sm text-sync-error").children(model.error),
         ),
-      h.section
-        .class("space-y-3")
-        .children(
-          h.h2
-            .class("text-sm font-medium uppercase tracking-wider text-slate-400")
-            .children("Group Expenses"),
-          model.expenses.length === 0
-            ? h.p
-                .class(
-                  "rounded-xl border border-dashed border-slate-800 p-6 text-sm text-slate-500",
-                )
-                .children("No expenses yet. Try logging one offline—it queues in Rust WASM.")
-            : h.ul
-                .class("divide-y divide-slate-800 rounded-xl border border-slate-800")
-                .children(
-                  ...model.expenses.map((expense) =>
-                    h.li
-                      .class("flex items-center justify-between px-4 py-3 text-sm")
-                      .children(
-                        h.span.class("font-medium text-slate-100").children(expense.description),
-                        h.span
-                          .class("font-mono text-slate-300")
-                          .children(
-                            expense.currency === "GBP"
-                              ? formatMinor(expense.amountMinor, "GBP")
-                              : `${formatMinor(expense.amountMinor, expense.currency)} (${formatMinor(expense.baseAmountMinor, "GBP")})`,
-                          ),
-                      ),
+      h.section.class("space-y-3").children(
+        h.h2
+          .class("text-sm font-medium uppercase tracking-wider text-text-secondary")
+          .children("Group Expenses"),
+        model.expenses.length === 0
+          ? h.p
+              .class(
+                "rounded-lg border border-dashed border-surface-border p-6 text-sm text-text-secondary",
+              )
+              .children("No expenses yet. Try logging one offline—it queues in Rust WASM.")
+          : h.ul
+              .class(
+                "divide-y divide-surface-border rounded-lg border border-surface-border bg-surface-card",
+              )
+              .children(
+                ...model.expenses.map((expense) =>
+                  h.li.class("flex items-center justify-between px-4 py-3 text-sm").children(
+                    h.span.class("font-medium text-text-primary").children(expense.description),
+                    MoneyText(h, {
+                      amountMinor: expense.amountMinor,
+                      currency: expense.currency,
+                      baseAmountMinor: expense.baseAmountMinor,
+                      baseCurrency: "GBP",
+                    }),
                   ),
                 ),
-        ),
+              ),
+      ),
     ),
 });
 
