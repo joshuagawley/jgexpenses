@@ -78,10 +78,8 @@ export class SyncGroup extends Command.Service<SyncGroup>()("ledger/SyncGroup", 
   );
 }
 
-const formatMinor = (minor: number, currency: string): string => {
-  const symbol = currency === "GBP" ? "£" : currency === "EUR" ? "€" : `${currency} `;
-  return `${symbol}${(minor / 100).toFixed(2)}`;
-};
+const formatMinor = (minor: number, currency: string): string =>
+  new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(minor / 100);
 
 const GroupLedgerDef = Html.component({
   name: "GroupLedger",
@@ -117,7 +115,9 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       const description = $.model.description.trim();
       const parsed = Number.parseFloat($.model.amountInput);
       if (description.length === 0 || !Number.isFinite(parsed) || parsed <= 0) {
-        return $.evolve({ error: "Enter a description and a positive amount." });
+        return $.evolve({
+          error: "Enter a description and a positive amount.",
+        });
       }
       const amountMinor = Math.round(parsed * 100);
       return $.evolve({ description: "", amountInput: "", error: null }).run(
@@ -182,12 +182,20 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
           h.h2.class("text-sm font-medium text-slate-300").children("Add Shared Expense"),
           h.div.class("flex flex-col gap-3 sm:flex-row").children(
             h.input
-              .attrs({ type: "text", placeholder: "Tesco Express, Eurostar coffee…" })
+              .attrs({
+                type: "text",
+                placeholder: "Tesco Express, Eurostar coffee…",
+              })
               .class("flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm")
               .value(model.description)
               .on("input", ({ value }) => GroupLedgerMessage.UpdatedDescription({ value })),
             h.input
-              .attrs({ type: "number", step: "0.01", min: "0.01", placeholder: "12.50" })
+              .attrs({
+                type: "number",
+                step: "0.01",
+                min: "0.01",
+                placeholder: "12.50",
+              })
               .class("w-28 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm")
               .value(model.amountInput)
               .on("input", ({ value }) => GroupLedgerMessage.UpdatedAmount({ value })),
