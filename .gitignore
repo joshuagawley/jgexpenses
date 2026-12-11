@@ -1,0 +1,38 @@
+# Rust
+**/target/
+**/*.rs.bk
+
+# Node / Web / WASM
+node_modules/
+apps/web/dist/
+apps/web/src/wasm/
+core/core-wasm/pkg/
+.pnpm-store/
+
+# Mobile
+apps/ios/.build/
+apps/ios/DerivedData/
+apps/android/.gradle/
+apps/android/build/
+apps/android/local.properties
+
+# Terraform
+**/.terraform/
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfvars
+!**/example.tfvars
+.terraform.lock.hcl
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# OS / Editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
