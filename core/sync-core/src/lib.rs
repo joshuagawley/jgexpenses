@@ -5,6 +5,7 @@ use jgexpenses_domain::{
     Currency, DomainError, EventKind, ExpensePatch, FxRate, FxSource, FxTable, GroupEvent,
     GroupState, Money, SplitShare, split_equal,
 };
+pub use jgexpenses_domain::{SyncRequest, SyncResponse};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -15,21 +16,6 @@ pub enum SyncError {
 
     #[error("sync response group {actual} does not match engine group {expected}")]
     GroupMismatch { expected: Uuid, actual: Uuid },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SyncRequest {
-    pub group_id: Uuid,
-    pub last_seq: i64,
-    pub commands: Vec<GroupEvent>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SyncResponse {
-    pub group_id: Uuid,
-    pub new_seq: i64,
-    pub events: Vec<GroupEvent>,
-    pub fx_rates: Vec<FxRate>,
 }
 
 /// Sans-I/O offline sync engine for a single group.

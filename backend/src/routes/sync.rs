@@ -3,7 +3,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use jgexpenses_domain::{Currency, FxRate, GroupEvent};
+use jgexpenses_domain::{Currency, SyncRequest, SyncResponse};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -20,20 +20,6 @@ pub struct CreateGroupResponse {
     pub group_id: Uuid,
     pub name: String,
     pub base_currency: Currency,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct SyncRequest {
-    pub last_seq: i64,
-    pub commands: Vec<GroupEvent>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct SyncResponse {
-    pub group_id: Uuid,
-    pub new_seq: i64,
-    pub events: Vec<GroupEvent>,
-    pub fx_rates: Vec<FxRate>,
 }
 
 pub async fn create_group(
@@ -63,6 +49,11 @@ pub async fn sync_group(
     Path(group_id): Path<Uuid>,
     Json(req): Json<SyncRequest>,
 ) -> Result<Json<SyncResponse>, ApiError> {
+    if req.group_id != group_id {
+        return Err(ApiError::BadRequest(
+            "request body group_id does not match URL path".into(),
+        ));
+    }
     let (new_seq, events, fx_rates) =
         state
             .memory_store
@@ -84,7 +75,7 @@ mod tests {
     };
     use chrono::{NaiveDate, Utc};
     use http_body_util::BodyExt;
-    use jgexpenses_domain::{EventKind, FxSnapshot, FxSource, Money, SplitShare};
+    use jgexpenses_domain::{EventKind, FxSnapshot, FxSource, GroupEvent, Money, SplitShare};
     use tower::ServiceExt;
 
     use super::*;
@@ -138,6 +129,7 @@ mod tests {
         };
 
         let sync_payload = serde_json::to_vec(&SyncRequest {
+            group_id: created.group_id,
             last_seq: 0,
             commands: vec![event.clone(), event], // duplicate tests idempotency
         })

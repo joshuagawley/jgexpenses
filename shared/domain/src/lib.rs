@@ -3,6 +3,7 @@ pub mod events;
 pub mod fx;
 pub mod ledger;
 pub mod money;
+pub mod protocol;
 pub mod splits;
 
 pub use error::DomainError;
@@ -10,6 +11,7 @@ pub use events::{EventKind, ExpensePatch, GroupEvent};
 pub use fx::{FxRate, FxSnapshot, FxSource, FxTable};
 pub use ledger::{DebtTransfer, Expense, GroupState, simplify_debts};
 pub use money::{Currency, Money, parse_currency};
+pub use protocol::{SyncRequest, SyncResponse};
 pub use splits::{
     LineItem, ReceiptSplitInput, SplitShare, split_equal, split_receipt, split_weighted,
 };
