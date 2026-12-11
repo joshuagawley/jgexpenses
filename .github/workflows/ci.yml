@@ -108,6 +108,8 @@ jobs:
           workspaces: core
       - uses: jetli/wasm-pack-action@v0.4.0
       - uses: pnpm/action-setup@v6
+        with:
+          version: 12.29.0
       - uses: actions/setup-node@v7
         with:
           node-version: 24
