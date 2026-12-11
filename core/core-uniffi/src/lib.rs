@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use chrono::Utc;
-use jgexpenses_domain::{Currency, Money};
+use jgexpenses_domain::{Money, parse_currency};
 use jgexpenses_sync_core::{GroupSyncEngine, SyncResponse};
 use uuid::Uuid;
 
@@ -28,7 +28,7 @@ impl MobileGroupClient {
         let group_id =
             Uuid::parse_str(&group_id).map_err(|e| MobileCoreError::Message(e.to_string()))?;
         let currency =
-            Currency::new(&base_currency).map_err(|e| MobileCoreError::Message(e.to_string()))?;
+            parse_currency(&base_currency).map_err(|e| MobileCoreError::Message(e.to_string()))?;
         Ok(Self {
             engine: Mutex::new(GroupSyncEngine::new(group_id, currency)),
         })
@@ -48,7 +48,7 @@ impl MobileGroupClient {
         let paid_by =
             Uuid::parse_str(&paid_by).map_err(|e| MobileCoreError::Message(e.to_string()))?;
         let currency =
-            Currency::new(&currency_code).map_err(|e| MobileCoreError::Message(e.to_string()))?;
+            parse_currency(&currency_code).map_err(|e| MobileCoreError::Message(e.to_string()))?;
         let participants: Vec<Uuid> = participant_ids
             .iter()
             .map(|id| Uuid::parse_str(id).map_err(|e| MobileCoreError::Message(e.to_string())))

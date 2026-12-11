@@ -1,5 +1,5 @@
 use chrono::Utc;
-use jgexpenses_domain::{Currency, FxRate, Money, ReceiptSplitInput, split_receipt};
+use jgexpenses_domain::{FxRate, Money, ReceiptSplitInput, parse_currency, split_receipt};
 use jgexpenses_sync_core::{GroupSyncEngine, SyncResponse};
 use uuid::Uuid;
 use wasm_bindgen::prelude::*;
@@ -19,7 +19,7 @@ impl WasmGroupClient {
     pub fn new(group_id: &str, base_currency: &str) -> Result<Self, JsValue> {
         let group_id = Uuid::parse_str(group_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
         let currency =
-            Currency::new(base_currency).map_err(|e| JsValue::from_str(&e.to_string()))?;
+            parse_currency(base_currency).map_err(|e| JsValue::from_str(&e.to_string()))?;
         Ok(Self {
             engine: GroupSyncEngine::new(group_id, currency),
         })
@@ -54,7 +54,7 @@ impl WasmGroupClient {
         let actor_id = Uuid::parse_str(actor_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
         let paid_by = Uuid::parse_str(paid_by).map_err(|e| JsValue::from_str(&e.to_string()))?;
         let currency =
-            Currency::new(currency_code).map_err(|e| JsValue::from_str(&e.to_string()))?;
+            parse_currency(currency_code).map_err(|e| JsValue::from_str(&e.to_string()))?;
         let participants: Vec<Uuid> = serde_json::from_str(participants_json)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
