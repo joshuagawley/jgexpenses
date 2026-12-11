@@ -28,8 +28,12 @@ dev-backend:
 build-wasm:
     wasm-pack build core/core-wasm --target web --out-dir ../../apps/web/src/wasm --no-pack
 
-# Build WASM and start the Effect UI web dev server
-dev-web: build-wasm
+# Build cross-platform design tokens (Web Tailwind v4, SwiftUI, Jetpack Compose)
+build-tokens:
+    pnpm --dir design run build
+
+# Build tokens + WASM and start the Effect UI web dev server
+dev-web: build-tokens build-wasm
     pnpm --dir apps/web run dev
 
 # --- Formatting ---
@@ -115,5 +119,8 @@ ci-backend: fmt-check-backend lint-backend test-backend
 
 ci-web: build-wasm fmt-check-web lint-web test-web
     pnpm --dir apps/web run build
+
+ci-design: build-tokens
+    git diff --exit-code apps/web/src/styles/tokens.css apps/ios/DesignSystem/Generated/DesignTokens.swift apps/android/app/src/main/java/com/jgexpenses/design/generated/DesignTokens.kt
 
 ci-infra: fmt-check-infra lint-infra

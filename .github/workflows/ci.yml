@@ -17,6 +17,7 @@ jobs:
       core: ${{ steps.filter.outputs.core }}
       backend: ${{ steps.filter.outputs.backend }}
       web: ${{ steps.filter.outputs.web }}
+      design: ${{ steps.filter.outputs.design }}
       infra: ${{ steps.filter.outputs.infra }}
     steps:
       - uses: actions/checkout@v7
@@ -42,6 +43,10 @@ jobs:
               - 'shared/domain/**'
               - 'core/**'
               - 'apps/web/**'
+              - 'design/**'
+              - 'justfile'
+            design:
+              - 'design/**'
               - 'justfile'
             infra:
               - 'infra/terraform/**'
@@ -117,6 +122,24 @@ jobs:
           cache-dependency-path: apps/web/pnpm-lock.yaml
       - run: pnpm --dir apps/web install --frozen-lockfile
       - run: just ci-web
+
+  design:
+    needs: changes
+    if: needs.changes.outputs.design == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.29.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: design/pnpm-lock.yaml
+      - run: pnpm --dir design install --frozen-lockfile
+      - run: just ci-design
 
   infra:
     needs: changes
