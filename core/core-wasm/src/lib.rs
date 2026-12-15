@@ -73,9 +73,44 @@ impl WasmGroupClient {
         serde_json::to_string(&event).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
+    pub fn record_settlement(
+        &mut self,
+        actor_id: &str,
+        from_user: &str,
+        to_user: &str,
+        base_amount_minor: i64,
+    ) -> Result<String, JsValue> {
+        let actor_id = Uuid::parse_str(actor_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let from_user =
+            Uuid::parse_str(from_user).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let to_user = Uuid::parse_str(to_user).map_err(|e| JsValue::from_str(&e.to_string()))?;
+
+        let event = self
+            .engine
+            .record_settlement(actor_id, from_user, to_user, base_amount_minor, Utc::now())
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+
+        serde_json::to_string(&event).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
     pub fn effective_state_json(&self) -> Result<String, JsValue> {
         let state = self.engine.effective_state();
         serde_json::to_string(&state).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn net_balances_json(&self) -> Result<String, JsValue> {
+        let balances = self.engine.effective_state().net_balances();
+        serde_json::to_string(&balances).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn committed_balances_json(&self) -> Result<String, JsValue> {
+        let balances = self.engine.committed.net_balances();
+        serde_json::to_string(&balances).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn pending_item_ids_json(&self) -> Result<String, JsValue> {
+        let ids = self.engine.pending_item_ids();
+        serde_json::to_string(&ids).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     pub fn simplified_debts_json(&self) -> Result<String, JsValue> {

@@ -1,53 +1,254 @@
-import { Story } from "@effect/ui/testing";
+import { Router } from "@effect/ui";
+import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing";
+import { Locator, Story } from "@effect/ui/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {
+  DismissBankTx,
   GroupLedgerMessage,
-  GroupLedgerNoDeps,
-  LoadSnapshot,
+  LoadWorkspace,
+  PersistTheme,
   RecordOfflineExpense,
-} from "./GroupLedger.ts";
+  RecordSettlement,
+  SplitBankTx,
+} from "../commands/WorkspaceCommands.ts";
+import { AppRoute } from "../routes.ts";
+import { CURRENT_USER_ID, type WorkspaceSnapshot } from "../services/ExpenseSync.ts";
+import { AddExpenseDialog, AddExpenseEvents } from "./AddExpenseDialog.ts";
+import { GroupLedgerNoDeps } from "./GroupLedger.ts";
+
+const OTHER_USER = "0193b8a0-0000-7000-8000-000000000020";
+const GROUP_TWINS = "0193b8a0-0000-7000-8000-000000000001";
+
+const makeWorkspace = (overrides?: Partial<WorkspaceSnapshot>): WorkspaceSnapshot => ({
+  currentUserId: CURRENT_USER_ID,
+  groups: [
+    {
+      groupId: GROUP_TWINS,
+      name: "Twins",
+      baseCurrency: "GBP",
+      pendingCount: 0,
+      lastSeq: 1,
+      yourNetMinor: 87,
+      yourSyncedNetMinor: 87,
+      members: [
+        {
+          userId: CURRENT_USER_ID,
+          name: "You",
+          fullName: "Joshua Gawley",
+          email: "self@joshuagawley.com",
+          initials: "JG",
+          isMe: true,
+          netMinor: 87,
+          breakdown: [
+            {
+              otherUserId: OTHER_USER,
+              otherName: "Nicholas Gawley",
+              direction: "credit",
+              amountMinor: 87,
+            },
+          ],
+        },
+        {
+          userId: OTHER_USER,
+          name: "Nicholas Gawley",
+          fullName: "Nicholas Gawley",
+          email: "nicholas@example.com",
+          initials: "NG",
+          isMe: false,
+          netMinor: -87,
+          breakdown: [
+            {
+              otherUserId: CURRENT_USER_ID,
+              otherName: "You",
+              direction: "debt",
+              amountMinor: 87,
+            },
+          ],
+        },
+      ],
+      entries: [],
+    },
+  ],
+  bankInbox: [
+    {
+      id: "bank-1",
+      isoDate: "2026-12-14T11:30:00Z",
+      merchant: "Sainsbury's Local",
+      bank: "Monzo",
+      amountMinor: 1640,
+    },
+  ],
+  totalPendingCount: 0,
+  ...overrides,
+});
+
+describe("AddExpenseDialog", () => {
+  it("validates fields with @effect/ui Validation and emits typed Submitted event", () => {
+    const group = makeWorkspace().groups[0];
+    if (!group) throw new Error("Expected group fixture");
+
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(AddExpenseDialog, {
+        group,
+        defaultPayerId: CURRENT_USER_ID,
+      });
+
+      scene
+        .click(HtmlLocator.role("button", { name: "Save offline" }))
+        .expect(Locator.text("Enter a description."))
+        .toExist()
+        .expect(Locator.text("Enter an amount."))
+        .toExist();
+
+      scene
+        .type(HtmlLocator.label("Description"), "Milk")
+        .type(HtmlLocator.label("Amount"), "1.75")
+        .click(HtmlLocator.role("button", { name: "Save offline" }))
+        .emitted(
+          AddExpenseEvents.Submitted({
+            groupId: GROUP_TWINS,
+            paidBy: CURRENT_USER_ID,
+            description: "Milk",
+            amountMinor: 175,
+            currency: "GBP",
+          }),
+        );
+    }).pipe(Effect.scoped, Effect.runSync);
+  });
+});
 
 describe("GroupLedger", () => {
-  it("records an offline expense and updates pending outbox count", async () => {
+  it("records an offline expense emitted by AddExpenseDialog", async () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const s = yield* Story.make(GroupLedgerNoDeps, { groupName: "Flat 4B" });
-          s.expectExact(LoadSnapshot);
+          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          s.expectExact(LoadWorkspace);
           s.resolve(
-            LoadSnapshot,
-            GroupLedgerMessage.SucceededLoadSnapshot({
-              snapshot: { pendingCount: 0, lastSeq: 0, expenses: [] },
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+
+          s.send(GroupLedgerMessage.OpenedAddModal());
+          expect(s.model.addModalOpen).toBe(true);
+
+          s.send(
+            GroupLedgerMessage.SubmittedAddExpense({
+              groupId: GROUP_TWINS,
+              paidBy: CURRENT_USER_ID,
+              description: "Milk",
+              amountMinor: 175,
+              currency: "GBP",
             }),
           );
 
-          s.send(GroupLedgerMessage.UpdatedDescription({ value: "Tesco Express" }));
-          s.send(GroupLedgerMessage.UpdatedAmount({ value: "12.50" }));
-          s.send(GroupLedgerMessage.SubmittedExpenseForm()).expectExact(RecordOfflineExpense);
-
+          const updated = makeWorkspace({ totalPendingCount: 1 });
           s.resolve(
             RecordOfflineExpense,
-            GroupLedgerMessage.SucceededRecordExpense({
-              snapshot: {
-                pendingCount: 1,
-                lastSeq: 0,
-                expenses: [
-                  {
-                    expenseId: "exp-1",
-                    description: "Tesco Express",
-                    amountMinor: 1250,
-                    currency: "GBP",
-                    baseAmountMinor: 1250,
-                  },
-                ],
-              },
-            }),
+            GroupLedgerMessage.SucceededWorkspace({ workspace: updated }),
+          );
+          s.resolve(Router.Push, "navigated");
+
+          expect(s.model.addModalOpen).toBe(false);
+          expect(s.model.workspace.totalPendingCount).toBe(1);
+        }),
+      ),
+    );
+  });
+
+  it("warns before settling when a group has unsynced items", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const base = makeWorkspace({ totalPendingCount: 1 });
+          const withPending: WorkspaceSnapshot = {
+            ...base,
+            groups: base.groups.map((g, idx) =>
+              idx === 0 ? { ...g, pendingCount: 1, yourSyncedNetMinor: 0 } : g,
+            ),
+          };
+          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          s.expectExact(LoadWorkspace);
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: withPending }),
           );
 
-          expect(s.model.pendingCount).toBe(1);
-          expect(s.model.expenses).toHaveLength(1);
-          expect(s.model.description).toBe("");
+          s.send(GroupLedgerMessage.RequestedSettleGroup({ groupId: GROUP_TWINS }));
+          expect(s.model.settleWarnGroupId).toBe(GROUP_TWINS);
+
+          s.send(GroupLedgerMessage.ConfirmedSettleAnyway()).expectExact(RecordSettlement);
+          expect(s.model.settleWarnGroupId).toBeNull();
+          const settled: WorkspaceSnapshot = {
+            ...withPending,
+            groups: withPending.groups.map((g, idx) => (idx === 0 ? { ...g, yourNetMinor: 0 } : g)),
+          };
+          s.resolve(
+            RecordSettlement,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: settled }),
+          );
+          expect(s.model.workspace.groups[0]?.yourNetMinor).toBe(0);
+        }),
+      ),
+    );
+  });
+
+  it("splits or dismisses private bank inbox transactions", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Inbox() });
+          s.expectExact(LoadWorkspace);
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+
+          s.send(GroupLedgerMessage.ClickedSplitBank({ bankId: "bank-1" }));
+          expect(s.model.splitBankId).toBe("bank-1");
+
+          s.send(GroupLedgerMessage.SubmittedSplitBank({ bankId: "bank-1", groupId: GROUP_TWINS }));
+          s.resolve(
+            SplitBankTx,
+            GroupLedgerMessage.SucceededWorkspace({
+              workspace: makeWorkspace({ bankInbox: [] }),
+            }),
+          );
+          s.resolve(Router.Push, "navigated");
+          expect(s.model.workspace.bankInbox).toHaveLength(0);
+
+          s.send(GroupLedgerMessage.ClickedDismissBank({ bankId: "bank-1" })).expectExact(
+            DismissBankTx,
+          );
+          s.resolve(
+            DismissBankTx,
+            GroupLedgerMessage.SucceededWorkspace({
+              workspace: makeWorkspace({ bankInbox: [] }),
+            }),
+          );
+        }),
+      ),
+    );
+  });
+
+  it("switches appearance theme and tracks connectivity via subscriptions", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Settings() });
+          s.expectExact(LoadWorkspace);
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+
+          s.send(GroupLedgerMessage.SelectedTheme({ theme: "light" })).expectExact(PersistTheme);
+          s.resolve(PersistTheme, undefined);
+          expect(s.model.theme).toBe("light");
+
+          s.send(GroupLedgerMessage.ChangedConnectivity({ online: false }));
+          expect(s.model.online).toBe(false);
         }),
       ),
     );

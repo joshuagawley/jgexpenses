@@ -136,6 +136,58 @@ impl GroupSyncEngine {
         Ok(event)
     }
 
+    /// Enqueues a settlement payment into the offline outbox.
+    pub fn record_settlement(
+        &mut self,
+        actor_id: Uuid,
+        from_user: Uuid,
+        to_user: Uuid,
+        base_amount_minor: i64,
+        now: DateTime<Utc>,
+    ) -> Result<GroupEvent, SyncError> {
+        if base_amount_minor <= 0 {
+            return Err(DomainError::NegativeAmount(base_amount_minor).into());
+        }
+        let event = GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id: self.committed.group_id,
+            seq: None,
+            actor_id,
+            created_at: now,
+            kind: EventKind::SettlementRecorded {
+                settlement_id: Uuid::now_v7(),
+                from_user,
+                to_user,
+                base_amount_minor,
+            },
+        };
+        self.outbox.push(event.clone());
+        Ok(event)
+    }
+
+    /// Returns IDs of expenses and settlements that currently have unsynced events in the outbox.
+    pub fn pending_item_ids(&self) -> Vec<Uuid> {
+        let mut ids = Vec::new();
+        for event in &self.outbox {
+            match &event.kind {
+                EventKind::ExpenseCreated { expense_id, .. }
+                | EventKind::ExpensePatched { expense_id, .. }
+                | EventKind::ExpenseDeleted { expense_id } => {
+                    if !ids.contains(expense_id) {
+                        ids.push(*expense_id);
+                    }
+                }
+                EventKind::SettlementRecorded { settlement_id, .. } => {
+                    if !ids.contains(settlement_id) {
+                        ids.push(*settlement_id);
+                    }
+                }
+                EventKind::ReceiptParsed { .. } => {}
+            }
+        }
+        ids
+    }
+
     /// Enqueues a field-level LWW patch for an existing expense while offline.
     pub fn patch_expense(
         &mut self,

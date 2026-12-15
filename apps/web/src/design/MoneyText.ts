@@ -1,6 +1,6 @@
 import type { Html } from "@effect/ui/html";
 
-export type MoneyTone = "credit" | "debt" | "neutral";
+export type MoneyTone = "credit" | "debt" | "neutral" | "muted";
 
 export interface MoneyTextProps {
   readonly amountMinor: number;
@@ -8,10 +8,30 @@ export interface MoneyTextProps {
   readonly baseAmountMinor?: number | undefined;
   readonly baseCurrency?: string | undefined;
   readonly tone?: MoneyTone | undefined;
+  readonly className?: string | undefined;
 }
 
-const formatMinor = (minor: number, currency: string): string =>
-  new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(minor / 100);
+export const formatMinor = (minor: number, currency = "GBP"): string =>
+  new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(Math.abs(minor) / 100);
+
+export const formatDateParts = (
+  isoDate: string,
+): { readonly day: string; readonly monthShort: string; readonly monthYear: string } => {
+  const d = new Date(isoDate);
+  if (Number.isNaN(d.getTime())) {
+    return { day: "--", monthShort: "---", monthYear: "Unknown" };
+  }
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  const monthShort = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" }).format(
+    d,
+  );
+  const monthYear = new Intl.DateTimeFormat("en-GB", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(d);
+  return { day, monthShort, monthYear };
+};
 
 const toneClass = (tone: MoneyTone): string => {
   switch (tone) {
@@ -19,6 +39,8 @@ const toneClass = (tone: MoneyTone): string => {
       return "text-money-credit";
     case "debt":
       return "text-money-debt";
+    case "muted":
+      return "text-text-secondary";
     case "neutral":
       return "text-money-neutral";
   }
@@ -26,7 +48,7 @@ const toneClass = (tone: MoneyTone): string => {
 
 /**
  * Shared design-system primitive matching `MoneyText` in `design/DESIGN.md`.
- * Enforces tabular numerals and displays original + group-base FX when foreign.
+ * Uses Geist tabular lining numerals (`tabular-nums`) and uniform pence.
  */
 export const MoneyText = <M>(h: Html.H<M>, props: MoneyTextProps) => {
   const tone = props.tone ?? "neutral";
@@ -40,5 +62,7 @@ export const MoneyText = <M>(h: Html.H<M>, props: MoneyTextProps) => {
     ? `${primary} (${formatMinor(props.baseAmountMinor, props.baseCurrency)})`
     : primary;
 
-  return h.span.class("font-mono tabular-nums", toneClass(tone)).children(label);
+  return h.span
+    .class("font-sans tabular-nums", toneClass(tone), props.className ?? "")
+    .children(label);
 };
