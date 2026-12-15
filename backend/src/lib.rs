@@ -1,6 +1,8 @@
 pub mod auth;
 pub mod config;
 pub mod error;
+pub mod openapi;
+pub mod pg_store;
 pub mod ports;
 pub mod routes;
 pub mod state;

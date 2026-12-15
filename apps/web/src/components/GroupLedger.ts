@@ -11,7 +11,7 @@ import {
   RecordSettlement,
   readSavedTheme,
   SplitBankTx,
-  SyncGroup,
+  SyncAllGroups,
   ThemePreference,
 } from "../commands/WorkspaceCommands.ts";
 import { BankInboxList } from "../design/BankInboxRow.ts";
@@ -126,7 +126,13 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         selectedEntryId: null,
         error: null,
       }),
-    ChangedConnectivity: ($, { online }) => $.evolve({ online }),
+    ChangedConnectivity: ($, { online }) => {
+      const reconnected = !$.model.online && online;
+      if (reconnected && $.model.workspace.totalPendingCount > 0) {
+        return $.evolve({ online, error: null }).run(SyncAllGroups.make());
+      }
+      return $.evolve({ online });
+    },
     SelectedTheme: ($, { theme }) =>
       $.evolve({ theme }).run(PersistTheme.make({ theme }).pipe(Command.asNoop)),
     SelectedEntry: ($, { entryId }) =>
@@ -175,8 +181,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     ClickedDismissBank: ($, { bankId }) =>
       $.evolve({ error: null }).run(DismissBankTx.make({ bankId })),
     ClickedSync: ($) => {
-      const group = activeGroupForRoute($.model.workspace, $.model.route, $.model.lastUsedGroupId);
-      return group ? $.evolve({ error: null }).run(SyncGroup.make({ groupId: group.groupId })) : $;
+      if (!$.model.online) return $;
+      return $.evolve({ error: null }).run(SyncAllGroups.make());
     },
     PressedEscape: ($) => {
       if ($.model.selectedEntryId !== null || $.model.mobileBalancesOpen) {
@@ -305,6 +311,9 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
                         totalPendingCount: model.workspace.totalPendingCount,
                         onSettleGroup: (groupId) =>
                           GroupLedgerMessage.RequestedSettleGroup({ groupId }),
+                        onSyncNow: GroupLedgerMessage.ClickedSync(),
+                        syncing: h.isRunning(SyncAllGroups),
+                        online: model.online,
                       })
                     : activeGroup !== undefined &&
                       GroupBalanceCard(h, {
@@ -312,6 +321,9 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
                         onSettleUp: GroupLedgerMessage.RequestedSettleGroup({
                           groupId: activeGroup.groupId,
                         }),
+                        onSyncNow: GroupLedgerMessage.ClickedSync(),
+                        syncing: h.isRunning(SyncAllGroups),
+                        online: model.online,
                       }),
             ),
         ),

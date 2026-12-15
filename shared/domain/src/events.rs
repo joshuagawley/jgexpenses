@@ -6,6 +6,7 @@ use crate::{FxSnapshot, LineItem, Money, SplitShare};
 
 /// Append-only group mutation event shared between offline clients and the server event log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct GroupEvent {
     /// Client-generated `UUIDv7` used for idempotency across retries.
     pub event_id: Uuid,
@@ -18,6 +19,7 @@ pub struct GroupEvent {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EventKind {
     ExpenseCreated {
@@ -55,6 +57,7 @@ pub enum EventKind {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ExpensePatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,

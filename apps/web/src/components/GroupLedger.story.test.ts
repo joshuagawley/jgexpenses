@@ -11,6 +11,7 @@ import {
   RecordOfflineExpense,
   RecordSettlement,
   SplitBankTx,
+  SyncAllGroups,
 } from "../commands/WorkspaceCommands.ts";
 import { AppRoute } from "../routes.ts";
 import { CURRENT_USER_ID, type WorkspaceSnapshot } from "../services/ExpenseSync.ts";
@@ -232,7 +233,7 @@ describe("GroupLedger", () => {
     );
   });
 
-  it("switches appearance theme and tracks connectivity via subscriptions", async () => {
+  it("switches appearance theme and auto-syncs pending items on reconnect", async () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
@@ -240,7 +241,9 @@ describe("GroupLedger", () => {
           s.expectExact(LoadWorkspace);
           s.resolve(
             LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+            GroupLedgerMessage.SucceededWorkspace({
+              workspace: makeWorkspace({ totalPendingCount: 1 }),
+            }),
           );
 
           s.send(GroupLedgerMessage.SelectedTheme({ theme: "light" })).expectExact(PersistTheme);
@@ -249,6 +252,18 @@ describe("GroupLedger", () => {
 
           s.send(GroupLedgerMessage.ChangedConnectivity({ online: false }));
           expect(s.model.online).toBe(false);
+
+          s.send(GroupLedgerMessage.ChangedConnectivity({ online: true })).expectExact(
+            SyncAllGroups,
+          );
+          s.resolve(
+            SyncAllGroups,
+            GroupLedgerMessage.SucceededWorkspace({
+              workspace: makeWorkspace({ totalPendingCount: 0 }),
+            }),
+          );
+          expect(s.model.online).toBe(true);
+          expect(s.model.workspace.totalPendingCount).toBe(0);
         }),
       ),
     );

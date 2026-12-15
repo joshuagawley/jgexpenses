@@ -180,6 +180,24 @@ export class SyncGroup extends Command.Service<SyncGroup>()("ledger/SyncGroup", 
   );
 }
 
+export class SyncAllGroups extends Command.Service<SyncAllGroups>()("ledger/SyncAllGroups", {
+  success: GroupLedgerMessage,
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const sync = yield* ExpenseSync;
+      return () =>
+        sync.syncAllGroups.pipe(
+          Effect.match({
+            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
+            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
+          }),
+        );
+    }),
+  );
+}
+
 export class PersistTheme extends Command.Service<PersistTheme>()("ledger/PersistTheme", {
   args: {
     theme: ThemePreference,
@@ -205,5 +223,6 @@ export const LedgerCommandsLayer = Layer.mergeAll(
   SplitBankTx.layer,
   DismissBankTx.layer,
   SyncGroup.layer,
+  SyncAllGroups.layer,
   PersistTheme.layer,
 ).pipe(Layer.provide(ExpenseSync.layerWasm));

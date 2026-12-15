@@ -2,7 +2,7 @@ import type { Html } from "@effect/ui/html";
 import {
   GroupLedgerMessage,
   type GroupLedgerMsg,
-  SyncGroup,
+  SyncAllGroups,
 } from "../commands/WorkspaceCommands.ts";
 import { ExpenseDetailCard } from "../design/ExpenseDetailCard.ts";
 import {
@@ -150,7 +150,7 @@ export const MobileTopBar = (h: Html.H<GroupLedgerMsg>, props: MobileTopBarProps
         showLedgerActions &&
           SyncStatusPill(h, {
             pendingCount: props.totalPendingCount,
-            syncing: h.isRunning(SyncGroup),
+            syncing: h.isRunning(SyncAllGroups),
             online: props.online,
             hasError: props.hasError,
             onClick: GroupLedgerMessage.ClickedSync(),

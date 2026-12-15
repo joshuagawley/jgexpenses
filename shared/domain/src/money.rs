@@ -10,8 +10,10 @@ pub fn parse_currency(code: &str) -> Result<Currency, DomainError> {
 
 /// Monetary amount stored in integer minor units (e.g. pence for GBP, cents for EUR/USD).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Money {
     pub amount_minor: i64,
+    #[cfg_attr(feature = "openapi", schema(value_type = String, example = "GBP"))]
     pub currency: Currency,
 }
 

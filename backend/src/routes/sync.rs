@@ -7,42 +7,115 @@ use jgexpenses_domain::{Currency, SyncRequest, SyncResponse};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{auth::AuthenticatedUser, error::ApiError, state::AppState};
+use crate::{
+    auth::AuthenticatedUser,
+    error::{ApiError, ErrorBody},
+    state::AppState,
+    store::{GroupSummary, MemberSummary},
+};
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct CreateGroupRequest {
     pub name: String,
+    #[schema(value_type = String, example = "GBP")]
     pub base_currency: Currency,
+    #[serde(default)]
+    pub member_ids: Vec<Uuid>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CreateGroupResponse {
     pub group_id: Uuid,
     pub name: String,
+    #[schema(value_type = String, example = "GBP")]
     pub base_currency: Currency,
+    pub members: Vec<MemberSummary>,
 }
 
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ListGroupsResponse {
+    pub groups: Vec<GroupSummary>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/groups",
+    tag = "Groups",
+    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    responses(
+        (status = 200, description = "Groups the authenticated user belongs to", body = ListGroupsResponse),
+        (status = 401, description = "Unauthorized", body = ErrorBody)
+    )
+)]
+pub async fn list_groups(
+    State(state): State<AppState>,
+    user: AuthenticatedUser,
+) -> Result<Json<ListGroupsResponse>, ApiError> {
+    let groups = state.store.list_groups(user.user_id).await?;
+    Ok(Json(ListGroupsResponse { groups }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/groups",
+    tag = "Groups",
+    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    request_body = CreateGroupRequest,
+    responses(
+        (status = 201, description = "Group created", body = CreateGroupResponse),
+        (status = 400, description = "Invalid group request", body = ErrorBody),
+        (status = 401, description = "Unauthorized", body = ErrorBody)
+    )
+)]
 pub async fn create_group(
     State(state): State<AppState>,
     user: AuthenticatedUser,
     Json(req): Json<CreateGroupRequest>,
 ) -> Result<(StatusCode, Json<CreateGroupResponse>), ApiError> {
+    let name = req.name.trim().to_string();
+    if name.is_empty() {
+        return Err(ApiError::BadRequest("group name must not be empty".into()));
+    }
     let group_id = Uuid::now_v7();
-    let record =
-        state
-            .memory_store
-            .create_group(group_id, req.name, req.base_currency, user.user_id)?;
+    let summary = state
+        .store
+        .create_group(
+            group_id,
+            name,
+            req.base_currency,
+            user.user_id,
+            req.member_ids,
+        )
+        .await?;
 
     Ok((
         StatusCode::CREATED,
         Json(CreateGroupResponse {
-            group_id: record.id,
-            name: record.name,
-            base_currency: record.base_currency,
+            group_id: summary.group_id,
+            name: summary.name,
+            base_currency: summary.base_currency,
+            members: summary.members,
         }),
     ))
 }
 
+#[utoipa::path(
+    post,
+    path = "/v1/groups/{group_id}/sync",
+    tag = "Groups",
+    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    params(
+        ("group_id" = Uuid, Path, description = "Group identifier")
+    ),
+    request_body = SyncRequest,
+    responses(
+        (status = 200, description = "Events synced idempotently and delta returned", body = SyncResponse),
+        (status = 400, description = "Request body group_id does not match URL path", body = ErrorBody),
+        (status = 401, description = "Unauthorized", body = ErrorBody),
+        (status = 403, description = "Caller is not a member of this group", body = ErrorBody),
+        (status = 404, description = "Group not found", body = ErrorBody)
+    )
+)]
 pub async fn sync_group(
     State(state): State<AppState>,
     user: AuthenticatedUser,
@@ -54,10 +127,10 @@ pub async fn sync_group(
             "request body group_id does not match URL path".into(),
         ));
     }
-    let (new_seq, events, fx_rates) =
-        state
-            .memory_store
-            .sync_group(group_id, user.user_id, req.last_seq, req.commands)?;
+    let (new_seq, events, fx_rates) = state
+        .store
+        .sync_group(group_id, user.user_id, req.last_seq, req.commands)
+        .await?;
 
     Ok(Json(SyncResponse {
         group_id,
@@ -81,7 +154,7 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use crate::routes::build_router;
+    use crate::{routes::build_router, store::dev_seed};
 
     #[tokio::test]
     async fn create_group_and_sync_events_idempotently() {
@@ -138,6 +211,7 @@ mod tests {
         .unwrap();
 
         let sync_resp = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .method("POST")
@@ -156,5 +230,67 @@ mod tests {
         assert_eq!(synced.new_seq, 1);
         assert_eq!(synced.events.len(), 1);
         assert_eq!(synced.fx_rates.len(), 2);
+
+        // Non-member cannot sync the group.
+        let outsider = Uuid::now_v7();
+        let forbidden_payload = serde_json::to_vec(&SyncRequest {
+            group_id: created.group_id,
+            last_seq: 0,
+            commands: vec![],
+        })
+        .unwrap();
+        let forbidden_resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/v1/groups/{}/sync", created.group_id))
+                    .header("content-type", "application/json")
+                    .header("x-dev-user-id", outsider.to_string())
+                    .body(Body::from(forbidden_payload))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(forbidden_resp.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn list_groups_returns_only_callers_groups() {
+        let app = build_router(AppState::for_tests());
+
+        let joshua_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/v1/groups")
+                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(joshua_resp.status(), StatusCode::OK);
+        let bytes = joshua_resp.into_body().collect().await.unwrap().to_bytes();
+        let listed: ListGroupsResponse = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(listed.groups.len(), 3);
+
+        // Nicholas is only in Twins.
+        let nick_resp = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/v1/groups")
+                    .header("x-dev-user-id", dev_seed::USER_NICHOLAS)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(nick_resp.status(), StatusCode::OK);
+        let nick_bytes = nick_resp.into_body().collect().await.unwrap().to_bytes();
+        let nick_listed: ListGroupsResponse = serde_json::from_slice(&nick_bytes).unwrap();
+        assert_eq!(nick_listed.groups.len(), 1);
+        assert_eq!(nick_listed.groups[0].name, "Twins");
     }
 }

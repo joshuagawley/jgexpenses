@@ -45,6 +45,9 @@ const renderPopover = <M>(h: Html.H<M>, member: MemberBalance, groupName: string
 export interface GroupBalanceCardProps<M> {
   readonly group: GroupSnapshot;
   readonly onSettleUp: M;
+  readonly onSyncNow?: M;
+  readonly syncing?: boolean;
+  readonly online?: boolean;
 }
 
 /**
@@ -83,12 +86,27 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
         me !== undefined && renderPopover(h, me, group.name),
       ),
     group.pendingCount > 0 &&
-      h.div
-        .class("mt-2 flex items-center gap-1.5 text-small font-medium text-sync-pending")
-        .children(
-          h.span.class("h-1.5 w-1.5 shrink-0 rounded-full bg-sync-pending"),
-          `Includes ${group.pendingCount} unsynced ${group.pendingCount === 1 ? "expense" : "expenses"}`,
-        ),
+      h.div.class("mt-2 flex items-center justify-between gap-2 text-small font-medium").children(
+        h.span
+          .class("flex min-w-0 items-center gap-1.5 text-sync-pending")
+          .children(
+            h.span.class("h-1.5 w-1.5 shrink-0 rounded-full bg-sync-pending"),
+            h.span
+              .class("truncate")
+              .children(
+                `Includes ${group.pendingCount} unsynced ${group.pendingCount === 1 ? "expense" : "expenses"}`,
+              ),
+          ),
+        props.onSyncNow !== undefined &&
+          h.button
+            .attr("type", "button")
+            .disabled(props.syncing === true || props.online === false)
+            .class(
+              "shrink-0 font-semibold text-text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-45",
+            )
+            .on("click", props.onSyncNow)
+            .children(props.syncing ? "Syncing…" : props.online === false ? "Offline" : "Sync"),
+      ),
     h.div.class("mt-3").children(
       h.button
         .attr("type", "button")
@@ -195,6 +213,9 @@ export interface OverallBalancesCardProps<M> {
   readonly groups: readonly GroupSnapshot[];
   readonly totalPendingCount: number;
   readonly onSettleGroup: (groupId: string) => M;
+  readonly onSyncNow?: M;
+  readonly syncing?: boolean;
+  readonly online?: boolean;
 }
 
 /**
@@ -224,12 +245,27 @@ export const OverallBalancesCard = <M>(h: Html.H<M>, props: OverallBalancesCardP
         ),
       ),
     props.totalPendingCount > 0 &&
-      h.div
-        .class("mt-2 flex items-center gap-1.5 text-small font-medium text-sync-pending")
-        .children(
-          h.span.class("h-1.5 w-1.5 shrink-0 rounded-full bg-sync-pending"),
-          `Includes ${props.totalPendingCount} unsynced ${props.totalPendingCount === 1 ? "expense" : "expenses"}`,
-        ),
+      h.div.class("mt-2 flex items-center justify-between gap-2 text-small font-medium").children(
+        h.span
+          .class("flex min-w-0 items-center gap-1.5 text-sync-pending")
+          .children(
+            h.span.class("h-1.5 w-1.5 shrink-0 rounded-full bg-sync-pending"),
+            h.span
+              .class("truncate")
+              .children(
+                `Includes ${props.totalPendingCount} unsynced ${props.totalPendingCount === 1 ? "expense" : "expenses"}`,
+              ),
+          ),
+        props.onSyncNow !== undefined &&
+          h.button
+            .attr("type", "button")
+            .disabled(props.syncing === true || props.online === false)
+            .class(
+              "shrink-0 font-semibold text-text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-45",
+            )
+            .on("click", props.onSyncNow)
+            .children(props.syncing ? "Syncing…" : props.online === false ? "Offline" : "Sync"),
+      ),
     h.div.class("my-4 h-px bg-surface-hairline"),
     people.length === 0
       ? h.p.class("text-small text-text-secondary").children("All settled up across all groups.")

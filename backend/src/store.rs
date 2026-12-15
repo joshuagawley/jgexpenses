@@ -1,27 +1,277 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use jgexpenses_domain::{Currency, Decimal, FxRate, GroupEvent};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::error::ApiError;
+use crate::{error::ApiError, pg_store::PgLedgerStore};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct MemberSummary {
+    pub user_id: Uuid,
+    pub display_name: String,
+    pub email: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct GroupSummary {
+    pub group_id: Uuid,
+    pub name: String,
+    #[schema(value_type = String, example = "GBP")]
+    pub base_currency: Currency,
+    pub current_seq: i64,
+    pub members: Vec<MemberSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct BankInboxItem {
+    pub id: Uuid,
+    pub iso_date: DateTime<Utc>,
+    pub merchant: String,
+    pub bank: String,
+    pub amount_minor: i64,
+    #[schema(value_type = String, example = "GBP")]
+    pub currency: Currency,
+}
 
 #[derive(Debug, Clone)]
 pub struct GroupRecord {
     pub id: Uuid,
     pub name: String,
     pub base_currency: Currency,
-    pub members: HashSet<Uuid>,
+    pub members: Vec<MemberSummary>,
+    pub member_ids: HashSet<Uuid>,
     pub events: Vec<GroupEvent>,
 }
 
+#[derive(Debug, Clone)]
+struct MemoryBankTx {
+    item: BankInboxItem,
+    owner_id: Uuid,
+    status: String,
+    promoted_expense_id: Option<Uuid>,
+}
+
+/// Unified persistence boundary supporting durable PostgreSQL in production/Docker
+/// and a fast in-memory store for zero-DB local runs and unit tests.
+#[derive(Clone)]
+pub enum LedgerStore {
+    Memory(Arc<MemoryEventStore>),
+    Postgres(PgLedgerStore),
+}
+
+impl LedgerStore {
+    pub async fn list_groups(&self, actor_id: Uuid) -> Result<Vec<GroupSummary>, ApiError> {
+        match self {
+            Self::Memory(mem) => mem.list_groups(actor_id),
+            Self::Postgres(pg) => pg.list_groups(actor_id).await,
+        }
+    }
+
+    pub async fn create_group(
+        &self,
+        group_id: Uuid,
+        name: String,
+        base_currency: Currency,
+        creator_id: Uuid,
+        member_ids: Vec<Uuid>,
+    ) -> Result<GroupSummary, ApiError> {
+        match self {
+            Self::Memory(mem) => {
+                mem.create_group(group_id, name, base_currency, creator_id, member_ids)
+            }
+            Self::Postgres(pg) => {
+                pg.create_group(group_id, name, base_currency, creator_id, member_ids)
+                    .await
+            }
+        }
+    }
+
+    pub async fn sync_group(
+        &self,
+        group_id: Uuid,
+        actor_id: Uuid,
+        last_seq: i64,
+        commands: Vec<GroupEvent>,
+    ) -> Result<(i64, Vec<GroupEvent>, Vec<FxRate>), ApiError> {
+        match self {
+            Self::Memory(mem) => mem.sync_group(group_id, actor_id, last_seq, commands),
+            Self::Postgres(pg) => pg.sync_group(group_id, actor_id, last_seq, commands).await,
+        }
+    }
+
+    pub async fn list_bank_inbox(&self, actor_id: Uuid) -> Result<Vec<BankInboxItem>, ApiError> {
+        match self {
+            Self::Memory(mem) => mem.list_bank_inbox(actor_id),
+            Self::Postgres(pg) => pg.list_bank_inbox(actor_id).await,
+        }
+    }
+
+    pub async fn dismiss_bank_transaction(
+        &self,
+        actor_id: Uuid,
+        tx_id: Uuid,
+    ) -> Result<(), ApiError> {
+        match self {
+            Self::Memory(mem) => mem.dismiss_bank_transaction(actor_id, tx_id),
+            Self::Postgres(pg) => pg.dismiss_bank_transaction(actor_id, tx_id).await,
+        }
+    }
+
+    pub async fn promote_bank_transaction(
+        &self,
+        actor_id: Uuid,
+        tx_id: Uuid,
+        expense_id: Uuid,
+    ) -> Result<(), ApiError> {
+        match self {
+            Self::Memory(mem) => mem.promote_bank_transaction(actor_id, tx_id, expense_id),
+            Self::Postgres(pg) => {
+                pg.promote_bank_transaction(actor_id, tx_id, expense_id)
+                    .await
+            }
+        }
+    }
+}
+
+/// Dev fixture IDs shared between `backend` and `apps/web` for immediate zero-config local sync.
+pub mod dev_seed {
+    use chrono::{DateTime, Utc};
+    use jgexpenses_domain::Currency;
+    use uuid::Uuid;
+
+    use super::{BankInboxItem, MemberSummary};
+
+    pub const USER_JOSHUA: &str = "0193b8a0-0000-7000-8000-000000000010";
+    pub const USER_NICHOLAS: &str = "0193b8a0-0000-7000-8000-000000000020";
+    pub const USER_MEGAN: &str = "0193b8a0-0000-7000-8000-000000000030";
+    pub const USER_ROWAN: &str = "0193b8a0-0000-7000-8000-000000000040";
+    pub const USER_DOM: &str = "0193b8a0-0000-7000-8000-000000000050";
+    pub const USER_SPLODGE: &str = "0193b8a0-0000-7000-8000-000000000060";
+
+    pub const GROUP_TWINS: &str = "0193b8a0-0000-7000-8000-000000000001";
+    pub const GROUP_MEGAN_JOSH: &str = "0193b8a0-0000-7000-8000-000000000002";
+    pub const GROUP_COAKHEADS: &str = "0193b8a0-0000-7000-8000-000000000003";
+
+    pub const BANK_TX_1: &str = "0193b8a0-0000-7000-8000-00000000b001";
+    pub const BANK_TX_2: &str = "0193b8a0-0000-7000-8000-00000000b002";
+    pub const BANK_TX_3: &str = "0193b8a0-0000-7000-8000-00000000b003";
+
+    fn parse_uuid(raw: &str) -> Uuid {
+        Uuid::parse_str(raw).unwrap_or_else(|_| Uuid::nil())
+    }
+
+    pub fn users() -> Vec<MemberSummary> {
+        vec![
+            MemberSummary {
+                user_id: parse_uuid(USER_JOSHUA),
+                display_name: "Joshua Gawley".into(),
+                email: "self@joshuagawley.com".into(),
+            },
+            MemberSummary {
+                user_id: parse_uuid(USER_NICHOLAS),
+                display_name: "Nicholas Gawley".into(),
+                email: "nicholas@example.com".into(),
+            },
+            MemberSummary {
+                user_id: parse_uuid(USER_MEGAN),
+                display_name: "Megan S".into(),
+                email: "megan@example.com".into(),
+            },
+            MemberSummary {
+                user_id: parse_uuid(USER_ROWAN),
+                display_name: "Rowan Browning".into(),
+                email: "rowan@example.com".into(),
+            },
+            MemberSummary {
+                user_id: parse_uuid(USER_DOM),
+                display_name: "Dom K".into(),
+                email: "dom@example.com".into(),
+            },
+            MemberSummary {
+                user_id: parse_uuid(USER_SPLODGE),
+                display_name: "Splodge".into(),
+                email: "splodge@example.com".into(),
+            },
+        ]
+    }
+
+    pub fn groups() -> Vec<(Uuid, &'static str, Currency, Vec<&'static str>)> {
+        vec![
+            (
+                parse_uuid(GROUP_TWINS),
+                "Twins",
+                Currency::GBP,
+                vec![USER_JOSHUA, USER_NICHOLAS],
+            ),
+            (
+                parse_uuid(GROUP_MEGAN_JOSH),
+                "Megan & Josh",
+                Currency::GBP,
+                vec![USER_JOSHUA, USER_MEGAN],
+            ),
+            (
+                parse_uuid(GROUP_COAKHEADS),
+                "Coakheads",
+                Currency::GBP,
+                vec![USER_JOSHUA, USER_ROWAN, USER_DOM, USER_SPLODGE],
+            ),
+        ]
+    }
+
+    pub fn bank_inbox() -> Vec<(Uuid, BankInboxItem)> {
+        let owner = parse_uuid(USER_JOSHUA);
+        let dt = |iso: &str| {
+            DateTime::parse_from_rfc3339(iso).map_or_else(|_| Utc::now(), |d| d.with_timezone(&Utc))
+        };
+        vec![
+            (
+                owner,
+                BankInboxItem {
+                    id: parse_uuid(BANK_TX_1),
+                    iso_date: dt("2026-12-14T11:30:00Z"),
+                    merchant: "Sainsbury's Local".into(),
+                    bank: "Monzo".into(),
+                    amount_minor: 1640,
+                    currency: Currency::GBP,
+                },
+            ),
+            (
+                owner,
+                BankInboxItem {
+                    id: parse_uuid(BANK_TX_2),
+                    iso_date: dt("2026-12-13T09:15:00Z"),
+                    merchant: "TfL Travel Charge".into(),
+                    bank: "Monzo".into(),
+                    amount_minor: 560,
+                    currency: Currency::GBP,
+                },
+            ),
+            (
+                owner,
+                BankInboxItem {
+                    id: parse_uuid(BANK_TX_3),
+                    iso_date: dt("2026-12-11T19:45:00Z"),
+                    merchant: "Dishoom King's Cross".into(),
+                    bank: "Monzo".into(),
+                    amount_minor: 6850,
+                    currency: Currency::GBP,
+                },
+            ),
+        ]
+    }
+}
+
 /// In-memory group event log store used for fast tests and zero-DB local smoke runs.
-/// Replaced/backed by PostgreSQL `group_events` when `DATABASE_URL` is configured.
 #[derive(Debug, Default)]
 pub struct MemoryEventStore {
     groups: RwLock<HashMap<Uuid, GroupRecord>>,
+    group_order: RwLock<Vec<Uuid>>,
+    users: RwLock<HashMap<Uuid, MemberSummary>>,
     fx_rates: RwLock<Vec<FxRate>>,
+    bank_inbox: RwLock<Vec<MemoryBankTx>>,
 }
 
 impl MemoryEventStore {
@@ -43,29 +293,85 @@ impl MemoryEventStore {
             });
         }
 
-        // Seed the local dev demo group matching `apps/web` so Sync works immediately in-memory.
-        if let (Ok(group_id), Ok(alice), Ok(bob)) = (
-            Uuid::parse_str("0193b8a0-0000-7000-8000-000000000001"),
-            Uuid::parse_str("0193b8a0-0000-7000-8000-000000000010"),
-            Uuid::parse_str("0193b8a0-0000-7000-8000-000000000020"),
-        ) && let Ok(mut groups) = store.groups.write()
-        {
-            let mut members = HashSet::new();
-            members.insert(alice);
-            members.insert(bob);
-            groups.insert(
-                group_id,
-                GroupRecord {
-                    id: group_id,
-                    name: "Flat 4B (Offline Demo)".into(),
-                    base_currency: Currency::GBP,
-                    members,
-                    events: Vec::new(),
-                },
-            );
+        let seed_users = dev_seed::users();
+        let mut user_map = HashMap::new();
+        for user in seed_users {
+            user_map.insert(user.user_id, user);
+        }
+
+        if let (Ok(mut users_lock), Ok(mut groups_lock), Ok(mut order_lock)) = (
+            store.users.write(),
+            store.groups.write(),
+            store.group_order.write(),
+        ) {
+            (*users_lock).clone_from(&user_map);
+            for (group_id, name, base_currency, member_raws) in dev_seed::groups() {
+                let mut members = Vec::new();
+                let mut member_ids = HashSet::new();
+                for raw in member_raws {
+                    if let Ok(uid) = Uuid::parse_str(raw) {
+                        member_ids.insert(uid);
+                        if let Some(profile) = user_map.get(&uid) {
+                            members.push(profile.clone());
+                        }
+                    }
+                }
+                order_lock.push(group_id);
+                groups_lock.insert(
+                    group_id,
+                    GroupRecord {
+                        id: group_id,
+                        name: name.into(),
+                        base_currency,
+                        members,
+                        member_ids,
+                        events: Vec::new(),
+                    },
+                );
+            }
+        }
+
+        if let Ok(mut inbox_lock) = store.bank_inbox.write() {
+            for (owner_id, item) in dev_seed::bank_inbox() {
+                inbox_lock.push(MemoryBankTx {
+                    item,
+                    owner_id,
+                    status: "booked".into(),
+                    promoted_expense_id: None,
+                });
+            }
         }
 
         store
+    }
+
+    pub fn list_groups(&self, actor_id: Uuid) -> Result<Vec<GroupSummary>, ApiError> {
+        let groups = self
+            .groups
+            .read()
+            .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+        let order = self
+            .group_order
+            .read()
+            .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+
+        let mut out = Vec::new();
+        for id in order.iter() {
+            if let Some(group) = groups.get(id)
+                && group.member_ids.contains(&actor_id)
+            {
+                let current_seq = i64::try_from(group.events.len())
+                    .map_err(|_| ApiError::Internal("sequence overflow".into()))?;
+                out.push(GroupSummary {
+                    group_id: group.id,
+                    name: group.name.clone(),
+                    base_currency: group.base_currency,
+                    current_seq,
+                    members: group.members.clone(),
+                });
+            }
+        }
+        Ok(out)
     }
 
     pub fn create_group(
@@ -74,22 +380,55 @@ impl MemoryEventStore {
         name: String,
         base_currency: Currency,
         creator_id: Uuid,
-    ) -> Result<GroupRecord, ApiError> {
+        additional_members: Vec<Uuid>,
+    ) -> Result<GroupSummary, ApiError> {
+        let users = self
+            .users
+            .read()
+            .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
         let mut groups = self
             .groups
             .write()
             .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
-        let mut members = HashSet::new();
-        members.insert(creator_id);
-        let record = GroupRecord {
-            id: group_id,
-            name,
+        let mut order = self
+            .group_order
+            .write()
+            .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+
+        let mut member_ids = HashSet::new();
+        let mut members = Vec::new();
+        for uid in std::iter::once(creator_id).chain(additional_members) {
+            if member_ids.insert(uid) {
+                let profile = users.get(&uid).cloned().unwrap_or_else(|| MemberSummary {
+                    user_id: uid,
+                    display_name: format!("Member {}", &uid.to_string()[..8]),
+                    email: format!("{uid}@local.jgexpenses"),
+                });
+                members.push(profile);
+            }
+        }
+
+        let summary = GroupSummary {
+            group_id,
+            name: name.clone(),
             base_currency,
-            members,
-            events: Vec::new(),
+            current_seq: 0,
+            members: members.clone(),
         };
-        groups.insert(group_id, record.clone());
-        Ok(record)
+
+        order.push(group_id);
+        groups.insert(
+            group_id,
+            GroupRecord {
+                id: group_id,
+                name,
+                base_currency,
+                members,
+                member_ids,
+                events: Vec::new(),
+            },
+        );
+        Ok(summary)
     }
 
     pub fn sync_group(
@@ -107,7 +446,7 @@ impl MemoryEventStore {
             .get_mut(&group_id)
             .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
 
-        if !group.members.contains(&actor_id) {
+        if !group.member_ids.contains(&actor_id) {
             return Err(ApiError::Forbidden("not a member of this group".into()));
         }
 
@@ -142,5 +481,53 @@ impl MemoryEventStore {
             .clone();
 
         Ok((new_seq, delta, fx_rates))
+    }
+
+    pub fn list_bank_inbox(&self, actor_id: Uuid) -> Result<Vec<BankInboxItem>, ApiError> {
+        let inbox = self
+            .bank_inbox
+            .read()
+            .map_err(|_| ApiError::Internal("inbox lock poisoned".into()))?;
+        let mut items: Vec<BankInboxItem> = inbox
+            .iter()
+            .filter(|tx| {
+                tx.owner_id == actor_id && tx.status == "booked" && tx.promoted_expense_id.is_none()
+            })
+            .map(|tx| tx.item.clone())
+            .collect();
+        items.sort_by_key(|a| std::cmp::Reverse(a.iso_date));
+        Ok(items)
+    }
+
+    pub fn dismiss_bank_transaction(&self, actor_id: Uuid, tx_id: Uuid) -> Result<(), ApiError> {
+        let mut inbox = self
+            .bank_inbox
+            .write()
+            .map_err(|_| ApiError::Internal("inbox lock poisoned".into()))?;
+        let tx = inbox
+            .iter_mut()
+            .find(|tx| tx.item.id == tx_id && tx.owner_id == actor_id)
+            .ok_or_else(|| ApiError::NotFound(format!("bank transaction {tx_id} not found")))?;
+        tx.status = "dismissed".into();
+        Ok(())
+    }
+
+    pub fn promote_bank_transaction(
+        &self,
+        actor_id: Uuid,
+        tx_id: Uuid,
+        expense_id: Uuid,
+    ) -> Result<(), ApiError> {
+        let mut inbox = self
+            .bank_inbox
+            .write()
+            .map_err(|_| ApiError::Internal("inbox lock poisoned".into()))?;
+        let tx = inbox
+            .iter_mut()
+            .find(|tx| tx.item.id == tx_id && tx.owner_id == actor_id)
+            .ok_or_else(|| ApiError::NotFound(format!("bank transaction {tx_id} not found")))?;
+        tx.status = "promoted".into();
+        tx.promoted_expense_id = Some(expense_id);
+        Ok(())
     }
 }

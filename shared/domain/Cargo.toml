@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
+[features]
+openapi = ["dep:utoipa"]
+
 [dependencies]
 chrono = { version = "0.4", features = ["serde"] }
 iso_currency = { version = "0.7", features = ["with-serde"] }
@@ -11,6 +14,7 @@ rust_decimal = { version = "1", features = ["serde-with-str"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+utoipa = { version = "5", optional = true, features = ["chrono", "uuid"] }
 uuid = { version = "1", features = ["v7", "serde", "js"] }
 
 [lints.clippy]

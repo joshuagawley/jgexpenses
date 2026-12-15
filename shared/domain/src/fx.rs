@@ -8,6 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::{Currency, DomainError, Money};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum FxSource {
     CachedEstimate,
@@ -17,19 +18,26 @@ pub enum FxSource {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct FxRate {
     pub rate_date: NaiveDate,
+    #[cfg_attr(feature = "openapi", schema(value_type = String, example = "EUR"))]
     pub from: Currency,
+    #[cfg_attr(feature = "openapi", schema(value_type = String, example = "GBP"))]
     pub to: Currency,
     /// Exact decimal exchange rate: `1 major unit of from = rate major units of to`.
+    #[cfg_attr(feature = "openapi", schema(value_type = String, example = "0.855"))]
     pub rate: Decimal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct FxSnapshot {
     pub rate_date: NaiveDate,
+    #[cfg_attr(feature = "openapi", schema(value_type = String, example = "0.855"))]
     pub rate: Decimal,
     pub source: FxSource,
+    #[cfg_attr(feature = "openapi", schema(value_type = String, example = "GBP"))]
     pub base_currency: Currency,
     pub base_amount_minor: i64,
 }
