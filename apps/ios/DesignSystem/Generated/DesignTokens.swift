@@ -14,7 +14,7 @@ public enum DesignTokens {
     public static let bankPrivateBg = Color(red: 0.878, green: 0.949, blue: 0.996, opacity: 1) /** Owner-private Bank inbox badge/pill tint fill */
     public static let bankPrivateBorder = Color(red: 0.729, green: 0.902, blue: 0.992, opacity: 1) /** Owner-private Bank inbox badge border */
     public static let focusRing = Color(red: 0.118, green: 0.227, blue: 0.541, opacity: 1) /** Visible keyboard focus indicator ring */
-    public static let fontFamilySans = "DM Sans" /** Primary UI and tabular numeral typeface (matching UI + MoneyText) */
+    public static let fontFamilySans = "Geist" /** Primary UI and tabular numeral typeface (offline-bundled via @fontsource-variable/geist, verified OpenType tnum) */
     public static let fontSizeBody = CGFloat(14.0) /** Desktop rows, card titles, buttons, and share amounts */
     public static let fontSizeDisplay = CGFloat(32.0) /** Hero balance figure (Desktop & Mobile) */
     public static let fontSizeIosBody = CGFloat(16.0) /** iOS row titles, amounts, and primary controls */

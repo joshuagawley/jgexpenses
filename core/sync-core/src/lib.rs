@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use chrono::{DateTime, Utc};
 use jgexpenses_domain::{
     Currency, DomainError, EventKind, ExpensePatch, FxRate, FxSource, FxTable, GroupEvent,
-    GroupState, Money, SplitShare, split_equal,
+    GroupState, Money, SplitShare, split_equal_for_payer,
 };
 pub use jgexpenses_domain::{SyncRequest, SyncResponse};
 use serde::{Deserialize, Serialize};
@@ -71,7 +71,7 @@ impl GroupSyncEngine {
             now.date_naive(),
             FxSource::CachedEstimate,
         )?;
-        let splits = split_equal(fx_snapshot.base_amount_minor, participants)?;
+        let splits = split_equal_for_payer(fx_snapshot.base_amount_minor, participants, paid_by)?;
 
         let event = GroupEvent {
             event_id: Uuid::now_v7(),
@@ -293,5 +293,30 @@ mod tests {
         let snap = serde_json::to_string(&phone_a).unwrap();
         let restored: GroupSyncEngine = serde_json::from_str(&snap).unwrap();
         assert_eq!(restored, phone_a);
+    }
+
+    #[test]
+    fn record_equal_expense_absorbs_odd_penny_into_payer_share() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let now = Utc::now();
+
+        let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
+        engine
+            .record_equal_expense(
+                bob,
+                bob,
+                "Milk".into(),
+                Money::new(175, Currency::GBP),
+                &[alice, bob],
+                now,
+            )
+            .unwrap();
+
+        let balances = engine.effective_state().net_balances();
+        // Bob paid £1.75, absorbs 88p share -> Bob is owed 87p, Alice owes 87p.
+        assert_eq!(balances.get(&bob).copied(), Some(87));
+        assert_eq!(balances.get(&alice).copied(), Some(-87));
     }
 }

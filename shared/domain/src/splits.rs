@@ -25,6 +25,9 @@ pub struct ReceiptSplitInput {
     pub tip_minor: i64,
     /// Positive value representing basket-level discount (e.g. Clubcard/Nectar promo) to subtract.
     pub discount_minor: i64,
+    /// Optional payer UUID who absorbs any tied odd-penny remainder so counterparties are never overcharged.
+    #[serde(default)]
+    pub paid_by: Option<Uuid>,
 }
 
 /// Splits `total_minor` equally across `participants` using deterministic largest-remainder rounding.
@@ -33,7 +36,18 @@ pub fn split_equal(
     participants: &[Uuid],
 ) -> Result<Vec<SplitShare>, DomainError> {
     let weighted: Vec<(Uuid, u64)> = participants.iter().copied().map(|id| (id, 1)).collect();
-    split_weighted(total_minor, &weighted)
+    split_weighted_with_payer(total_minor, &weighted, None)
+}
+
+/// Splits `total_minor` equally across `participants`, assigning any tied odd-penny remainder to
+/// `paid_by` first so counterparties are never overcharged by 1p (see `design/DESIGN.md` §3.2).
+pub fn split_equal_for_payer(
+    total_minor: i64,
+    participants: &[Uuid],
+    paid_by: Uuid,
+) -> Result<Vec<SplitShare>, DomainError> {
+    let weighted: Vec<(Uuid, u64)> = participants.iter().copied().map(|id| (id, 1)).collect();
+    split_weighted_with_payer(total_minor, &weighted, Some(paid_by))
 }
 
 /// Splits `total_minor` proportionally by integer weights using Hamilton (largest-remainder) rounding.
@@ -41,6 +55,17 @@ pub fn split_equal(
 pub fn split_weighted(
     total_minor: i64,
     weights: &[(Uuid, u64)],
+) -> Result<Vec<SplitShare>, DomainError> {
+    split_weighted_with_payer(total_minor, weights, None)
+}
+
+/// Splits `total_minor` proportionally by integer weights using Hamilton (largest-remainder) rounding.
+/// On equal remainders, `paid_by` (if present) absorbs odd pennies first so counterparties are never
+/// overcharged by 1p, with ascending `Uuid` as the final deterministic tie-breaker.
+pub fn split_weighted_with_payer(
+    total_minor: i64,
+    weights: &[(Uuid, u64)],
+    paid_by: Option<Uuid>,
 ) -> Result<Vec<SplitShare>, DomainError> {
     if total_minor < 0 {
         return Err(DomainError::NegativeAmount(total_minor));
@@ -77,8 +102,13 @@ pub fn split_weighted(
 
     let mut leftover = total - floor_sum;
 
-    // Sort by descending remainder, then ascending UUID for deterministic tie-breaking.
-    entries.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+    // Sort by descending remainder; on equal remainders, absorb odd pennies into `paid_by` first,
+    // then ascending UUID for deterministic tie-breaking across every client.
+    entries.sort_by(|a, b| {
+        b.2.cmp(&a.2)
+            .then_with(|| (Some(b.0) == paid_by).cmp(&(Some(a.0) == paid_by)))
+            .then_with(|| a.0.cmp(&b.0))
+    });
 
     for entry in &mut entries {
         if leftover == 0 {
@@ -125,7 +155,10 @@ pub fn split_receipt(input: &ReceiptSplitInput) -> Result<Vec<SplitShare>, Domai
         items_total = items_total
             .checked_add(item.total_minor)
             .ok_or(DomainError::Overflow)?;
-        let shares = split_equal(item.total_minor, &item.assigned_to)?;
+        let shares = match input.paid_by {
+            Some(payer) => split_equal_for_payer(item.total_minor, &item.assigned_to, payer)?,
+            None => split_equal(item.total_minor, &item.assigned_to)?,
+        };
         for share in shares {
             let entry = subtotals.entry(share.user_id).or_insert(0);
             *entry = entry
@@ -156,7 +189,7 @@ pub fn split_receipt(input: &ReceiptSplitInput) -> Result<Vec<SplitShare>, Domai
         })
         .collect::<Result<_, DomainError>>()?;
 
-    split_weighted(grand_total, &weights)
+    split_weighted_with_payer(grand_total, &weights, input.paid_by)
 }
 
 #[cfg(test)]
@@ -212,6 +245,7 @@ mod tests {
             tax_minor: 0,
             tip_minor: 100,
             discount_minor: 100,
+            paid_by: None,
         };
 
         let shares = split_receipt(&receipt).unwrap();
@@ -226,6 +260,105 @@ mod tests {
                 SplitShare {
                     user_id: bob,
                     amount_minor: 900
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn equal_split_for_payer_absorbs_odd_penny_regardless_of_uuid_order() {
+        let lower_uuid = Uuid::from_u128(1);
+        let higher_uuid = Uuid::from_u128(2);
+
+        // £1.75 paid by higher_uuid -> higher_uuid absorbs 88p, lower_uuid owes 87p.
+        let shares_high =
+            split_equal_for_payer(175, &[lower_uuid, higher_uuid], higher_uuid).unwrap();
+        assert_eq!(
+            shares_high,
+            vec![
+                SplitShare {
+                    user_id: lower_uuid,
+                    amount_minor: 87
+                },
+                SplitShare {
+                    user_id: higher_uuid,
+                    amount_minor: 88
+                },
+            ]
+        );
+
+        // £8.55 paid by lower_uuid -> lower_uuid absorbs 428p, higher_uuid owes 427p.
+        let shares_low =
+            split_equal_for_payer(855, &[lower_uuid, higher_uuid], lower_uuid).unwrap();
+        assert_eq!(
+            shares_low,
+            vec![
+                SplitShare {
+                    user_id: lower_uuid,
+                    amount_minor: 428
+                },
+                SplitShare {
+                    user_id: higher_uuid,
+                    amount_minor: 427
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn three_way_split_for_payer_assigns_first_odd_penny_to_payer() {
+        let a = Uuid::from_u128(1);
+        let b = Uuid::from_u128(2);
+        let c = Uuid::from_u128(3);
+
+        let shares = split_equal_for_payer(1000, &[a, b, c], c).unwrap();
+        assert_eq!(
+            shares,
+            vec![
+                SplitShare {
+                    user_id: a,
+                    amount_minor: 333
+                },
+                SplitShare {
+                    user_id: b,
+                    amount_minor: 333
+                },
+                SplitShare {
+                    user_id: c,
+                    amount_minor: 334
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn receipt_split_assigns_odd_penny_to_payer() {
+        let alice = Uuid::from_u128(10);
+        let bob = Uuid::from_u128(20);
+
+        let receipt = ReceiptSplitInput {
+            items: vec![LineItem {
+                name: "Milk".into(),
+                total_minor: 175,
+                assigned_to: vec![alice, bob],
+            }],
+            tax_minor: 0,
+            tip_minor: 0,
+            discount_minor: 0,
+            paid_by: Some(bob),
+        };
+
+        let shares = split_receipt(&receipt).unwrap();
+        assert_eq!(
+            shares,
+            vec![
+                SplitShare {
+                    user_id: alice,
+                    amount_minor: 87
+                },
+                SplitShare {
+                    user_id: bob,
+                    amount_minor: 88
                 },
             ]
         );

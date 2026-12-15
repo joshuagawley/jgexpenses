@@ -104,7 +104,7 @@ StyleDictionary.registerFormat({
       } else if (token.$type === "dimension") {
         lines.push(`    public static let ${prop} = CGFloat(${pxValue(token).toFixed(1)})${comment}`);
       } else if (token.$type === "fontFamily") {
-        lines.push(`    public static let ${prop} = "DM Sans"${comment}`);
+        lines.push(`    public static let ${prop} = "Geist"${comment}`);
       }
     }
 
@@ -156,7 +156,7 @@ StyleDictionary.registerFormat({
         const unit = token.path[0] === "font" ? "sp" : "dp";
         lines.push(`    val ${prop} = ${pxValue(token).toFixed(1)}.${unit}`);
       } else if (token.$type === "fontFamily") {
-        lines.push(`    const val ${prop} = "DM Sans"`);
+        lines.push(`    const val ${prop} = "Geist"`);
       }
     }
 

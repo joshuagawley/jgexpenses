@@ -21,7 +21,7 @@
 
 ## 2. Typography, Spacing & Copy Rules
 
-- **Typeface:** `DM Sans` for both UI and monetary figures (`MoneyText`), using uniform pence (`£35.46`, never stepped decimals) and strict tabular lining numerals (`tabular-nums lining-nums`, `.monospacedDigit()`, `fontFeatureSettings = "tnum, lnum"`).
+- **Typeface:** `Geist` for both UI and monetary figures (`MoneyText`), offline-bundled via `@fontsource-variable/geist` on Web with verified OpenType `tnum` support, uniform pence (`£35.46`, never stepped decimals), and strict tabular lining numerals (`tabular-nums lining-nums`, `.monospacedDigit()`, `fontFeatureSettings = "tnum, lnum"`).
 - **Desktop 4-step type scale:**
   - `Display` (`32px`, bold `700`) — Hero balance figure.
   - `Title` (`20px`, bold `700`) — Page title (`Twins`, `All expenses`, `Bank inbox`).

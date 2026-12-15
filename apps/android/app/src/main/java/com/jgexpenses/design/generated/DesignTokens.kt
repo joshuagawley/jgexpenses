@@ -15,7 +15,7 @@ object DesignTokens {
     val bankPrivateBg = Color(0xffe0f2fe)
     val bankPrivateBorder = Color(0xffbae6fd)
     val focusRing = Color(0xff1e3a8a)
-    const val fontFamilySans = "DM Sans"
+    const val fontFamilySans = "Geist"
     val fontSizeBody = 14.0.sp
     val fontSizeDisplay = 32.0.sp
     val fontSizeIosBody = 16.0.sp
