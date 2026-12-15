@@ -2,7 +2,13 @@ import StyleDictionary from "style-dictionary";
 
 const toKebab = (s) => s.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
 
-const isSemanticOrScale = (token) => token.path[0] !== "color";
+const toCamel = (parts) =>
+  parts
+    .map((p, i) => (i === 0 ? p.charAt(0).toLowerCase() + p.slice(1) : p.charAt(0).toUpperCase() + p.slice(1)))
+    .join("");
+
+const isLightSemanticOrScale = (token) => token.path[0] !== "color" && token.path[0] !== "dark";
+const isDarkSemantic = (token) => token.path[0] === "dark" && token.$type === "color";
 
 const pxValue = (token) => {
   const raw = token.$value;
@@ -10,7 +16,17 @@ const pxValue = (token) => {
   return Number.parseFloat(String(raw).replace("px", ""));
 };
 
-// Web: Tailwind CSS v4 `@theme` semantic variables.
+const hexToRgbTuple = (hex) => {
+  const clean = String(hex).replace("#", "");
+  const r = (Number.parseInt(clean.slice(0, 2), 16) / 255).toFixed(3);
+  const g = (Number.parseInt(clean.slice(2, 4), 16) / 255).toFixed(3);
+  const b = (Number.parseInt(clean.slice(4, 6), 16) / 255).toFixed(3);
+  return { r, g, b };
+};
+
+const hexToComposeColor = (hex) => `Color(0xff${String(hex).replace("#", "").toLowerCase()})`;
+
+// Web: Tailwind CSS v4 `@theme` Light defaults + Dark theme overrides.
 StyleDictionary.registerFormat({
   name: "css/tailwind-v4-theme",
   format: ({ dictionary }) => {
@@ -20,7 +36,7 @@ StyleDictionary.registerFormat({
       "@theme {",
     ];
 
-    for (const token of dictionary.allTokens.filter(isSemanticOrScale)) {
+    for (const token of dictionary.allTokens.filter(isLightSemanticOrScale)) {
       const top = token.path[0];
       const name = token.path.map(toKebab).join("-");
       if (token.$type === "color") {
@@ -29,7 +45,82 @@ StyleDictionary.registerFormat({
         lines.push(`  --spacing-${token.path.slice(1).map(toKebab).join("-")}: ${token.$value};`);
       } else if (top === "radius") {
         lines.push(`  --radius-${token.path.slice(1).map(toKebab).join("-")}: ${token.$value};`);
+      } else if (top === "font" && token.path[1] === "family") {
+        lines.push(`  --font-${token.path.slice(2).map(toKebab).join("-")}: ${token.$value};`);
+      } else if (top === "font" && token.path[1] === "size") {
+        lines.push(`  --text-${token.path.slice(2).map(toKebab).join("-")}: ${token.$value};`);
       }
+    }
+
+    lines.push("}", "");
+
+    const darkTokens = dictionary.allTokens.filter(isDarkSemantic);
+    if (darkTokens.length > 0) {
+      const darkDecls = darkTokens.map((token) => {
+        const name = token.path.slice(1).map(toKebab).join("-");
+        return `    --color-${name}: ${token.$value};`;
+      });
+
+      lines.push("@media (prefers-color-scheme: dark) {");
+      lines.push('  :root:not([data-theme="light"]) {');
+      lines.push(...darkDecls);
+      lines.push("  }");
+      lines.push("}", "");
+
+      lines.push('[data-theme="dark"] {');
+      lines.push(...darkDecls.map((line) => line.slice(2)));
+      lines.push("}", "");
+    }
+
+    return lines.join("\n");
+  },
+});
+
+// SwiftUI: `DesignTokens` (Light default + scales) + nested `DesignTokens.Dark`.
+StyleDictionary.registerFormat({
+  name: "ios-swift/design-tokens",
+  format: ({ dictionary }) => {
+    const lines = [
+      "//",
+      "// DesignTokens.swift",
+      "//",
+      "// Do not edit directly, this file was auto-generated from design/tokens/*.tokens.json.",
+      "",
+      "import SwiftUI",
+      "",
+      "public enum DesignTokens {",
+    ];
+
+    const lightTokens = dictionary.allTokens
+      .filter(isLightSemanticOrScale)
+      .sort((a, b) => toCamel(a.path).localeCompare(toCamel(b.path)));
+
+    for (const token of lightTokens) {
+      const prop = toCamel(token.path);
+      const comment = token.$description ? ` /** ${token.$description} */` : "";
+      if (token.$type === "color") {
+        const { r, g, b } = hexToRgbTuple(token.$value);
+        lines.push(`    public static let ${prop} = Color(red: ${r}, green: ${g}, blue: ${b}, opacity: 1)${comment}`);
+      } else if (token.$type === "dimension") {
+        lines.push(`    public static let ${prop} = CGFloat(${pxValue(token).toFixed(1)})${comment}`);
+      } else if (token.$type === "fontFamily") {
+        lines.push(`    public static let ${prop} = "DM Sans"${comment}`);
+      }
+    }
+
+    const darkTokens = dictionary.allTokens
+      .filter(isDarkSemantic)
+      .sort((a, b) => toCamel(a.path.slice(1)).localeCompare(toCamel(b.path.slice(1))));
+
+    if (darkTokens.length > 0) {
+      lines.push("", "    public enum Dark {");
+      for (const token of darkTokens) {
+        const prop = toCamel(token.path.slice(1));
+        const { r, g, b } = hexToRgbTuple(token.$value);
+        const comment = token.$description ? ` /** ${token.$description} */` : "";
+        lines.push(`        public static let ${prop} = Color(red: ${r}, green: ${g}, blue: ${b}, opacity: 1)${comment}`);
+      }
+      lines.push("    }");
     }
 
     lines.push("}", "");
@@ -37,20 +128,54 @@ StyleDictionary.registerFormat({
   },
 });
 
-// Exact px -> SwiftUI CGFloat (avoiding Style Dictionary's default rem * 16 scaling).
-StyleDictionary.registerTransform({
-  name: "size/pxToSwiftFloat",
-  type: "value",
-  filter: (token) => token.$type === "dimension",
-  transform: (token) => `CGFloat(${pxValue(token).toFixed(1)})`,
-});
+// Jetpack Compose: `DesignTokens` (Light default + Dp/Sp scales) + nested `DesignTokens.Dark`.
+StyleDictionary.registerFormat({
+  name: "compose/design-tokens",
+  format: ({ dictionary }) => {
+    const lines = [
+      "// Do not edit directly, this file was auto-generated from design/tokens/*.tokens.json.",
+      "",
+      "package com.jgexpenses.design.generated",
+      "",
+      "import androidx.compose.ui.graphics.Color",
+      "import androidx.compose.ui.unit.dp",
+      "import androidx.compose.ui.unit.sp",
+      "",
+      "object DesignTokens {",
+    ];
 
-// Exact px -> Jetpack Compose Dp.
-StyleDictionary.registerTransform({
-  name: "size/pxToComposeDp",
-  type: "value",
-  filter: (token) => token.$type === "dimension",
-  transform: (token) => `${pxValue(token).toFixed(1)}.dp`,
+    const lightTokens = dictionary.allTokens
+      .filter(isLightSemanticOrScale)
+      .sort((a, b) => toCamel(a.path).localeCompare(toCamel(b.path)));
+
+    for (const token of lightTokens) {
+      const prop = toCamel(token.path);
+      if (token.$type === "color") {
+        lines.push(`    val ${prop} = ${hexToComposeColor(token.$value)}`);
+      } else if (token.$type === "dimension") {
+        const unit = token.path[0] === "font" ? "sp" : "dp";
+        lines.push(`    val ${prop} = ${pxValue(token).toFixed(1)}.${unit}`);
+      } else if (token.$type === "fontFamily") {
+        lines.push(`    const val ${prop} = "DM Sans"`);
+      }
+    }
+
+    const darkTokens = dictionary.allTokens
+      .filter(isDarkSemantic)
+      .sort((a, b) => toCamel(a.path.slice(1)).localeCompare(toCamel(b.path.slice(1))));
+
+    if (darkTokens.length > 0) {
+      lines.push("", "    object Dark {");
+      for (const token of darkTokens) {
+        const prop = toCamel(token.path.slice(1));
+        lines.push(`        val ${prop} = ${hexToComposeColor(token.$value)}`);
+      }
+      lines.push("    }");
+    }
+
+    lines.push("}", "");
+    return lines.join("\n");
+  },
 });
 
 export default {
@@ -67,34 +192,22 @@ export default {
       ],
     },
     ios: {
-      transforms: ["attribute/cti", "name/camel", "color/ColorSwiftUI", "size/pxToSwiftFloat"],
+      transforms: ["attribute/cti", "name/camel"],
       buildPath: "../apps/ios/DesignSystem/Generated/",
       files: [
         {
           destination: "DesignTokens.swift",
-          format: "ios-swift/any.swift",
-          filter: isSemanticOrScale,
-          options: {
-            className: "DesignTokens",
-            accessControl: "public",
-            objectType: "enum",
-            import: ["SwiftUI"],
-          },
+          format: "ios-swift/design-tokens",
         },
       ],
     },
     android: {
-      transforms: ["attribute/cti", "name/camel", "color/composeColor", "size/pxToComposeDp"],
+      transforms: ["attribute/cti", "name/camel"],
       buildPath: "../apps/android/app/src/main/java/com/jgexpenses/design/generated/",
       files: [
         {
           destination: "DesignTokens.kt",
-          format: "compose/object",
-          filter: isSemanticOrScale,
-          options: {
-            className: "DesignTokens",
-            packageName: "com.jgexpenses.design.generated",
-          },
+          format: "compose/design-tokens",
         },
       ],
     },

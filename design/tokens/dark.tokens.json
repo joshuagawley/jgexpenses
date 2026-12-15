@@ -1,0 +1,126 @@
+{
+  "dark": {
+    "surface": {
+      "canvas": {
+        "$type": "color",
+        "$value": "{color.obsidian.950}",
+        "$description": "Primary app background (Obsidian Precision Dark)"
+      },
+      "card": {
+        "$type": "color",
+        "$value": "{color.obsidian.900}",
+        "$description": "Elevated card / ledger container surface"
+      },
+      "subtle": {
+        "$type": "color",
+        "$value": "{color.obsidian.850}",
+        "$description": "Subtle hover / active surface fill"
+      },
+      "input": {
+        "$type": "color",
+        "$value": "{color.obsidian.950}",
+        "$description": "Form input background"
+      },
+      "border": {
+        "$type": "color",
+        "$value": "{color.obsidian.800}",
+        "$description": "Structural card and panel border"
+      },
+      "hairline": {
+        "$type": "color",
+        "$value": "{color.obsidian.825}",
+        "$description": "Row divider hairline inside cards"
+      },
+      "popover": {
+        "$type": "color",
+        "$value": "{color.obsidian.775}",
+        "$description": "Elevated hover/focus balance breakdown popover background"
+      }
+    },
+    "text": {
+      "primary": {
+        "$type": "color",
+        "$value": "{color.slate.50}",
+        "$description": "Primary body and heading ink (17.42:1 on card)"
+      },
+      "secondary": {
+        "$type": "color",
+        "$value": "{color.slate.400}",
+        "$description": "Muted metadata, dates, and labels (7.11:1 on card)"
+      },
+      "tertiary": {
+        "$type": "color",
+        "$value": "{color.slate.300}",
+        "$description": "Subordinate body text and neutral avatars"
+      },
+      "inverse": {
+        "$type": "color",
+        "$value": "{color.white}",
+        "$description": "Text on primary solid action buttons"
+      },
+      "link": {
+        "$type": "color",
+        "$value": "{color.indigo.400}",
+        "$description": "Inline links and iOS navigation back/action labels"
+      }
+    },
+    "action": {
+      "primary": {
+        "$type": "color",
+        "$value": "{color.indigo.600}",
+        "$description": "Primary CTA fill (6.29:1 with white text)"
+      },
+      "primaryHover": {
+        "$type": "color",
+        "$value": "{color.indigo.700}",
+        "$description": "Primary CTA hover state"
+      },
+      "secondaryBg": {
+        "$type": "color",
+        "$value": "{color.obsidian.850}",
+        "$description": "Secondary outlined button surface"
+      },
+      "secondaryBorder": {
+        "$type": "color",
+        "$value": "{color.obsidian.750}",
+        "$description": "Secondary button and form input border"
+      }
+    },
+    "money": {
+      "credit": {
+        "$type": "color",
+        "$value": "{color.emerald.400}",
+        "$description": "Amount owed to the current user or lent (9.48:1 on card)"
+      },
+      "debt": {
+        "$type": "color",
+        "$value": "{color.rose.400}",
+        "$description": "Amount owed by a member or borrowed (6.77:1 on card)"
+      },
+      "neutral": {
+        "$type": "color",
+        "$value": "{color.slate.50}",
+        "$description": "Neutral transaction total or settled state"
+      }
+    },
+    "sync": {
+      "synced": { "$type": "color", "$value": "{color.emerald.400}" },
+      "syncedBg": { "$type": "color", "$value": "{color.emerald.950}" },
+      "syncedBorder": { "$type": "color", "$value": "{color.emerald.900}" },
+      "pending": { "$type": "color", "$value": "{color.amber.500}" },
+      "pendingBg": { "$type": "color", "$value": "{color.amber.950}" },
+      "pendingBorder": { "$type": "color", "$value": "{color.amber.900}" },
+      "error": { "$type": "color", "$value": "{color.rose.400}" },
+      "errorBg": { "$type": "color", "$value": "{color.rose.950}" },
+      "errorBorder": { "$type": "color", "$value": "{color.rose.900}" }
+    },
+    "bank": {
+      "privateAccent": { "$type": "color", "$value": "{color.sky.400}" },
+      "privateBg": { "$type": "color", "$value": "{color.sky.950}" },
+      "privateBorder": { "$type": "color", "$value": "{color.sky.900}" }
+    },
+    "focus": {
+      "ring": { "$type": "color", "$value": "{color.indigo.400}" }
+    }
+  }
+}

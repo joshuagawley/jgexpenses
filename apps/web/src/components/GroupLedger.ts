@@ -211,7 +211,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
             h.button
               .attr("type", "submit")
               .class(
-                "rounded-md bg-action-primary px-4 py-2 text-sm font-medium text-text-primary hover:bg-action-primary-hover",
+                "rounded-md bg-action-primary px-4 py-2 text-sm font-medium text-text-inverse hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
               )
               .children("Add"),
           ),

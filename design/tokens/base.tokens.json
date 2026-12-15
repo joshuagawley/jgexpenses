@@ -1,45 +1,102 @@
 {
   "color": {
-    "neutral": {
-      "950": { "$type": "color", "$value": "#090d16" },
-      "900": { "$type": "color", "$value": "#111827" },
-      "800": { "$type": "color", "$value": "#1f2937" },
-      "700": { "$type": "color", "$value": "#374151" },
-      "400": { "$type": "color", "$value": "#9ca3af" },
-      "200": { "$type": "color", "$value": "#e5e7eb" },
-      "50": { "$type": "color", "$value": "#f9fafb" }
+    "white": { "$type": "color", "$value": "#ffffff" },
+    "slate": {
+      "50": { "$type": "color", "$value": "#f8fafc" },
+      "100": { "$type": "color", "$value": "#f1f5f9" },
+      "200": { "$type": "color", "$value": "#e2e8f0" },
+      "300": { "$type": "color", "$value": "#cbd5e1" },
+      "400": { "$type": "color", "$value": "#94a3b8" },
+      "500": { "$type": "color", "$value": "#64748b" },
+      "600": { "$type": "color", "$value": "#475569" },
+      "800": { "$type": "color", "$value": "#1e293b" },
+      "900": { "$type": "color", "$value": "#0f172a" }
     },
-    "brand": {
-      "500": { "$type": "color", "$value": "#6366f1" },
-      "600": { "$type": "color", "$value": "#4f46e5" }
+    "obsidian": {
+      "950": { "$type": "color", "$value": "#090b10" },
+      "900": { "$type": "color", "$value": "#111520" },
+      "850": { "$type": "color", "$value": "#161c2c" },
+      "825": { "$type": "color", "$value": "#181e2c" },
+      "800": { "$type": "color", "$value": "#1e2433" },
+      "775": { "$type": "color", "$value": "#1b2234" },
+      "750": { "$type": "color", "$value": "#2b354c" }
+    },
+    "navy": {
+      "800": { "$type": "color", "$value": "#1e3a8a" },
+      "900": { "$type": "color", "$value": "#172e6e" }
+    },
+    "indigo": {
+      "400": { "$type": "color", "$value": "#818cf8" },
+      "600": { "$type": "color", "$value": "#4f46e5" },
+      "700": { "$type": "color", "$value": "#4338ca" }
     },
     "emerald": {
+      "50": { "$type": "color", "$value": "#ecfdf5" },
+      "200": { "$type": "color", "$value": "#a7f3d0" },
       "400": { "$type": "color", "$value": "#34d399" },
-      "600": { "$type": "color", "$value": "#059669" }
-    },
-    "amber": {
-      "400": { "$type": "color", "$value": "#fbbf24" },
-      "600": { "$type": "color", "$value": "#d97706" }
+      "700": { "$type": "color", "$value": "#047857" },
+      "900": { "$type": "color", "$value": "#164e3b" },
+      "950": { "$type": "color", "$value": "#0d261f" }
     },
     "rose": {
+      "50": { "$type": "color", "$value": "#fff1f2" },
+      "200": { "$type": "color", "$value": "#fecdd3" },
       "400": { "$type": "color", "$value": "#fb7185" },
-      "600": { "$type": "color", "$value": "#e11d48" }
+      "600": { "$type": "color", "$value": "#e11d48" },
+      "900": { "$type": "color", "$value": "#881337" },
+      "950": { "$type": "color", "$value": "#2d0d17" }
+    },
+    "amber": {
+      "100": { "$type": "color", "$value": "#fef3c7" },
+      "200": { "$type": "color", "$value": "#fde68a" },
+      "500": { "$type": "color", "$value": "#f59e0b" },
+      "800": { "$type": "color", "$value": "#92400e" },
+      "900": { "$type": "color", "$value": "#6b470d" },
+      "950": { "$type": "color", "$value": "#2a1f0b" }
     },
     "sky": {
-      "400": { "$type": "color", "$value": "#38bdf8" }
+      "100": { "$type": "color", "$value": "#e0f2fe" },
+      "200": { "$type": "color", "$value": "#bae6fd" },
+      "400": { "$type": "color", "$value": "#38bdf8" },
+      "700": { "$type": "color", "$value": "#0369a1" },
+      "900": { "$type": "color", "$value": "#1e3a5f" },
+      "950": { "$type": "color", "$value": "#0c1b2a" }
     }
   },
   "spacing": {
     "xs": { "$type": "dimension", "$value": "4px" },
     "sm": { "$type": "dimension", "$value": "8px" },
+    "smMd": { "$type": "dimension", "$value": "12px" },
     "md": { "$type": "dimension", "$value": "16px" },
     "lg": { "$type": "dimension", "$value": "24px" },
-    "xl": { "$type": "dimension", "$value": "32px" }
+    "xl": { "$type": "dimension", "$value": "32px" },
+    "xxl": { "$type": "dimension", "$value": "48px" }
   },
   "radius": {
     "sm": { "$type": "dimension", "$value": "6px" },
-    "md": { "$type": "dimension", "$value": "10px" },
-    "lg": { "$type": "dimension", "$value": "14px" },
+    "md": { "$type": "dimension", "$value": "8px" },
+    "lg": { "$type": "dimension", "$value": "12px" },
     "pill": { "$type": "dimension", "$value": "9999px" }
+  },
+  "font": {
+    "family": {
+      "sans": {
+        "$type": "fontFamily",
+        "$value": "\"DM Sans\", -apple-system, BlinkMacSystemFont, \"SF Pro Text\", sans-serif",
+        "$description": "Primary UI and tabular numeral typeface (matching UI + MoneyText)"
+      }
+    },
+    "size": {
+      "display": { "$type": "dimension", "$value": "32px", "$description": "Hero balance figure (Desktop & Mobile)" },
+      "title": { "$type": "dimension", "$value": "20px", "$description": "Desktop page title (group name, All expenses, Bank inbox)" },
+      "body": { "$type": "dimension", "$value": "14px", "$description": "Desktop rows, card titles, buttons, and share amounts" },
+      "small": { "$type": "dimension", "$value": "12px", "$description": "Desktop labels, subtitles, dates, paid totals, and month dividers" }
+    },
+    "sizeIos": {
+      "display": { "$type": "dimension", "$value": "32px", "$description": "iOS hero balance figure" },
+      "largeTitle": { "$type": "dimension", "$value": "28px", "$description": "iOS screen title" },
+      "body": { "$type": "dimension", "$value": "16px", "$description": "iOS row titles, amounts, and primary controls" },
+      "footnote": { "$type": "dimension", "$value": "13px", "$description": "iOS metadata, dates, labels, and section headers" }
+    }
   }
 }
