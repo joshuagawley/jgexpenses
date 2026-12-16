@@ -1,5 +1,6 @@
 import { Command, UiSchema } from "@effect/ui";
 import { type Context, Effect, Layer, Option, Schema } from "effect";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { AppRoute } from "../routes.ts";
 import { AuthService } from "../services/AuthService.ts";
 import { ExpenseSync, GroupInviteInfo, WorkspaceSnapshot } from "../services/ExpenseSync.ts";
@@ -9,14 +10,18 @@ export type ThemePreference = typeof ThemePreference.Type;
 
 export const THEME_STORAGE_KEY = "jgexpenses:theme";
 
-export const readSavedTheme = (): ThemePreference => {
-  if (typeof globalThis.window === "undefined") return "system";
-  const saved = globalThis.window.localStorage?.getItem(THEME_STORAGE_KEY);
-  return Option.getOrElse(
-    Schema.decodeUnknownOption(ThemePreference)(saved),
-    () => "system" as const,
+export const readSavedTheme: Effect.Effect<ThemePreference, never, KeyValueStore.KeyValueStore> =
+  KeyValueStore.KeyValueStore.use((kv) => kv.get(THEME_STORAGE_KEY)).pipe(
+    Effect.map((saved) =>
+      Option.getOrElse(Schema.decodeUnknownOption(ThemePreference)(saved), () => "system" as const),
+    ),
+    Effect.orElseSucceed(() => "system" as const),
   );
-};
+
+export const saveTheme = (
+  theme: ThemePreference,
+): Effect.Effect<void, never, KeyValueStore.KeyValueStore> =>
+  KeyValueStore.KeyValueStore.use((kv) => kv.set(THEME_STORAGE_KEY, theme)).pipe(Effect.ignore);
 
 export const GroupLedgerMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
@@ -332,13 +337,11 @@ export class PersistTheme extends Command.Service<PersistTheme>()("ledger/Persis
   mode: "queue",
 }) {
   static readonly layer = this.toLayer(
-    Effect.succeed((args: { readonly theme: ThemePreference }) =>
-      Effect.sync(() => {
-        if (typeof globalThis.window !== "undefined") {
-          globalThis.window.localStorage?.setItem(THEME_STORAGE_KEY, args.theme);
-        }
-      }),
-    ),
+    Effect.gen(function* () {
+      const kv = yield* KeyValueStore.KeyValueStore;
+      return (args: { readonly theme: ThemePreference }) =>
+        Effect.provideService(saveTheme(args.theme), KeyValueStore.KeyValueStore, kv);
+    }),
   );
 }
 

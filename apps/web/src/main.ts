@@ -4,6 +4,7 @@ import { Router } from "@effect/ui";
 import { BrowserHost, BrowserRouter } from "@effect/ui/html";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { readSavedTheme } from "./commands/WorkspaceCommands.ts";
 import { GroupLedger } from "./components/GroupLedger.ts";
 import { AppRoute } from "./routes.ts";
 
@@ -20,7 +21,12 @@ const browserKeyValueStoreLayer =
       )
     : BrowserKeyValueStore.layerLocalStorage;
 
-const Main = BrowserHost.mount(GroupLedger, Router.props(AppRoute), root).pipe(
+const initialProps = Effect.all({
+  route: Router.props(AppRoute).pipe(Effect.map((p) => p.route)),
+  initialTheme: readSavedTheme,
+});
+
+const Main = BrowserHost.mount(GroupLedger, initialProps, root).pipe(
   Layer.provide(BrowserRouter.layerHash({ routes: AppRoute })),
   Layer.provide(FetchHttpClient.layer),
   Layer.provide(browserKeyValueStoreLayer),

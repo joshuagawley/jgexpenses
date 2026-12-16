@@ -2,6 +2,7 @@ import { Router } from "@effect/ui";
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing";
 import { Locator, Story } from "@effect/ui/testing";
 import { Effect } from "effect";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { describe, expect, it } from "vitest";
 import {
   CreateGroup,
@@ -13,9 +14,11 @@ import {
   PersistTheme,
   RecordOfflineExpense,
   RecordSettlement,
+  readSavedTheme,
   SplitBankTx,
   SwitchDevUser,
   SyncAllGroups,
+  saveTheme,
 } from "../commands/WorkspaceCommands.ts";
 import { AppRoute } from "../routes.ts";
 import { CURRENT_USER_ID, type WorkspaceSnapshot } from "../services/ExpenseSync.ts";
@@ -454,6 +457,16 @@ describe("GroupLedger", () => {
           expect(s.model.workspace.totalPendingCount).toBe(0);
         }),
       ),
+    );
+  });
+
+  it("reads and persists theme preference through KeyValueStore", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        expect(yield* readSavedTheme).toBe("system");
+        yield* saveTheme("dark");
+        expect(yield* readSavedTheme).toBe("dark");
+      }).pipe(Effect.provide(KeyValueStore.layerMemory)),
     );
   });
 });

@@ -14,7 +14,6 @@ import {
   PersistTheme,
   RecordOfflineExpense,
   RecordSettlement,
-  readSavedTheme,
   SendEmailOtp,
   SignOut,
   SplitBankTx,
@@ -416,7 +415,10 @@ const documentTitleFor = (
 
 const GroupLedgerDef = Html.component({
   name: "GroupLedger",
-  props: Schema.Struct({ route: AppRoute }),
+  props: Schema.Struct({
+    route: AppRoute,
+    initialTheme: Schema.optional(ThemePreference),
+  }),
   model: GroupLedgerModel,
   message: GroupLedgerMessage,
 });
@@ -425,7 +427,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
   init: ($) =>
     $.set({
       route: $.props.route,
-      theme: readSavedTheme(),
+      theme: $.props.initialTheme ?? "system",
       online: true,
       lastUsedGroupId: $.props.route._tag === "Group" ? $.props.route.params.groupId : "",
       mobileBalancesOpen: false,
