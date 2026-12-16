@@ -11,6 +11,17 @@ export interface MoneyTextProps {
   readonly className?: string | undefined;
 }
 
+export const currencySymbol = (currency: string): string => {
+  try {
+    const part = new Intl.NumberFormat("en-GB", { style: "currency", currency })
+      .formatToParts(0)
+      .find((p) => p.type === "currency");
+    return part?.value ?? currency;
+  } catch {
+    return currency;
+  }
+};
+
 export const formatMinor = (minor: number, currency = "GBP"): string => {
   const formatter = new Intl.NumberFormat("en-GB", { style: "currency", currency });
   const fractionDigits = formatter.resolvedOptions().maximumFractionDigits ?? 2;

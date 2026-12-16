@@ -2,6 +2,7 @@ import { Context, Data, Effect, Layer, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { make as makeApiClient, type SyncRequest } from "../api/generated.ts";
+import { currencySymbol } from "../design/MoneyText.ts";
 import initWasm, { WasmGroupClient } from "../wasm/jgexpenses_core_wasm.js";
 import {
   type AuthConfig,
@@ -136,15 +137,8 @@ const WasmSettlementSchema = Schema.Struct({
   from: Schema.String,
   to: Schema.String,
   amount_minor: Schema.Number,
+  created_at: Schema.String,
 });
-
-const WasmGroupStateFromJson = Schema.fromJsonString(
-  Schema.Struct({
-    last_seq: Schema.Number,
-    expenses: Schema.Record(Schema.String, WasmExpenseSchema),
-    settlements: Schema.Record(Schema.String, WasmSettlementSchema),
-  }),
-);
 
 const WasmDebtSchema = Schema.Struct({
   from: Schema.String,
@@ -152,14 +146,20 @@ const WasmDebtSchema = Schema.Struct({
   amount_minor: Schema.Number,
 });
 
-const WasmBalancesFromJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Number));
-const WasmDebtsFromJson = Schema.fromJsonString(Schema.Array(WasmDebtSchema));
-const WasmPendingIdsFromJson = Schema.fromJsonString(Schema.Array(Schema.String));
+const WasmGroupSnapshotFromJson = Schema.fromJsonString(
+  Schema.Struct({
+    last_seq: Schema.Number,
+    expenses: Schema.Record(Schema.String, WasmExpenseSchema),
+    settlements: Schema.Record(Schema.String, WasmSettlementSchema),
+    net_balances: Schema.Record(Schema.String, Schema.Number),
+    committed_balances: Schema.Record(Schema.String, Schema.Number),
+    debts: Schema.Array(WasmDebtSchema),
+    pending_ids: Schema.Array(Schema.String),
+    pending_count: Schema.Number,
+  }),
+);
 
-const decodeWasmGroupState = Schema.decodeUnknownEffect(WasmGroupStateFromJson);
-const decodeWasmBalances = Schema.decodeUnknownEffect(WasmBalancesFromJson);
-const decodeWasmDebts = Schema.decodeUnknownEffect(WasmDebtsFromJson);
-const decodeWasmPendingIds = Schema.decodeUnknownEffect(WasmPendingIdsFromJson);
+const decodeWasmGroupSnapshot = Schema.decodeUnknownEffect(WasmGroupSnapshotFromJson);
 
 const MemberProfileSchema = Schema.Struct({
   userId: Schema.String,
@@ -182,7 +182,6 @@ type GroupConfig = typeof GroupConfigSchema.Type;
 
 const GroupListSchema = Schema.Array(GroupConfigSchema);
 const BankInboxSchema = Schema.Array(BankTransaction);
-const SettlementDatesSchema = Schema.Record(Schema.String, Schema.String);
 
 export const CURRENT_USER_ID = DEV_DEFAULT_USER_ID;
 const USER_NICHOLAS = "0193b8a0-0000-7000-8000-000000000020";
@@ -357,7 +356,6 @@ const storageKeysFor = (userId: string) => ({
   groupsList: `jgexpenses:v4:${userId}:groups`,
   groupPrefix: `jgexpenses:v4:${userId}:group:`,
   bankInbox: `jgexpenses:v4:${userId}:bank-inbox`,
-  settlementDates: `jgexpenses:v4:${userId}:settlement-dates`,
 });
 
 const seedGroupClient = (cfg: GroupConfig): WasmGroupClient => {
@@ -453,37 +451,23 @@ const extractGroupSnapshot = (
   cfg: GroupConfig,
   client: WasmGroupClient,
   currentUserId: string,
-  settlementDates: Readonly<Record<string, string>>,
 ): Effect.Effect<GroupSnapshot, ExpenseSyncError> =>
   Effect.try({
-    try: () => ({
-      stateJson: client.effective_state_json(),
-      balancesJson: client.net_balances_json(),
-      committedJson: client.committed_balances_json(),
-      debtsJson: client.simplified_debts_json(),
-      pendingIdsJson: client.pending_item_ids_json(),
-      pendingCount: client.pending_count(),
-    }),
+    try: () => client.snapshot_json(),
     catch: (e) => new ExpenseSyncError({ reason: String(e) }),
   }).pipe(
-    Effect.flatMap((raw) =>
-      Effect.all({
-        state: decodeWasmGroupState(raw.stateJson),
-        balances: decodeWasmBalances(raw.balancesJson),
-        committedBalances: decodeWasmBalances(raw.committedJson),
-        debts: decodeWasmDebts(raw.debtsJson),
-        pendingIds: decodeWasmPendingIds(raw.pendingIdsJson),
-      }).pipe(
+    Effect.flatMap((snapshotJson) =>
+      decodeWasmGroupSnapshot(snapshotJson).pipe(
         Effect.mapError(
           (e) => new ExpenseSyncError({ reason: `Invalid WASM state: ${e.message}` }),
         ),
-        Effect.map(({ state, balances, committedBalances, debts, pendingIds }) => {
-          const pendingSet = new Set(pendingIds);
+        Effect.map((snap) => {
+          const pendingSet = new Set(snap.pending_ids);
           const profileById = new Map(cfg.members.map((m) => [m.userId, m]));
 
           const members: MemberBalance[] = cfg.members.map((m) => {
             const breakdown: BreakdownLine[] = [];
-            for (const d of debts) {
+            for (const d of snap.debts) {
               if (d.to === m.userId) {
                 const other = profileById.get(d.from);
                 breakdown.push({
@@ -504,12 +488,12 @@ const extractGroupSnapshot = (
             }
             return {
               ...m,
-              netMinor: balances[m.userId] ?? 0,
+              netMinor: snap.net_balances[m.userId] ?? 0,
               breakdown,
             };
           });
 
-          const expenseEntries: LedgerEntry[] = Object.values(state.expenses)
+          const expenseEntries: LedgerEntry[] = Object.values(snap.expenses)
             .filter((e) => !e.deleted)
             .map((e) => {
               const payerProfile = profileById.get(e.paid_by);
@@ -531,7 +515,7 @@ const extractGroupSnapshot = (
                 baseAmountMinor: e.fx_snapshot.base_amount_minor,
                 fxRate:
                   e.original_amount.currency !== e.fx_snapshot.base_currency
-                    ? `1 ${e.original_amount.currency} = £${e.fx_snapshot.rate}`
+                    ? `1 ${e.original_amount.currency} = ${currencySymbol(e.fx_snapshot.base_currency)}${e.fx_snapshot.rate}`
                     : null,
                 fxIsEstimate:
                   e.original_amount.currency !== e.fx_snapshot.base_currency &&
@@ -547,7 +531,7 @@ const extractGroupSnapshot = (
               };
             });
 
-          const settlementEntries: LedgerEntry[] = Object.entries(state.settlements).map(
+          const settlementEntries: LedgerEntry[] = Object.entries(snap.settlements).map(
             ([settlementId, s]) => {
               const fromProfile = profileById.get(s.from);
               const toProfile = profileById.get(s.to);
@@ -558,7 +542,7 @@ const extractGroupSnapshot = (
                 groupId: cfg.groupId,
                 groupName: cfg.name,
                 kind: "settlement" as const,
-                isoDate: settlementDates[settlementId] ?? new Date().toISOString(),
+                isoDate: s.created_at,
                 title: `${fromLabel} paid ${toLabel}`,
                 payerId: s.from,
                 payerName: fromLabel,
@@ -583,10 +567,10 @@ const extractGroupSnapshot = (
             groupId: cfg.groupId,
             name: cfg.name,
             baseCurrency: cfg.baseCurrency,
-            pendingCount: raw.pendingCount,
-            lastSeq: state.last_seq,
-            yourNetMinor: balances[currentUserId] ?? 0,
-            yourSyncedNetMinor: committedBalances[currentUserId] ?? 0,
+            pendingCount: snap.pending_count,
+            lastSeq: snap.last_seq,
+            yourNetMinor: snap.net_balances[currentUserId] ?? 0,
+            yourSyncedNetMinor: snap.committed_balances[currentUserId] ?? 0,
             members,
             entries,
           };
@@ -674,7 +658,6 @@ export class ExpenseSync extends Context.Service<
       const kv = yield* KeyValueStore.KeyValueStore;
       const groupListStore = KeyValueStore.toSchemaStore(kv, GroupListSchema);
       const bankInboxStore = KeyValueStore.toSchemaStore(kv, BankInboxSchema);
-      const settlementDatesStore = KeyValueStore.toSchemaStore(kv, SettlementDatesSchema);
       const provideKv = <A, E>(
         eff: Effect.Effect<A, E, KeyValueStore.KeyValueStore>,
       ): Effect.Effect<A, E> => Effect.provideService(eff, KeyValueStore.KeyValueStore, kv);
@@ -696,7 +679,6 @@ export class ExpenseSync extends Context.Service<
       };
       let activeGroups: GroupConfig[] = [];
       let bankInbox: BankTransaction[] = [];
-      let settlementDates: Record<string, string> = {};
 
       const ensureWasmReady = Effect.tryPromise({
         try: async () => {
@@ -726,22 +708,12 @@ export class ExpenseSync extends Context.Service<
       const persistBankInbox = (userId: string): Effect.Effect<void> =>
         bankInboxStore.set(storageKeysFor(userId).bankInbox, bankInbox).pipe(Effect.ignore);
 
-      const persistSettlementDates = (userId: string): Effect.Effect<void> =>
-        settlementDatesStore
-          .set(storageKeysFor(userId).settlementDates, settlementDates)
-          .pipe(Effect.ignore);
-
       const hydrateLocalForUser = (
         userId: string,
         serverGroups: readonly GroupConfig[] | null,
       ): Effect.Effect<void> =>
         Effect.gen(function* () {
           const keys = storageKeysFor(userId);
-          const datesOpt = yield* settlementDatesStore
-            .get(keys.settlementDates)
-            .pipe(Effect.orElseSucceed(() => Option.none()));
-          settlementDates = Option.isSome(datesOpt) ? { ...datesOpt.value } : {};
-
           const inboxOpt = yield* bankInboxStore
             .get(keys.bankInbox)
             .pipe(Effect.orElseSucceed(() => Option.none()));
@@ -914,8 +886,7 @@ export class ExpenseSync extends Context.Service<
           for (const cfg of activeGroups) {
             const client = clients.get(cfg.groupId);
             if (client && cfg.serverSeq > 0) {
-              const rawState = JSON.parse(client.effective_state_json()) as { last_seq?: number };
-              if ((rawState.last_seq ?? 0) < cfg.serverSeq) {
+              if (Number(client.last_seq()) < cfg.serverSeq) {
                 yield* syncOneGroup(cfg.groupId).pipe(Effect.ignore);
               }
             }
@@ -940,7 +911,7 @@ export class ExpenseSync extends Context.Service<
                   new ExpenseSyncError({ reason: `Missing group ${cfg.groupId}` }),
                 );
               }
-              return extractGroupSnapshot(cfg, client, currentUser.userId, settlementDates);
+              return extractGroupSnapshot(cfg, client, currentUser.userId);
             }),
           );
           return {
@@ -1004,34 +975,17 @@ export class ExpenseSync extends Context.Service<
               try: () => {
                 const client = clients.get(input.groupId);
                 if (!client) throw new Error(`Unknown group ${input.groupId}`);
-                const evJson = client.record_settlement(
+                client.record_settlement(
                   currentUser.userId,
                   input.fromUserId,
                   input.toUserId,
                   BigInt(input.amountMinor),
                 );
-                const parsed = JSON.parse(evJson) as {
-                  created_at?: string;
-                  kind?: { settlement_id?: string };
-                };
-                if (parsed.kind?.settlement_id && parsed.created_at) {
-                  settlementDates[parsed.kind.settlement_id] = parsed.created_at;
-                  return true;
-                }
-                return false;
               },
               catch: (e) => new ExpenseSyncError({ reason: String(e) }),
             }),
           ),
-          Effect.tap((savedDate) =>
-            Effect.all(
-              [
-                savedDate ? persistSettlementDates(currentUser.userId) : Effect.void,
-                persistGroupClient(currentUser.userId, input.groupId),
-              ],
-              { discard: true },
-            ),
-          ),
+          Effect.tap(() => persistGroupClient(currentUser.userId, input.groupId)),
           Effect.flatMap(() => buildSnapshotOnly),
         );
 
@@ -1209,7 +1163,6 @@ export class ExpenseSync extends Context.Service<
               clients.clear();
               activeGroups = [];
               bankInbox = [];
-              settlementDates = {};
               initialized = false;
             }),
           ),
@@ -1246,7 +1199,6 @@ export class ExpenseSync extends Context.Service<
               clients.clear();
               activeGroups = [];
               bankInbox = [];
-              settlementDates = {};
               initialized = false;
             }),
           ),
@@ -1259,7 +1211,6 @@ export class ExpenseSync extends Context.Service<
             clients.clear();
             activeGroups = [];
             bankInbox = [];
-            settlementDates = {};
             initialized = false;
           }),
         ),

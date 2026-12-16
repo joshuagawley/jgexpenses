@@ -1,8 +1,26 @@
+use std::collections::BTreeMap;
+
 use chrono::Utc;
-use jgexpenses_domain::{FxRate, Money, ReceiptSplitInput, parse_currency, split_receipt};
+use jgexpenses_domain::{
+    DebtTransfer, Expense, FxRate, Money, ReceiptSplitInput, Settlement, parse_currency,
+    split_receipt,
+};
 use jgexpenses_sync_core::{GroupSyncEngine, SyncResponse};
+use serde::Serialize;
 use uuid::Uuid;
 use wasm_bindgen::prelude::*;
+
+#[derive(Serialize)]
+struct WasmGroupSnapshot {
+    last_seq: i64,
+    expenses: BTreeMap<Uuid, Expense>,
+    settlements: BTreeMap<Uuid, Settlement>,
+    net_balances: BTreeMap<Uuid, i64>,
+    committed_balances: BTreeMap<Uuid, i64>,
+    debts: Vec<DebtTransfer>,
+    pending_ids: Vec<Uuid>,
+    pending_count: usize,
+}
 
 /// Thin WASM handle wrapping `GroupSyncEngine` for `apps/web` (`@effect/ui`).
 ///
@@ -38,6 +56,10 @@ impl WasmGroupClient {
 
     pub fn to_snapshot_json(&self) -> Result<String, JsValue> {
         serde_json::to_string(&self.engine).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn last_seq(&self) -> i64 {
+        self.engine.committed.last_seq
     }
 
     pub fn upsert_fx_rate_json(&mut self, fx_rate_json: &str) -> Result<(), JsValue> {
@@ -98,33 +120,24 @@ impl WasmGroupClient {
         serde_json::to_string(&event).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
-    pub fn effective_state_json(&self) -> Result<String, JsValue> {
-        let state = self.engine.effective_state();
-        serde_json::to_string(&state).map_err(|e| JsValue::from_str(&e.to_string()))
-    }
-
-    pub fn net_balances_json(&self) -> Result<String, JsValue> {
-        let balances = self.engine.effective_state().net_balances();
-        serde_json::to_string(&balances).map_err(|e| JsValue::from_str(&e.to_string()))
-    }
-
-    pub fn committed_balances_json(&self) -> Result<String, JsValue> {
-        let balances = self.engine.committed.net_balances();
-        serde_json::to_string(&balances).map_err(|e| JsValue::from_str(&e.to_string()))
-    }
-
-    pub fn pending_item_ids_json(&self) -> Result<String, JsValue> {
-        let ids = self.engine.pending_item_ids();
-        serde_json::to_string(&ids).map_err(|e| JsValue::from_str(&e.to_string()))
-    }
-
-    pub fn simplified_debts_json(&self) -> Result<String, JsValue> {
-        let debts = self.engine.effective_state().simplified_debts();
-        serde_json::to_string(&debts).map_err(|e| JsValue::from_str(&e.to_string()))
-    }
-
-    pub fn pending_count(&self) -> usize {
-        self.engine.pending_count()
+    pub fn snapshot_json(&self) -> Result<String, JsValue> {
+        let effective = self.engine.effective_state();
+        let net_balances = effective.net_balances();
+        let debts = jgexpenses_domain::simplify_debts(&net_balances);
+        let committed_balances = self.engine.committed.net_balances();
+        let pending_ids = self.engine.pending_item_ids();
+        let pending_count = self.engine.pending_count();
+        let snapshot = WasmGroupSnapshot {
+            last_seq: effective.last_seq,
+            expenses: effective.expenses,
+            settlements: effective.settlements,
+            net_balances,
+            committed_balances,
+            debts,
+            pending_ids,
+            pending_count,
+        };
+        serde_json::to_string(&snapshot).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     pub fn build_sync_request_json(&self) -> Result<String, JsValue> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatMinor } from "./MoneyText.ts";
+import { currencySymbol, formatMinor } from "./MoneyText.ts";
 
 describe("formatMinor", () => {
   it("formats 2-decimal currencies (GBP, EUR) using 10^2 scaling", () => {
@@ -22,5 +22,13 @@ describe("formatMinor", () => {
       currency: "BHD",
     }).format(1.234);
     expect(formatMinor(1234, "BHD")).toBe(expected);
+  });
+});
+
+describe("currencySymbol", () => {
+  it("resolves currency symbols for GBP, EUR, and USD", () => {
+    expect(currencySymbol("GBP")).toBe("£");
+    expect(currencySymbol("EUR")).toBe("€");
+    expect(currencySymbol("USD")).toContain("$");
   });
 });

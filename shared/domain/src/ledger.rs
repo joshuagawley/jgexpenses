@@ -26,6 +26,15 @@ pub struct DebtTransfer {
     pub amount_minor: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settlement {
+    pub from: Uuid,
+    pub to: Uuid,
+    pub amount_minor: i64,
+    #[serde(default = "Utc::now")]
+    pub created_at: DateTime<Utc>,
+}
+
 /// Deterministic materialized projection for a single group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GroupState {
@@ -33,8 +42,8 @@ pub struct GroupState {
     pub base_currency: Currency,
     pub last_seq: i64,
     pub expenses: BTreeMap<Uuid, Expense>,
-    /// Recorded settlements affecting net balances: `(from, to, amount_minor)`.
-    pub settlements: BTreeMap<Uuid, DebtTransfer>,
+    /// Recorded settlements affecting net balances.
+    pub settlements: BTreeMap<Uuid, Settlement>,
 }
 
 impl GroupState {
@@ -121,10 +130,11 @@ impl GroupState {
             } => {
                 self.settlements.insert(
                     *settlement_id,
-                    DebtTransfer {
+                    Settlement {
                         from: *from_user,
                         to: *to_user,
                         amount_minor: *base_amount_minor,
+                        created_at: event.created_at,
                     },
                 );
             }
@@ -289,6 +299,38 @@ mod tests {
                 amount_minor: 2500
             }]
         );
+    }
+
+    #[test]
+    fn settlement_recorded_preserves_event_created_at() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let settlement_id = Uuid::now_v7();
+        let recorded_at = DateTime::parse_from_rfc3339("2026-12-10T14:30:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+
+        let mut state = GroupState::new(group_id, Currency::GBP);
+        state.apply(&GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: Some(1),
+            actor_id: bob,
+            created_at: recorded_at,
+            kind: EventKind::SettlementRecorded {
+                settlement_id,
+                from_user: bob,
+                to_user: alice,
+                base_amount_minor: 1500,
+            },
+        });
+
+        let settlement = state.settlements.get(&settlement_id).unwrap();
+        assert_eq!(settlement.from, bob);
+        assert_eq!(settlement.to, alice);
+        assert_eq!(settlement.amount_minor, 1500);
+        assert_eq!(settlement.created_at, recorded_at);
     }
 
     mod property_tests {
