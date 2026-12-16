@@ -35,6 +35,84 @@ const shareableJoinUrl = (code: string): string => {
   return `${globalThis.window.location.origin}${globalThis.window.location.pathname}#/join/${code}`;
 };
 
+type InviteMsg = typeof InviteMessage.Type;
+
+const renderShareInviteSection = (
+  h: Html.H<InviteMsg>,
+  joinUrl: string | null,
+  copied: boolean,
+  busy: boolean,
+) =>
+  h.div.class("space-y-2").children(
+    h.div.class("text-small font-semibold text-text-secondary").children("Share invite link"),
+    joinUrl !== null
+      ? h.div.class("flex gap-2").children(
+          h.input
+            .attrs({ type: "text", readonly: "" })
+            .value(joinUrl)
+            .class(
+              "min-w-0 flex-1 rounded-md border border-action-secondary-border bg-surface-subtle px-3 py-2 text-small text-text-primary tabular-nums focus-visible:outline-2 focus-visible:outline-focus-ring",
+            ),
+          h.button
+            .attr("type", "button")
+            .class(
+              "shrink-0 rounded-md bg-action-primary px-3 py-2 text-small font-semibold text-text-inverse hover:bg-action-primary-hover",
+            )
+            .on("click", InviteMessage.ClickedCopyLink({ url: joinUrl }))
+            .children(copied ? "Copied" : "Copy link"),
+        )
+      : h.button
+          .attr("type", "button")
+          .disabled(busy)
+          .class(
+            "w-full rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-2 text-body font-medium text-text-primary hover:bg-surface-canvas disabled:opacity-50",
+          )
+          .on("click", InviteMessage.ClickedGenerateInvite())
+          .children(busy ? "Generating…" : "Generate invite link"),
+    h.p
+      .class("text-small text-text-secondary")
+      .children("Anyone signed in with this link can join the group for 7 days."),
+  );
+
+const renderAddByEmailForm = (
+  h: Html.H<InviteMsg>,
+  emailValue: string,
+  emailError: string | null,
+  busy: boolean,
+) =>
+  h.form.on("submit", InviteMessage.SubmittedEmail()).children(
+    h.div.class("space-y-2").children(
+      h.label.class("block space-y-1").children(
+        h.span.class("text-small font-semibold text-text-secondary").children("Add by email"),
+        h.div.class("flex gap-2").children(
+          h.input
+            .attrs({
+              type: "email",
+              name: "email",
+              placeholder: "friend@example.com",
+              "aria-invalid": emailError !== null ? "true" : "false",
+            })
+            .class(
+              "min-w-0 flex-1 rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring",
+              emailError !== null ? "border-sync-error" : "border-action-secondary-border",
+            )
+            .value(emailValue)
+            .on("input", ({ value }) => InviteMessage.ChangedEmail({ value }))
+            .on("blur", InviteMessage.BlurredEmail()),
+          h.button
+            .attr("type", "submit")
+            .disabled(busy)
+            .class(
+              "shrink-0 rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-2 text-body font-medium text-text-primary hover:bg-surface-canvas disabled:opacity-50",
+            )
+            .children("Add"),
+        ),
+      ),
+      emailError !== null &&
+        h.span.attr("role", "alert").class("block text-small text-sync-error").children(emailError),
+    ),
+  );
+
 export const InviteMembersDialog = Html.component({
   name: "InviteMembersDialog",
   props: Schema.Struct({
@@ -117,82 +195,13 @@ export const InviteMembersDialog = Html.component({
             )
             .children(h.props.error),
 
-        h.div.class("space-y-5").children(
-          // Shareable invite link section
-          h.div.class("space-y-2").children(
-            h.div
-              .class("text-small font-semibold text-text-secondary")
-              .children("Share invite link"),
-            joinUrl !== null
-              ? h.div.class("flex gap-2").children(
-                  h.input
-                    .attrs({ type: "text", readonly: "" })
-                    .value(joinUrl)
-                    .class(
-                      "min-w-0 flex-1 rounded-md border border-action-secondary-border bg-surface-subtle px-3 py-2 text-small text-text-primary tabular-nums focus-visible:outline-2 focus-visible:outline-focus-ring",
-                    ),
-                  h.button
-                    .attr("type", "button")
-                    .class(
-                      "shrink-0 rounded-md bg-action-primary px-3 py-2 text-small font-semibold text-text-inverse hover:bg-action-primary-hover",
-                    )
-                    .on("click", InviteMessage.ClickedCopyLink({ url: joinUrl }))
-                    .children(model.copied ? "Copied" : "Copy link"),
-                )
-              : h.button
-                  .attr("type", "button")
-                  .disabled(h.props.busy)
-                  .class(
-                    "w-full rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-2 text-body font-medium text-text-primary hover:bg-surface-canvas disabled:opacity-50",
-                  )
-                  .on("click", InviteMessage.ClickedGenerateInvite())
-                  .children(h.props.busy ? "Generating…" : "Generate invite link"),
-            h.p
-              .class("text-small text-text-secondary")
-              .children("Anyone signed in with this link can join the group for 7 days."),
+        h.div
+          .class("space-y-5")
+          .children(
+            renderShareInviteSection(h, joinUrl, model.copied, h.props.busy),
+            h.div.class("h-px bg-surface-hairline"),
+            renderAddByEmailForm(h, model.form.values.email, emailError, h.props.busy),
           ),
-
-          h.div.class("h-px bg-surface-hairline"),
-
-          // Add existing user by email section
-          h.form.on("submit", InviteMessage.SubmittedEmail()).children(
-            h.div.class("space-y-2").children(
-              h.label.class("block space-y-1").children(
-                h.span
-                  .class("text-small font-semibold text-text-secondary")
-                  .children("Add by email"),
-                h.div.class("flex gap-2").children(
-                  h.input
-                    .attrs({
-                      type: "email",
-                      name: "email",
-                      placeholder: "friend@example.com",
-                      "aria-invalid": emailError !== null ? "true" : "false",
-                    })
-                    .class(
-                      "min-w-0 flex-1 rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring",
-                      emailError !== null ? "border-sync-error" : "border-action-secondary-border",
-                    )
-                    .value(model.form.values.email)
-                    .on("input", ({ value }) => InviteMessage.ChangedEmail({ value }))
-                    .on("blur", InviteMessage.BlurredEmail()),
-                  h.button
-                    .attr("type", "submit")
-                    .disabled(h.props.busy)
-                    .class(
-                      "shrink-0 rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-2 text-body font-medium text-text-primary hover:bg-surface-canvas disabled:opacity-50",
-                    )
-                    .children("Add"),
-                ),
-              ),
-              emailError !== null &&
-                h.span
-                  .attr("role", "alert")
-                  .class("block text-small text-sync-error")
-                  .children(emailError),
-            ),
-          ),
-        ),
       );
   },
 });

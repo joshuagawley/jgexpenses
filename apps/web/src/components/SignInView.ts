@@ -40,6 +40,136 @@ export const SignInEvents = UiSchema.TaggedEnum({
   ChangedEmail: {},
 });
 
+type SignInMsg = typeof SignInMessage.Type;
+
+const renderEmailStepForm = (
+  h: Html.H<SignInMsg>,
+  email: string,
+  emailError: string | null,
+  busy: boolean,
+) =>
+  h.form
+    .class("space-y-4")
+    .on("submit", SignInMessage.SubmittedEmail())
+    .children(
+      h.div.class("space-y-1").children(
+        h.label.class("block space-y-1").children(
+          h.span.class("text-small font-semibold text-text-secondary").children("Email address"),
+          h.input
+            .attrs({
+              type: "email",
+              name: "email",
+              autocomplete: "email",
+              placeholder: "you@example.com",
+              "aria-invalid": emailError !== null ? "true" : "false",
+            })
+            .class(
+              "w-full rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring",
+              emailError !== null ? "border-sync-error" : "border-action-secondary-border",
+            )
+            .value(email)
+            .on("input", ({ value }) => SignInMessage.ChangedEmail({ value }))
+            .on("blur", SignInMessage.BlurredEmail()),
+        ),
+        emailError !== null &&
+          h.span
+            .attr("role", "alert")
+            .class("block text-small text-sync-error")
+            .children(emailError),
+      ),
+      h.button
+        .attr("type", "submit")
+        .disabled(busy)
+        .class(
+          "w-full rounded-md bg-action-primary px-4 py-2.5 text-body font-semibold text-text-inverse transition-colors hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-50",
+        )
+        .children(busy ? "Sending code…" : "Send sign-in code"),
+    );
+
+const renderOtpStepForm = (
+  h: Html.H<SignInMsg>,
+  otp: string,
+  otpError: string | null,
+  busy: boolean,
+) =>
+  h.form
+    .class("space-y-4")
+    .on("submit", SignInMessage.SubmittedOtp())
+    .children(
+      h.div.class("space-y-1").children(
+        h.label.class("block space-y-1").children(
+          h.span
+            .class("text-small font-semibold text-text-secondary")
+            .children("Verification code"),
+          h.input
+            .attrs({
+              type: "text",
+              name: "otp",
+              inputmode: "numeric",
+              autocomplete: "one-time-code",
+              maxlength: "6",
+              placeholder: "123456",
+              "aria-invalid": otpError !== null ? "true" : "false",
+            })
+            .class(
+              "w-full rounded-md border bg-surface-input px-3 py-2 text-body tracking-widest text-text-primary tabular-nums focus-visible:outline-2 focus-visible:outline-focus-ring",
+              otpError !== null ? "border-sync-error" : "border-action-secondary-border",
+            )
+            .value(otp)
+            .on("input", ({ value }) => SignInMessage.ChangedOtp({ value }))
+            .on("blur", SignInMessage.BlurredOtp()),
+        ),
+        otpError !== null &&
+          h.span.attr("role", "alert").class("block text-small text-sync-error").children(otpError),
+      ),
+      h.button
+        .attr("type", "submit")
+        .disabled(busy)
+        .class(
+          "w-full rounded-md bg-action-primary px-4 py-2.5 text-body font-semibold text-text-inverse transition-colors hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-50",
+        )
+        .children(busy ? "Signing in…" : "Verify and sign in"),
+      h.div
+        .class("flex items-center justify-between gap-3 text-small")
+        .children(
+          h.button
+            .attr("type", "button")
+            .disabled(busy)
+            .class("font-medium text-text-link hover:underline disabled:opacity-50")
+            .on("click", SignInMessage.ClickedResend())
+            .children("Resend code"),
+          h.button
+            .attr("type", "button")
+            .disabled(busy)
+            .class("font-medium text-text-secondary hover:text-text-primary disabled:opacity-50")
+            .on("click", SignInMessage.ClickedChangeEmail())
+            .children("Use a different email"),
+        ),
+    );
+
+const renderSignInBody = (
+  h: Html.H<SignInMsg>,
+  opts: {
+    readonly neonAuthEnabled: boolean;
+    readonly pendingEmail: string | null;
+    readonly email: string;
+    readonly otp: string;
+    readonly emailError: string | null;
+    readonly otpError: string | null;
+    readonly busy: boolean;
+  },
+) => {
+  if (!opts.neonAuthEnabled) {
+    return h.p
+      .class("text-body text-text-secondary")
+      .children("Email sign-in is not configured on this server.");
+  }
+  if (opts.pendingEmail === null) {
+    return renderEmailStepForm(h, opts.email, opts.emailError, opts.busy);
+  }
+  return renderOtpStepForm(h, opts.otp, opts.otpError, opts.busy);
+};
+
 export const SignInView = Html.component({
   name: "SignInView",
   props: Schema.Struct({
@@ -144,113 +274,15 @@ export const SignInView = Html.component({
               )
               .children(`Group invite code: ${h.props.inviteCode}`),
 
-          h.props.neonAuthEnabled
-            ? pendingEmail === null
-              ? h.form
-                  .class("space-y-4")
-                  .on("submit", SignInMessage.SubmittedEmail())
-                  .children(
-                    h.div.class("space-y-1").children(
-                      h.label.class("block space-y-1").children(
-                        h.span
-                          .class("text-small font-semibold text-text-secondary")
-                          .children("Email address"),
-                        h.input
-                          .attrs({
-                            type: "email",
-                            name: "email",
-                            autocomplete: "email",
-                            placeholder: "you@example.com",
-                            "aria-invalid": emailError !== null ? "true" : "false",
-                          })
-                          .class(
-                            "w-full rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring",
-                            emailError !== null
-                              ? "border-sync-error"
-                              : "border-action-secondary-border",
-                          )
-                          .value(model.emailForm.values.email)
-                          .on("input", ({ value }) => SignInMessage.ChangedEmail({ value }))
-                          .on("blur", SignInMessage.BlurredEmail()),
-                      ),
-                      emailError !== null &&
-                        h.span
-                          .attr("role", "alert")
-                          .class("block text-small text-sync-error")
-                          .children(emailError),
-                    ),
-                    h.button
-                      .attr("type", "submit")
-                      .disabled(h.props.busy)
-                      .class(
-                        "w-full rounded-md bg-action-primary px-4 py-2.5 text-body font-semibold text-text-inverse transition-colors hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-50",
-                      )
-                      .children(h.props.busy ? "Sending code…" : "Send sign-in code"),
-                  )
-              : h.form
-                  .class("space-y-4")
-                  .on("submit", SignInMessage.SubmittedOtp())
-                  .children(
-                    h.div.class("space-y-1").children(
-                      h.label.class("block space-y-1").children(
-                        h.span
-                          .class("text-small font-semibold text-text-secondary")
-                          .children("Verification code"),
-                        h.input
-                          .attrs({
-                            type: "text",
-                            name: "otp",
-                            inputmode: "numeric",
-                            autocomplete: "one-time-code",
-                            maxlength: "6",
-                            placeholder: "123456",
-                            "aria-invalid": otpError !== null ? "true" : "false",
-                          })
-                          .class(
-                            "w-full rounded-md border bg-surface-input px-3 py-2 text-body tracking-widest text-text-primary tabular-nums focus-visible:outline-2 focus-visible:outline-focus-ring",
-                            otpError !== null
-                              ? "border-sync-error"
-                              : "border-action-secondary-border",
-                          )
-                          .value(model.otpForm.values.otp)
-                          .on("input", ({ value }) => SignInMessage.ChangedOtp({ value }))
-                          .on("blur", SignInMessage.BlurredOtp()),
-                      ),
-                      otpError !== null &&
-                        h.span
-                          .attr("role", "alert")
-                          .class("block text-small text-sync-error")
-                          .children(otpError),
-                    ),
-                    h.button
-                      .attr("type", "submit")
-                      .disabled(h.props.busy)
-                      .class(
-                        "w-full rounded-md bg-action-primary px-4 py-2.5 text-body font-semibold text-text-inverse transition-colors hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-50",
-                      )
-                      .children(h.props.busy ? "Signing in…" : "Verify and sign in"),
-                    h.div
-                      .class("flex items-center justify-between gap-3 text-small")
-                      .children(
-                        h.button
-                          .attr("type", "button")
-                          .disabled(h.props.busy)
-                          .class("font-medium text-text-link hover:underline disabled:opacity-50")
-                          .on("click", SignInMessage.ClickedResend())
-                          .children("Resend code"),
-                        h.button
-                          .attr("type", "button")
-                          .disabled(h.props.busy)
-                          .class(
-                            "font-medium text-text-secondary hover:text-text-primary disabled:opacity-50",
-                          )
-                          .on("click", SignInMessage.ClickedChangeEmail())
-                          .children("Use a different email"),
-                      ),
-                  )
-            : h.p
-                .class("text-body text-text-secondary")
-                .children("Email sign-in is not configured on this server."),
+          renderSignInBody(h, {
+            neonAuthEnabled: h.props.neonAuthEnabled,
+            pendingEmail,
+            email: model.emailForm.values.email,
+            otp: model.otpForm.values.otp,
+            emailError,
+            otpError,
+            busy: h.props.busy,
+          }),
         ),
     );
   },
