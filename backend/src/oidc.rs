@@ -9,6 +9,7 @@ use tokio::sync::RwLock;
 use crate::error::ApiError;
 
 const JWKS_CACHE_TTL: Duration = Duration::from_secs(600);
+const MIN_JWKS_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct OidcClaims {
@@ -35,6 +36,7 @@ pub struct OidcVerifier {
     issuer: String,
     audience: Option<String>,
     explicit_jwks_uri: Option<String>,
+    min_refresh_interval: Duration,
     http: reqwest::Client,
     cache: Arc<RwLock<Option<CachedJwks>>>,
 }
@@ -45,9 +47,17 @@ impl OidcVerifier {
             issuer,
             audience,
             explicit_jwks_uri: jwks_uri,
+            min_refresh_interval: MIN_JWKS_REFRESH_INTERVAL,
             http: reqwest::Client::new(),
             cache: Arc::new(RwLock::new(None)),
         }
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub fn with_min_refresh_interval(mut self, interval: Duration) -> Self {
+        self.min_refresh_interval = interval;
+        self
     }
 
     #[cfg(test)]
@@ -56,6 +66,7 @@ impl OidcVerifier {
             issuer,
             audience,
             explicit_jwks_uri: Some("https://issuer.test/.well-known/jwks.json".into()),
+            min_refresh_interval: MIN_JWKS_REFRESH_INTERVAL,
             http: reqwest::Client::new(),
             cache: Arc::new(RwLock::new(Some(CachedJwks {
                 fetched_at: Instant::now(),
@@ -94,13 +105,18 @@ impl OidcVerifier {
     }
 
     async fn resolve_jwk(&self, kid: Option<&str>) -> Result<Jwk, ApiError> {
-        if let Some(cached) = self.read_fresh_cache().await
-            && let Some(found) = find_jwk(&cached.jwks, kid)
-        {
-            return Ok(found.clone());
+        if let Some(cached) = self.read_fresh_cache().await {
+            if let Some(found) = find_jwk(&cached.jwks, kid) {
+                return Ok(found.clone());
+            }
+            if cached.fetched_at.elapsed() < self.min_refresh_interval {
+                return Err(ApiError::Unauthorized(
+                    "no matching JWK found for token key id".into(),
+                ));
+            }
         }
 
-        // Refresh once on cache miss, expiry, or key rotation (unknown kid).
+        // Refresh once on cache miss, expiry, or key rotation (unknown kid after cooldown).
         let refreshed = self.refresh_jwks().await?;
         find_jwk(&refreshed.jwks, kid)
             .cloned()
@@ -222,18 +238,21 @@ mod tests {
         name: &'a str,
     }
 
-    fn test_verifier() -> OidcVerifier {
-        let jwks: JwkSet = serde_json::from_value(json!({
+    fn jwks_json_for_kid(kid: &str) -> serde_json::Value {
+        json!({
             "keys": [{
                 "kty": "OKP",
                 "crv": "Ed25519",
                 "alg": "EdDSA",
                 "use": "sig",
-                "kid": "test-ed25519",
+                "kid": kid,
                 "x": TEST_ED25519_X
             }]
-        }))
-        .unwrap();
+        })
+    }
+
+    fn test_verifier() -> OidcVerifier {
+        let jwks: JwkSet = serde_json::from_value(jwks_json_for_kid("test-ed25519")).unwrap();
         OidcVerifier::from_static_jwks(
             "https://auth.example.com".into(),
             Some("jgexpenses-web".into()),
@@ -241,9 +260,9 @@ mod tests {
         )
     }
 
-    fn sign_test_token(iss: &str, aud: &str, exp_offset_secs: i64) -> String {
+    fn sign_test_token_with_kid(iss: &str, aud: &str, kid: &str, exp_offset_secs: i64) -> String {
         let mut header = Header::new(Algorithm::EdDSA);
-        header.kid = Some("test-ed25519".into());
+        header.kid = Some(kid.into());
         let exp = usize::try_from(Utc::now().timestamp() + exp_offset_secs).unwrap_or(0);
         let claims = TestClaims {
             sub: "oidc|joshua",
@@ -259,6 +278,10 @@ mod tests {
             &EncodingKey::from_ed_der(TEST_ED25519_PKCS8_DER),
         )
         .unwrap()
+    }
+
+    fn sign_test_token(iss: &str, aud: &str, exp_offset_secs: i64) -> String {
+        sign_test_token_with_kid(iss, aud, "test-ed25519", exp_offset_secs)
     }
 
     #[tokio::test]
@@ -306,5 +329,99 @@ mod tests {
             verifier.verify(&hs_token).await,
             Err(ApiError::Unauthorized(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn discovers_jwks_via_oidc_metadata_and_caches_jwks() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        let jwks_url = format!("{}/.well-known/jwks.json", server.uri());
+
+        Mock::given(method("GET"))
+            .and(path("/.well-known/openid-configuration"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "jwks_uri": jwks_url
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/.well-known/jwks.json"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(jwks_json_for_kid("test-ed25519")),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let verifier = OidcVerifier::new(server.uri(), Some("jgexpenses-web".into()), None);
+        let token = sign_test_token(&server.uri(), "jgexpenses-web", 300);
+
+        let first = verifier.verify(&token).await.unwrap();
+        let second = verifier.verify(&token).await.unwrap();
+        assert_eq!(first.sub, "oidc|joshua");
+        assert_eq!(second.sub, "oidc|joshua");
+    }
+
+    #[tokio::test]
+    async fn enforces_refresh_cooldown_on_unknown_kid_and_rotates_after_cooldown() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        let jwks_url = format!("{}/.well-known/jwks.json", server.uri());
+
+        Mock::given(method("GET"))
+            .and(path("/.well-known/jwks.json"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(jwks_json_for_kid("test-ed25519")),
+            )
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/.well-known/jwks.json"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(jwks_json_for_kid("rotated-ed25519")),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let verifier = OidcVerifier::new(
+            "https://auth.example.com".into(),
+            Some("jgexpenses-web".into()),
+            Some(jwks_url),
+        );
+
+        let initial_token = sign_test_token_with_kid(
+            "https://auth.example.com",
+            "jgexpenses-web",
+            "test-ed25519",
+            300,
+        );
+        assert!(verifier.verify(&initial_token).await.is_ok());
+
+        let rotated_token = sign_test_token_with_kid(
+            "https://auth.example.com",
+            "jgexpenses-web",
+            "rotated-ed25519",
+            300,
+        );
+        // Unknown kid within the 30s cooldown does not trigger a remote JWKS fetch.
+        assert!(matches!(
+            verifier.verify(&rotated_token).await,
+            Err(ApiError::Unauthorized(_))
+        ));
+
+        // Once cooldown elapses, the unknown kid refreshes JWKS and verifies cleanly.
+        let verifier = verifier.with_min_refresh_interval(Duration::ZERO);
+        let claims = verifier.verify(&rotated_token).await.unwrap();
+        assert_eq!(claims.sub, "oidc|joshua");
     }
 }
