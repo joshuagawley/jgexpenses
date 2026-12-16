@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "../scripts/hooks/agy-guard-secrets.sh",
+            "command": "../scripts/agents/hook.sh guard",
             "timeout": 5
           }
         ]
@@ -20,7 +20,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "../scripts/hooks/agy-post-edit-format.sh",
+            "command": "../scripts/agents/hook.sh format",
             "timeout": 10
           }
         ]
@@ -31,7 +31,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "../scripts/hooks/agy-stop-lint.sh",
+        "command": "../scripts/agents/hook.sh validate",
         "timeout": 60
       }
     ]

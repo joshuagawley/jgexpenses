@@ -2,8 +2,6 @@
 # Run `just setup-hooks` (or `lefthook install`) to wire up Git hooks and supported AI harnesses.
 
 ai:
-  claude:
-    Stop: ai-validate
   cursor:
     stop: ai-validate
   codex:
