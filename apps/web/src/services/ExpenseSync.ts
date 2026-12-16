@@ -328,6 +328,15 @@ export class ExpenseSync extends Context.Service<
         ),
       );
 
+      const pullGroupsBehindServer = Effect.gen(function* () {
+        for (const cfg of activeGroups) {
+          const client = clients.get(cfg.groupId);
+          if (client && cfg.serverSeq > 0 && Number(client.last_seq()) < cfg.serverSeq) {
+            yield* syncOneGroup(cfg.groupId).pipe(Effect.ignore);
+          }
+        }
+      });
+
       const bootstrapWorkspace = Effect.gen(function* () {
         yield* ensureWasmReady;
         const session = yield* auth.bootstrap;
@@ -346,14 +355,7 @@ export class ExpenseSync extends Context.Service<
         yield* hydrateLocalForUser(session.currentUser.userId, serverGroups);
 
         if (serverGroups !== null) {
-          for (const cfg of activeGroups) {
-            const client = clients.get(cfg.groupId);
-            if (client && cfg.serverSeq > 0) {
-              if (Number(client.last_seq()) < cfg.serverSeq) {
-                yield* syncOneGroup(cfg.groupId).pipe(Effect.ignore);
-              }
-            }
-          }
+          yield* pullGroupsBehindServer;
           yield* refreshBankInboxFromServer;
         }
 
@@ -527,8 +529,11 @@ export class ExpenseSync extends Context.Service<
         Effect.flatMap(() => fetchServerGroups.pipe(Effect.option)),
         Effect.flatMap((res) => {
           if (Option.isSome(res)) {
-            activeGroups = [...res.value];
-            return currentUserIdEffect.pipe(Effect.flatMap(persistGroupList));
+            // Groups created or joined on another device have no local client yet.
+            return currentUserIdEffect.pipe(
+              Effect.flatMap((uid) => hydrateLocalForUser(uid, res.value)),
+              Effect.flatMap(() => pullGroupsBehindServer),
+            );
           }
           return Effect.void;
         }),
