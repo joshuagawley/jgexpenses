@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use jgexpenses_domain::{Currency, Decimal, EventKind, FxRate, GroupEvent, parse_currency};
 use sqlx::{PgPool, Row};
@@ -248,14 +250,14 @@ impl PgLedgerStore {
             .await?
             .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
 
-        let is_member: Option<(i32,)> =
-            sqlx::query_as("SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2")
+        let member_rows: Vec<(Uuid,)> =
+            sqlx::query_as("SELECT user_id FROM group_members WHERE group_id = $1")
                 .bind(group_id)
-                .bind(actor_id)
-                .fetch_optional(&mut *tx)
+                .fetch_all(&mut *tx)
                 .await?;
+        let members: HashSet<Uuid> = member_rows.into_iter().map(|(id,)| id).collect();
 
-        if is_member.is_none() {
+        if !members.contains(&actor_id) {
             return Err(ApiError::Forbidden("not a member of this group".into()));
         }
 
@@ -265,6 +267,8 @@ impl PgLedgerStore {
             if cmd.group_id != group_id {
                 return Err(ApiError::BadRequest("event group_id mismatch".into()));
             }
+            cmd.validate(actor_id, &members)
+                .map_err(|e| ApiError::BadRequest(e.to_string()))?;
             let already_exists: Option<(i32,)> =
                 sqlx::query_as("SELECT 1 FROM group_events WHERE event_id = $1")
                     .bind(cmd.event_id)

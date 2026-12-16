@@ -1,5 +1,6 @@
 use rust_decimal::Decimal;
 use thiserror::Error;
+use uuid::Uuid;
 
 use crate::money::Currency;
 
@@ -34,4 +35,19 @@ pub enum DomainError {
 
     #[error("split shares sum ({actual}) does not equal expected total ({expected})")]
     SplitSumMismatch { expected: i64, actual: i64 },
+
+    #[error("event actor {actual} does not match authenticated user {expected}")]
+    ActorMismatch { expected: Uuid, actual: Uuid },
+
+    #[error("user {0} is not a member of this group")]
+    NonMemberUser(Uuid),
+
+    #[error("expense description must not be empty")]
+    EmptyDescription,
+
+    #[error("settlement amount must be positive, got {0}")]
+    InvalidSettlementAmount(i64),
+
+    #[error("settlement from_user and to_user must differ ({0})")]
+    SelfSettlement(Uuid),
 }

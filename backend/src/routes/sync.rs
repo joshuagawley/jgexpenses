@@ -507,4 +507,57 @@ mod tests {
                 .unwrap();
         assert_eq!(joined.members.len(), 3);
     }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn sync_rejects_bad_split_sum_with_400(pool: PgPool) {
+        let app = build_router(AppState::for_seeded_tests(pool).await);
+        let joshua_id = Uuid::parse_str(dev_seed::USER_JOSHUA).unwrap();
+        let twins_id = Uuid::parse_str(dev_seed::GROUP_TWINS).unwrap();
+
+        let bad_event = GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id: twins_id,
+            seq: None,
+            actor_id: joshua_id,
+            created_at: Utc::now(),
+            kind: EventKind::ExpenseCreated {
+                expense_id: Uuid::now_v7(),
+                description: "Bad split".into(),
+                paid_by: joshua_id,
+                original_amount: Money::new(1000, Currency::GBP),
+                fx_snapshot: FxSnapshot {
+                    rate_date: NaiveDate::from_ymd_opt(2026, 12, 16).unwrap(),
+                    rate: Decimal::ONE,
+                    source: FxSource::DailyOfficial,
+                    base_currency: Currency::GBP,
+                    base_amount_minor: 1000,
+                },
+                splits: vec![SplitShare {
+                    user_id: joshua_id,
+                    amount_minor: 500,
+                }],
+            },
+        };
+
+        let payload = serde_json::to_vec(&SyncRequest {
+            group_id: twins_id,
+            last_seq: 0,
+            commands: vec![bad_event],
+        })
+        .unwrap();
+
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/v1/groups/{twins_id}/sync"))
+                    .header("content-type", "application/json")
+                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
+                    .body(Body::from(payload))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
 }

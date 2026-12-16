@@ -239,3 +239,120 @@ async fn upsert_oidc_user_skips_unchanged_name_and_updates_on_change(pool: PgPoo
     let fetched = store.get_user_by_id(first.user_id).await.unwrap().unwrap();
     assert_eq!(fetched.display_name, "Alice Updated");
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn sync_group_rejects_invalid_domain_events(pool: PgPool) {
+    let store = PgLedgerStore::new(pool);
+    let alice = store
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .await
+        .unwrap();
+    let bob = store
+        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com")
+        .await
+        .unwrap();
+    let outsider = Uuid::now_v7();
+
+    let group_id = Uuid::now_v7();
+    store
+        .create_group(
+            group_id,
+            "Trip".into(),
+            Currency::GBP,
+            alice.user_id,
+            vec![bob.user_id],
+        )
+        .await
+        .unwrap();
+
+    let make_expense = |actor_id: Uuid, paid_by: Uuid, splits: Vec<SplitShare>| GroupEvent {
+        event_id: Uuid::now_v7(),
+        group_id,
+        seq: None,
+        actor_id,
+        created_at: Utc::now(),
+        kind: EventKind::ExpenseCreated {
+            expense_id: Uuid::now_v7(),
+            description: "Dinner".into(),
+            paid_by,
+            original_amount: Money::new(1000, Currency::GBP),
+            fx_snapshot: FxSnapshot {
+                rate_date: NaiveDate::from_ymd_opt(2026, 12, 16).unwrap(),
+                rate: Decimal::ONE,
+                source: FxSource::DailyOfficial,
+                base_currency: Currency::GBP,
+                base_amount_minor: 1000,
+            },
+            splits,
+        },
+    };
+
+    // Splits do not sum to base_amount_minor.
+    let bad_sum = make_expense(
+        alice.user_id,
+        alice.user_id,
+        vec![SplitShare {
+            user_id: alice.user_id,
+            amount_minor: 900,
+        }],
+    );
+    assert!(matches!(
+        store
+            .sync_group(group_id, alice.user_id, 0, vec![bad_sum])
+            .await,
+        Err(ApiError::BadRequest(_))
+    ));
+
+    // Actor mismatch.
+    let wrong_actor = make_expense(
+        bob.user_id,
+        alice.user_id,
+        vec![SplitShare {
+            user_id: alice.user_id,
+            amount_minor: 1000,
+        }],
+    );
+    assert!(matches!(
+        store
+            .sync_group(group_id, alice.user_id, 0, vec![wrong_actor])
+            .await,
+        Err(ApiError::BadRequest(_))
+    ));
+
+    // Non-member payer or split participant.
+    let non_member = make_expense(
+        alice.user_id,
+        outsider,
+        vec![SplitShare {
+            user_id: alice.user_id,
+            amount_minor: 1000,
+        }],
+    );
+    assert!(matches!(
+        store
+            .sync_group(group_id, alice.user_id, 0, vec![non_member])
+            .await,
+        Err(ApiError::BadRequest(_))
+    ));
+
+    // Non-positive or self settlement.
+    let zero_settlement = GroupEvent {
+        event_id: Uuid::now_v7(),
+        group_id,
+        seq: None,
+        actor_id: alice.user_id,
+        created_at: Utc::now(),
+        kind: EventKind::SettlementRecorded {
+            settlement_id: Uuid::now_v7(),
+            from_user: alice.user_id,
+            to_user: bob.user_id,
+            base_amount_minor: 0,
+        },
+    };
+    assert!(matches!(
+        store
+            .sync_group(group_id, alice.user_id, 0, vec![zero_settlement])
+            .await,
+        Err(ApiError::BadRequest(_))
+    ));
+}
