@@ -67,16 +67,13 @@ impl AppConfig {
         let oidc_client_id = std::env::var("OIDC_CLIENT_ID")
             .ok()
             .filter(|v| !v.is_empty());
-        let cors_origins = std::env::var("CORS_ORIGINS")
-            .ok()
-            .map(|raw| {
-                raw.split(',')
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(ToOwned::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let cors_origins = std::env::var("CORS_ORIGINS").ok().map_or_default(|raw| {
+            raw.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .collect()
+        });
         let static_dir = std::env::var("STATIC_DIR").ok().filter(|v| !v.is_empty());
         let allow_dev_auth = std::env::var("ALLOW_DEV_AUTH")
             .map_or(oidc_issuer.is_none() && neon_auth_base_url.is_none(), |v| {
