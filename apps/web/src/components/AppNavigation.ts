@@ -1,4 +1,5 @@
 import type { Html } from "@effect/ui/html";
+import { NavigationLinks } from "@effect/ui-kit";
 import {
   GroupLedgerMessage,
   type GroupLedgerMsg,
@@ -30,51 +31,79 @@ export interface DesktopSidebarProps {
   readonly inboxCount: number;
 }
 
+const SIDEBAR_LINK_BASE_CLS =
+  "flex w-full items-center rounded-md border px-2.5 py-2 text-left text-body transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring";
+
 const navLinkClasses = (active: boolean) =>
   active
     ? "border-surface-border bg-surface-card font-semibold text-text-primary shadow-xs"
     : "border-transparent font-medium text-text-secondary hover:bg-surface-subtle hover:text-text-primary";
 
-export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarProps) =>
-  h.aside
+export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarProps) => {
+  const isGroupView =
+    props.route._tag === "Home" ||
+    props.route._tag === "Group" ||
+    props.route._tag === "Groups" ||
+    props.route._tag === "NotFound";
+
+  return h.aside
     .attr("aria-label", "Primary navigation")
     .class("hidden flex-col lg:sticky lg:top-8 lg:flex lg:h-[calc(100dvh-4rem)] lg:self-start")
     .children(
       h.div
         .class("px-2.5 pt-1 pb-6 text-body font-bold tracking-tight text-text-primary")
         .children("JGExpenses"),
-      h.nav.class("flex flex-col gap-0.5").children(
-        h.a
-          .attr("href", AppRoute.All.href())
-          .attr("aria-current", props.route._tag === "All" ? "page" : undefined)
-          .class(
-            "flex w-full items-center justify-between rounded-md border px-2.5 py-2 text-left text-body transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-            navLinkClasses(props.route._tag === "All"),
-          )
-          .children(
-            h.span
-              .class("flex min-w-0 items-center gap-2.5")
-              .children(ListIcon(h, 16), "All expenses"),
+      NavigationLinks(h, {
+        key: "sidebar-primary",
+        props: { orientation: "vertical" },
+        view: (navigationLinks) =>
+          navigationLinks.root(h.nav.attr("aria-label", "Main views")).children(
+            navigationLinks.list(h.ul.class("flex flex-col gap-0.5")).children(
+              navigationLinks.item(h.li).children(
+                navigationLinks
+                  .link({
+                    element: h.a
+                      .attr("href", AppRoute.All.href())
+                      .class(
+                        SIDEBAR_LINK_BASE_CLS,
+                        "justify-between",
+                        navLinkClasses(props.route._tag === "All"),
+                      ),
+                    active: props.route._tag === "All",
+                  })
+                  .children(
+                    h.span
+                      .class("flex min-w-0 items-center gap-2.5")
+                      .children(ListIcon(h, 16), "All expenses"),
+                  ),
+              ),
+              navigationLinks.item(h.li).children(
+                navigationLinks
+                  .link({
+                    element: h.a
+                      .attr("href", AppRoute.Inbox.href())
+                      .class(
+                        SIDEBAR_LINK_BASE_CLS,
+                        "justify-between",
+                        navLinkClasses(props.route._tag === "Inbox"),
+                      ),
+                    active: props.route._tag === "Inbox",
+                  })
+                  .children(
+                    h.span
+                      .class("flex min-w-0 items-center gap-2.5")
+                      .children(InboxTrayIcon(h, 16, "text-bank-private-accent"), "Bank inbox"),
+                    props.inboxCount > 0 &&
+                      h.span
+                        .class(
+                          "rounded-pill border border-bank-private-border bg-bank-private-bg px-2 py-0.5 text-small font-semibold text-bank-private-accent tabular-nums",
+                        )
+                        .children(String(props.inboxCount)),
+                  ),
+              ),
+            ),
           ),
-        h.a
-          .attr("href", AppRoute.Inbox.href())
-          .attr("aria-current", props.route._tag === "Inbox" ? "page" : undefined)
-          .class(
-            "flex w-full items-center justify-between rounded-md border px-2.5 py-2 text-left text-body transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-            navLinkClasses(props.route._tag === "Inbox"),
-          )
-          .children(
-            h.span
-              .class("flex min-w-0 items-center gap-2.5")
-              .children(InboxTrayIcon(h, 16, "text-bank-private-accent"), "Bank inbox"),
-            props.inboxCount > 0 &&
-              h.span
-                .class(
-                  "rounded-pill border border-bank-private-border bg-bank-private-bg px-2 py-0.5 text-small font-semibold text-bank-private-accent tabular-nums",
-                )
-                .children(String(props.inboxCount)),
-          ),
-      ),
+      }),
       h.div
         .class(
           "flex items-center justify-between px-2.5 pt-6 pb-2 text-small font-semibold text-text-secondary",
@@ -89,47 +118,67 @@ export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarP
             .on("click", GroupLedgerMessage.OpenedCreateGroupModal())
             .children("+ New"),
         ),
-      h.nav.class("flex flex-col gap-0.5").children(
-        ...(props.groups.length === 0
-          ? [h.div.class("px-2.5 py-2 text-small text-text-secondary").children("No groups yet")]
-          : props.groups.map((grp) => {
-              const isGroupView =
-                props.route._tag === "Home" ||
-                props.route._tag === "Group" ||
-                props.route._tag === "Groups" ||
-                props.route._tag === "NotFound";
-              const isActive = isGroupView && props.activeGroupId === grp.groupId;
-              return h.a
-                .attr("href", AppRoute.Group.href({ params: { groupId: grp.groupId } }))
-                .attr("aria-current", isActive ? "page" : undefined)
-                .class(
-                  "flex w-full items-center gap-2.5 rounded-md border px-2.5 py-2 text-left text-body transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-                  navLinkClasses(isActive),
-                )
-                .children(
-                  h.span
-                    .class("grid h-4 w-4 shrink-0 place-items-center")
-                    .children(
-                      h.span.class(
-                        "h-2 w-2 rounded-full",
-                        isActive ? "bg-action-primary" : "bg-surface-border",
-                      ),
-                    ),
-                  h.span.class("truncate").children(grp.name),
-                );
-            })),
-      ),
+      props.groups.length === 0
+        ? h.div.class("px-2.5 py-2 text-small text-text-secondary").children("No groups yet")
+        : NavigationLinks(h, {
+            key: "sidebar-groups",
+            props: { orientation: "vertical" },
+            view: (navigationLinks) =>
+              navigationLinks.root(h.nav.attr("aria-label", "Groups")).children(
+                navigationLinks.list(h.ul.class("flex flex-col gap-0.5")).children(
+                  props.groups.map((grp) => {
+                    const isActive = isGroupView && props.activeGroupId === grp.groupId;
+                    return navigationLinks.item(h.li.key(grp.groupId)).children(
+                      navigationLinks
+                        .link({
+                          element: h.a
+                            .attr("href", AppRoute.Group.href({ params: { groupId: grp.groupId } }))
+                            .class(SIDEBAR_LINK_BASE_CLS, "gap-2.5", navLinkClasses(isActive)),
+                          active: isActive,
+                        })
+                        .children(
+                          h.span
+                            .class("grid h-4 w-4 shrink-0 place-items-center")
+                            .children(
+                              h.span.class(
+                                "h-2 w-2 rounded-full",
+                                isActive ? "bg-action-primary" : "bg-surface-border",
+                              ),
+                            ),
+                          h.span.class("truncate").children(grp.name),
+                        ),
+                    );
+                  }),
+                ),
+              ),
+          }),
       h.div.class("mt-auto pt-6").children(
-        h.a
-          .attr("href", AppRoute.Settings.href())
-          .attr("aria-current", props.route._tag === "Settings" ? "page" : undefined)
-          .class(
-            "flex w-full items-center gap-2.5 rounded-md border px-2.5 py-2 text-left text-body transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-            navLinkClasses(props.route._tag === "Settings"),
-          )
-          .children(SettingsIcon(h, 16), h.span.children("Settings")),
+        NavigationLinks(h, {
+          key: "sidebar-settings",
+          props: { orientation: "vertical" },
+          view: (navigationLinks) =>
+            navigationLinks.root(h.nav.attr("aria-label", "Account and settings")).children(
+              navigationLinks.list(h.ul).children(
+                navigationLinks.item(h.li).children(
+                  navigationLinks
+                    .link({
+                      element: h.a
+                        .attr("href", AppRoute.Settings.href())
+                        .class(
+                          SIDEBAR_LINK_BASE_CLS,
+                          "gap-2.5",
+                          navLinkClasses(props.route._tag === "Settings"),
+                        ),
+                      active: props.route._tag === "Settings",
+                    })
+                    .children(SettingsIcon(h, 16), h.span.children("Settings")),
+                ),
+              ),
+            ),
+        }),
       ),
     );
+};
 
 export interface MobileTopBarProps {
   readonly route: AppRoute;
@@ -205,50 +254,84 @@ export const MobileTabBar = (h: Html.H<GroupLedgerMsg>, props: MobileTabBarProps
       ? AppRoute.Group.href({ params: { groupId: props.activeGroupId } })
       : AppRoute.Groups.href();
 
-  return h.nav
-    .attr("aria-label", "Mobile navigation")
-    .class(
-      "fixed right-0 bottom-0 left-0 z-20 grid h-[64px] grid-cols-4 border-t border-surface-border bg-surface-card lg:hidden",
-    )
-    .children(
-      h.a
-        .attr("href", groupsHref)
-        .class(
-          "flex flex-col items-center justify-center gap-1 text-small",
-          tabClasses(isGroupsTab),
-        )
-        .children(GroupsIcon(h, 18), h.span.children("Groups")),
-      h.a
-        .attr("href", AppRoute.All.href())
-        .class(
-          "flex flex-col items-center justify-center gap-1 text-small",
-          tabClasses(props.route._tag === "All"),
-        )
-        .children(ListIcon(h, 18), h.span.children("All expenses")),
-      h.a
-        .attr("href", AppRoute.Inbox.href())
-        .class(
-          "relative flex flex-col items-center justify-center gap-1 text-small",
-          tabClasses(props.route._tag === "Inbox"),
+  return NavigationLinks(h, {
+    key: "mobile-tabs",
+    props: { orientation: "horizontal" },
+    view: (navigationLinks) =>
+      navigationLinks
+        .root(
+          h.nav
+            .attr("aria-label", "Mobile navigation")
+            .class(
+              "fixed right-0 bottom-0 left-0 z-20 h-[64px] border-t border-surface-border bg-surface-card lg:hidden",
+            ),
         )
         .children(
-          InboxTrayIcon(h, 18),
-          h.span.children("Bank inbox"),
-          props.inboxCount > 0 &&
-            h.span
-              .class(
-                "absolute top-1.5 right-4 rounded-pill border border-bank-private-border bg-bank-private-bg px-1.5 text-[10px] font-semibold text-bank-private-accent tabular-nums",
-              )
-              .children(String(props.inboxCount)),
+          navigationLinks.list(h.ul.class("grid h-full grid-cols-4")).children(
+            navigationLinks.item(h.li.class("flex")).children(
+              navigationLinks
+                .link({
+                  element: h.a
+                    .attr("href", groupsHref)
+                    .class(
+                      "flex w-full flex-col items-center justify-center gap-1 text-small",
+                      tabClasses(isGroupsTab),
+                    ),
+                  active: isGroupsTab,
+                })
+                .children(GroupsIcon(h, 18), h.span.children("Groups")),
+            ),
+            navigationLinks.item(h.li.class("flex")).children(
+              navigationLinks
+                .link({
+                  element: h.a
+                    .attr("href", AppRoute.All.href())
+                    .class(
+                      "flex w-full flex-col items-center justify-center gap-1 text-small",
+                      tabClasses(props.route._tag === "All"),
+                    ),
+                  active: props.route._tag === "All",
+                })
+                .children(ListIcon(h, 18), h.span.children("All expenses")),
+            ),
+            navigationLinks.item(h.li.class("flex")).children(
+              navigationLinks
+                .link({
+                  element: h.a
+                    .attr("href", AppRoute.Inbox.href())
+                    .class(
+                      "relative flex w-full flex-col items-center justify-center gap-1 text-small",
+                      tabClasses(props.route._tag === "Inbox"),
+                    ),
+                  active: props.route._tag === "Inbox",
+                })
+                .children(
+                  InboxTrayIcon(h, 18),
+                  h.span.children("Bank inbox"),
+                  props.inboxCount > 0 &&
+                    h.span
+                      .class(
+                        "absolute top-1.5 right-4 rounded-pill border border-bank-private-border bg-bank-private-bg px-1.5 text-[10px] font-semibold text-bank-private-accent tabular-nums",
+                      )
+                      .children(String(props.inboxCount)),
+                ),
+            ),
+            navigationLinks.item(h.li.class("flex")).children(
+              navigationLinks
+                .link({
+                  element: h.a
+                    .attr("href", AppRoute.Settings.href())
+                    .class(
+                      "flex w-full flex-col items-center justify-center gap-1 text-small",
+                      tabClasses(props.route._tag === "Settings"),
+                    ),
+                  active: props.route._tag === "Settings",
+                })
+                .children(SettingsIcon(h, 18), h.span.children("Settings")),
+            ),
+          ),
         ),
-      h.a
-        .attr("href", AppRoute.Settings.href())
-        .class(
-          "flex flex-col items-center justify-center gap-1 text-small",
-          tabClasses(props.route._tag === "Settings"),
-        )
-        .children(SettingsIcon(h, 18), h.span.children("Settings")),
-    );
+  });
 };
 
 export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSnapshot) => {
