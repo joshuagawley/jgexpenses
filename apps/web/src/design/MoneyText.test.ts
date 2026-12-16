@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currencySymbol, formatMinor } from "./MoneyText.ts";
+import { currencySymbol, formatMinor } from "#/design/MoneyText.ts";
 
 describe("formatMinor", () => {
   it("formats 2-decimal currencies (GBP, EUR) using 10^2 scaling", () => {

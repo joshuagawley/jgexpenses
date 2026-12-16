@@ -1,7 +1,7 @@
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { describe, expect, it } from "vitest";
-import { ApiClientError } from "../api/generated.ts";
+import { ApiClientError } from "#/api/generated.ts";
 import {
   type ApiCallError,
   ApiRejectedError,
@@ -10,7 +10,7 @@ import {
   syncRetrySchedule,
   toSyncError,
   UnauthenticatedError,
-} from "./ExpenseSync.ts";
+} from "#/services/ExpenseSync.ts";
 
 const testReq = HttpClientRequest.get("/v1/groups/g1/sync");
 const makeResponse = (status: number) =>

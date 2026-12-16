@@ -7,7 +7,7 @@ import {
   toneSurfaceClass,
   toneTextClass,
   type UiChildren,
-} from "./tokens.ts";
+} from "#/ui/tokens.ts";
 
 export interface BadgeProps<C> {
   readonly tone?: Tone | undefined;

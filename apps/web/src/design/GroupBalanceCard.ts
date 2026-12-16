@@ -1,5 +1,6 @@
 import type { Html } from "@effect/ui/html";
-import type { BreakdownLine, GroupSnapshot, MemberBalance } from "../services/ExpenseSync.ts";
+import { formatMinor } from "#/design/MoneyText.ts";
+import type { BreakdownLine, GroupSnapshot, MemberBalance } from "#/services/ExpenseSync.ts";
 import {
   Avatar,
   Button,
@@ -12,8 +13,7 @@ import {
   Stat,
   StatusDot,
   Text,
-} from "../ui/index.ts";
-import { formatMinor } from "./MoneyText.ts";
+} from "#/ui/index.ts";
 
 export const balancePresentation = (
   minor: number,

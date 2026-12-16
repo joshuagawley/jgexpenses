@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addExpense, createGroup, sync, uniqueGroupName } from "./support";
+import { addExpense, createGroup, sync, uniqueGroupName } from "#e2e/support.ts";
 
 test("syncing still works after the same user creates a group on another device", async ({
   page,

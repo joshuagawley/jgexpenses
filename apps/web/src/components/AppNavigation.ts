@@ -3,25 +3,25 @@ import {
   GroupLedgerMessage,
   type GroupLedgerMsg,
   SyncAllGroups,
-} from "../commands/WorkspaceCommands.ts";
-import { ExpenseDetailCard } from "../design/ExpenseDetailCard.ts";
+} from "#/commands/WorkspaceCommands.ts";
+import { ExpenseDetailCard } from "#/design/ExpenseDetailCard.ts";
 import {
   balancePresentation,
   computeOverallPeopleSummary,
   GroupBalanceCard,
   OverallBalancesCard,
-} from "../design/GroupBalanceCard.ts";
+} from "#/design/GroupBalanceCard.ts";
 import {
   ChevronLeftIcon,
   GroupsIcon,
   InboxTrayIcon,
   ListIcon,
   SettingsIcon,
-} from "../design/Icons.ts";
-import { formatMinor } from "../design/MoneyText.ts";
-import { SyncStatusPill } from "../design/SyncStatusPill.ts";
-import { AppRoute } from "../routes.ts";
-import type { GroupSnapshot, LedgerEntry } from "../services/ExpenseSync.ts";
+} from "#/design/Icons.ts";
+import { formatMinor } from "#/design/MoneyText.ts";
+import { SyncStatusPill } from "#/design/SyncStatusPill.ts";
+import { AppRoute } from "#/routes.ts";
+import type { GroupSnapshot, LedgerEntry } from "#/services/ExpenseSync.ts";
 import {
   Badge,
   BottomSheet,
@@ -38,7 +38,7 @@ import {
   StatusDot,
   TabBar,
   Text,
-} from "../ui/index.ts";
+} from "#/ui/index.ts";
 
 export interface DesktopSidebarProps {
   readonly route: AppRoute;

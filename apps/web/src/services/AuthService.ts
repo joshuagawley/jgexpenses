@@ -3,7 +3,7 @@ import { BetterAuthVanillaAdapter } from "@neon/auth/vanilla";
 import { Cache, Context, Data, Effect, Layer, Option, Ref, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { make as makeApiClient } from "../api/generated.ts";
+import { make as makeApiClient } from "#/api/generated.ts";
 
 export const DEV_DEFAULT_USER_ID = "0193b8a0-0000-7000-8000-000000000010";
 export const DEV_USER_STORAGE_KEY = "jgexpenses:auth:dev-user-id";

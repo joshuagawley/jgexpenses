@@ -1,7 +1,7 @@
 import type { Html } from "@effect/ui/html";
-import type { LedgerEntry } from "../services/ExpenseSync.ts";
-import { Button, Card, Divider, Heading, Inline, KeyValueRow, Stack, Text } from "../ui/index.ts";
-import { formatDateParts, formatMinor } from "./MoneyText.ts";
+import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
+import type { LedgerEntry } from "#/services/ExpenseSync.ts";
+import { Button, Card, Divider, Heading, Inline, KeyValueRow, Stack, Text } from "#/ui/index.ts";
 
 export interface ExpenseDetailCardProps<M> {
   readonly entry: LedgerEntry;

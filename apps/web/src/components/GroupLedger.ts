@@ -22,13 +22,30 @@ import {
   SyncAllGroups,
   ThemePreference,
   VerifyEmailOtp,
-} from "../commands/WorkspaceCommands.ts";
-import { BankInboxList } from "../design/BankInboxRow.ts";
-import { ExpenseDetailCard } from "../design/ExpenseDetailCard.ts";
-import { ExpenseList } from "../design/ExpenseRow.ts";
-import { GroupBalanceCard, OverallBalancesCard } from "../design/GroupBalanceCard.ts";
-import { AppNavigation, AppRoute } from "../routes.ts";
-import { type GroupSnapshot, WorkspaceSnapshot } from "../services/ExpenseSync.ts";
+} from "#/commands/WorkspaceCommands.ts";
+import { AddExpenseDialog } from "#/components/AddExpenseDialog.ts";
+import {
+  DesktopSidebar,
+  MobileDetailSheet,
+  MobileGroupSummaryCard,
+  MobileGroupsIndex,
+  MobileOverallSummaryCard,
+  MobileTabBar,
+  MobileTopBar,
+} from "#/components/AppNavigation.ts";
+import { CreateGroupDialog } from "#/components/CreateGroupDialog.ts";
+import { InviteMembersDialog } from "#/components/InviteMembersDialog.ts";
+import { JoinGroupView } from "#/components/JoinGroupView.ts";
+import { SettingsView } from "#/components/SettingsView.ts";
+import { SettleWarningDialog } from "#/components/SettleWarningDialog.ts";
+import { SignInView } from "#/components/SignInView.ts";
+import { SplitBankDialog } from "#/components/SplitBankDialog.ts";
+import { BankInboxList } from "#/design/BankInboxRow.ts";
+import { ExpenseDetailCard } from "#/design/ExpenseDetailCard.ts";
+import { ExpenseList } from "#/design/ExpenseRow.ts";
+import { GroupBalanceCard, OverallBalancesCard } from "#/design/GroupBalanceCard.ts";
+import { AppNavigation, AppRoute } from "#/routes.ts";
+import { type GroupSnapshot, WorkspaceSnapshot } from "#/services/ExpenseSync.ts";
 import {
   allEntriesSorted,
   buildSettlementCommandArgs,
@@ -36,7 +53,7 @@ import {
   findEntry,
   findGroup,
   type LedgerEntry,
-} from "../state/ledgerSelectors.ts";
+} from "#/state/ledgerSelectors.ts";
 import {
   Alert,
   Button,
@@ -49,24 +66,7 @@ import {
   Stack,
   Text,
   ToastViewport,
-} from "../ui/index.ts";
-import { AddExpenseDialog } from "./AddExpenseDialog.ts";
-import {
-  DesktopSidebar,
-  MobileDetailSheet,
-  MobileGroupSummaryCard,
-  MobileGroupsIndex,
-  MobileOverallSummaryCard,
-  MobileTabBar,
-  MobileTopBar,
-} from "./AppNavigation.ts";
-import { CreateGroupDialog } from "./CreateGroupDialog.ts";
-import { InviteMembersDialog } from "./InviteMembersDialog.ts";
-import { JoinGroupView } from "./JoinGroupView.ts";
-import { SettingsView } from "./SettingsView.ts";
-import { SettleWarningDialog } from "./SettleWarningDialog.ts";
-import { SignInView } from "./SignInView.ts";
-import { SplitBankDialog } from "./SplitBankDialog.ts";
+} from "#/ui/index.ts";
 
 const activeGroupForRoute = (
   workspace: WorkspaceSnapshot,

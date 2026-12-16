@@ -1,5 +1,5 @@
 import type { Html } from "@effect/ui/html";
-import type { UiChildren } from "./tokens.ts";
+import type { UiChildren } from "#/ui/tokens.ts";
 
 export type TextTone =
   | "primary"

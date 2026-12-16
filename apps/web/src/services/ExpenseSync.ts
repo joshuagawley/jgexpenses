@@ -18,7 +18,8 @@ import {
   type ErrorBody,
   make as makeApiClient,
   SyncRequest,
-} from "../api/generated.ts";
+} from "#/api/generated.ts";
+import { AuthService, DEV_DEFAULT_USER_ID } from "#/services/AuthService.ts";
 import {
   BankTransaction,
   type GroupConfig,
@@ -29,9 +30,8 @@ import {
   projectGroupSnapshot,
   WasmGroupSnapshotSchema,
   type WorkspaceSnapshot,
-} from "../state/ledgerSelectors.ts";
-import initWasm, { WasmGroupClient } from "../wasm/jgexpenses_core_wasm.js";
-import { AuthService, DEV_DEFAULT_USER_ID } from "./AuthService.ts";
+} from "#/state/ledgerSelectors.ts";
+import initWasm, { WasmGroupClient } from "#/wasm/jgexpenses_core_wasm.js";
 
 export {
   BankTransaction,
@@ -42,7 +42,7 @@ export {
   MemberBalance,
   ShareSummary,
   WorkspaceSnapshot,
-} from "../state/ledgerSelectors.ts";
+} from "#/state/ledgerSelectors.ts";
 
 export class UnauthenticatedError extends Data.TaggedError("UnauthenticatedError")<{
   readonly message: string;

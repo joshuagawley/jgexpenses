@@ -1,6 +1,6 @@
 import type { Html } from "@effect/ui/html";
 import { Avatar as KitAvatar } from "@effect/ui-kit";
-import { FOCUS_RING_CLS, type Size, type UiChildren } from "./tokens.ts";
+import { FOCUS_RING_CLS, type Size, type UiChildren } from "#/ui/tokens.ts";
 
 export interface AvatarProps {
   readonly initials: string;

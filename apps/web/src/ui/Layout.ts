@@ -1,6 +1,12 @@
 import type { Html } from "@effect/ui/html";
 import { Separator } from "@effect/ui-kit";
-import { paddingClass, type Space, spaceGapClass, spaceYClass, type UiChildren } from "./tokens.ts";
+import {
+  paddingClass,
+  type Space,
+  spaceGapClass,
+  spaceYClass,
+  type UiChildren,
+} from "#/ui/tokens.ts";
 
 export interface StackProps<C> {
   readonly as?: "div" | "section" | "main" | undefined;

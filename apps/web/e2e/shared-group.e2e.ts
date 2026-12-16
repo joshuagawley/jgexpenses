@@ -7,7 +7,7 @@ import {
   sync,
   uniqueGroupName,
   usePersona,
-} from "./support";
+} from "#e2e/support.ts";
 
 const balances = (page: Page) => page.getByRole("complementary", { name: "Balances and details" });
 

@@ -11,7 +11,7 @@ import {
   OtpInputField,
   Text,
   TextField,
-} from "../ui/index.ts";
+} from "#/ui/index.ts";
 
 const EmailStepForm = Validation.make(
   {

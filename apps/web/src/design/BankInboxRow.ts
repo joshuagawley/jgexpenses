@@ -1,7 +1,7 @@
 import type { Html } from "@effect/ui/html";
-import type { BankTransaction } from "../services/ExpenseSync.ts";
-import { Button, EmptyState, Inline, Text } from "../ui/index.ts";
-import { formatDateParts, formatMinor } from "./MoneyText.ts";
+import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
+import type { BankTransaction } from "#/services/ExpenseSync.ts";
+import { Button, EmptyState, Inline, Text } from "#/ui/index.ts";
 
 export interface BankInboxListProps<M> {
   readonly transactions: readonly BankTransaction[];

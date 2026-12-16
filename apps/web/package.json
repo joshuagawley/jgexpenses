@@ -4,6 +4,10 @@
   "version": "0.1.0",
   "packageManager": "pnpm@12.29.0",
   "type": "module",
+  "imports": {
+    "#/*": "./src/*",
+    "#e2e/*": "./e2e/*"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

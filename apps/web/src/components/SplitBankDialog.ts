@@ -1,9 +1,9 @@
 import { UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
-import { formatMinor } from "../design/MoneyText.ts";
-import { BankTransaction, GroupSnapshot } from "../services/ExpenseSync.ts";
-import { DialogFooter, FormSurface, ModalDialog, SelectField } from "../ui/index.ts";
+import { formatMinor } from "#/design/MoneyText.ts";
+import { BankTransaction, GroupSnapshot } from "#/services/ExpenseSync.ts";
+import { DialogFooter, FormSurface, ModalDialog, SelectField } from "#/ui/index.ts";
 
 const SplitBankMessage = UiSchema.TaggedEnum({
   RequestedOpenGroup: {},

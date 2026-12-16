@@ -1,9 +1,9 @@
 import { UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
-import { formatMinor } from "../design/MoneyText.ts";
-import { GroupSnapshot } from "../services/ExpenseSync.ts";
-import { ConfirmDialog } from "../ui/index.ts";
+import { formatMinor } from "#/design/MoneyText.ts";
+import { GroupSnapshot } from "#/services/ExpenseSync.ts";
+import { ConfirmDialog } from "#/ui/index.ts";
 
 const SettleWarningMessage = UiSchema.TaggedEnum({
   Confirmed: {},

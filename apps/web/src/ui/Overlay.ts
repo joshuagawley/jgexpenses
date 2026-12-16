@@ -1,8 +1,8 @@
 import { type Component, View } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import { AlertDialog, Dialog } from "@effect/ui-kit";
-import { Button } from "./Button.ts";
-import type { UiChildren } from "./tokens.ts";
+import { Button } from "#/ui/Button.ts";
+import type { UiChildren } from "#/ui/tokens.ts";
 
 export type ModalSize = "sm" | "md" | "lg";
 

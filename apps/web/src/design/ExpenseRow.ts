@@ -1,13 +1,13 @@
 import type { Html } from "@effect/ui/html";
-import type { LedgerEntry } from "../services/ExpenseSync.ts";
+import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
+import type { LedgerEntry } from "#/services/ExpenseSync.ts";
 import {
   EmptyState,
   FOCUS_RING_INSET_CLS,
   ListSectionHeader,
   StatusDot,
   Text,
-} from "../ui/index.ts";
-import { formatDateParts, formatMinor } from "./MoneyText.ts";
+} from "#/ui/index.ts";
 
 export interface ExpenseListProps<M> {
   readonly entries: readonly LedgerEntry[];

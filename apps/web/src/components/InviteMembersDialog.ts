@@ -1,7 +1,7 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
-import { GroupSnapshot } from "../services/ExpenseSync.ts";
+import { GroupSnapshot } from "#/services/ExpenseSync.ts";
 import {
   Alert,
   Button,
@@ -13,7 +13,7 @@ import {
   Stack,
   Text,
   TextField,
-} from "../ui/index.ts";
+} from "#/ui/index.ts";
 
 const EmailForm = Validation.make(
   {

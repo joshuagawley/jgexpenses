@@ -3,7 +3,7 @@ import {
   type GroupConfig,
   projectGroupSnapshot,
   type WasmGroupSnapshot,
-} from "./ledgerSelectors.ts";
+} from "#/state/ledgerSelectors.ts";
 
 const USER_ME = "00000000-0000-0000-0000-000000000001";
 const USER_OTHER = "00000000-0000-0000-0000-000000000002";

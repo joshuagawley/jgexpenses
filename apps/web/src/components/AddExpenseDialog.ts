@@ -1,7 +1,7 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
-import { GroupSnapshot } from "../services/ExpenseSync.ts";
+import { GroupSnapshot } from "#/services/ExpenseSync.ts";
 import {
   DialogFooter,
   FormSurface,
@@ -11,7 +11,7 @@ import {
   SelectField,
   Stack,
   TextField,
-} from "../ui/index.ts";
+} from "#/ui/index.ts";
 
 const CURRENCY_OPTIONS = [
   { value: "GBP", label: "GBP" },

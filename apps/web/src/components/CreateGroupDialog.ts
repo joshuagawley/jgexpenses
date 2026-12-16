@@ -8,7 +8,7 @@ import {
   SelectField,
   Stack,
   TextField,
-} from "../ui/index.ts";
+} from "#/ui/index.ts";
 
 const BASE_CURRENCY_OPTIONS = [
   { value: "GBP", label: "GBP (£)" },

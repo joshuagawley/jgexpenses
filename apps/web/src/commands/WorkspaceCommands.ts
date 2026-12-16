@@ -1,14 +1,14 @@
 import { Command, UiSchema } from "@effect/ui";
 import { type Context, Effect, Layer, Option, Schema } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { AppRoute } from "../routes.ts";
-import { type AuthError, AuthService } from "../services/AuthService.ts";
+import { AppRoute } from "#/routes.ts";
+import { type AuthError, AuthService } from "#/services/AuthService.ts";
 import {
   ExpenseSync,
   type ExpenseSyncError,
   GroupInviteInfo,
   WorkspaceSnapshot,
-} from "../services/ExpenseSync.ts";
+} from "#/services/ExpenseSync.ts";
 
 export const ThemePreference = Schema.Literals(["system", "light", "dark"]);
 export type ThemePreference = typeof ThemePreference.Type;

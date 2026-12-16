@@ -3,9 +3,9 @@ import {
   GroupLedgerMessage,
   type GroupLedgerMsg,
   type ThemePreference,
-} from "../commands/WorkspaceCommands.ts";
-import type { AuthState, UserProfile } from "../services/AuthService.ts";
-import { Button, Inline, NativeSelect, SegmentedControl, SettingRow } from "../ui/index.ts";
+} from "#/commands/WorkspaceCommands.ts";
+import type { AuthState, UserProfile } from "#/services/AuthService.ts";
+import { Button, Inline, NativeSelect, SegmentedControl, SettingRow } from "#/ui/index.ts";
 
 export interface SettingsViewProps {
   readonly theme: ThemePreference;

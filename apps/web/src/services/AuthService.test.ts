@@ -11,7 +11,7 @@ import {
   sendNeonEmailOtp,
   setSavedDevUserId,
   type UserProfile,
-} from "./AuthService.ts";
+} from "#/services/AuthService.ts";
 
 const TEST_DEV_USERS: readonly UserProfile[] = [
   {

@@ -1,12 +1,12 @@
-import "./styles.css";
+import "#/styles.css";
 import { BrowserKeyValueStore, IndexedDb } from "@effect/platform-browser";
 import { Router } from "@effect/ui";
 import { BrowserHost, BrowserRouter } from "@effect/ui/html";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { readSavedTheme } from "./commands/WorkspaceCommands.ts";
-import { GroupLedger } from "./components/GroupLedger.ts";
-import { AppRoute } from "./routes.ts";
+import { readSavedTheme } from "#/commands/WorkspaceCommands.ts";
+import { GroupLedger } from "#/components/GroupLedger.ts";
+import { AppRoute } from "#/routes.ts";
 
 const root = document.getElementById("app");
 if (!root) {

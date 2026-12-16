@@ -1,6 +1,6 @@
 import { Schema } from "effect";
-import { currencySymbol } from "../design/MoneyText.ts";
-import { AuthState, UserProfile } from "../services/AuthService.ts";
+import { currencySymbol } from "#/design/MoneyText.ts";
+import { AuthState, UserProfile } from "#/services/AuthService.ts";
 
 export const BreakdownLine = Schema.Struct({
   otherUserId: Schema.String,

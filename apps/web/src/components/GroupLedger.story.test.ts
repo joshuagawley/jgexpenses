@@ -21,15 +21,15 @@ import {
   SwitchDevUser,
   SyncAllGroups,
   saveTheme,
-} from "../commands/WorkspaceCommands.ts";
-import { AppRoute } from "../routes.ts";
-import { CURRENT_USER_ID, type WorkspaceSnapshot } from "../services/ExpenseSync.ts";
-import { AddExpenseDialog, AddExpenseEvents } from "./AddExpenseDialog.ts";
-import { CreateGroupDialog, CreateGroupEvents } from "./CreateGroupDialog.ts";
-import { GroupLedgerNoDeps } from "./GroupLedger.ts";
-import { SettleWarningDialog, SettleWarningEvents } from "./SettleWarningDialog.ts";
-import { SignInEvents, SignInView } from "./SignInView.ts";
-import { SplitBankDialog, SplitBankEvents } from "./SplitBankDialog.ts";
+} from "#/commands/WorkspaceCommands.ts";
+import { AddExpenseDialog, AddExpenseEvents } from "#/components/AddExpenseDialog.ts";
+import { CreateGroupDialog, CreateGroupEvents } from "#/components/CreateGroupDialog.ts";
+import { GroupLedgerNoDeps } from "#/components/GroupLedger.ts";
+import { SettleWarningDialog, SettleWarningEvents } from "#/components/SettleWarningDialog.ts";
+import { SignInEvents, SignInView } from "#/components/SignInView.ts";
+import { SplitBankDialog, SplitBankEvents } from "#/components/SplitBankDialog.ts";
+import { AppRoute } from "#/routes.ts";
+import { CURRENT_USER_ID, type WorkspaceSnapshot } from "#/services/ExpenseSync.ts";
 
 const OTHER_USER = "0193b8a0-0000-7000-8000-000000000020";
 const GROUP_TWINS = "0193b8a0-0000-7000-8000-000000000001";

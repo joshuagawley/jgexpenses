@@ -36,7 +36,7 @@ import {
   TabBar,
   Text,
   TextField,
-} from "./index.ts";
+} from "#/ui/index.ts";
 
 describe("ui/Button", () => {
   it("supports variants, disabled state, focusableWhenDisabled, and onPress", async () => {

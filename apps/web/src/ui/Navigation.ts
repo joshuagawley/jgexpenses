@@ -1,6 +1,6 @@
 import type { Html } from "@effect/ui/html";
 import { NavigationLinks } from "@effect/ui-kit";
-import { FOCUS_RING_CLS, type UiNode } from "./tokens.ts";
+import { FOCUS_RING_CLS, type UiNode } from "#/ui/tokens.ts";
 
 const NAV_LINK_BASE_CLS = `flex w-full items-center rounded-md border px-2.5 py-2 text-left text-body transition-colors ${FOCUS_RING_CLS}`;
 

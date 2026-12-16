@@ -12,8 +12,8 @@ import {
   Switch,
 } from "@effect/ui-kit";
 import { Redacted } from "effect";
-import { Button } from "./Button.ts";
-import { FOCUS_RING_CLS, FOCUS_RING_TIGHT_CLS, type UiChildren } from "./tokens.ts";
+import { Button } from "#/ui/Button.ts";
+import { FOCUS_RING_CLS, FOCUS_RING_TIGHT_CLS, type UiChildren } from "#/ui/tokens.ts";
 
 export const INPUT_BASE_CLS = `w-full rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary ${FOCUS_RING_TIGHT_CLS}`;
 export const LABEL_TEXT_CLS = "text-small font-semibold text-text-secondary";

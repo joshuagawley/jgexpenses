@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addExpense, createGroup, sync, uniqueGroupName } from "./support";
+import { addExpense, createGroup, sync, uniqueGroupName } from "#e2e/support.ts";
 
 test("a new group's expense syncs to the server and survives a fresh device", async ({
   page,
