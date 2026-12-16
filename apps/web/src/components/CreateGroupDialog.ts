@@ -1,8 +1,14 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
-import { Form } from "@effect/ui-kit";
 import { Option, Schema } from "effect";
-import { DialogFooter, FieldInput, ModalDialog, SelectField } from "../design/FormPrimitives.ts";
+import {
+  DialogFooter,
+  FormSurface,
+  ModalDialog,
+  SelectField,
+  Stack,
+  TextField,
+} from "../ui/index.ts";
 
 const BASE_CURRENCY_OPTIONS = [
   { value: "GBP", label: "GBP (£)" },
@@ -92,27 +98,24 @@ export const CreateGroupDialog = Html.component({
     const nameError = nameField._tag === "Invalid" ? nameField.errors[0] : null;
 
     return ModalDialog(h, {
+      title: "New group",
       onClose: CreateGroupMessage.Cancelled(),
-      children: (dialog) => [
-        dialog
-          .title(h.h3.class("mb-4 text-body font-bold text-text-primary"))
-          .children("New group"),
-        Form(h, {
-          onEmit: { Submitted: () => CreateGroupMessage.Submitted() },
-          view: (form) =>
-            form.root(h.form).children(
-              h.div.class("space-y-3").children(
-                FieldInput(h, {
+      children: (dialog) =>
+        FormSurface(h, {
+          onSubmit: CreateGroupMessage.Submitted(),
+          children: [
+            Stack(h, {
+              gap: "sm-md",
+              children: [
+                TextField(h, {
                   key: "name",
                   label: "Group name",
                   value: model.form.values.name,
                   field: nameField,
                   error: nameError,
-                  attrs: {
-                    type: "text",
-                    name: "groupName",
-                    placeholder: "Lisbon trip, Flat 4B…",
-                  },
+                  type: "text",
+                  name: "groupName",
+                  placeholder: "Lisbon trip, Flat 4B…",
                   initialFocusDialog: dialog,
                   onInput: (value) => CreateGroupMessage.ChangedName({ value }),
                   onBlur: CreateGroupMessage.BlurredName(),
@@ -131,15 +134,15 @@ export const CreateGroupDialog = Html.component({
                       value: parseBaseCurrency(value),
                     }),
                 }),
-              ),
-              DialogFooter(h, {
-                cancelLabel: "Cancel",
-                onCancel: CreateGroupMessage.Cancelled(),
-                submitLabel: "Create group",
-              }),
-            ),
+              ],
+            }),
+            DialogFooter(h, {
+              cancelLabel: "Cancel",
+              onCancel: CreateGroupMessage.Cancelled(),
+              submitLabel: "Create group",
+            }),
+          ],
         }),
-      ],
     });
   },
 });

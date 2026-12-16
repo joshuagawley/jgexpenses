@@ -1,13 +1,17 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
-import { Field, Form, OTPField } from "@effect/ui-kit";
 import { Option, Redacted, Schema } from "effect";
 import {
-  AlertBanner,
-  FIELD_ERROR_CLS,
-  FieldInput,
-  LABEL_TEXT_CLS,
-} from "../design/FormPrimitives.ts";
+  Alert,
+  Button,
+  CenteredPage,
+  FormSurface,
+  Heading,
+  Inline,
+  OtpInputField,
+  Text,
+  TextField,
+} from "../ui/index.ts";
 
 const EmailStepForm = Validation.make(
   {
@@ -46,9 +50,6 @@ export const SignInEvents = UiSchema.TaggedEnum({
 
 type SignInMsg = typeof SignInMessage.Type;
 
-const SIGN_IN_SUBMIT_CLS =
-  "w-full rounded-md bg-action-primary px-4 py-2.5 text-body font-semibold text-text-inverse transition-colors hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-50";
-
 const renderEmailStepForm = (
   h: Html.H<SignInMsg>,
   email: string,
@@ -56,31 +57,32 @@ const renderEmailStepForm = (
   emailError: string | null,
   busy: boolean,
 ) =>
-  Form(h, {
-    onEmit: { Submitted: () => SignInMessage.SubmittedEmail() },
-    view: (form) =>
-      form.root(h.form.class("space-y-4")).children(
-        FieldInput(h, {
-          key: "email",
-          label: "Email address",
-          value: email,
-          field: emailField,
-          error: emailError,
-          attrs: {
-            type: "email",
-            name: "email",
-            autocomplete: "email",
-            placeholder: "you@example.com",
-          },
-          onInput: (value) => SignInMessage.ChangedEmail({ value }),
-          onBlur: SignInMessage.BlurredEmail(),
-        }),
-        h.button
-          .attr("type", "submit")
-          .disabled(busy)
-          .class(SIGN_IN_SUBMIT_CLS)
-          .children(busy ? "Sending code…" : "Send sign-in code"),
-      ),
+  FormSurface(h, {
+    onSubmit: SignInMessage.SubmittedEmail(),
+    className: "space-y-4",
+    children: [
+      TextField(h, {
+        key: "email",
+        label: "Email address",
+        value: email,
+        field: emailField,
+        error: emailError,
+        type: "email",
+        name: "email",
+        autoComplete: "email",
+        placeholder: "you@example.com",
+        onInput: (value) => SignInMessage.ChangedEmail({ value }),
+        onBlur: SignInMessage.BlurredEmail(),
+      }),
+      Button(h, {
+        type: "submit",
+        variant: "primary",
+        size: "lg",
+        fullWidth: true,
+        disabled: busy,
+        children: busy ? "Sending code…" : "Send sign-in code",
+      }),
+    ],
   });
 
 const renderOtpStepForm = (
@@ -89,74 +91,49 @@ const renderOtpStepForm = (
   otpError: string | null,
   busy: boolean,
 ) =>
-  Form(h, {
-    onEmit: { Submitted: () => SignInMessage.SubmittedOtp() },
-    view: (form) =>
-      form.root(h.form.class("space-y-4")).children(
-        Field(h, {
-          key: "otp",
-          props: {
-            invalid: otpError !== null ? true : undefined,
-            filled: Redacted.value(otp).length > 0,
-          },
-          view: (field) =>
-            field.root(h.div.class("space-y-1.5")).children(
-              field.legend(h.span.class(LABEL_TEXT_CLS)).children("Verification code"),
-              OTPField(h, {
-                props: {
-                  value: otp,
-                  length: 6,
-                  name: "otp",
-                  validationType: "numeric",
-                  disabled: field.disabled || busy,
-                },
-                onEmit: {
-                  Updated: ({ value }) => SignInMessage.ChangedOtp({ value }),
-                  Completed: () => undefined,
-                  Rejected: () => undefined,
-                },
-                view: (otpField) =>
-                  otpField.root(field.group(h.div.class("grid grid-cols-6 gap-2"))).children(
-                    ...Array.from({ length: otpField.length }, (_, index) =>
-                      otpField.input({
-                        element: field.member(
-                          h.input.class(
-                            "h-11 w-full rounded-md border bg-surface-input text-center text-body font-semibold text-text-primary tabular-nums focus-visible:outline-2 focus-visible:outline-focus-ring",
-                            otpError !== null
-                              ? "border-sync-error"
-                              : "border-action-secondary-border",
-                          ),
-                        ),
-                        index,
-                      }),
-                    ),
-                  ),
-              }),
-              field.error(h.span.class(FIELD_ERROR_CLS))?.children(otpError),
-            ),
-        }),
-        h.button
-          .attr("type", "submit")
-          .disabled(busy)
-          .class(SIGN_IN_SUBMIT_CLS)
-          .children(busy ? "Signing in…" : "Verify and sign in"),
-        h.div
-          .class("flex items-center justify-between gap-3 text-small")
-          .children(
-            h.button
-              .attr("type", "button")
-              .disabled(busy)
-              .class("font-medium text-text-link hover:underline disabled:opacity-50")
-              .on("click", SignInMessage.ClickedResend())
-              .children("Resend code"),
-            h.button
-              .attr("type", "button")
-              .disabled(busy)
-              .class("font-medium text-text-secondary hover:text-text-primary disabled:opacity-50")
-              .on("click", SignInMessage.ClickedChangeEmail())
-              .children("Use a different email"),
-          ),
-      ),
+  FormSurface(h, {
+    onSubmit: SignInMessage.SubmittedOtp(),
+    className: "space-y-4",
+    children: [
+      OtpInputField(h, {
+        key: "otp",
+        label: "Verification code",
+        name: "otp",
+        value: otp,
+        error: otpError,
+        disabled: busy,
+        onChange: (value) => SignInMessage.ChangedOtp({ value }),
+      }),
+      Button(h, {
+        type: "submit",
+        variant: "primary",
+        size: "lg",
+        fullWidth: true,
+        disabled: busy,
+        children: busy ? "Signing in…" : "Verify and sign in",
+      }),
+      Inline(h, {
+        justify: "between",
+        gap: "sm-md",
+        children: [
+          Button(h, {
+            variant: "link",
+            size: "sm",
+            disabled: busy,
+            onPress: SignInMessage.ClickedResend(),
+            children: "Resend code",
+          }),
+          Button(h, {
+            variant: "ghost",
+            size: "sm",
+            disabled: busy,
+            className: "px-0 py-0 hover:bg-transparent",
+            onPress: SignInMessage.ClickedChangeEmail(),
+            children: "Use a different email",
+          }),
+        ],
+      }),
+    ],
   });
 
 const renderSignInBody = (
@@ -173,9 +150,11 @@ const renderSignInBody = (
   },
 ) => {
   if (!opts.neonAuthEnabled) {
-    return h.p
-      .class("text-body text-text-secondary")
-      .children("Email sign-in is not configured on this server.");
+    return Text(h, {
+      as: "p",
+      tone: "secondary",
+      children: "Email sign-in is not configured on this server.",
+    });
   }
   if (opts.pendingEmail === null) {
     return renderEmailStepForm(h, opts.email, opts.emailField, opts.emailError, opts.busy);
@@ -247,45 +226,40 @@ export const SignInView = Html.component({
     const otpError = validateOtp(model.otp, model.otpSubmitted);
     const pendingEmail = h.props.pendingEmail;
 
-    return h.div.class("grid min-h-screen place-items-center bg-surface-canvas px-4").children(
-      h.div
-        .class(
-          "w-full max-w-[380px] space-y-5 rounded-lg border border-surface-border bg-surface-card p-6 shadow-sm",
-        )
-        .children(
-          h.div.children(
-            h.h1
-              .class("text-title font-bold tracking-tight text-text-primary")
-              .children("JGExpenses"),
-            h.p
-              .class("mt-1 text-body text-text-secondary")
-              .children(
-                pendingEmail !== null
-                  ? `Enter the 6-digit code sent to ${pendingEmail}.`
-                  : "Sign in to sync your shared group expenses and balances.",
-              ),
-          ),
-
-          AlertBanner(h, h.props.error),
-
-          h.props.inviteCode !== null &&
-            h.div
-              .class(
-                "rounded-md border border-surface-border bg-surface-subtle px-3 py-2 text-small text-text-secondary",
-              )
-              .children(`Group invite code: ${h.props.inviteCode}`),
-
-          renderSignInBody(h, {
-            neonAuthEnabled: h.props.neonAuthEnabled,
-            pendingEmail,
-            email: model.emailForm.values.email,
-            emailField,
-            otp: model.otp,
-            emailError,
-            otpError,
-            busy: h.props.busy,
+    return CenteredPage(h, {
+      gap: "md",
+      children: [
+        h.div.children(
+          Heading(h, { level: 1, children: "JGExpenses" }),
+          Text(h, {
+            as: "p",
+            tone: "secondary",
+            className: "mt-1",
+            children:
+              pendingEmail !== null
+                ? `Enter the 6-digit code sent to ${pendingEmail}.`
+                : "Sign in to sync your shared group expenses and balances.",
           }),
         ),
-    );
+
+        Alert(h, { tone: "danger", message: h.props.error }),
+
+        Alert(h, {
+          tone: "neutral",
+          message: h.props.inviteCode !== null ? `Group invite code: ${h.props.inviteCode}` : null,
+        }),
+
+        renderSignInBody(h, {
+          neonAuthEnabled: h.props.neonAuthEnabled,
+          pendingEmail,
+          email: model.emailForm.values.email,
+          emailField,
+          otp: model.otp,
+          emailError,
+          otpError,
+          busy: h.props.busy,
+        }),
+      ],
+    });
   },
 });

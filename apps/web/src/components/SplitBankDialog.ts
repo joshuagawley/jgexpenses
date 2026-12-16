@@ -1,10 +1,9 @@
 import { UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
-import { Form } from "@effect/ui-kit";
 import { Schema } from "effect";
-import { DialogFooter, ModalDialog, SelectField } from "../design/FormPrimitives.ts";
 import { formatMinor } from "../design/MoneyText.ts";
 import { BankTransaction, GroupSnapshot } from "../services/ExpenseSync.ts";
+import { DialogFooter, FormSurface, ModalDialog, SelectField } from "../ui/index.ts";
 
 const SplitBankMessage = UiSchema.TaggedEnum({
   RequestedOpenGroup: {},
@@ -50,39 +49,33 @@ export const SplitBankDialog = Html.component({
   },
   view: (h, model) =>
     ModalDialog(h, {
+      title: "Split transaction",
+      description: `${h.props.item.merchant} · ${formatMinor(h.props.item.amountMinor, "GBP")}`,
       onClose: SplitBankMessage.Cancelled(),
-      children: (dialog) => [
-        dialog
-          .title(h.h3.class("mb-1 text-body font-bold text-text-primary"))
-          .children("Split transaction"),
-        dialog
-          .description(h.p.class("mb-4 text-body text-text-secondary tabular-nums"))
-          .children(`${h.props.item.merchant} · ${formatMinor(h.props.item.amountMinor, "GBP")}`),
-        Form(h, {
-          onEmit: { Submitted: () => SplitBankMessage.Submitted() },
-          view: (form) =>
-            form.root(h.form).children(
-              SelectField(h, {
-                key: "group",
-                label: "Group",
-                name: "groupId",
-                open: model.groupSelectOpen,
-                value: model.targetGroupId,
-                items: h.props.groups.map((grp) => ({
-                  value: grp.groupId,
-                  label: grp.name,
-                })),
-                onRequestedOpen: SplitBankMessage.RequestedOpenGroup(),
-                onRequestedClose: SplitBankMessage.RequestedCloseGroup(),
-                onPicked: (groupId) => SplitBankMessage.ChangedGroup({ groupId }),
-              }),
-              DialogFooter(h, {
-                cancelLabel: "Cancel",
-                onCancel: SplitBankMessage.Cancelled(),
-                submitLabel: "Split equally",
-              }),
-            ),
+      children: () =>
+        FormSurface(h, {
+          onSubmit: SplitBankMessage.Submitted(),
+          children: [
+            SelectField(h, {
+              key: "group",
+              label: "Group",
+              name: "groupId",
+              open: model.groupSelectOpen,
+              value: model.targetGroupId,
+              items: h.props.groups.map((grp) => ({
+                value: grp.groupId,
+                label: grp.name,
+              })),
+              onRequestedOpen: SplitBankMessage.RequestedOpenGroup(),
+              onRequestedClose: SplitBankMessage.RequestedCloseGroup(),
+              onPicked: (groupId) => SplitBankMessage.ChangedGroup({ groupId }),
+            }),
+            DialogFooter(h, {
+              cancelLabel: "Cancel",
+              onCancel: SplitBankMessage.Cancelled(),
+              submitLabel: "Split equally",
+            }),
+          ],
         }),
-      ],
     }),
 });
