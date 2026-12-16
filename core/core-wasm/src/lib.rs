@@ -8,6 +8,11 @@ use wasm_bindgen::prelude::*;
 ///
 /// State snapshots and payloads pass as JSON strings so Effect `Schema` can decode
 /// and validate them with typed errors at the TypeScript boundary.
+#[wasm_bindgen(start)]
+pub fn init_panic_hook() {
+    console_error_panic_hook::set_once();
+}
+
 #[wasm_bindgen]
 pub struct WasmGroupClient {
     engine: GroupSyncEngine,
