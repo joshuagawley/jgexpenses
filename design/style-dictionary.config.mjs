@@ -26,6 +26,66 @@ const hexToRgbTuple = (hex) => {
 
 const hexToComposeColor = (hex) => `Color(0xff${String(hex).replace("#", "").toLowerCase()})`;
 
+const sortedTokenGroups = (dictionary) => ({
+  lightTokens: dictionary.allTokens
+    .filter(isLightSemanticOrScale)
+    .sort((a, b) => toCamel(a.path).localeCompare(toCamel(b.path))),
+  darkTokens: dictionary.allTokens
+    .filter(isDarkSemantic)
+    .sort((a, b) => toCamel(a.path.slice(1)).localeCompare(toCamel(b.path.slice(1)))),
+});
+
+const formatWebLightToken = (token) => {
+  const top = token.path[0];
+  if (token.$type === "color") {
+    return `  --color-${token.path.map(toKebab).join("-")}: ${token.$value};`;
+  }
+  if (top === "spacing") {
+    return `  --spacing-${token.path.slice(1).map(toKebab).join("-")}: ${token.$value};`;
+  }
+  if (top === "radius") {
+    return `  --radius-${token.path.slice(1).map(toKebab).join("-")}: ${token.$value};`;
+  }
+  if (top === "font" && token.path[1] === "family") {
+    return `  --font-${token.path.slice(2).map(toKebab).join("-")}: ${token.$value};`;
+  }
+  if (top === "font" && token.path[1] === "size") {
+    return `  --text-${token.path.slice(2).map(toKebab).join("-")}: ${token.$value};`;
+  }
+  return null;
+};
+
+const formatSwiftLightToken = (token) => {
+  const prop = toCamel(token.path);
+  const comment = token.$description ? ` /** ${token.$description} */` : "";
+  if (token.$type === "color") {
+    const { r, g, b } = hexToRgbTuple(token.$value);
+    return `    public static let ${prop} = Color(red: ${r}, green: ${g}, blue: ${b}, opacity: 1)${comment}`;
+  }
+  if (token.$type === "dimension") {
+    return `    public static let ${prop} = CGFloat(${pxValue(token).toFixed(1)})${comment}`;
+  }
+  if (token.$type === "fontFamily") {
+    return `    public static let ${prop} = "Geist"${comment}`;
+  }
+  return null;
+};
+
+const formatComposeLightToken = (token) => {
+  const prop = toCamel(token.path);
+  if (token.$type === "color") {
+    return `    val ${prop} = ${hexToComposeColor(token.$value)}`;
+  }
+  if (token.$type === "dimension") {
+    const unit = token.path[0] === "font" ? "sp" : "dp";
+    return `    val ${prop} = ${pxValue(token).toFixed(1)}.${unit}`;
+  }
+  if (token.$type === "fontFamily") {
+    return `    const val ${prop} = "Geist"`;
+  }
+  return null;
+};
+
 // Web: Tailwind CSS v4 `@theme` Light defaults + Dark theme overrides.
 StyleDictionary.registerFormat({
   name: "css/tailwind-v4-theme",
@@ -37,19 +97,8 @@ StyleDictionary.registerFormat({
     ];
 
     for (const token of dictionary.allTokens.filter(isLightSemanticOrScale)) {
-      const top = token.path[0];
-      const name = token.path.map(toKebab).join("-");
-      if (token.$type === "color") {
-        lines.push(`  --color-${name}: ${token.$value};`);
-      } else if (top === "spacing") {
-        lines.push(`  --spacing-${token.path.slice(1).map(toKebab).join("-")}: ${token.$value};`);
-      } else if (top === "radius") {
-        lines.push(`  --radius-${token.path.slice(1).map(toKebab).join("-")}: ${token.$value};`);
-      } else if (top === "font" && token.path[1] === "family") {
-        lines.push(`  --font-${token.path.slice(2).map(toKebab).join("-")}: ${token.$value};`);
-      } else if (top === "font" && token.path[1] === "size") {
-        lines.push(`  --text-${token.path.slice(2).map(toKebab).join("-")}: ${token.$value};`);
-      }
+      const line = formatWebLightToken(token);
+      if (line !== null) lines.push(line);
     }
 
     lines.push("}", "");
@@ -91,26 +140,11 @@ StyleDictionary.registerFormat({
       "public enum DesignTokens {",
     ];
 
-    const lightTokens = dictionary.allTokens
-      .filter(isLightSemanticOrScale)
-      .sort((a, b) => toCamel(a.path).localeCompare(toCamel(b.path)));
-
+    const { lightTokens, darkTokens } = sortedTokenGroups(dictionary);
     for (const token of lightTokens) {
-      const prop = toCamel(token.path);
-      const comment = token.$description ? ` /** ${token.$description} */` : "";
-      if (token.$type === "color") {
-        const { r, g, b } = hexToRgbTuple(token.$value);
-        lines.push(`    public static let ${prop} = Color(red: ${r}, green: ${g}, blue: ${b}, opacity: 1)${comment}`);
-      } else if (token.$type === "dimension") {
-        lines.push(`    public static let ${prop} = CGFloat(${pxValue(token).toFixed(1)})${comment}`);
-      } else if (token.$type === "fontFamily") {
-        lines.push(`    public static let ${prop} = "Geist"${comment}`);
-      }
+      const line = formatSwiftLightToken(token);
+      if (line !== null) lines.push(line);
     }
-
-    const darkTokens = dictionary.allTokens
-      .filter(isDarkSemantic)
-      .sort((a, b) => toCamel(a.path.slice(1)).localeCompare(toCamel(b.path.slice(1))));
 
     if (darkTokens.length > 0) {
       lines.push("", "    public enum Dark {");
@@ -144,25 +178,11 @@ StyleDictionary.registerFormat({
       "object DesignTokens {",
     ];
 
-    const lightTokens = dictionary.allTokens
-      .filter(isLightSemanticOrScale)
-      .sort((a, b) => toCamel(a.path).localeCompare(toCamel(b.path)));
-
+    const { lightTokens, darkTokens } = sortedTokenGroups(dictionary);
     for (const token of lightTokens) {
-      const prop = toCamel(token.path);
-      if (token.$type === "color") {
-        lines.push(`    val ${prop} = ${hexToComposeColor(token.$value)}`);
-      } else if (token.$type === "dimension") {
-        const unit = token.path[0] === "font" ? "sp" : "dp";
-        lines.push(`    val ${prop} = ${pxValue(token).toFixed(1)}.${unit}`);
-      } else if (token.$type === "fontFamily") {
-        lines.push(`    const val ${prop} = "Geist"`);
-      }
+      const line = formatComposeLightToken(token);
+      if (line !== null) lines.push(line);
     }
-
-    const darkTokens = dictionary.allTokens
-      .filter(isDarkSemantic)
-      .sort((a, b) => toCamel(a.path.slice(1)).localeCompare(toCamel(b.path.slice(1))));
 
     if (darkTokens.length > 0) {
       lines.push("", "    object Dark {");
