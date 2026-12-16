@@ -140,7 +140,7 @@ jobs:
       - uses: jetli/wasm-pack-action@v0.4.0
       - uses: pnpm/action-setup@v6
         with:
-          version: 12.29.0
+          package_json_file: apps/web/package.json
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -158,7 +158,7 @@ jobs:
       - uses: extractions/setup-just@v4
       - uses: pnpm/action-setup@v6
         with:
-          version: 12.29.0
+          package_json_file: design/package.json
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -181,7 +181,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: pnpm/action-setup@v6
         with:
-          version: 12.29.0
+          package_json_file: apps/web/package.json
       - uses: actions/setup-node@v7
         with:
           node-version: 24

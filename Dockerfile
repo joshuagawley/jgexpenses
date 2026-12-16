@@ -28,13 +28,15 @@ RUN find shared/domain/src core -name "*.rs" -exec touch {} + \
     && wasm-pack build core/core-wasm --target web --out-dir /out/wasm --no-pack
 
 FROM node:24-slim AS web-builder
-RUN corepack enable && corepack prepare pnpm@12.29.0 --activate
-WORKDIR /app
-COPY apps/web/package.json apps/web/pnpm-lock.yaml ./apps/web/
-RUN pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
-COPY apps/web ./apps/web
-COPY --from=wasm-builder /out/wasm ./apps/web/src/wasm
-RUN pnpm --dir apps/web run build
+# Corepack resolves pnpm from the "packageManager" field of package.json in the working directory.
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+WORKDIR /app/apps/web
+COPY apps/web/package.json apps/web/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile --allow-build=esbuild
+COPY apps/web ./
+COPY --from=wasm-builder /out/wasm ./src/wasm
+RUN pnpm run build
 
 FROM rust:1.100.1-slim-bookworm AS backend-builder
 RUN apt-get update && apt-get install -y --no-install-recommends mold && rm -rf /var/lib/apt/lists/*
