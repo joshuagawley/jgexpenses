@@ -41,6 +41,10 @@ export type PromoteBankTxRequest = { readonly "expense_id": string } & { readonl
 
 export const PromoteBankTxRequest = Schema.StructWithRest(Schema.Struct({ "expense_id": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "PromoteBankTxRequest" })
 
+export type ClientErrorReport = { readonly "kind": string, readonly "message": string, readonly "operation": string, readonly "status"?: number | null } & { readonly [x: string]: Schema.Json }
+
+export const ClientErrorReport = Schema.StructWithRest(Schema.Struct({ "kind": Schema.String.annotate({ "description": "Client-side error classification, e.g. `LocalStateError`." }), "message": Schema.String, "operation": Schema.String.annotate({ "description": "Client operation that failed, e.g. `syncGroup`." }), "status": Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), Schema.Null]).annotate({ "description": "HTTP status the API answered with, when the failure was an API rejection.", "format": "int32" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ClientErrorReport" })
+
 export type GroupSummary = { readonly "base_currency": string, readonly "current_seq": number, readonly "group_id": string, readonly "members": globalThis.ReadonlyArray<MemberSummary>, readonly "name": string } & { readonly [x: string]: Schema.Json }
 
 export const GroupSummary = Schema.StructWithRest(Schema.Struct({ "base_currency": Schema.String.annotate({ "examples": ["GBP"] }), "current_seq": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "group_id": Schema.String.annotate({ "format": "uuid" }), "members": Schema.Array(MemberSummary), "name": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "GroupSummary" })
@@ -172,6 +176,14 @@ export const PromoteBankTransaction401 = UnauthorizedBody
 export type PromoteBankTransaction404 = NotFoundBody
 
 export const PromoteBankTransaction404 = NotFoundBody
+
+export type ReportClientErrorRequestJson = ClientErrorReport
+
+export const ReportClientErrorRequestJson = ClientErrorReport
+
+export type ReportClientError401 = UnauthorizedBody
+
+export const ReportClientError401 = UnauthorizedBody
 
 export type ListGroups200 = ListGroupsResponse
 
@@ -336,6 +348,12 @@ class BankInboxGroup extends HttpApiGroup.make("Bank inbox")
       .annotate(OpenApi.Identifier, "promote_bank_transaction"))
   .annotate(OpenApi.Description, "Strictly owner-private UK Open Banking transaction inbox") {}
 
+class DiagnosticsGroup extends HttpApiGroup.make("Diagnostics")
+  .add(HttpApiEndpoint.post("reportClientError", "/v1/client-errors", { payload: ReportClientErrorRequestJson, success: HttpApiSchema.Empty(204).annotate({ description: "Report logged" }), error: ReportClientError401.pipe(HttpApiSchema.status(401)) })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "report_client_error"))
+  .annotate(OpenApi.Description, "Client-side error reports, written to the server log") {}
+
 class GroupsGroup extends HttpApiGroup.make("Groups")
   .add(HttpApiEndpoint.get("listGroups", "/v1/groups", { success: ListGroups200, error: ListGroups401.pipe(HttpApiSchema.status(401)) })
       .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
@@ -362,5 +380,5 @@ export class Api extends HttpApi.make("Api")
   .annotate(OpenApi.Version, "0.1.0")
   .annotate(OpenApi.Description, "Offline-first group expense ledger and owner-private UK bank inbox API. Import `/openapi.json` directly into Bruno or explore interactively at `/docs`.")
   .annotate(OpenApi.License, {"name":"MIT","identifier":"MIT"})
-  .add(SystemGroup, AuthGroup, BankInboxGroup, GroupsGroup) {}
+  .add(SystemGroup, AuthGroup, BankInboxGroup, DiagnosticsGroup, GroupsGroup) {}
 

@@ -17,6 +17,7 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import {
   Api,
   type BadRequestBody,
+  type ClientErrorReport,
   type ForbiddenBody,
   type NotFoundBody,
   SyncRequest,
@@ -235,6 +236,35 @@ export const toSyncError = (err: ApiCallError): ExpenseSyncError => {
     reason: new ApiRejectedError({ status: rejectedStatusByCode[err.code], message, cause: err }),
   });
 };
+
+/** Failures that point at a client or API-contract bug; offline and expired sessions are expected. */
+const isReportable = (err: ExpenseSyncError): boolean =>
+  err.reason._tag === "LocalStateError" || err.reason._tag === "ApiRejectedError";
+
+/** Sends each distinct reportable failure to the server log once per page load. */
+export const makeErrorReporter = (
+  send: (report: ClientErrorReport) => Effect.Effect<unknown, unknown>,
+): Effect.Effect<(operation: string) => (err: ExpenseSyncError) => Effect.Effect<void>> =>
+  Ref.make<ReadonlySet<string>>(new Set()).pipe(
+    Effect.map((reported) => (operation) => (err) => {
+      if (!isReportable(err)) return Effect.void;
+      const key = `${operation}|${err.reason._tag}|${err.message}`;
+      return Ref.modify(reported, (seen): [boolean, ReadonlySet<string>] =>
+        seen.has(key) ? [false, seen] : [true, new Set(seen).add(key)],
+      ).pipe(
+        Effect.flatMap((isNew) =>
+          isNew
+            ? send({
+                operation,
+                kind: err.reason._tag,
+                message: err.message,
+                status: err.reason._tag === "ApiRejectedError" ? err.reason.status : null,
+              }).pipe(Effect.ignore)
+            : Effect.void,
+        ),
+      );
+    }),
+  );
 
 export const syncRetrySchedule = Schedule.exponential("250 millis").pipe(Schedule.jittered);
 
@@ -819,10 +849,17 @@ export class ExpenseSync extends Context.Service<
           ),
         );
 
+      const reportError = yield* makeErrorReporter((payload) =>
+        authedApi.Diagnostics.reportClientError({ payload }),
+      );
+
       const guarded =
         (name: string) =>
         <A>(eff: Effect.Effect<A, ExpenseSyncError>): Effect.Effect<A, ExpenseSyncError> =>
-          wasmMutex.withPermit(eff).pipe(Effect.withSpan(`ExpenseSync.${name}`));
+          wasmMutex.withPermit(eff).pipe(
+            Effect.tapError((err) => Effect.forkDetach(reportError(name)(err))),
+            Effect.withSpan(`ExpenseSync.${name}`),
+          );
 
       return ExpenseSync.of({
         loadWorkspace: guarded("loadWorkspace")(loadWorkspaceUnlocked),

@@ -6,6 +6,9 @@ import { Api } from "#/api/generated.ts";
 import {
   ApiRejectedError,
   ExpenseSyncError,
+  LocalStateError,
+  makeErrorReporter,
+  NetworkError,
   toSyncError,
   UnauthenticatedError,
   withSyncRetry,
@@ -150,5 +153,53 @@ describe("ExpenseSync error mapping", () => {
         expect(errOpt.value.reason._tag).toBe("ApiRejectedError");
       }
     }
+  });
+});
+
+describe("ExpenseSync client error reporting", () => {
+  it("reports local-state and API-rejection failures once, and skips offline or expired sessions", async () => {
+    const sent: Array<{ readonly url: string; readonly body: unknown }> = [];
+    const recordingClient = HttpClient.make((req) =>
+      Effect.sync(() => {
+        const body =
+          req.body._tag === "Uint8Array"
+            ? JSON.parse(new TextDecoder().decode(req.body.body))
+            : null;
+        sent.push({ url: req.url, body });
+        return HttpClientResponse.fromWeb(req, new Response(null, { status: 204 }));
+      }),
+    ).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("http://test")));
+
+    const fail = (reason: ExpenseSyncError["reason"]) => new ExpenseSyncError({ reason });
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const api = yield* HttpApiClient.makeWith(Api, { httpClient: recordingClient });
+        const report = yield* makeErrorReporter((payload) =>
+          api.Diagnostics.reportClientError({ payload }),
+        );
+        const wasmFailure = fail(new LocalStateError({ message: "snapshot decode failed" }));
+        yield* report("syncGroup")(wasmFailure);
+        yield* report("syncGroup")(wasmFailure);
+        yield* report("createGroup")(fail(new ApiRejectedError({ status: 400, message: "bad" })));
+        yield* report("syncAllGroups")(fail(new NetworkError({ message: "offline" })));
+        yield* report("loadWorkspace")(fail(new UnauthenticatedError({ message: "expired" })));
+      }),
+    );
+
+    expect(sent).toEqual([
+      {
+        url: "http://test/v1/client-errors",
+        body: {
+          operation: "syncGroup",
+          kind: "LocalStateError",
+          message: "snapshot decode failed",
+          status: null,
+        },
+      },
+      {
+        url: "http://test/v1/client-errors",
+        body: { operation: "createGroup", kind: "ApiRejectedError", message: "bad", status: 400 },
+      },
+    ]);
   });
 });

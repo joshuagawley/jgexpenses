@@ -204,6 +204,47 @@
         ]
       }
     },
+    "/v1/client-errors": {
+      "post": {
+        "tags": [
+          "Diagnostics"
+        ],
+        "operationId": "report_client_error",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientErrorReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Report logged"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/v1/groups": {
       "get": {
         "tags": [
@@ -786,6 +827,36 @@
             "items": {
               "$ref": "#/components/schemas/BankInboxItem"
             }
+          }
+        }
+      },
+      "ClientErrorReport": {
+        "type": "object",
+        "required": [
+          "operation",
+          "kind",
+          "message"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Client-side error classification, e.g. `LocalStateError`."
+          },
+          "message": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string",
+            "description": "Client operation that failed, e.g. `syncGroup`."
+          },
+          "status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "HTTP status the API answered with, when the failure was an API rejection.",
+            "minimum": 0
           }
         }
       },
@@ -1531,6 +1602,10 @@
     {
       "name": "Bank inbox",
       "description": "Strictly owner-private UK Open Banking transaction inbox"
+    },
+    {
+      "name": "Diagnostics",
+      "description": "Client-side error reports, written to the server log"
     }
   ]
 }

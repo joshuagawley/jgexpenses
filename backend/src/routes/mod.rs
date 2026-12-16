@@ -1,10 +1,11 @@
 pub mod auth;
 pub mod bank_inbox;
+pub mod client_errors;
 pub mod health;
 pub mod sync;
 
 use axum::http::HeaderValue;
-use axum::{Json, Router, routing::get};
+use axum::{Json, Router, extract::DefaultBodyLimit, routing::get};
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
     services::{ServeDir, ServeFile},
@@ -29,6 +30,11 @@ pub fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(bank_inbox::list_bank_inbox))
         .routes(routes!(bank_inbox::dismiss_bank_transaction))
         .routes(routes!(bank_inbox::promote_bank_transaction))
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(client_errors::report_client_error))
+                .layer(DefaultBodyLimit::max(client_errors::MAX_REPORT_BYTES)),
+        )
 }
 
 pub fn openapi_spec() -> utoipa::openapi::OpenApi {

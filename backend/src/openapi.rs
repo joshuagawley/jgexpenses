@@ -84,6 +84,7 @@ impl Modify for SecurityAddon {
         (name = "Auth", description = "OIDC client discovery and authenticated identity"),
         (name = "Groups", description = "Dynamic group management, invites, and idempotent event sync"),
         (name = "Bank inbox", description = "Strictly owner-private UK Open Banking transaction inbox"),
+        (name = "Diagnostics", description = "Client-side error reports, written to the server log"),
     )
 )]
 pub struct ApiDoc;
