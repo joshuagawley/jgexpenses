@@ -26,7 +26,23 @@
         }
       },
       "style": {
-        "noNestedTernary": "error"
+        "noNestedTernary": "error",
+        "noNonNullAssertion": "error",
+        "noParameterAssign": "error",
+        "useCollapsedElseIf": "error",
+        "useCollapsedIf": "error",
+        "useThrowOnlyError": "error"
+      },
+      "suspicious": {
+        "noConsole": "error",
+        "noEmptyBlockStatements": "error",
+        "noEvolvingTypes": "error",
+        "noFocusedTests": "error",
+        "noSkippedTests": "error",
+        "useAwait": "error"
+      },
+      "nursery": {
+        "noFloatingPromises": "error"
       }
     }
   },
