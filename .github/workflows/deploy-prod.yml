@@ -24,6 +24,20 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: jgexpenses
+          POSTGRES_PASSWORD: jgexpenses_dev_password
+          POSTGRES_DB: jgexpenses
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U jgexpenses -d jgexpenses"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=5
     steps:
       - uses: actions/checkout@v7
       - uses: extractions/setup-just@v4
@@ -37,7 +51,10 @@ jobs:
             shared/domain
             backend
       - run: just ci-domain
-      - run: just ci-backend
+      - name: Run backend CI
+        env:
+          DATABASE_URL: postgres://jgexpenses:jgexpenses_dev_password@127.0.0.1:5432/jgexpenses
+        run: just ci-backend
       - run: cargo build --manifest-path backend/Cargo.toml --release --locked
       - uses: actions/upload-artifact@v4
         with:

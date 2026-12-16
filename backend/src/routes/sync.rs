@@ -249,14 +249,15 @@ mod tests {
     use jgexpenses_domain::{
         Decimal, EventKind, FxSnapshot, FxSource, GroupEvent, Money, SplitShare,
     };
+    use sqlx::PgPool;
     use tower::ServiceExt;
 
     use super::*;
     use crate::{routes::build_router, store::dev_seed};
 
-    #[tokio::test]
-    async fn create_group_and_sync_events_idempotently() {
-        let app = build_router(AppState::for_tests());
+    #[sqlx::test(migrations = "./migrations")]
+    async fn create_group_and_sync_events_idempotently(pool: PgPool) {
+        let app = build_router(AppState::for_seeded_tests(pool).await);
         let user_id = Uuid::now_v7();
 
         let create_resp = app
@@ -352,9 +353,9 @@ mod tests {
         assert_eq!(forbidden_resp.status(), StatusCode::FORBIDDEN);
     }
 
-    #[tokio::test]
-    async fn list_groups_returns_only_callers_groups() {
-        let app = build_router(AppState::for_tests());
+    #[sqlx::test(migrations = "./migrations")]
+    async fn list_groups_returns_only_callers_groups(pool: PgPool) {
+        let app = build_router(AppState::for_seeded_tests(pool).await);
 
         let joshua_resp = app
             .clone()
@@ -392,9 +393,9 @@ mod tests {
         assert_eq!(nick_listed.groups[0].name, "Twins");
     }
 
-    #[tokio::test]
-    async fn invites_and_add_by_email_add_members_dynamically() {
-        let app = build_router(AppState::for_tests());
+    #[sqlx::test(migrations = "./migrations")]
+    async fn invites_and_add_by_email_add_members_dynamically(pool: PgPool) {
+        let app = build_router(AppState::for_seeded_tests(pool).await);
 
         // Joshua creates a new holiday group.
         let created_resp = app

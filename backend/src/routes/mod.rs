@@ -78,6 +78,7 @@ mod tests {
         http::{Request, StatusCode},
     };
     use http_body_util::BodyExt;
+    use sqlx::PgPool;
     use tower::ServiceExt;
 
     use super::build_router;
@@ -85,7 +86,8 @@ mod tests {
 
     #[tokio::test]
     async fn openapi_json_and_scalar_docs_are_served() {
-        let app = build_router(AppState::for_tests());
+        let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
+        let app = build_router(AppState::for_tests_with_pool(pool));
 
         let json_resp = app
             .clone()
@@ -153,7 +155,8 @@ mod tests {
         )
         .unwrap();
 
-        let mut state = AppState::for_tests();
+        let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
+        let mut state = AppState::for_tests_with_pool(pool);
         state.static_dir = Some(dir.to_string_lossy().into_owned());
         let app = build_router(state);
 

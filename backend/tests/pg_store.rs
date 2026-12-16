@@ -7,7 +7,6 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 #[sqlx::test(migrations = "./migrations")]
-#[ignore = "requires DATABASE_URL (Postgres)"]
 async fn seed_dev_fixtures_is_idempotent_and_lists_users(pool: PgPool) {
     let store = PgLedgerStore::new(pool);
 
@@ -23,7 +22,6 @@ async fn seed_dev_fixtures_is_idempotent_and_lists_users(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
-#[ignore = "requires DATABASE_URL (Postgres)"]
 async fn group_lifecycle_members_and_invites(pool: PgPool) {
     let store = PgLedgerStore::new(pool);
 
@@ -83,7 +81,6 @@ async fn group_lifecycle_members_and_invites(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
-#[ignore = "requires DATABASE_URL (Postgres)"]
 async fn sync_group_is_idempotent_and_decodes_fx_decimal(pool: PgPool) {
     sqlx::query(
         "INSERT INTO fx_rates (rate_date, from_currency, to_currency, rate)
@@ -162,7 +159,6 @@ async fn sync_group_is_idempotent_and_decodes_fx_decimal(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
-#[ignore = "requires DATABASE_URL (Postgres)"]
 async fn bank_inbox_enforces_owner_privacy(pool: PgPool) {
     let store = PgLedgerStore::new(pool.clone());
     let alice = store
@@ -219,7 +215,6 @@ async fn bank_inbox_enforces_owner_privacy(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
-#[ignore = "requires DATABASE_URL (Postgres)"]
 async fn upsert_oidc_user_skips_unchanged_name_and_updates_on_change(pool: PgPool) {
     let store = PgLedgerStore::new(pool);
 

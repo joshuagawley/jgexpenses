@@ -126,11 +126,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend
-      - run: just ci-backend
-      - name: Run Postgres integration tests
+      - name: Run backend CI
         env:
           DATABASE_URL: postgres://jgexpenses:jgexpenses_dev_password@127.0.0.1:5432/jgexpenses
-        run: cargo test --manifest-path backend/Cargo.toml --test pg_store -- --ignored
+        run: just ci-backend
 
   web:
     needs: changes

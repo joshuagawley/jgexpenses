@@ -1,17 +1,10 @@
-use std::sync::Arc;
-
 use sqlx::PgPool;
 
-use crate::{
-    config::AppConfig,
-    oidc::OidcVerifier,
-    pg_store::PgLedgerStore,
-    store::{LedgerStore, MemoryEventStore},
-};
+use crate::{config::AppConfig, oidc::OidcVerifier, pg_store::PgLedgerStore};
 
 #[derive(Clone)]
 pub struct AppState {
-    pub store: LedgerStore,
+    pub store: PgLedgerStore,
     pub oidc: Option<OidcVerifier>,
     pub neon_auth_url: Option<String>,
     pub oidc_issuer: Option<String>,
@@ -23,19 +16,17 @@ pub struct AppState {
 
 impl AppState {
     pub async fn from_config(config: &AppConfig) -> Result<Self, sqlx::Error> {
-        let store = if let Some(url) = &config.database_url {
-            let pool = PgPool::connect(url).await?;
-            sqlx::migrate!("./migrations").run(&pool).await?;
-            tracing::info!("connected to PostgreSQL and applied migrations");
-            let pg = PgLedgerStore::new(pool);
-            if config.allow_dev_auth {
-                pg.seed_dev_fixtures_if_empty().await?;
-            }
-            LedgerStore::Postgres(pg)
-        } else {
-            tracing::warn!("DATABASE_URL not set; running with in-memory event store");
-            LedgerStore::Memory(Arc::new(MemoryEventStore::with_default_uk_fx()))
-        };
+        let url = config.database_url.as_deref().ok_or_else(|| {
+            sqlx::Error::Configuration("DATABASE_URL environment variable is required".into())
+        })?;
+        let pool = PgPool::connect(url).await?;
+        sqlx::migrate!("./migrations").run(&pool).await?;
+        tracing::info!("connected to PostgreSQL and applied migrations");
+
+        let store = PgLedgerStore::new(pool);
+        if config.allow_dev_auth {
+            store.seed_dev_fixtures_if_empty().await?;
+        }
 
         let oidc = config.oidc_issuer.as_ref().map(|issuer| {
             OidcVerifier::new(
@@ -57,9 +48,9 @@ impl AppState {
         })
     }
 
-    pub fn for_tests() -> Self {
+    pub fn for_tests_with_pool(pool: PgPool) -> Self {
         Self {
-            store: LedgerStore::Memory(Arc::new(MemoryEventStore::with_default_uk_fx())),
+            store: PgLedgerStore::new(pool),
             oidc: None,
             neon_auth_url: None,
             oidc_issuer: None,
@@ -68,5 +59,15 @@ impl AppState {
             static_dir: None,
             allow_dev_auth: true,
         }
+    }
+
+    pub async fn for_seeded_tests(pool: PgPool) -> Self {
+        let state = Self::for_tests_with_pool(pool);
+        state
+            .store
+            .seed_dev_fixtures_if_empty()
+            .await
+            .expect("seed dev fixtures");
+        state
     }
 }

@@ -102,15 +102,16 @@ mod tests {
         http::{Request, StatusCode},
     };
     use http_body_util::BodyExt;
+    use sqlx::PgPool;
     use tower::ServiceExt;
     use uuid::Uuid;
 
     use super::BankInboxResponse;
     use crate::{routes::build_router, state::AppState, store::dev_seed};
 
-    #[tokio::test]
-    async fn bank_inbox_is_strictly_owner_private() {
-        let app = build_router(AppState::for_tests());
+    #[sqlx::test(migrations = "./migrations")]
+    async fn bank_inbox_is_strictly_owner_private(pool: PgPool) {
+        let app = build_router(AppState::for_seeded_tests(pool).await);
 
         // Owner sees seeded private transactions.
         let owner_resp = app

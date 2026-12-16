@@ -73,6 +73,7 @@ mod tests {
     use jsonwebtoken::{Algorithm, EncodingKey, Header};
     use serde::Serialize;
     use serde_json::json;
+    use sqlx::PgPool;
     use tower::ServiceExt;
 
     use super::AuthConfigResponse;
@@ -101,9 +102,9 @@ mod tests {
         name: &'a str,
     }
 
-    #[tokio::test]
-    async fn auth_config_exposes_dev_and_neon_auth_settings() {
-        let app = build_router(AppState::for_tests());
+    #[sqlx::test(migrations = "./migrations")]
+    async fn auth_config_exposes_dev_and_neon_auth_settings(pool: PgPool) {
+        let app = build_router(AppState::for_seeded_tests(pool.clone()).await);
 
         let cfg_resp = app
             .oneshot(
@@ -134,7 +135,7 @@ mod tests {
             }]
         }))
         .unwrap();
-        let mut oidc_state = AppState::for_tests();
+        let mut oidc_state = AppState::for_tests_with_pool(pool);
         oidc_state.allow_dev_auth = false;
         oidc_state.neon_auth_url = Some("https://auth.example.com/neondb/auth".into());
         oidc_state.oidc_issuer = Some("https://auth.example.com".into());
@@ -170,9 +171,9 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn me_supports_dev_and_oidc_bearer_tokens() {
-        let app = build_router(AppState::for_tests());
+    #[sqlx::test(migrations = "./migrations")]
+    async fn me_supports_dev_and_oidc_bearer_tokens(pool: PgPool) {
+        let app = build_router(AppState::for_seeded_tests(pool.clone()).await);
 
         let me_resp = app
             .oneshot(
@@ -202,7 +203,7 @@ mod tests {
             }]
         }))
         .unwrap();
-        let mut oidc_state = AppState::for_tests();
+        let mut oidc_state = AppState::for_tests_with_pool(pool);
         oidc_state.allow_dev_auth = false;
         oidc_state.oidc_issuer = Some("https://auth.example.com".into());
         oidc_state.oidc_client_id = Some("jgexpenses-web".into());
