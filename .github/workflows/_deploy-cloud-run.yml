@@ -29,76 +29,12 @@ permissions:
   id-token: write
 
 jobs:
-  build-backend:
-    runs-on: ubuntu-24.04
-    env:
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: jgexpenses
-          POSTGRES_PASSWORD: jgexpenses_dev_password
-          POSTGRES_DB: jgexpenses
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U jgexpenses -d jgexpenses"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=5
-    steps:
-      - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
-      - run: rustup toolchain install
-      - uses: rui314/setup-mold@v1
-      - uses: Swatinem/rust-cache@v2
-      - run: just ci-domain
-      - name: Run backend CI
-        env:
-          DATABASE_URL: postgres://jgexpenses:jgexpenses_dev_password@127.0.0.1:5432/jgexpenses
-        run: just ci-backend
-      - run: cargo build -p jgexpenses-backend --release --locked
-      - uses: actions/upload-artifact@v4
-        with:
-          name: backend-binary
-          path: target/release/jgexpenses-backend
-          retention-days: 1
-
-  build-web:
-    runs-on: ubuntu-24.04
-    env:
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
-      - run: rustup toolchain install
-      - uses: rui314/setup-mold@v1
-      - uses: Swatinem/rust-cache@v2
-      - run: just ci-core
-      - uses: jetli/wasm-pack-action@v0.4.0
-        with:
-          version: v0.15.1 # keep in sync with WASM_PACK_VERSION in Dockerfile
-      - uses: pnpm/action-setup@v6
-        with:
-          package_json_file: apps/web/package.json
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: apps/web/pnpm-lock.yaml
-      - run: pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
-      - run: just ci-web
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web-dist
-          path: apps/web/dist
-          retention-days: 1
-
   deploy:
-    needs: [build-backend, build-web]
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
     env:
       GCP_REGION: europe-west2
     steps:

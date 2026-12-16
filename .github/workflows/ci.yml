@@ -4,29 +4,70 @@ on:
   push:
     branches: [main]
   pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      deploy_environment:
+        description: "Environment to deploy after CI passes"
+        type: choice
+        required: false
+        default: "dev"
+        options:
+          - dev
+          - production
+          - none
+      image_tag:
+        description: "Optional container image tag (defaults to release tag or commit SHA)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
-  pull-requests: read # dorny/paths-filter lists PR files via the API
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read # dorny/paths-filter lists PR files via the API
     outputs:
-      domain: ${{ steps.filter.outputs.domain }}
-      core: ${{ steps.filter.outputs.core }}
-      backend: ${{ steps.filter.outputs.backend }}
-      web: ${{ steps.filter.outputs.web }}
-      design: ${{ steps.filter.outputs.design }}
-      openapi: ${{ steps.filter.outputs.openapi }}
-      infra: ${{ steps.filter.outputs.infra }}
+      deploy_target: ${{ steps.target.outputs.deploy_target }}
+      domain: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.domain }}
+      core: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.core }}
+      backend: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.backend }}
+      web: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.web }}
+      design: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.design }}
+      openapi: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.openapi }}
+      infra: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.infra }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
+      - name: Determine deployment target
+        id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          IS_PRERELEASE: ${{ github.event.release.prerelease }}
+          INPUT_ENV: ${{ inputs.deploy_environment }}
+        run: |
+          if [[ "${EVENT_NAME}" == "push" && "${REF}" == "refs/heads/main" ]]; then
+            TARGET="dev"
+          elif [[ "${EVENT_NAME}" == "release" && "${IS_PRERELEASE}" != "true" ]]; then
+            TARGET="production"
+          elif [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TARGET="${INPUT_ENV:-none}"
+          else
+            TARGET="none"
+          fi
+          echo "deploy_target=${TARGET}" >> "$GITHUB_OUTPUT"
+
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+      - if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -136,6 +177,14 @@ jobs:
         env:
           DATABASE_URL: postgres://jgexpenses:jgexpenses_dev_password@127.0.0.1:5432/jgexpenses
         run: just ci-backend
+      - if: needs.changes.outputs.deploy_target != 'none'
+        run: cargo build -p jgexpenses-backend --release --locked
+      - if: needs.changes.outputs.deploy_target != 'none'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-binary
+          path: target/release/jgexpenses-backend
+          retention-days: 1
 
   web:
     needs: changes
@@ -157,8 +206,14 @@ jobs:
           node-version: 24
           cache: pnpm
           cache-dependency-path: apps/web/pnpm-lock.yaml
-      - run: pnpm --dir apps/web install --frozen-lockfile
+      - run: pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
       - run: just ci-web
+      - if: needs.changes.outputs.deploy_target != 'none'
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+          retention-days: 1
 
   design:
     needs: changes
@@ -210,3 +265,33 @@ jobs:
       - uses: extractions/setup-just@v4
       - uses: hashicorp/setup-terraform@v4
       - run: just ci-infra
+
+  deploy-dev:
+    needs: [changes, domain, core, backend, web, design, openapi, infra]
+    if: needs.changes.outputs.deploy_target == 'dev'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_deploy-cloud-run.yml
+    with:
+      environment: dev
+      tf_dir: infra/terraform/envs/dev
+      image_name: app-dev
+      image_tag: ${{ inputs.image_tag || github.sha }}
+      display_name: Dev
+    secrets: inherit
+
+  deploy-prod:
+    needs: [changes, domain, core, backend, web, design, openapi, infra]
+    if: needs.changes.outputs.deploy_target == 'production'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_deploy-cloud-run.yml
+    with:
+      environment: production
+      tf_dir: infra/terraform/envs/prod
+      image_name: app
+      image_tag: ${{ inputs.image_tag || github.event.release.tag_name || github.sha }}
+      display_name: Production
+    secrets: inherit
