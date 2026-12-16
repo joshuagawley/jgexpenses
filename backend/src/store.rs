@@ -747,7 +747,7 @@ impl MemoryEventStore {
 
         let hours = expires_in_hours.clamp(1, 720);
         let expires_at = Utc::now() + Duration::hours(hours);
-        let code = format!("jg-{}", &Uuid::new_v4().simple().to_string()[..12]);
+        let code = generate_invite_code();
 
         let mut invites = self
             .invites
@@ -821,5 +821,26 @@ impl MemoryEventStore {
             current_seq,
             members: group.members.clone(),
         })
+    }
+}
+
+pub(crate) fn generate_invite_code() -> String {
+    format!("jg-{}", Uuid::new_v4().simple())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::generate_invite_code;
+
+    #[test]
+    fn generate_invite_code_uses_full_uuid_v4_entropy() {
+        let first = generate_invite_code();
+        let second = generate_invite_code();
+
+        assert!(first.starts_with("jg-"));
+        assert_eq!(first.len(), 35);
+        assert!(second.starts_with("jg-"));
+        assert_eq!(second.len(), 35);
+        assert_ne!(first, second);
     }
 }

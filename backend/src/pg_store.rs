@@ -1,5 +1,3 @@
-use std::str::FromStr;
-
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use jgexpenses_domain::{Currency, Decimal, EventKind, FxRate, GroupEvent, parse_currency};
 use sqlx::{PgPool, Row};
@@ -7,7 +5,9 @@ use uuid::Uuid;
 
 use crate::{
     error::ApiError,
-    store::{BankInboxItem, GroupInvite, GroupSummary, MemberSummary, dev_seed},
+    store::{
+        BankInboxItem, GroupInvite, GroupSummary, MemberSummary, dev_seed, generate_invite_code,
+    },
 };
 
 #[derive(Clone)]
@@ -374,7 +374,7 @@ impl PgLedgerStore {
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     ) -> Result<Vec<FxRate>, ApiError> {
         let fx_rows = sqlx::query(
-            "SELECT rate_date, from_currency, to_currency, rate::text AS rate_text
+            "SELECT rate_date, from_currency, to_currency, rate
              FROM fx_rates
              ORDER BY rate_date DESC",
         )
@@ -387,13 +387,11 @@ impl PgLedgerStore {
             let rate_date: NaiveDate = row.get("rate_date");
             let from_raw: String = row.get("from_currency");
             let to_raw: String = row.get("to_currency");
-            let rate_text: String = row.get("rate_text");
+            let rate: Decimal = row.get("rate");
             let from = parse_currency(from_raw.trim())
                 .map_err(|e| ApiError::Internal(format!("invalid fx from currency: {e}")))?;
             let to = parse_currency(to_raw.trim())
                 .map_err(|e| ApiError::Internal(format!("invalid fx to currency: {e}")))?;
-            let rate = Decimal::from_str(rate_text.trim())
-                .map_err(|e| ApiError::Internal(format!("invalid fx decimal: {e}")))?;
             fx_rates.push(FxRate {
                 rate_date,
                 from,
@@ -685,7 +683,7 @@ impl PgLedgerStore {
 
         let hours = expires_in_hours.clamp(1, 720);
         let expires_at = Utc::now() + Duration::hours(hours);
-        let code = format!("jg-{}", &Uuid::new_v4().simple().to_string()[..12]);
+        let code = generate_invite_code();
 
         sqlx::query(
             "INSERT INTO group_invites (code, group_id, created_by, expires_at)
