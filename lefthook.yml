@@ -12,15 +12,15 @@ ai:
 pre-commit:
   parallel: true
   jobs:
-    - name: rust-domain-fmt
-      glob: "shared/domain/**/*.rs"
-      run: just fmt-check-domain
-    - name: rust-core-fmt
-      glob: "core/**/*.rs"
-      run: just fmt-check-core
-    - name: rust-backend-fmt
-      glob: "backend/**/*.rs"
-      run: just fmt-check-backend
+    - name: rust-domain
+      glob: "shared/domain/**/*.{rs,toml}"
+      run: just fmt-check-domain && just lint-domain
+    - name: rust-core
+      glob: "{shared/domain,core}/**/*.{rs,toml}"
+      run: just fmt-check-core && just lint-core
+    - name: rust-backend
+      glob: "{shared/domain,backend}/**/*.{rs,toml}"
+      run: just fmt-check-backend && just lint-backend
     - name: web-biome
       root: "apps/web/"
       glob: "**/*.{ts,tsx,js,json,css}"

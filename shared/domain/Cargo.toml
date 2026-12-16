@@ -18,8 +18,8 @@ utoipa = { version = "5", optional = true, features = ["chrono", "uuid"] }
 uuid = { version = "1", features = ["v7", "serde", "js"] }
 
 [lints.clippy]
-all = { level = "warn", priority = -1 }
-pedantic = { level = "warn", priority = -1 }
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
 module_name_repetitions = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
