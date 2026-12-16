@@ -35,9 +35,37 @@ export interface AuthConfig {
   readonly devUsers: readonly UserProfile[];
 }
 
-export class AuthError extends Data.TaggedError("AuthError")<{
-  readonly reason: string;
+export class AuthNotConfiguredError extends Data.TaggedError("AuthNotConfiguredError")<{
+  readonly message: string;
 }> {}
+
+export class OtpRejectedError extends Data.TaggedError("OtpRejectedError")<{
+  readonly code?: string | undefined;
+  readonly message: string;
+}> {}
+
+export class TokenUnavailableError extends Data.TaggedError("TokenUnavailableError")<{
+  readonly message: string;
+}> {}
+
+export class AuthRequestError extends Data.TaggedError("AuthRequestError")<{
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
+
+export type AuthErrorReason =
+  | AuthNotConfiguredError
+  | OtpRejectedError
+  | TokenUnavailableError
+  | AuthRequestError;
+
+export class AuthError extends Data.TaggedError("AuthError")<{
+  readonly reason: AuthErrorReason;
+}> {
+  get message(): string {
+    return this.reason.message;
+  }
+}
 
 export interface AuthSessionSnapshot {
   readonly mode: AuthMode;
@@ -120,6 +148,20 @@ const AUTH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
 const nonEmptyString = (value: unknown): string | null =>
   typeof value === "string" && value.length > 0 ? value : null;
 
+const extractAuthErrorCode = (err: unknown): string | undefined => {
+  if (!err || typeof err !== "object") return undefined;
+  const code = (err as { code?: unknown }).code;
+  return typeof code === "string" && code.length > 0 ? code : undefined;
+};
+
+const ignoreWithWarning =
+  (context: string) =>
+  <A, E, R>(eff: Effect.Effect<A, E, R>): Effect.Effect<void, never, R> =>
+    eff.pipe(
+      Effect.tapError((err) => Effect.logWarning(`${context}: ${String(err)}`)),
+      Effect.ignore,
+    );
+
 const formatAuthError = (err: unknown, fallback: string): string => {
   const direct = nonEmptyString(err);
   if (direct !== null) return direct;
@@ -135,19 +177,23 @@ const formatAuthError = (err: unknown, fallback: string): string => {
 export const getSavedDevUserId: Effect.Effect<string, never, KeyValueStore.KeyValueStore> =
   KeyValueStore.KeyValueStore.use((kv) => kv.get(DEV_USER_STORAGE_KEY)).pipe(
     Effect.map((saved) => (saved && saved.length > 0 ? saved : DEV_DEFAULT_USER_ID)),
+    Effect.tapError((err) => Effect.logWarning(`Failed to read saved dev user ID: ${String(err)}`)),
     Effect.orElseSucceed(() => DEV_DEFAULT_USER_ID),
   );
 
 export const setSavedDevUserId = (
   userId: string,
 ): Effect.Effect<void, never, KeyValueStore.KeyValueStore> =>
-  KeyValueStore.KeyValueStore.use((kv) => kv.set(DEV_USER_STORAGE_KEY, userId)).pipe(Effect.ignore);
+  KeyValueStore.KeyValueStore.use((kv) => kv.set(DEV_USER_STORAGE_KEY, userId)).pipe(
+    ignoreWithWarning("Failed to persist dev user ID"),
+  );
 
 const readOidcSession: Effect.Effect<OidcSession | null, never, KeyValueStore.KeyValueStore> =
   KeyValueStore.KeyValueStore.use((kv) =>
     KeyValueStore.toSchemaStore(kv, OidcSessionSchema).get(OIDC_SESSION_STORAGE_KEY),
   ).pipe(
     Effect.map(Option.getOrNull),
+    Effect.tapError((err) => Effect.logWarning(`Failed to read OIDC session: ${String(err)}`)),
     Effect.orElseSucceed(() => null),
   );
 
@@ -156,10 +202,12 @@ const saveOidcSession = (
 ): Effect.Effect<void, never, KeyValueStore.KeyValueStore> =>
   KeyValueStore.KeyValueStore.use((kv) =>
     KeyValueStore.toSchemaStore(kv, OidcSessionSchema).set(OIDC_SESSION_STORAGE_KEY, session),
-  ).pipe(Effect.ignore);
+  ).pipe(ignoreWithWarning("Failed to persist OIDC session"));
 
 export const clearOidcSession: Effect.Effect<void, never, KeyValueStore.KeyValueStore> =
-  KeyValueStore.KeyValueStore.use((kv) => kv.remove(OIDC_SESSION_STORAGE_KEY)).pipe(Effect.ignore);
+  KeyValueStore.KeyValueStore.use((kv) => kv.remove(OIDC_SESSION_STORAGE_KEY)).pipe(
+    ignoreWithWarning("Failed to clear OIDC session"),
+  );
 
 export const fetchAuthConfig = (http: HttpClient.HttpClient): Effect.Effect<AuthConfig> =>
   makeApiClient(http)
@@ -175,6 +223,11 @@ export const fetchAuthConfig = (http: HttpClient.HttpClient): Effect.Effect<Auth
           email: u.email,
         })),
       })),
+      Effect.tapError((err) =>
+        Effect.logWarning(
+          `Failed to fetch auth config, falling back to dev defaults: ${String(err)}`,
+        ),
+      ),
       Effect.orElseSucceed(
         (): AuthConfig => ({
           oidcEnabled: false,
@@ -242,7 +295,9 @@ export const sendNeonEmailOtp = (
   Effect.gen(function* () {
     if (!config.neonAuthUrl) {
       return yield* new AuthError({
-        reason: "Email sign-in is not configured on this server.",
+        reason: new AuthNotConfiguredError({
+          message: "Email sign-in is not configured on this server.",
+        }),
       });
     }
     const client = yield* getNeonClient(config.neonAuthUrl, clientCache);
@@ -253,11 +308,19 @@ export const sendNeonEmailOtp = (
           type: "sign-in",
         }),
       catch: (err) =>
-        new AuthError({ reason: formatAuthError(err, "Could not send sign-in code.") }),
+        new AuthError({
+          reason: new AuthRequestError({
+            message: formatAuthError(err, "Could not send sign-in code."),
+            cause: err,
+          }),
+        }),
     });
     if (res.error) {
       return yield* new AuthError({
-        reason: formatAuthError(res.error, "Could not send sign-in code."),
+        reason: new OtpRejectedError({
+          code: extractAuthErrorCode(res.error),
+          message: formatAuthError(res.error, "Could not send sign-in code."),
+        }),
       });
     }
   });
@@ -272,7 +335,9 @@ export const verifyNeonEmailOtp = (
     const neonAuthUrl = config.neonAuthUrl;
     if (!neonAuthUrl) {
       return yield* new AuthError({
-        reason: "Email sign-in is not configured on this server.",
+        reason: new AuthNotConfiguredError({
+          message: "Email sign-in is not configured on this server.",
+        }),
       });
     }
     const client = yield* getNeonClient(neonAuthUrl, clientCache);
@@ -282,18 +347,29 @@ export const verifyNeonEmailOtp = (
           email: email.trim(),
           otp: otp.trim(),
         }),
-      catch: (err) => new AuthError({ reason: formatAuthError(err, "Invalid or expired code.") }),
+      catch: (err) =>
+        new AuthError({
+          reason: new AuthRequestError({
+            message: formatAuthError(err, "Invalid or expired code."),
+            cause: err,
+          }),
+        }),
     });
     if (res.error) {
       return yield* new AuthError({
-        reason: formatAuthError(res.error, "Invalid or expired code."),
+        reason: new OtpRejectedError({
+          code: extractAuthErrorCode(res.error),
+          message: formatAuthError(res.error, "Invalid or expired code."),
+        }),
       });
     }
 
     const jwt = yield* fetchNeonJwt(client, true);
     if (!jwt) {
       return yield* new AuthError({
-        reason: "Signed in, but could not retrieve an access token. Please try again.",
+        reason: new TokenUnavailableError({
+          message: "Signed in, but could not retrieve an access token. Please try again.",
+        }),
       });
     }
     yield* saveOidcSession({
@@ -314,10 +390,10 @@ export const signOutAuth = (
             Effect.flatMap((client) =>
               Effect.tryPromise({
                 try: () => client.signOut(),
-                catch: () => undefined,
+                catch: (err) => err,
               }),
             ),
-            Effect.ignore,
+            ignoreWithWarning("Failed to sign out from Neon Auth"),
           )
         : Effect.void,
     ),

@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Cause, Effect, Exit, Option } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { describe, expect, it } from "vitest";
 import {
@@ -123,6 +123,15 @@ describe("AuthService", () => {
         "alice@example.com",
       ),
     );
-    expect(exit._tag).toBe("Failure");
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit)) {
+      const errOpt = Cause.findErrorOption(exit.cause);
+      expect(Option.isSome(errOpt)).toBe(true);
+      if (Option.isSome(errOpt)) {
+        expect(errOpt.value._tag).toBe("AuthError");
+        expect(errOpt.value.reason._tag).toBe("AuthNotConfiguredError");
+        expect(errOpt.value.message).toBe("Email sign-in is not configured on this server.");
+      }
+    }
   });
 });

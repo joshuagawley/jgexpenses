@@ -2,8 +2,13 @@ import { Command, UiSchema } from "@effect/ui";
 import { type Context, Effect, Layer, Option, Schema } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { AppRoute } from "../routes.ts";
-import { AuthService } from "../services/AuthService.ts";
-import { ExpenseSync, GroupInviteInfo, WorkspaceSnapshot } from "../services/ExpenseSync.ts";
+import { type AuthError, AuthService } from "../services/AuthService.ts";
+import {
+  ExpenseSync,
+  type ExpenseSyncError,
+  GroupInviteInfo,
+  WorkspaceSnapshot,
+} from "../services/ExpenseSync.ts";
 
 export const ThemePreference = Schema.Literals(["system", "light", "dark"]);
 export type ThemePreference = typeof ThemePreference.Type;
@@ -70,15 +75,17 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
 });
 export type GroupLedgerMsg = typeof GroupLedgerMessage.Type;
 
-const failWorkspace = (err: { readonly reason: string }) =>
-  GroupLedgerMessage.FailedWorkspace({ reason: err.reason });
+type WorkspaceCommandError = AuthError | ExpenseSyncError;
+
+const failWorkspace = (err: WorkspaceCommandError) =>
+  GroupLedgerMessage.FailedWorkspace({ reason: err.message });
 
 const matchWorkspace = <A>(
-  eff: Effect.Effect<A, { readonly reason: string }>,
+  eff: Effect.Effect<A, WorkspaceCommandError>,
   onSuccess: (value: A) => GroupLedgerMsg,
 ) => eff.pipe(Effect.match({ onSuccess, onFailure: failWorkspace }));
 
-const matchSnapshot = (eff: Effect.Effect<WorkspaceSnapshot, { readonly reason: string }>) =>
+const matchSnapshot = (eff: Effect.Effect<WorkspaceSnapshot, WorkspaceCommandError>) =>
   matchWorkspace(eff, (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }));
 
 const syncCmd = <H>(make: (sync: Context.Service.Shape<typeof ExpenseSync>) => H) =>
@@ -308,10 +315,9 @@ export class VerifyEmailOtp extends Command.Service<VerifyEmailOtp>()("ledger/Ve
     authSyncCmd(
       (auth, sync) => (args) =>
         matchSnapshot(
-          auth.verifyEmailOtp(args.email, args.otp).pipe(
-            Effect.mapError((err) => ({ reason: err.reason })),
-            Effect.flatMap(() => sync.resetAndReloadWorkspace),
-          ),
+          auth
+            .verifyEmailOtp(args.email, args.otp)
+            .pipe(Effect.flatMap(() => sync.resetAndReloadWorkspace)),
         ),
     ),
   );

@@ -11,9 +11,14 @@ import {
   Schema,
   Semaphore,
 } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { make as makeApiClient, SyncRequest } from "../api/generated.ts";
+import {
+  type ApiClientError,
+  type ErrorBody,
+  make as makeApiClient,
+  SyncRequest,
+} from "../api/generated.ts";
 import {
   BankTransaction,
   type GroupConfig,
@@ -39,9 +44,46 @@ export {
   WorkspaceSnapshot,
 } from "../state/ledgerSelectors.ts";
 
-export class ExpenseSyncError extends Data.TaggedError("ExpenseSyncError")<{
-  readonly reason: string;
+export class UnauthenticatedError extends Data.TaggedError("UnauthenticatedError")<{
+  readonly message: string;
+  readonly cause?: unknown;
 }> {}
+
+export class NetworkError extends Data.TaggedError("NetworkError")<{
+  readonly message: string;
+  readonly status?: number | undefined;
+  readonly cause?: unknown;
+}> {}
+
+export class ApiRejectedError extends Data.TaggedError("ApiRejectedError")<{
+  readonly status: number;
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
+
+export class LocalStateError extends Data.TaggedError("LocalStateError")<{
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
+
+export type ExpenseSyncErrorReason =
+  | UnauthenticatedError
+  | NetworkError
+  | ApiRejectedError
+  | LocalStateError;
+
+export class ExpenseSyncError extends Data.TaggedError("ExpenseSyncError")<{
+  readonly reason: ExpenseSyncErrorReason;
+}> {
+  get message(): string {
+    return this.reason.message;
+  }
+}
+
+export type ApiCallError =
+  | HttpClientError.HttpClientError
+  | Schema.SchemaError
+  | ApiClientError<string, ErrorBody>;
 
 const decodeWasmGroupSnapshot = Schema.decodeUnknownEffect(
   Schema.fromJsonString(WasmGroupSnapshotSchema),
@@ -112,6 +154,14 @@ const storageKeysFor = (userId: string) => ({
   bankInbox: `jgexpenses:v4:${userId}:bank-inbox`,
 });
 
+const ignoreWithWarning =
+  (context: string) =>
+  <A, E, R>(eff: Effect.Effect<A, E, R>): Effect.Effect<void, never, R> =>
+    eff.pipe(
+      Effect.tapError((err) => Effect.logWarning(`${context}: ${String(err)}`)),
+      Effect.ignore,
+    );
+
 const extractGroupSnapshot = (
   cfg: GroupConfig,
   client: WasmGroupClient,
@@ -119,62 +169,87 @@ const extractGroupSnapshot = (
 ): Effect.Effect<GroupSnapshot, ExpenseSyncError> =>
   Effect.try({
     try: () => client.snapshot_json(),
-    catch: (e) => new ExpenseSyncError({ reason: String(e) }),
+    catch: (e) =>
+      new ExpenseSyncError({
+        reason: new LocalStateError({ message: String(e), cause: e }),
+      }),
   }).pipe(
     Effect.flatMap((snapshotJson) =>
       decodeWasmGroupSnapshot(snapshotJson).pipe(
-        Effect.mapError(
-          (e) => new ExpenseSyncError({ reason: `Invalid WASM state: ${e.message}` }),
-        ),
+        Effect.orDie,
         Effect.map((snap) => projectGroupSnapshot(cfg, snap, currentUserId)),
       ),
     ),
   );
 
-const extractApiErrorMessage = (err: unknown): string | null => {
-  if (!err || typeof err !== "object" || !("cause" in err)) return null;
-  const cause = (err as { cause?: unknown }).cause;
-  if (!cause || typeof cause !== "object" || !("error" in cause)) return null;
-  const apiError = (cause as { error?: unknown }).error;
-  return typeof apiError === "string" && apiError.length > 0 ? apiError : null;
-};
+const isRetryableStatus = (status: number): boolean =>
+  status >= 500 || status === 429 || status === 408;
 
-const toSyncError = (err: unknown): ExpenseSyncError => {
-  const apiError = extractApiErrorMessage(err);
-  if (apiError !== null) return new ExpenseSyncError({ reason: apiError });
-  return new ExpenseSyncError({ reason: err instanceof Error ? err.message : String(err) });
-};
-
-const extractHttpStatus = (err: unknown): number | null => {
-  if (!err || typeof err !== "object") return null;
-  if ("response" in err) {
-    const resp = (err as { response?: { status?: unknown } }).response;
-    if (typeof resp?.status === "number") return resp.status;
-  }
-  if ("reason" in err) {
-    const reason = (err as { reason?: unknown }).reason;
-    if (reason && typeof reason === "object" && "response" in reason) {
-      const resp = (reason as { response?: { status?: unknown } }).response;
-      if (typeof resp?.status === "number") return resp.status;
+export const isRetryableHttpError = (err: ApiCallError): boolean => {
+  if (HttpClientError.isHttpClientError(err)) {
+    switch (err.reason._tag) {
+      case "TransportError":
+        return true;
+      case "StatusCodeError":
+        return isRetryableStatus(err.reason.response.status);
+      case "DecodeError":
+      case "EmptyBodyError":
+      case "EncodeError":
+      case "InvalidUrlError":
+        return false;
     }
   }
-  return null;
+  if (Schema.isSchemaError(err)) {
+    return false;
+  }
+  return isRetryableStatus(err.response.status);
 };
 
-export const isRetryableHttpError = (err: unknown): boolean => {
-  const status = extractHttpStatus(err);
-  if (status !== null) {
-    return status >= 500 || status === 429 || status === 408;
+const fromHttpClientError = (err: HttpClientError.HttpClientError): ExpenseSyncErrorReason => {
+  if (err.reason._tag === "TransportError") {
+    return new NetworkError({
+      message: "Network request failed. Check your connection and try again.",
+      cause: err,
+    });
   }
-  if (err && typeof err === "object" && "_tag" in err) {
-    const tag = (err as { _tag?: unknown })._tag;
-    if (tag === "SchemaError") return false;
-    if (tag === "HttpClientError" && "reason" in err) {
-      const reasonTag = (err as { reason?: { _tag?: unknown } }).reason?._tag;
-      return reasonTag === "TransportError";
+  if (err.reason._tag === "StatusCodeError") {
+    const status = err.reason.response.status;
+    if (status === 401) {
+      return new UnauthenticatedError({
+        message: "Your session has expired. Please sign in again.",
+        cause: err,
+      });
     }
+    if (isRetryableStatus(status)) {
+      return new NetworkError({ message: err.message, status, cause: err });
+    }
+    return new ApiRejectedError({ status, message: err.message, cause: err });
   }
-  return true;
+  return new LocalStateError({ message: err.message, cause: err });
+};
+
+export const toSyncError = (err: ApiCallError): ExpenseSyncError => {
+  if (HttpClientError.isHttpClientError(err)) {
+    return new ExpenseSyncError({ reason: fromHttpClientError(err) });
+  }
+  if (Schema.isSchemaError(err)) {
+    return new ExpenseSyncError({
+      reason: new LocalStateError({
+        message: `Invalid server response: ${err.message}`,
+        cause: err,
+      }),
+    });
+  }
+  const status = err.response.status;
+  const message = err.cause.error.length > 0 ? err.cause.error : `Request failed (${status})`;
+  if (status === 401) {
+    return new ExpenseSyncError({
+      reason: new UnauthenticatedError({ message, cause: err }),
+    });
+  }
+  return new ExpenseSyncError({
+    reason: new ApiRejectedError({ status, message, cause: err }),
+  });
 };
 
 export const syncRetrySchedule = Schedule.exponential("250 millis").pipe(Schedule.jittered);
@@ -256,7 +331,13 @@ export class ExpenseSync extends Context.Service<
       const ensureWasmReady = yield* Effect.cachedWithTTL(
         Effect.tryPromise({
           try: () => initWasm(),
-          catch: (e) => new ExpenseSyncError({ reason: `WASM init failed: ${String(e)}` }),
+          catch: (e) =>
+            new ExpenseSyncError({
+              reason: new LocalStateError({
+                message: `WASM init failed: ${String(e)}`,
+                cause: e,
+              }),
+            }),
         }),
         (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
       );
@@ -270,7 +351,7 @@ export class ExpenseSync extends Context.Service<
           Effect.flatMap((s) =>
             groupListStore.set(storageKeysFor(userId).groupsList, s.activeGroups),
           ),
-          Effect.ignore,
+          ignoreWithWarning("Failed to persist group list"),
         );
 
       const persistGroupClient = (userId: string, groupId: string): Effect.Effect<void> =>
@@ -280,12 +361,12 @@ export class ExpenseSync extends Context.Service<
             if (!client) return Effect.void;
             return Effect.try({
               try: () => client.to_snapshot_json(),
-              catch: () => undefined,
+              catch: (e) => e,
             }).pipe(
               Effect.flatMap((json) =>
                 kv.set(`${storageKeysFor(userId).groupPrefix}${groupId}`, json),
               ),
-              Effect.ignore,
+              ignoreWithWarning(`Failed to persist WASM snapshot for group ${groupId}`),
             );
           }),
         );
@@ -293,7 +374,7 @@ export class ExpenseSync extends Context.Service<
       const persistBankInbox = (userId: string): Effect.Effect<void> =>
         Ref.get(stateRef).pipe(
           Effect.flatMap((s) => bankInboxStore.set(storageKeysFor(userId).bankInbox, s.bankInbox)),
-          Effect.ignore,
+          ignoreWithWarning("Failed to persist bank inbox"),
         );
 
       const loadGroupConfigs = (
@@ -307,9 +388,12 @@ export class ExpenseSync extends Context.Service<
             yield* persistGroupList(userId);
             return;
           }
-          const listOpt = yield* groupListStore
-            .get(keys.groupsList)
-            .pipe(Effect.orElseSucceed(() => Option.none()));
+          const listOpt = yield* groupListStore.get(keys.groupsList).pipe(
+            Effect.tapError((err) =>
+              Effect.logWarning(`Failed to read cached group list: ${String(err)}`),
+            ),
+            Effect.orElseSucceed(() => Option.none()),
+          );
           yield* Ref.update(stateRef, (s) => ({
             ...s,
             activeGroups: Option.isSome(listOpt) ? [...listOpt.value] : [],
@@ -333,9 +417,14 @@ export class ExpenseSync extends Context.Service<
         Effect.gen(function* () {
           const existingState = yield* Ref.get(stateRef);
           if (existingState.clients.has(cfg.groupId)) return;
-          const savedClient = yield* kv
-            .get(`${keys.groupPrefix}${cfg.groupId}`)
-            .pipe(Effect.orElseSucceed(() => undefined));
+          const savedClient = yield* kv.get(`${keys.groupPrefix}${cfg.groupId}`).pipe(
+            Effect.tapError((err) =>
+              Effect.logWarning(
+                `Failed to read cached WASM snapshot for group ${cfg.groupId}: ${String(err)}`,
+              ),
+            ),
+            Effect.orElseSucceed(() => undefined),
+          );
           const restored = tryRestoreClient(savedClient);
           const client = restored ?? new WasmGroupClient(cfg.groupId, cfg.baseCurrency);
           yield* Ref.update(stateRef, (s) => {
@@ -354,9 +443,12 @@ export class ExpenseSync extends Context.Service<
       ): Effect.Effect<void> =>
         Effect.gen(function* () {
           const keys = storageKeysFor(userId);
-          const inboxOpt = yield* bankInboxStore
-            .get(keys.bankInbox)
-            .pipe(Effect.orElseSucceed(() => Option.none()));
+          const inboxOpt = yield* bankInboxStore.get(keys.bankInbox).pipe(
+            Effect.tapError((err) =>
+              Effect.logWarning(`Failed to read cached bank inbox: ${String(err)}`),
+            ),
+            Effect.orElseSucceed(() => Option.none()),
+          );
           yield* Ref.update(stateRef, (s) => ({
             ...s,
             bankInbox: Option.isSome(inboxOpt) ? [...inboxOpt.value] : [],
@@ -381,7 +473,10 @@ export class ExpenseSync extends Context.Service<
       const trySync = <A>(fn: () => A): Effect.Effect<A, ExpenseSyncError> =>
         Effect.try({
           try: fn,
-          catch: (e) => new ExpenseSyncError({ reason: String(e) }),
+          catch: (e) =>
+            new ExpenseSyncError({
+              reason: new LocalStateError({ message: String(e), cause: e }),
+            }),
         });
 
       const getGroupAndClient = (
@@ -395,7 +490,11 @@ export class ExpenseSync extends Context.Service<
             const cfg = s.activeGroups.find((g) => g.groupId === groupId);
             const client = s.clients.get(groupId);
             if (!cfg || !client) {
-              return Effect.fail(new ExpenseSyncError({ reason: `Unknown group ${groupId}` }));
+              return Effect.fail(
+                new ExpenseSyncError({
+                  reason: new LocalStateError({ message: `Unknown group ${groupId}` }),
+                }),
+              );
             }
             return Effect.succeed({ cfg, client });
           }),
@@ -406,16 +505,12 @@ export class ExpenseSync extends Context.Service<
           const { clients } = yield* Ref.get(stateRef);
           const client = clients.get(groupId);
           if (!client) {
-            return yield* new ExpenseSyncError({ reason: `Unknown group ${groupId}` });
+            return yield* new ExpenseSyncError({
+              reason: new LocalStateError({ message: `Unknown group ${groupId}` }),
+            });
           }
           const payload = yield* trySync(() => client.build_sync_request_json()).pipe(
-            Effect.flatMap((json) =>
-              decodeSyncRequest(json).pipe(
-                Effect.mapError(
-                  (e) => new ExpenseSyncError({ reason: `Invalid sync request: ${e.message}` }),
-                ),
-              ),
-            ),
+            Effect.flatMap((json) => decodeSyncRequest(json).pipe(Effect.orDie)),
           );
           const resp = yield* authedApi.syncGroup(groupId, { payload }).pipe(
             Effect.retry({
@@ -444,7 +539,7 @@ export class ExpenseSync extends Context.Service<
             })),
           })).pipe(Effect.andThen(currentUserIdEffect), Effect.flatMap(persistBankInbox)),
         ),
-        Effect.ignore,
+        ignoreWithWarning("Failed to refresh bank inbox"),
       );
 
       const fetchServerGroups = currentUserIdEffect.pipe(
@@ -461,7 +556,9 @@ export class ExpenseSync extends Context.Service<
         for (const cfg of activeGroups) {
           const client = clients.get(cfg.groupId);
           if (client && cfg.serverSeq > 0 && Number(client.last_seq()) < cfg.serverSeq) {
-            yield* syncOneGroup(cfg.groupId).pipe(Effect.ignore);
+            yield* syncOneGroup(cfg.groupId).pipe(
+              ignoreWithWarning(`Failed to pull updates for group ${cfg.groupId}`),
+            );
           }
         }
       });
@@ -499,8 +596,8 @@ export class ExpenseSync extends Context.Service<
             activeGroups.map((cfg) => {
               const client = clients.get(cfg.groupId);
               if (!client) {
-                return Effect.fail(
-                  new ExpenseSyncError({ reason: `Missing group ${cfg.groupId}` }),
+                return Effect.die(
+                  new Error(`Invariant violation: missing WASM client for group ${cfg.groupId}`),
                 );
               }
               return extractGroupSnapshot(cfg, client, currentUser.userId);
@@ -583,7 +680,9 @@ export class ExpenseSync extends Context.Service<
             const { bankInbox } = yield* Ref.get(stateRef);
             const item = bankInbox.find((b) => b.id === input.bankId);
             if (!item) {
-              return yield* new ExpenseSyncError({ reason: "Bank transaction not found" });
+              return yield* new ExpenseSyncError({
+                reason: new LocalStateError({ message: "Bank transaction not found" }),
+              });
             }
             const { cfg, client } = yield* getGroupAndClient(input.groupId);
             const evJson = yield* trySync(() =>
@@ -602,6 +701,9 @@ export class ExpenseSync extends Context.Service<
             }));
             const expenseId = yield* decodeWasmRecordedEvent(evJson).pipe(
               Effect.map((ev) => ev.kind?.expense_id ?? null),
+              Effect.tapError((err) =>
+                Effect.logWarning(`Failed to decode WASM recorded event: ${String(err)}`),
+              ),
               Effect.orElseSucceed(() => null),
             );
             yield* persistGroupClient(uid, input.groupId);
@@ -609,7 +711,7 @@ export class ExpenseSync extends Context.Service<
             if (expenseId) {
               yield* authedApi
                 .promoteBankTransaction(input.bankId, { payload: { expense_id: expenseId } })
-                .pipe(Effect.ignore);
+                .pipe(ignoreWithWarning(`Failed to promote bank transaction ${input.bankId}`));
             }
           }),
         );
@@ -623,7 +725,9 @@ export class ExpenseSync extends Context.Service<
             }));
             const uid = yield* currentUserIdEffect;
             yield* persistBankInbox(uid);
-            yield* authedApi.dismissBankTransaction(input.bankId, undefined).pipe(Effect.ignore);
+            yield* authedApi
+              .dismissBankTransaction(input.bankId, undefined)
+              .pipe(ignoreWithWarning(`Failed to dismiss bank transaction ${input.bankId}`));
           }),
         );
 
@@ -720,7 +824,9 @@ export class ExpenseSync extends Context.Service<
                 .pipe(Effect.mapError(toSyncError));
               const cfg = toGroupConfig(joined, uid);
               yield* upsertGroupLocally(cfg);
-              yield* syncOneGroup(cfg.groupId).pipe(Effect.ignore);
+              yield* syncOneGroup(cfg.groupId).pipe(
+                ignoreWithWarning(`Failed to sync newly joined group ${cfg.groupId}`),
+              );
               return { workspace: yield* buildSnapshotOnly, groupId: cfg.groupId };
             }),
           ),
