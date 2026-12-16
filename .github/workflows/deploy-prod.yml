@@ -69,6 +69,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: just ci-core
       - uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: v0.15.1 # keep in sync with WASM_PACK_VERSION in Dockerfile
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: apps/web/package.json
