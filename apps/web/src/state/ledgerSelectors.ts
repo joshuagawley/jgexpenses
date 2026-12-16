@@ -1,4 +1,286 @@
-import type { GroupSnapshot, LedgerEntry, WorkspaceSnapshot } from "../services/ExpenseSync.ts";
+import { Schema } from "effect";
+import { currencySymbol } from "../design/MoneyText.ts";
+import { AuthState, UserProfile } from "../services/AuthService.ts";
+
+export const BreakdownLine = Schema.Struct({
+  otherUserId: Schema.String,
+  otherName: Schema.String,
+  direction: Schema.Literals(["credit", "debt"]),
+  amountMinor: Schema.Number,
+});
+export type BreakdownLine = typeof BreakdownLine.Type;
+
+export const MemberBalance = Schema.Struct({
+  userId: Schema.String,
+  name: Schema.String,
+  fullName: Schema.String,
+  email: Schema.String,
+  initials: Schema.String,
+  isMe: Schema.Boolean,
+  netMinor: Schema.Number,
+  breakdown: Schema.Array(BreakdownLine),
+});
+export type MemberBalance = typeof MemberBalance.Type;
+
+export const ShareSummary = Schema.Struct({
+  userId: Schema.String,
+  name: Schema.String,
+  amountMinor: Schema.Number,
+});
+export type ShareSummary = typeof ShareSummary.Type;
+
+export const LedgerEntry = Schema.Struct({
+  id: Schema.String,
+  groupId: Schema.String,
+  groupName: Schema.String,
+  kind: Schema.Literals(["expense", "settlement"]),
+  isoDate: Schema.String,
+  title: Schema.String,
+  payerId: Schema.String,
+  payerName: Schema.String,
+  amountMinor: Schema.Number,
+  currency: Schema.String,
+  baseAmountMinor: Schema.Number,
+  fxRate: Schema.NullOr(Schema.String),
+  fxIsEstimate: Schema.Boolean,
+  impactType: Schema.Literals(["credit", "debt", "settled"]),
+  impactMinor: Schema.Number,
+  unsynced: Schema.Boolean,
+  shares: Schema.Array(ShareSummary),
+});
+export type LedgerEntry = typeof LedgerEntry.Type;
+
+export const GroupSnapshot = Schema.Struct({
+  groupId: Schema.String,
+  name: Schema.String,
+  baseCurrency: Schema.String,
+  pendingCount: Schema.Number,
+  lastSeq: Schema.Number,
+  yourNetMinor: Schema.Number,
+  yourSyncedNetMinor: Schema.Number,
+  members: Schema.Array(MemberBalance),
+  entries: Schema.Array(LedgerEntry),
+});
+export type GroupSnapshot = typeof GroupSnapshot.Type;
+
+export const BankTransaction = Schema.Struct({
+  id: Schema.String,
+  isoDate: Schema.String,
+  merchant: Schema.String,
+  bank: Schema.String,
+  amountMinor: Schema.Number,
+});
+export type BankTransaction = typeof BankTransaction.Type;
+
+export const WorkspaceSnapshot = Schema.Struct({
+  currentUserId: Schema.String,
+  currentUser: UserProfile,
+  auth: AuthState,
+  groups: Schema.Array(GroupSnapshot),
+  bankInbox: Schema.Array(BankTransaction),
+  totalPendingCount: Schema.Number,
+});
+export type WorkspaceSnapshot = typeof WorkspaceSnapshot.Type;
+
+export const GroupInviteInfo = Schema.Struct({
+  code: Schema.String,
+  groupId: Schema.String,
+  expiresAt: Schema.String,
+});
+export type GroupInviteInfo = typeof GroupInviteInfo.Type;
+
+export const MemberProfileSchema = Schema.Struct({
+  userId: Schema.String,
+  name: Schema.String,
+  fullName: Schema.String,
+  email: Schema.String,
+  initials: Schema.String,
+  isMe: Schema.Boolean,
+});
+export type MemberProfile = typeof MemberProfileSchema.Type;
+
+export const GroupConfigSchema = Schema.Struct({
+  groupId: Schema.String,
+  name: Schema.String,
+  baseCurrency: Schema.String,
+  serverSeq: Schema.Number,
+  members: Schema.Array(MemberProfileSchema),
+});
+export type GroupConfig = typeof GroupConfigSchema.Type;
+
+const WasmSplitSchema = Schema.Struct({
+  user_id: Schema.String,
+  amount_minor: Schema.Number,
+});
+
+const WasmExpenseSchema = Schema.Struct({
+  expense_id: Schema.String,
+  description: Schema.String,
+  paid_by: Schema.String,
+  original_amount: Schema.Struct({
+    amount_minor: Schema.Number,
+    currency: Schema.String,
+  }),
+  fx_snapshot: Schema.Struct({
+    base_amount_minor: Schema.Number,
+    base_currency: Schema.String,
+    rate: Schema.String,
+    source: Schema.String,
+  }),
+  splits: Schema.Array(WasmSplitSchema),
+  deleted: Schema.Boolean,
+  updated_at: Schema.String,
+});
+
+const WasmSettlementSchema = Schema.Struct({
+  from: Schema.String,
+  to: Schema.String,
+  amount_minor: Schema.Number,
+  created_at: Schema.String,
+});
+
+const WasmDebtSchema = Schema.Struct({
+  from: Schema.String,
+  to: Schema.String,
+  amount_minor: Schema.Number,
+});
+
+export const WasmGroupSnapshotSchema = Schema.Struct({
+  last_seq: Schema.Number,
+  expenses: Schema.Record(Schema.String, WasmExpenseSchema),
+  settlements: Schema.Record(Schema.String, WasmSettlementSchema),
+  net_balances: Schema.Record(Schema.String, Schema.Number),
+  committed_balances: Schema.Record(Schema.String, Schema.Number),
+  debts: Schema.Array(WasmDebtSchema),
+  pending_ids: Schema.Array(Schema.String),
+  pending_count: Schema.Number,
+});
+export type WasmGroupSnapshot = typeof WasmGroupSnapshotSchema.Type;
+
+export const shortName = (profile: MemberProfile | undefined): string => {
+  if (!profile) return "Member";
+  if (profile.isMe) return "You";
+  return profile.name.split(" ")[0] ?? profile.name;
+};
+
+export const projectGroupSnapshot = (
+  cfg: GroupConfig,
+  snap: WasmGroupSnapshot,
+  currentUserId: string,
+): GroupSnapshot => {
+  const pendingSet = new Set(snap.pending_ids);
+  const profileById = new Map(cfg.members.map((m) => [m.userId, m]));
+
+  const members: MemberBalance[] = cfg.members.map((m) => {
+    const breakdown: BreakdownLine[] = [];
+    for (const d of snap.debts) {
+      if (d.to === m.userId) {
+        const other = profileById.get(d.from);
+        breakdown.push({
+          otherUserId: d.from,
+          otherName: other?.name ?? "Member",
+          direction: "credit",
+          amountMinor: d.amount_minor,
+        });
+      } else if (d.from === m.userId) {
+        const other = profileById.get(d.to);
+        breakdown.push({
+          otherUserId: d.to,
+          otherName: other?.name ?? "Member",
+          direction: "debt",
+          amountMinor: d.amount_minor,
+        });
+      }
+    }
+    return {
+      ...m,
+      netMinor: snap.net_balances[m.userId] ?? 0,
+      breakdown,
+    };
+  });
+
+  const expenseEntries: LedgerEntry[] = Object.values(snap.expenses)
+    .filter((e) => !e.deleted)
+    .map((e) => {
+      const payerProfile = profileById.get(e.paid_by);
+      const myShare = e.splits.find((s) => s.user_id === currentUserId)?.amount_minor ?? 0;
+      const yourNet =
+        e.paid_by === currentUserId ? e.fx_snapshot.base_amount_minor - myShare : -myShare;
+      const impactType = yourNet >= 0 ? "credit" : "debt";
+      return {
+        id: e.expense_id,
+        groupId: cfg.groupId,
+        groupName: cfg.name,
+        kind: "expense" as const,
+        isoDate: e.updated_at,
+        title: e.description,
+        payerId: e.paid_by,
+        payerName: shortName(payerProfile),
+        amountMinor: e.original_amount.amount_minor,
+        currency: e.original_amount.currency,
+        baseAmountMinor: e.fx_snapshot.base_amount_minor,
+        fxRate:
+          e.original_amount.currency !== e.fx_snapshot.base_currency
+            ? `1 ${e.original_amount.currency} = ${currencySymbol(e.fx_snapshot.base_currency)}${e.fx_snapshot.rate}`
+            : null,
+        fxIsEstimate:
+          e.original_amount.currency !== e.fx_snapshot.base_currency &&
+          e.fx_snapshot.source === "cached_estimate",
+        impactType,
+        impactMinor: Math.abs(yourNet),
+        unsynced: pendingSet.has(e.expense_id),
+        shares: e.splits.map((s) => ({
+          userId: s.user_id,
+          name: profileById.get(s.user_id)?.name ?? "Member",
+          amountMinor: s.amount_minor,
+        })),
+      };
+    });
+
+  const settlementEntries: LedgerEntry[] = Object.entries(snap.settlements).map(
+    ([settlementId, s]) => {
+      const fromProfile = profileById.get(s.from);
+      const toProfile = profileById.get(s.to);
+      const fromLabel = shortName(fromProfile);
+      const toLabel = toProfile?.isMe ? "you" : shortName(toProfile);
+      return {
+        id: settlementId,
+        groupId: cfg.groupId,
+        groupName: cfg.name,
+        kind: "settlement" as const,
+        isoDate: s.created_at,
+        title: `${fromLabel} paid ${toLabel}`,
+        payerId: s.from,
+        payerName: fromLabel,
+        amountMinor: s.amount_minor,
+        currency: cfg.baseCurrency,
+        baseAmountMinor: s.amount_minor,
+        fxRate: null,
+        fxIsEstimate: false,
+        impactType: "settled" as const,
+        impactMinor: s.amount_minor,
+        unsynced: pendingSet.has(settlementId),
+        shares: [],
+      };
+    },
+  );
+
+  const entries = [...expenseEntries, ...settlementEntries].sort((a, b) =>
+    b.isoDate.localeCompare(a.isoDate),
+  );
+
+  return {
+    groupId: cfg.groupId,
+    name: cfg.name,
+    baseCurrency: cfg.baseCurrency,
+    pendingCount: snap.pending_count,
+    lastSeq: snap.last_seq,
+    yourNetMinor: snap.net_balances[currentUserId] ?? 0,
+    yourSyncedNetMinor: snap.committed_balances[currentUserId] ?? 0,
+    members,
+    entries,
+  };
+};
 
 export const emptyWorkspace: WorkspaceSnapshot = {
   currentUserId: "",

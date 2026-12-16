@@ -2,182 +2,38 @@ import { Context, Data, Effect, Layer, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { make as makeApiClient, type SyncRequest } from "../api/generated.ts";
-import { currencySymbol } from "../design/MoneyText.ts";
-import initWasm, { WasmGroupClient } from "../wasm/jgexpenses_core_wasm.js";
 import {
-  type AuthConfig,
-  AuthState,
-  DEV_DEFAULT_USER_ID,
-  fetchAuthConfig,
-  getActiveAuthResolution,
-  sendNeonEmailOtp,
-  setSavedDevUserId,
-  signOutAuth,
-  UserProfile,
-  verifyNeonEmailOtp,
-} from "./AuthService.ts";
+  BankTransaction,
+  type GroupConfig,
+  GroupConfigSchema,
+  type GroupInviteInfo,
+  type GroupSnapshot,
+  type MemberProfile,
+  projectGroupSnapshot,
+  WasmGroupSnapshotSchema,
+  type WorkspaceSnapshot,
+} from "../state/ledgerSelectors.ts";
+import initWasm, { WasmGroupClient } from "../wasm/jgexpenses_core_wasm.js";
+import { AuthService, DEV_DEFAULT_USER_ID } from "./AuthService.ts";
 
-export const BreakdownLine = Schema.Struct({
-  otherUserId: Schema.String,
-  otherName: Schema.String,
-  direction: Schema.Literals(["credit", "debt"]),
-  amountMinor: Schema.Number,
-});
-export type BreakdownLine = typeof BreakdownLine.Type;
-
-export const MemberBalance = Schema.Struct({
-  userId: Schema.String,
-  name: Schema.String,
-  fullName: Schema.String,
-  email: Schema.String,
-  initials: Schema.String,
-  isMe: Schema.Boolean,
-  netMinor: Schema.Number,
-  breakdown: Schema.Array(BreakdownLine),
-});
-export type MemberBalance = typeof MemberBalance.Type;
-
-export const ShareSummary = Schema.Struct({
-  userId: Schema.String,
-  name: Schema.String,
-  amountMinor: Schema.Number,
-});
-export type ShareSummary = typeof ShareSummary.Type;
-
-export const LedgerEntry = Schema.Struct({
-  id: Schema.String,
-  groupId: Schema.String,
-  groupName: Schema.String,
-  kind: Schema.Literals(["expense", "settlement"]),
-  isoDate: Schema.String,
-  title: Schema.String,
-  payerId: Schema.String,
-  payerName: Schema.String,
-  amountMinor: Schema.Number,
-  currency: Schema.String,
-  baseAmountMinor: Schema.Number,
-  fxRate: Schema.NullOr(Schema.String),
-  fxIsEstimate: Schema.Boolean,
-  impactType: Schema.Literals(["credit", "debt", "settled"]),
-  impactMinor: Schema.Number,
-  unsynced: Schema.Boolean,
-  shares: Schema.Array(ShareSummary),
-});
-export type LedgerEntry = typeof LedgerEntry.Type;
-
-export const GroupSnapshot = Schema.Struct({
-  groupId: Schema.String,
-  name: Schema.String,
-  baseCurrency: Schema.String,
-  pendingCount: Schema.Number,
-  lastSeq: Schema.Number,
-  yourNetMinor: Schema.Number,
-  yourSyncedNetMinor: Schema.Number,
-  members: Schema.Array(MemberBalance),
-  entries: Schema.Array(LedgerEntry),
-});
-export type GroupSnapshot = typeof GroupSnapshot.Type;
-
-export const BankTransaction = Schema.Struct({
-  id: Schema.String,
-  isoDate: Schema.String,
-  merchant: Schema.String,
-  bank: Schema.String,
-  amountMinor: Schema.Number,
-});
-export type BankTransaction = typeof BankTransaction.Type;
-
-export const WorkspaceSnapshot = Schema.Struct({
-  currentUserId: Schema.String,
-  currentUser: UserProfile,
-  auth: AuthState,
-  groups: Schema.Array(GroupSnapshot),
-  bankInbox: Schema.Array(BankTransaction),
-  totalPendingCount: Schema.Number,
-});
-export type WorkspaceSnapshot = typeof WorkspaceSnapshot.Type;
-
-export const GroupInviteInfo = Schema.Struct({
-  code: Schema.String,
-  groupId: Schema.String,
-  expiresAt: Schema.String,
-});
-export type GroupInviteInfo = typeof GroupInviteInfo.Type;
+export {
+  BankTransaction,
+  BreakdownLine,
+  GroupInviteInfo,
+  GroupSnapshot,
+  LedgerEntry,
+  MemberBalance,
+  ShareSummary,
+  WorkspaceSnapshot,
+} from "../state/ledgerSelectors.ts";
 
 export class ExpenseSyncError extends Data.TaggedError("ExpenseSyncError")<{
   readonly reason: string;
 }> {}
 
-const WasmSplitSchema = Schema.Struct({
-  user_id: Schema.String,
-  amount_minor: Schema.Number,
-});
-
-const WasmExpenseSchema = Schema.Struct({
-  expense_id: Schema.String,
-  description: Schema.String,
-  paid_by: Schema.String,
-  original_amount: Schema.Struct({
-    amount_minor: Schema.Number,
-    currency: Schema.String,
-  }),
-  fx_snapshot: Schema.Struct({
-    base_amount_minor: Schema.Number,
-    base_currency: Schema.String,
-    rate: Schema.String,
-    source: Schema.String,
-  }),
-  splits: Schema.Array(WasmSplitSchema),
-  deleted: Schema.Boolean,
-  updated_at: Schema.String,
-});
-
-const WasmSettlementSchema = Schema.Struct({
-  from: Schema.String,
-  to: Schema.String,
-  amount_minor: Schema.Number,
-  created_at: Schema.String,
-});
-
-const WasmDebtSchema = Schema.Struct({
-  from: Schema.String,
-  to: Schema.String,
-  amount_minor: Schema.Number,
-});
-
-const WasmGroupSnapshotFromJson = Schema.fromJsonString(
-  Schema.Struct({
-    last_seq: Schema.Number,
-    expenses: Schema.Record(Schema.String, WasmExpenseSchema),
-    settlements: Schema.Record(Schema.String, WasmSettlementSchema),
-    net_balances: Schema.Record(Schema.String, Schema.Number),
-    committed_balances: Schema.Record(Schema.String, Schema.Number),
-    debts: Schema.Array(WasmDebtSchema),
-    pending_ids: Schema.Array(Schema.String),
-    pending_count: Schema.Number,
-  }),
+const decodeWasmGroupSnapshot = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(WasmGroupSnapshotSchema),
 );
-
-const decodeWasmGroupSnapshot = Schema.decodeUnknownEffect(WasmGroupSnapshotFromJson);
-
-const MemberProfileSchema = Schema.Struct({
-  userId: Schema.String,
-  name: Schema.String,
-  fullName: Schema.String,
-  email: Schema.String,
-  initials: Schema.String,
-  isMe: Schema.Boolean,
-});
-type MemberProfile = typeof MemberProfileSchema.Type;
-
-const GroupConfigSchema = Schema.Struct({
-  groupId: Schema.String,
-  name: Schema.String,
-  baseCurrency: Schema.String,
-  serverSeq: Schema.Number,
-  members: Schema.Array(MemberProfileSchema),
-});
-type GroupConfig = typeof GroupConfigSchema.Type;
 
 const GroupListSchema = Schema.Array(GroupConfigSchema);
 const BankInboxSchema = Schema.Array(BankTransaction);
@@ -233,12 +89,6 @@ const storageKeysFor = (userId: string) => ({
   bankInbox: `jgexpenses:v4:${userId}:bank-inbox`,
 });
 
-const shortName = (profile: MemberProfile | undefined): string => {
-  if (!profile) return "Member";
-  if (profile.isMe) return "You";
-  return profile.name.split(" ")[0] ?? profile.name;
-};
-
 const extractGroupSnapshot = (
   cfg: GroupConfig,
   client: WasmGroupClient,
@@ -253,120 +103,7 @@ const extractGroupSnapshot = (
         Effect.mapError(
           (e) => new ExpenseSyncError({ reason: `Invalid WASM state: ${e.message}` }),
         ),
-        Effect.map((snap) => {
-          const pendingSet = new Set(snap.pending_ids);
-          const profileById = new Map(cfg.members.map((m) => [m.userId, m]));
-
-          const members: MemberBalance[] = cfg.members.map((m) => {
-            const breakdown: BreakdownLine[] = [];
-            for (const d of snap.debts) {
-              if (d.to === m.userId) {
-                const other = profileById.get(d.from);
-                breakdown.push({
-                  otherUserId: d.from,
-                  otherName: other?.name ?? "Member",
-                  direction: "credit",
-                  amountMinor: d.amount_minor,
-                });
-              } else if (d.from === m.userId) {
-                const other = profileById.get(d.to);
-                breakdown.push({
-                  otherUserId: d.to,
-                  otherName: other?.name ?? "Member",
-                  direction: "debt",
-                  amountMinor: d.amount_minor,
-                });
-              }
-            }
-            return {
-              ...m,
-              netMinor: snap.net_balances[m.userId] ?? 0,
-              breakdown,
-            };
-          });
-
-          const expenseEntries: LedgerEntry[] = Object.values(snap.expenses)
-            .filter((e) => !e.deleted)
-            .map((e) => {
-              const payerProfile = profileById.get(e.paid_by);
-              const myShare = e.splits.find((s) => s.user_id === currentUserId)?.amount_minor ?? 0;
-              const yourNet =
-                e.paid_by === currentUserId ? e.fx_snapshot.base_amount_minor - myShare : -myShare;
-              const impactType = yourNet >= 0 ? "credit" : "debt";
-              return {
-                id: e.expense_id,
-                groupId: cfg.groupId,
-                groupName: cfg.name,
-                kind: "expense" as const,
-                isoDate: e.updated_at,
-                title: e.description,
-                payerId: e.paid_by,
-                payerName: shortName(payerProfile),
-                amountMinor: e.original_amount.amount_minor,
-                currency: e.original_amount.currency,
-                baseAmountMinor: e.fx_snapshot.base_amount_minor,
-                fxRate:
-                  e.original_amount.currency !== e.fx_snapshot.base_currency
-                    ? `1 ${e.original_amount.currency} = ${currencySymbol(e.fx_snapshot.base_currency)}${e.fx_snapshot.rate}`
-                    : null,
-                fxIsEstimate:
-                  e.original_amount.currency !== e.fx_snapshot.base_currency &&
-                  e.fx_snapshot.source === "cached_estimate",
-                impactType,
-                impactMinor: Math.abs(yourNet),
-                unsynced: pendingSet.has(e.expense_id),
-                shares: e.splits.map((s) => ({
-                  userId: s.user_id,
-                  name: profileById.get(s.user_id)?.name ?? "Member",
-                  amountMinor: s.amount_minor,
-                })),
-              };
-            });
-
-          const settlementEntries: LedgerEntry[] = Object.entries(snap.settlements).map(
-            ([settlementId, s]) => {
-              const fromProfile = profileById.get(s.from);
-              const toProfile = profileById.get(s.to);
-              const fromLabel = shortName(fromProfile);
-              const toLabel = toProfile?.isMe ? "you" : shortName(toProfile);
-              return {
-                id: settlementId,
-                groupId: cfg.groupId,
-                groupName: cfg.name,
-                kind: "settlement" as const,
-                isoDate: s.created_at,
-                title: `${fromLabel} paid ${toLabel}`,
-                payerId: s.from,
-                payerName: fromLabel,
-                amountMinor: s.amount_minor,
-                currency: cfg.baseCurrency,
-                baseAmountMinor: s.amount_minor,
-                fxRate: null,
-                fxIsEstimate: false,
-                impactType: "settled" as const,
-                impactMinor: s.amount_minor,
-                unsynced: pendingSet.has(settlementId),
-                shares: [],
-              };
-            },
-          );
-
-          const entries = [...expenseEntries, ...settlementEntries].sort((a, b) =>
-            b.isoDate.localeCompare(a.isoDate),
-          );
-
-          return {
-            groupId: cfg.groupId,
-            name: cfg.name,
-            baseCurrency: cfg.baseCurrency,
-            pendingCount: snap.pending_count,
-            lastSeq: snap.last_seq,
-            yourNetMinor: snap.net_balances[currentUserId] ?? 0,
-            yourSyncedNetMinor: snap.committed_balances[currentUserId] ?? 0,
-            members,
-            entries,
-          };
-        }),
+        Effect.map((snap) => projectGroupSnapshot(cfg, snap, currentUserId)),
       ),
     ),
   );
@@ -388,6 +125,7 @@ export class ExpenseSync extends Context.Service<
   ExpenseSync,
   {
     readonly loadWorkspace: Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    readonly resetAndReloadWorkspace: Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
     recordExpense(input: {
       readonly groupId: string;
       readonly paidBy: string;
@@ -432,15 +170,6 @@ export class ExpenseSync extends Context.Service<
       { readonly workspace: WorkspaceSnapshot; readonly groupId: string },
       ExpenseSyncError
     >;
-    switchDevUser(input: {
-      readonly userId: string;
-    }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
-    sendEmailOtp(input: { readonly email: string }): Effect.Effect<void, ExpenseSyncError>;
-    verifyEmailOtp(input: {
-      readonly email: string;
-      readonly otp: string;
-    }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
-    readonly signOut: Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
   }
 >()("app/ExpenseSync") {
   static readonly layerWasm = Layer.effect(
@@ -448,27 +177,12 @@ export class ExpenseSync extends Context.Service<
     Effect.gen(function* () {
       const http = yield* HttpClient.HttpClient;
       const kv = yield* KeyValueStore.KeyValueStore;
+      const auth = yield* AuthService;
       const groupListStore = KeyValueStore.toSchemaStore(kv, GroupListSchema);
       const bankInboxStore = KeyValueStore.toSchemaStore(kv, BankInboxSchema);
-      const provideKv = <A, E>(
-        eff: Effect.Effect<A, E, KeyValueStore.KeyValueStore>,
-      ): Effect.Effect<A, E> => Effect.provideService(eff, KeyValueStore.KeyValueStore, kv);
       const clients = new Map<string, WasmGroupClient>();
       let wasmReady = false;
       let initialized = false;
-      let cachedAuthConfig: AuthConfig = {
-        oidcEnabled: false,
-        neonAuthUrl: null,
-        allowDevAuth: true,
-        devUsers: [],
-      };
-      let authMode: "oidc" | "dev" | "unauthenticated" = "dev";
-      let authHeaders: Record<string, string> = { "x-dev-user-id": DEV_DEFAULT_USER_ID };
-      let currentUser: UserProfile = {
-        userId: "",
-        displayName: "",
-        email: "",
-      };
       let activeGroups: GroupConfig[] = [];
       let bankInbox: BankTransaction[] = [];
 
@@ -481,6 +195,10 @@ export class ExpenseSync extends Context.Service<
         },
         catch: (e) => new ExpenseSyncError({ reason: `WASM init failed: ${String(e)}` }),
       });
+
+      const currentUserIdEffect: Effect.Effect<string> = auth.getState.pipe(
+        Effect.map((s) => s.currentUser.userId),
+      );
 
       const persistGroupList = (userId: string): Effect.Effect<void> =>
         groupListStore.set(storageKeysFor(userId).groupsList, activeGroups).pipe(Effect.ignore);
@@ -544,24 +262,9 @@ export class ExpenseSync extends Context.Service<
           }
         });
 
-      const ensureFreshAuthHeaders: Effect.Effect<Readonly<Record<string, string>>> = provideKv(
-        getActiveAuthResolution(cachedAuthConfig),
-      ).pipe(
-        Effect.map((resolved) => {
-          authMode = resolved.mode;
-          authHeaders = resolved.mode === "unauthenticated" ? {} : resolved.headers;
-          return authHeaders;
-        }),
-      );
-
-      const apiWithHeaders = (headers: Readonly<Record<string, string>>) =>
-        makeApiClient(
-          HttpClient.mapRequest(http, (req) => HttpClientRequest.setHeaders(req, headers)),
-        );
-
       const authedApi = makeApiClient(http, {
         transformClient: (client) =>
-          ensureFreshAuthHeaders.pipe(
+          auth.getHeaders.pipe(
             Effect.map((headers) =>
               HttpClient.mapRequest(client, (req) => HttpClientRequest.setHeaders(req, headers)),
             ),
@@ -589,7 +292,13 @@ export class ExpenseSync extends Context.Service<
                     client.apply_sync_response_json(JSON.stringify(resp));
                   },
                   catch: (e) => new ExpenseSyncError({ reason: String(e) }),
-                }).pipe(Effect.tap(() => persistGroupClient(currentUser.userId, groupId))),
+                }).pipe(
+                  Effect.tap(() =>
+                    currentUserIdEffect.pipe(
+                      Effect.flatMap((uid) => persistGroupClient(uid, groupId)),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -605,25 +314,25 @@ export class ExpenseSync extends Context.Service<
             bank: t.bank,
             amountMinor: t.amount_minor,
           }));
-          return persistBankInbox(currentUser.userId);
+          return currentUserIdEffect.pipe(Effect.flatMap(persistBankInbox));
         }),
         Effect.ignore,
       );
 
-      const fetchServerGroups = authedApi.listGroups(undefined).pipe(
-        Effect.mapError(toSyncError),
-        Effect.map((payload) => payload.groups.map((g) => toGroupConfig(g, currentUser.userId))),
+      const fetchServerGroups = currentUserIdEffect.pipe(
+        Effect.flatMap((uid) =>
+          authedApi.listGroups(undefined).pipe(
+            Effect.mapError(toSyncError),
+            Effect.map((payload) => payload.groups.map((g) => toGroupConfig(g, uid))),
+          ),
+        ),
       );
 
       const bootstrapWorkspace = Effect.gen(function* () {
         yield* ensureWasmReady;
-        cachedAuthConfig = yield* fetchAuthConfig(http);
+        const session = yield* auth.bootstrap;
 
-        const resolved = yield* provideKv(getActiveAuthResolution(cachedAuthConfig));
-        authMode = resolved.mode;
-
-        if (resolved.mode === "unauthenticated") {
-          authHeaders = {};
+        if (session.mode === "unauthenticated") {
           activeGroups = [];
           bankInbox = [];
           clients.clear();
@@ -631,35 +340,10 @@ export class ExpenseSync extends Context.Service<
           return;
         }
 
-        authHeaders = resolved.headers;
-        const meOpt = yield* apiWithHeaders(authHeaders)
-          .me(undefined)
-          .pipe(
-            Effect.mapError(toSyncError),
-            Effect.map(
-              (u): UserProfile => ({
-                userId: u.user_id,
-                displayName: u.display_name,
-                email: u.email,
-              }),
-            ),
-            Effect.option,
-          );
-
-        if (Option.isSome(meOpt)) {
-          currentUser = meOpt.value;
-        } else if (resolved.mode === "dev") {
-          currentUser = cachedAuthConfig.devUsers.find((u) => u.userId === resolved.devUserId) ?? {
-            userId: resolved.devUserId,
-            displayName: "Dev User",
-            email: "dev@local.jgexpenses",
-          };
-        }
-
         const serverGroupsOpt = yield* fetchServerGroups.pipe(Effect.option);
         const serverGroups = Option.isSome(serverGroupsOpt) ? serverGroupsOpt.value : null;
 
-        yield* hydrateLocalForUser(currentUser.userId, serverGroups);
+        yield* hydrateLocalForUser(session.currentUser.userId, serverGroups);
 
         if (serverGroups !== null) {
           for (const cfg of activeGroups) {
@@ -682,6 +366,7 @@ export class ExpenseSync extends Context.Service<
 
       const buildSnapshotOnly: Effect.Effect<WorkspaceSnapshot, ExpenseSyncError> = Effect.gen(
         function* () {
+          const { currentUser, auth: authState } = yield* auth.getState;
           const groups = yield* Effect.all(
             activeGroups.map((cfg) => {
               const client = clients.get(cfg.groupId);
@@ -696,13 +381,7 @@ export class ExpenseSync extends Context.Service<
           return {
             currentUserId: currentUser.userId,
             currentUser,
-            auth: {
-              mode: authMode,
-              oidcEnabled: cachedAuthConfig.oidcEnabled,
-              neonAuthEnabled: Boolean(cachedAuthConfig.neonAuthUrl),
-              allowDevAuth: cachedAuthConfig.allowDevAuth,
-              devUsers: [...cachedAuthConfig.devUsers],
-            },
+            auth: authState,
             groups,
             bankInbox: [...bankInbox],
             totalPendingCount: groups.reduce((acc, g) => acc + g.pendingCount, 0),
@@ -712,6 +391,13 @@ export class ExpenseSync extends Context.Service<
 
       const loadWorkspace = bootstrapWorkspace.pipe(Effect.flatMap(() => buildSnapshotOnly));
 
+      const resetAndReloadWorkspace = Effect.sync(() => {
+        clients.clear();
+        activeGroups = [];
+        bankInbox = [];
+        initialized = false;
+      }).pipe(Effect.flatMap(() => loadWorkspace));
+
       const recordExpense = (input: {
         readonly groupId: string;
         readonly paidBy: string;
@@ -720,25 +406,27 @@ export class ExpenseSync extends Context.Service<
         readonly currency: string;
       }) =>
         ensureInitialized.pipe(
-          Effect.flatMap(() =>
+          Effect.flatMap(() => currentUserIdEffect),
+          Effect.flatMap((uid) =>
             Effect.try({
               try: () => {
                 const cfg = activeGroups.find((g) => g.groupId === input.groupId);
                 const client = clients.get(input.groupId);
                 if (!cfg || !client) throw new Error(`Unknown group ${input.groupId}`);
                 client.record_equal_expense(
-                  currentUser.userId,
+                  uid,
                   input.paidBy,
                   input.description,
                   BigInt(input.amountMinor),
                   input.currency,
                   JSON.stringify(cfg.members.map((m) => m.userId)),
                 );
+                return uid;
               },
               catch: (e) => new ExpenseSyncError({ reason: String(e) }),
             }),
           ),
-          Effect.tap(() => persistGroupClient(currentUser.userId, input.groupId)),
+          Effect.tap((uid) => persistGroupClient(uid, input.groupId)),
           Effect.flatMap(() => buildSnapshotOnly),
         );
 
@@ -749,28 +437,31 @@ export class ExpenseSync extends Context.Service<
         readonly amountMinor: number;
       }) =>
         ensureInitialized.pipe(
-          Effect.flatMap(() =>
+          Effect.flatMap(() => currentUserIdEffect),
+          Effect.flatMap((uid) =>
             Effect.try({
               try: () => {
                 const client = clients.get(input.groupId);
                 if (!client) throw new Error(`Unknown group ${input.groupId}`);
                 client.record_settlement(
-                  currentUser.userId,
+                  uid,
                   input.fromUserId,
                   input.toUserId,
                   BigInt(input.amountMinor),
                 );
+                return uid;
               },
               catch: (e) => new ExpenseSyncError({ reason: String(e) }),
             }),
           ),
-          Effect.tap(() => persistGroupClient(currentUser.userId, input.groupId)),
+          Effect.tap((uid) => persistGroupClient(uid, input.groupId)),
           Effect.flatMap(() => buildSnapshotOnly),
         );
 
       const splitBankTransaction = (input: { readonly bankId: string; readonly groupId: string }) =>
         ensureInitialized.pipe(
-          Effect.flatMap(() =>
+          Effect.flatMap(() => currentUserIdEffect),
+          Effect.flatMap((uid) =>
             Effect.try({
               try: () => {
                 const idx = bankInbox.findIndex((b) => b.id === input.bankId);
@@ -781,29 +472,25 @@ export class ExpenseSync extends Context.Service<
                 const client = clients.get(input.groupId);
                 if (!cfg || !client) throw new Error(`Unknown group ${input.groupId}`);
                 const evJson = client.record_equal_expense(
-                  currentUser.userId,
-                  currentUser.userId,
+                  uid,
+                  uid,
                   item.merchant,
                   BigInt(item.amountMinor),
                   "GBP",
                   JSON.stringify(cfg.members.map((m) => m.userId)),
                 );
                 const parsed = JSON.parse(evJson) as { kind?: { expense_id?: string } };
-                return parsed.kind?.expense_id ?? null;
+                return { uid, expenseId: parsed.kind?.expense_id ?? null };
               },
               catch: (e) => new ExpenseSyncError({ reason: String(e) }),
             }),
           ),
-          Effect.tap(() =>
-            Effect.all(
-              [
-                persistGroupClient(currentUser.userId, input.groupId),
-                persistBankInbox(currentUser.userId),
-              ],
-              { discard: true },
-            ),
+          Effect.tap(({ uid }) =>
+            Effect.all([persistGroupClient(uid, input.groupId), persistBankInbox(uid)], {
+              discard: true,
+            }),
           ),
-          Effect.flatMap((expenseId) =>
+          Effect.flatMap(({ expenseId }) =>
             expenseId
               ? authedApi
                   .promoteBankTransaction(input.bankId, { payload: { expense_id: expenseId } })
@@ -820,7 +507,7 @@ export class ExpenseSync extends Context.Service<
               bankInbox = bankInbox.filter((b) => b.id !== input.bankId);
             }),
           ),
-          Effect.tap(() => persistBankInbox(currentUser.userId)),
+          Effect.tap(() => currentUserIdEffect.pipe(Effect.flatMap(persistBankInbox))),
           Effect.flatMap(() =>
             authedApi.dismissBankTransaction(input.bankId, undefined).pipe(Effect.ignore),
           ),
@@ -841,7 +528,7 @@ export class ExpenseSync extends Context.Service<
         Effect.flatMap((res) => {
           if (Option.isSome(res)) {
             activeGroups = [...res.value];
-            return persistGroupList(currentUser.userId);
+            return currentUserIdEffect.pipe(Effect.flatMap(persistGroupList));
           }
           return Effect.void;
         }),
@@ -859,29 +546,32 @@ export class ExpenseSync extends Context.Service<
         if (!clients.has(cfg.groupId)) {
           clients.set(cfg.groupId, new WasmGroupClient(cfg.groupId, cfg.baseCurrency));
         }
-        return Effect.all(
-          [
-            persistGroupList(currentUser.userId),
-            persistGroupClient(currentUser.userId, cfg.groupId),
-          ],
-          { discard: true },
+        return currentUserIdEffect.pipe(
+          Effect.flatMap((uid) =>
+            Effect.all([persistGroupList(uid), persistGroupClient(uid, cfg.groupId)], {
+              discard: true,
+            }),
+          ),
         );
       };
 
       const createGroup = (input: { readonly name: string; readonly baseCurrency: string }) =>
         ensureInitialized.pipe(
           Effect.flatMap(() =>
-            authedApi
-              .createGroup({
-                payload: {
-                  name: input.name,
-                  base_currency: input.baseCurrency,
-                },
-              })
-              .pipe(Effect.mapError(toSyncError)),
+            Effect.all({
+              uid: currentUserIdEffect,
+              created: authedApi
+                .createGroup({
+                  payload: {
+                    name: input.name,
+                    base_currency: input.baseCurrency,
+                  },
+                })
+                .pipe(Effect.mapError(toSyncError)),
+            }),
           ),
-          Effect.flatMap((created) => {
-            const cfg = toGroupConfig(created, currentUser.userId);
+          Effect.flatMap(({ uid, created }) => {
+            const cfg = toGroupConfig(created, uid);
             return upsertGroupLocally(cfg).pipe(Effect.as(cfg.groupId));
           }),
           Effect.flatMap((groupId) =>
@@ -908,23 +598,29 @@ export class ExpenseSync extends Context.Service<
       const addMemberByEmail = (input: { readonly groupId: string; readonly email: string }) =>
         ensureInitialized.pipe(
           Effect.flatMap(() =>
-            authedApi
-              .addGroupMember(input.groupId, { payload: { email: input.email } })
-              .pipe(Effect.mapError(toSyncError)),
+            Effect.all({
+              uid: currentUserIdEffect,
+              updated: authedApi
+                .addGroupMember(input.groupId, { payload: { email: input.email } })
+                .pipe(Effect.mapError(toSyncError)),
+            }),
           ),
-          Effect.flatMap((updated) =>
-            upsertGroupLocally(toGroupConfig(updated, currentUser.userId)),
-          ),
+          Effect.flatMap(({ uid, updated }) => upsertGroupLocally(toGroupConfig(updated, uid))),
           Effect.flatMap(() => buildSnapshotOnly),
         );
 
       const joinByInvite = (input: { readonly code: string }) =>
         ensureInitialized.pipe(
           Effect.flatMap(() =>
-            authedApi.joinGroupInvite(input.code, undefined).pipe(Effect.mapError(toSyncError)),
+            Effect.all({
+              uid: currentUserIdEffect,
+              joined: authedApi
+                .joinGroupInvite(input.code, undefined)
+                .pipe(Effect.mapError(toSyncError)),
+            }),
           ),
-          Effect.flatMap((joined) => {
-            const cfg = toGroupConfig(joined, currentUser.userId);
+          Effect.flatMap(({ uid, joined }) => {
+            const cfg = toGroupConfig(joined, uid);
             return upsertGroupLocally(cfg).pipe(
               Effect.flatMap(() => syncOneGroup(cfg.groupId).pipe(Effect.ignore)),
               Effect.as(cfg.groupId),
@@ -935,69 +631,9 @@ export class ExpenseSync extends Context.Service<
           ),
         );
 
-      const switchDevUser = (input: { readonly userId: string }) =>
-        provideKv(setSavedDevUserId(input.userId)).pipe(
-          Effect.tap(() =>
-            Effect.sync(() => {
-              clients.clear();
-              activeGroups = [];
-              bankInbox = [];
-              initialized = false;
-            }),
-          ),
-          Effect.flatMap(() => loadWorkspace),
-        );
-
-      const sendEmailOtp = (input: { readonly email: string }) =>
-        ensureInitialized.pipe(
-          Effect.flatMap(() =>
-            Effect.tryPromise({
-              try: () => sendNeonEmailOtp(cachedAuthConfig, input.email),
-              catch: (e) =>
-                new ExpenseSyncError({
-                  reason: e instanceof Error ? e.message : String(e),
-                }),
-            }),
-          ),
-        );
-
-      const verifyEmailOtp = (input: { readonly email: string; readonly otp: string }) =>
-        ensureInitialized.pipe(
-          Effect.flatMap(() =>
-            provideKv(verifyNeonEmailOtp(cachedAuthConfig, input.email, input.otp)).pipe(
-              Effect.mapError(
-                (e) =>
-                  new ExpenseSyncError({
-                    reason: e instanceof Error ? e.message : String(e),
-                  }),
-              ),
-            ),
-          ),
-          Effect.tap(() =>
-            Effect.sync(() => {
-              clients.clear();
-              activeGroups = [];
-              bankInbox = [];
-              initialized = false;
-            }),
-          ),
-          Effect.flatMap(() => loadWorkspace),
-        );
-
-      const signOut = provideKv(signOutAuth(cachedAuthConfig)).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            clients.clear();
-            activeGroups = [];
-            bankInbox = [];
-            initialized = false;
-          }),
-        ),
-        Effect.flatMap(() => loadWorkspace),
-      );
-
       return ExpenseSync.of({
         loadWorkspace,
+        resetAndReloadWorkspace,
         recordExpense,
         recordSettlement,
         splitBankTransaction,
@@ -1008,10 +644,6 @@ export class ExpenseSync extends Context.Service<
         createInvite,
         addMemberByEmail,
         joinByInvite,
-        switchDevUser,
-        sendEmailOtp,
-        verifyEmailOtp,
-        signOut,
       });
     }),
   );

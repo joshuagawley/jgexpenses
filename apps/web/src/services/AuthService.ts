@@ -1,7 +1,7 @@
 import { createAuthClient } from "@neon/auth";
 import { BetterAuthVanillaAdapter } from "@neon/auth/vanilla";
-import { Effect, Option, Schema } from "effect";
-import type { HttpClient } from "effect/http";
+import { Context, Data, Effect, Layer, Option, Schema } from "effect";
+import { HttpClient, HttpClientRequest } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { make as makeApiClient } from "../api/generated.ts";
 
@@ -34,6 +34,23 @@ export interface AuthConfig {
   readonly allowDevAuth: boolean;
   readonly devUsers: readonly UserProfile[];
 }
+
+export class AuthError extends Data.TaggedError("AuthError")<{
+  readonly reason: string;
+}> {}
+
+export interface AuthSessionSnapshot {
+  readonly mode: AuthMode;
+  readonly currentUser: UserProfile;
+  readonly auth: AuthState;
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+const emptyUserProfile: UserProfile = {
+  userId: "",
+  displayName: "",
+  email: "",
+};
 
 const OidcSessionSchema = Schema.Struct({
   accessToken: Schema.String,
@@ -332,3 +349,178 @@ export const getActiveAuthResolution = (
 
     return { mode: "unauthenticated" } satisfies AuthResolution;
   });
+
+export class AuthService extends Context.Service<
+  AuthService,
+  {
+    readonly bootstrap: Effect.Effect<AuthSessionSnapshot>;
+    readonly getHeaders: Effect.Effect<Readonly<Record<string, string>>>;
+    readonly getState: Effect.Effect<{
+      readonly currentUser: UserProfile;
+      readonly auth: AuthState;
+    }>;
+    switchDevUser(userId: string): Effect.Effect<void>;
+    sendEmailOtp(email: string): Effect.Effect<void, AuthError>;
+    verifyEmailOtp(email: string, otp: string): Effect.Effect<void, AuthError>;
+    readonly signOut: Effect.Effect<void>;
+  }
+>()("app/AuthService") {
+  static readonly layerLive = Layer.effect(
+    AuthService,
+    Effect.gen(function* () {
+      const http = yield* HttpClient.HttpClient;
+      const kv = yield* KeyValueStore.KeyValueStore;
+      const provideKv = <A, E>(
+        eff: Effect.Effect<A, E, KeyValueStore.KeyValueStore>,
+      ): Effect.Effect<A, E> => Effect.provideService(eff, KeyValueStore.KeyValueStore, kv);
+
+      let configLoaded = false;
+      let cachedAuthConfig: AuthConfig = {
+        oidcEnabled: false,
+        neonAuthUrl: null,
+        allowDevAuth: true,
+        devUsers: [],
+      };
+      let authMode: AuthMode = "dev";
+      let authHeaders: Record<string, string> = { "x-dev-user-id": DEV_DEFAULT_USER_ID };
+      let currentUser: UserProfile = emptyUserProfile;
+
+      const toAuthState = (): AuthState => ({
+        mode: authMode,
+        oidcEnabled: cachedAuthConfig.oidcEnabled,
+        neonAuthEnabled: Boolean(cachedAuthConfig.neonAuthUrl),
+        allowDevAuth: cachedAuthConfig.allowDevAuth,
+        devUsers: [...cachedAuthConfig.devUsers],
+      });
+
+      const ensureAuthConfig: Effect.Effect<AuthConfig> = Effect.suspend(() =>
+        configLoaded
+          ? Effect.succeed(cachedAuthConfig)
+          : fetchAuthConfig(http).pipe(
+              Effect.tap((cfg) =>
+                Effect.sync(() => {
+                  cachedAuthConfig = cfg;
+                  configLoaded = true;
+                }),
+              ),
+            ),
+      );
+
+      const bootstrap: Effect.Effect<AuthSessionSnapshot> = Effect.gen(function* () {
+        cachedAuthConfig = yield* fetchAuthConfig(http);
+        configLoaded = true;
+
+        const resolved = yield* provideKv(getActiveAuthResolution(cachedAuthConfig));
+        authMode = resolved.mode;
+
+        if (resolved.mode === "unauthenticated") {
+          authHeaders = {};
+          currentUser = emptyUserProfile;
+          return {
+            mode: authMode,
+            currentUser,
+            auth: toAuthState(),
+            headers: authHeaders,
+          };
+        }
+
+        authHeaders = resolved.headers;
+        const meOpt = yield* makeApiClient(
+          HttpClient.mapRequest(http, (req) => HttpClientRequest.setHeaders(req, authHeaders)),
+        )
+          .me(undefined)
+          .pipe(
+            Effect.map(
+              (u): UserProfile => ({
+                userId: u.user_id,
+                displayName: u.display_name,
+                email: u.email,
+              }),
+            ),
+            Effect.option,
+          );
+
+        if (Option.isSome(meOpt)) {
+          currentUser = meOpt.value;
+        } else if (resolved.mode === "dev") {
+          currentUser = cachedAuthConfig.devUsers.find((u) => u.userId === resolved.devUserId) ?? {
+            userId: resolved.devUserId,
+            displayName: "Dev User",
+            email: "dev@local.jgexpenses",
+          };
+        }
+
+        return {
+          mode: authMode,
+          currentUser,
+          auth: toAuthState(),
+          headers: authHeaders,
+        };
+      });
+
+      const getHeaders: Effect.Effect<Readonly<Record<string, string>>> = provideKv(
+        getActiveAuthResolution(cachedAuthConfig),
+      ).pipe(
+        Effect.map((resolved) => {
+          authMode = resolved.mode;
+          authHeaders = resolved.mode === "unauthenticated" ? {} : resolved.headers;
+          return authHeaders;
+        }),
+      );
+
+      const getState = Effect.sync(() => ({
+        currentUser,
+        auth: toAuthState(),
+      }));
+
+      const switchDevUser = (userId: string): Effect.Effect<void> =>
+        provideKv(setSavedDevUserId(userId));
+
+      const sendEmailOtp = (email: string): Effect.Effect<void, AuthError> =>
+        ensureAuthConfig.pipe(
+          Effect.flatMap((cfg) =>
+            Effect.tryPromise({
+              try: () => sendNeonEmailOtp(cfg, email),
+              catch: (e) =>
+                new AuthError({
+                  reason: e instanceof Error ? e.message : String(e),
+                }),
+            }),
+          ),
+        );
+
+      const verifyEmailOtp = (email: string, otp: string): Effect.Effect<void, AuthError> =>
+        ensureAuthConfig.pipe(
+          Effect.flatMap((cfg) =>
+            provideKv(verifyNeonEmailOtp(cfg, email, otp)).pipe(
+              Effect.mapError(
+                (e) =>
+                  new AuthError({
+                    reason: e instanceof Error ? e.message : String(e),
+                  }),
+              ),
+            ),
+          ),
+        );
+
+      const signOut: Effect.Effect<void> = provideKv(signOutAuth(cachedAuthConfig)).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            authHeaders = {};
+            currentUser = emptyUserProfile;
+          }),
+        ),
+      );
+
+      return AuthService.of({
+        bootstrap,
+        getHeaders,
+        getState,
+        switchDevUser,
+        sendEmailOtp,
+        verifyEmailOtp,
+        signOut,
+      });
+    }),
+  );
+}

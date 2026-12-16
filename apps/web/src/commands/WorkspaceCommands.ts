@@ -1,6 +1,7 @@
 import { Command, UiSchema } from "@effect/ui";
 import { Effect, Layer, Option, Schema } from "effect";
 import { AppRoute } from "../routes.ts";
+import { AuthService } from "../services/AuthService.ts";
 import { ExpenseSync, GroupInviteInfo, WorkspaceSnapshot } from "../services/ExpenseSync.ts";
 
 export const ThemePreference = Schema.Literals(["system", "light", "dark"]);
@@ -324,9 +325,11 @@ export class SwitchDevUser extends Command.Service<SwitchDevUser>()("ledger/Swit
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
+      const auth = yield* AuthService;
       const sync = yield* ExpenseSync;
       return (args) =>
-        sync.switchDevUser(args).pipe(
+        auth.switchDevUser(args.userId).pipe(
+          Effect.flatMap(() => sync.resetAndReloadWorkspace),
           Effect.match({
             onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
             onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
@@ -345,9 +348,9 @@ export class SendEmailOtp extends Command.Service<SendEmailOtp>()("ledger/SendEm
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const sync = yield* ExpenseSync;
+      const auth = yield* AuthService;
       return (args) =>
-        sync.sendEmailOtp(args).pipe(
+        auth.sendEmailOtp(args.email).pipe(
           Effect.match({
             onSuccess: () => GroupLedgerMessage.SentEmailOtpSucceeded({ email: args.email.trim() }),
             onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
@@ -367,9 +370,12 @@ export class VerifyEmailOtp extends Command.Service<VerifyEmailOtp>()("ledger/Ve
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
+      const auth = yield* AuthService;
       const sync = yield* ExpenseSync;
       return (args) =>
-        sync.verifyEmailOtp(args).pipe(
+        auth.verifyEmailOtp(args.email, args.otp).pipe(
+          Effect.mapError((err) => ({ reason: err.reason })),
+          Effect.flatMap(() => sync.resetAndReloadWorkspace),
           Effect.match({
             onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
             onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
@@ -385,9 +391,11 @@ export class SignOut extends Command.Service<SignOut>()("ledger/SignOut", {
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
+      const auth = yield* AuthService;
       const sync = yield* ExpenseSync;
       return () =>
-        sync.signOut.pipe(
+        auth.signOut.pipe(
+          Effect.flatMap(() => sync.resetAndReloadWorkspace),
           Effect.match({
             onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
             onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
@@ -415,6 +423,8 @@ export class PersistTheme extends Command.Service<PersistTheme>()("ledger/Persis
   );
 }
 
+const ServicesLayer = ExpenseSync.layerWasm.pipe(Layer.provideMerge(AuthService.layerLive));
+
 export const LedgerCommandsLayer = Layer.mergeAll(
   LoadWorkspace.layer,
   RecordOfflineExpense.layer,
@@ -432,4 +442,4 @@ export const LedgerCommandsLayer = Layer.mergeAll(
   VerifyEmailOtp.layer,
   SignOut.layer,
   PersistTheme.layer,
-).pipe(Layer.provide(ExpenseSync.layerWasm));
+).pipe(Layer.provide(ServicesLayer));
