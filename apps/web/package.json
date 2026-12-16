@@ -20,7 +20,7 @@
     "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@main",
     "@fontsource-variable/geist": "^5.3.1",
     "@neon/auth": "^0.8.2",
-    "effect": "latest"
+    "effect": "4.2.1"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.0.0",
