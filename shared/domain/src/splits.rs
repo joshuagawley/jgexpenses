@@ -365,4 +365,92 @@ mod tests {
             ]
         );
     }
+
+    mod property_tests {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        proptest! {
+            #[test]
+            fn weighted_split_conserves_pennies_and_is_order_invariant(
+                total_minor in 0_i64..=1_000_000,
+                raw_weights in prop::collection::vec(1_u64..=1_000, 1..=8),
+                payer_idx in any::<prop::sample::Index>(),
+            ) {
+                let weighted: Vec<(Uuid, u64)> = raw_weights
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, w)| (Uuid::from_u128(u128::try_from(i + 1).unwrap()), w))
+                    .collect();
+                let payer = weighted[payer_idx.index(weighted.len())].0;
+
+                let forward = split_weighted_with_payer(total_minor, &weighted, Some(payer)).unwrap();
+                let reversed_inputs: Vec<(Uuid, u64)> = weighted.iter().copied().rev().collect();
+                let reversed = split_weighted_with_payer(total_minor, &reversed_inputs, Some(payer)).unwrap();
+
+                let sum: i64 = forward.iter().map(|s| s.amount_minor).sum();
+                prop_assert_eq!(sum, total_minor);
+                prop_assert!(forward.iter().all(|s| s.amount_minor >= 0));
+                prop_assert_eq!(forward, reversed);
+            }
+
+            #[test]
+            fn equal_split_for_payer_favors_payer_with_bounded_diff(
+                total_minor in 0_i64..=1_000_000,
+                participant_count in 1_usize..=10,
+                payer_idx in any::<prop::sample::Index>(),
+            ) {
+                let participants: Vec<Uuid> = (1..=participant_count)
+                    .map(|i| Uuid::from_u128(u128::try_from(i).unwrap()))
+                    .collect();
+                let payer = participants[payer_idx.index(participants.len())];
+
+                let shares = split_equal_for_payer(total_minor, &participants, payer).unwrap();
+                let sum: i64 = shares.iter().map(|s| s.amount_minor).sum();
+                let min_share = shares.iter().map(|s| s.amount_minor).min().unwrap();
+                let max_share = shares.iter().map(|s| s.amount_minor).max().unwrap();
+                let payer_share = shares.iter().find(|s| s.user_id == payer).unwrap().amount_minor;
+
+                prop_assert_eq!(sum, total_minor);
+                prop_assert!(max_share - min_share <= 1);
+                prop_assert_eq!(payer_share, max_share);
+            }
+
+            #[test]
+            fn receipt_split_conserves_net_total(
+                item_specs in prop::collection::vec((0_i64..=50_000, 1_usize..=5), 1..=6),
+                tax_minor in 0_i64..=5_000,
+                tip_minor in 0_i64..=5_000,
+                discount_minor in 0_i64..=2_000,
+            ) {
+                let items: Vec<LineItem> = item_specs
+                    .into_iter()
+                    .enumerate()
+                    .map(|(idx, (total, assignee_count))| LineItem {
+                        name: format!("Item {idx}"),
+                        total_minor: total,
+                        assigned_to: (1..=assignee_count)
+                            .map(|u| Uuid::from_u128(u128::try_from(u).unwrap()))
+                            .collect(),
+                    })
+                    .collect();
+                let items_sum: i64 = items.iter().map(|i| i.total_minor).sum();
+                let net_total = items_sum + tax_minor + tip_minor - discount_minor;
+                prop_assume!(net_total >= 0);
+
+                let receipt = ReceiptSplitInput {
+                    items,
+                    tax_minor,
+                    tip_minor,
+                    discount_minor,
+                    paid_by: Some(Uuid::from_u128(1)),
+                };
+                let shares = split_receipt(&receipt).unwrap();
+                let sum: i64 = shares.iter().map(|s| s.amount_minor).sum();
+                prop_assert_eq!(sum, net_total);
+                prop_assert!(shares.iter().all(|s| s.amount_minor >= 0));
+            }
+        }
+    }
 }

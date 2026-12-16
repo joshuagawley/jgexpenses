@@ -215,4 +215,62 @@ mod tests {
         let decoded: FxTable = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded, table);
     }
+
+    mod property_tests {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        fn test_currency() -> impl Strategy<Value = Currency> {
+            prop_oneof![
+                Just(Currency::GBP),
+                Just(Currency::EUR),
+                Just(Currency::USD),
+                Just(Currency::JPY),
+                Just(Currency::BHD),
+            ]
+        }
+
+        proptest! {
+            #[test]
+            fn identity_fx_rate_preserves_minor_units(
+                currency in test_currency(),
+                amount_minor in 0_i64..=10_000_000,
+            ) {
+                let date = NaiveDate::from_ymd_opt(2026, 12, 16).unwrap();
+                let fx = FxRate {
+                    rate_date: date,
+                    from: currency,
+                    to: currency,
+                    rate: Decimal::ONE,
+                };
+                let snap = fx
+                    .convert(Money::new(amount_minor, currency), FxSource::DailyOfficial)
+                    .unwrap();
+                prop_assert_eq!(snap.base_amount_minor, amount_minor);
+                prop_assert_eq!(snap.base_currency, currency);
+            }
+
+            #[test]
+            fn positive_fx_conversion_produces_non_negative_minor_units(
+                from in test_currency(),
+                to in test_currency(),
+                amount_minor in 0_i64..=1_000_000,
+                rate_milli in 1_i64..=250_000,
+            ) {
+                let date = NaiveDate::from_ymd_opt(2026, 12, 16).unwrap();
+                let fx = FxRate {
+                    rate_date: date,
+                    from,
+                    to,
+                    rate: Decimal::new(rate_milli, 3),
+                };
+                let snap = fx
+                    .convert(Money::new(amount_minor, from), FxSource::CachedEstimate)
+                    .unwrap();
+                prop_assert!(snap.base_amount_minor >= 0);
+                prop_assert_eq!(snap.base_currency, to);
+            }
+        }
+    }
 }

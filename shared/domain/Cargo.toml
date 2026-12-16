@@ -17,6 +17,9 @@ thiserror = "2"
 utoipa = { version = "5", optional = true, features = ["chrono", "uuid"] }
 uuid = { version = "1", features = ["v7", "serde", "js"] }
 
+[dev-dependencies]
+proptest = "1"
+
 [lints.clippy]
 all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }

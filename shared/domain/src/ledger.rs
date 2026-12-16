@@ -290,4 +290,46 @@ mod tests {
             }]
         );
     }
+
+    mod property_tests {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        proptest! {
+            #[test]
+            fn simplify_debts_preserves_net_balances_and_bounds_transfer_count(
+                raw_balances in prop::collection::vec(-100_000_i64..=100_000, 1..=9),
+            ) {
+                let mut balances = BTreeMap::new();
+                let mut running_sum = 0_i64;
+                for (idx, val) in raw_balances.iter().enumerate() {
+                    let id = Uuid::from_u128(u128::try_from(idx + 1).unwrap());
+                    balances.insert(id, *val);
+                    running_sum += *val;
+                }
+                let balancing_id = Uuid::from_u128(u128::try_from(raw_balances.len() + 1).unwrap());
+                balances.insert(balancing_id, -running_sum);
+
+                let transfers = simplify_debts(&balances);
+                let non_zero_count = balances.values().filter(|&&v| v != 0).count();
+                prop_assert!(transfers.len() <= non_zero_count.saturating_sub(1));
+
+                let mut settled: BTreeMap<Uuid, i64> =
+                    balances.keys().map(|&id| (id, 0_i64)).collect();
+                for t in &transfers {
+                    prop_assert!(t.amount_minor > 0);
+                    prop_assert_ne!(t.from, t.to);
+                    // Paying `amount_minor` from debtor (`from`, negative balance) to creditor
+                    // (`to`, positive balance) clears `from`'s negative balance and `to`'s credit.
+                    *settled.entry(t.from).or_insert(0) -= t.amount_minor;
+                    *settled.entry(t.to).or_insert(0) += t.amount_minor;
+                }
+
+                for (id, expected) in &balances {
+                    prop_assert_eq!(settled.get(id).copied().unwrap_or(0), *expected);
+                }
+            }
+        }
+    }
 }
