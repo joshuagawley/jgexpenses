@@ -78,9 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: extractions/setup-just@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - run: rustup toolchain install
       - uses: rui314/setup-mold@v1
       - uses: Swatinem/rust-cache@v2
       - run: just ci-domain
@@ -94,10 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: extractions/setup-just@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
+      - run: rustup toolchain install
       - uses: rui314/setup-mold@v1
       - uses: Swatinem/rust-cache@v2
       - run: just ci-core
@@ -125,9 +120,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: extractions/setup-just@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - run: rustup toolchain install
       - uses: rui314/setup-mold@v1
       - uses: Swatinem/rust-cache@v2
       - name: Run backend CI
@@ -142,9 +135,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: extractions/setup-just@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - uses: jetli/wasm-pack-action@v0.4.0
       - uses: pnpm/action-setup@v6
@@ -185,7 +176,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: extractions/setup-just@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
       - uses: rui314/setup-mold@v1
       - uses: Swatinem/rust-cache@v2
       - uses: pnpm/action-setup@v6

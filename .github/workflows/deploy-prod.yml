@@ -41,9 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: extractions/setup-just@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - run: rustup toolchain install
       - uses: rui314/setup-mold@v1
       - uses: Swatinem/rust-cache@v2
       - run: just ci-domain
@@ -66,10 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: extractions/setup-just@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
+      - run: rustup toolchain install
       - uses: rui314/setup-mold@v1
       - uses: Swatinem/rust-cache@v2
       - run: just ci-core

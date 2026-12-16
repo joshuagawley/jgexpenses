@@ -1,6 +1,6 @@
 # Multi-stage production container for Cloud Run (single binary serving API + static Web/WASM SPA).
 
-FROM rust:1.99-slim-bookworm AS wasm-builder
+FROM rust:1.100.1-slim-bookworm AS wasm-builder
 ARG WASM_PACK_VERSION=0.15.1
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/* \
     && rustup target add wasm32-unknown-unknown \
@@ -36,7 +36,7 @@ COPY apps/web ./apps/web
 COPY --from=wasm-builder /out/wasm ./apps/web/src/wasm
 RUN pnpm --dir apps/web run build
 
-FROM rust:1.99-slim-bookworm AS backend-builder
+FROM rust:1.100.1-slim-bookworm AS backend-builder
 RUN apt-get update && apt-get install -y --no-install-recommends mold && rm -rf /var/lib/apt/lists/*
 ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=mold" \
     CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=mold"
