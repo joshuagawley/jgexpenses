@@ -11,8 +11,11 @@ export interface MoneyTextProps {
   readonly className?: string | undefined;
 }
 
-export const formatMinor = (minor: number, currency = "GBP"): string =>
-  new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(Math.abs(minor) / 100);
+export const formatMinor = (minor: number, currency = "GBP"): string => {
+  const formatter = new Intl.NumberFormat("en-GB", { style: "currency", currency });
+  const fractionDigits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+  return formatter.format(Math.abs(minor) / 10 ** fractionDigits);
+};
 
 export const formatDateParts = (
   isoDate: string,
