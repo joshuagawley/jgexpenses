@@ -460,6 +460,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       GroupLedgerMessage.ChangedRoute({ route }),
     ),
     HtmlSubscription.onConnectivity((online) => GroupLedgerMessage.ChangedConnectivity({ online })),
+    HtmlSubscription.onVisibility((visible) => GroupLedgerMessage.ChangedVisibility({ visible })),
     HtmlSubscription.shortcuts([
       { key: "n", message: GroupLedgerMessage.OpenedAddModal() },
       { key: "Escape", message: GroupLedgerMessage.PressedEscape(), whileTyping: true },
@@ -486,6 +487,17 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         return $.evolve({ online, error: null }).run(SyncAllGroups.make());
       }
       return $.evolve({ online });
+    },
+    ChangedVisibility: ($, { visible }) => {
+      if (
+        visible &&
+        $.model.online &&
+        $.model.workspaceLoaded &&
+        $.model.workspace.auth.mode !== "unauthenticated"
+      ) {
+        return $.run(SyncAllGroups.make());
+      }
+      return $;
     },
     SelectedTheme: ($, { theme }) =>
       $.evolve({ theme }).run(PersistTheme.make({ theme }).pipe(Command.asNoop)),

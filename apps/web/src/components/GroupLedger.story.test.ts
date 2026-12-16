@@ -534,6 +534,33 @@ describe("GroupLedger", () => {
     );
   });
 
+  it("pulls updates when the tab becomes visible while online and signed in", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Settings() });
+          s.expectExact(LoadWorkspace);
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+
+          s.send(GroupLedgerMessage.ChangedVisibility({ visible: false })).expectNone();
+          s.send(GroupLedgerMessage.ChangedVisibility({ visible: true })).expectExact(
+            SyncAllGroups,
+          );
+          s.resolve(
+            SyncAllGroups,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+
+          s.send(GroupLedgerMessage.ChangedConnectivity({ online: false }));
+          s.send(GroupLedgerMessage.ChangedVisibility({ visible: true })).expectNone();
+        }),
+      ),
+    );
+  });
+
   it("reads and persists theme preference through KeyValueStore", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
