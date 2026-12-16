@@ -1,0 +1,88 @@
+import { Effect } from "effect";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { describe, expect, it } from "vitest";
+import {
+  clearOidcSession,
+  DEV_DEFAULT_USER_ID,
+  FALLBACK_DEV_USERS,
+  getActiveAuthResolution,
+  getSavedDevUserId,
+  OIDC_SESSION_STORAGE_KEY,
+  setSavedDevUserId,
+} from "./AuthService.ts";
+
+const runWithMemoryKv = <A, E>(eff: Effect.Effect<A, E, KeyValueStore.KeyValueStore>) =>
+  Effect.runPromise(eff.pipe(Effect.provide(KeyValueStore.layerMemory)));
+
+describe("AuthService", () => {
+  it("defaults dev user id and persists updates", async () => {
+    await runWithMemoryKv(
+      Effect.gen(function* () {
+        expect(yield* getSavedDevUserId).toBe(DEV_DEFAULT_USER_ID);
+        yield* setSavedDevUserId("0193b8a0-0000-7000-8000-000000000020");
+        expect(yield* getSavedDevUserId).toBe("0193b8a0-0000-7000-8000-000000000020");
+      }),
+    );
+  });
+
+  it("returns valid cached bearer session and clears it on sign-out", async () => {
+    await runWithMemoryKv(
+      Effect.gen(function* () {
+        const kv = yield* KeyValueStore.KeyValueStore;
+        yield* kv.set(
+          OIDC_SESSION_STORAGE_KEY,
+          JSON.stringify({
+            accessToken: "jwt-token-value",
+            expiresAtMs: Date.now() + 300_000,
+          }),
+        );
+
+        const config = {
+          oidcEnabled: true,
+          neonAuthUrl: null,
+          allowDevAuth: false,
+          devUsers: FALLBACK_DEV_USERS,
+        };
+
+        const resolved = yield* getActiveAuthResolution(config);
+        expect(resolved).toEqual({
+          mode: "oidc",
+          headers: { authorization: "Bearer jwt-token-value" },
+        });
+
+        yield* clearOidcSession;
+        const afterClear = yield* getActiveAuthResolution(config);
+        expect(afterClear).toEqual({ mode: "unauthenticated" });
+      }),
+    );
+  });
+
+  it("ignores corrupt session JSON and falls back cleanly", async () => {
+    await runWithMemoryKv(
+      Effect.gen(function* () {
+        const kv = yield* KeyValueStore.KeyValueStore;
+        yield* kv.set(OIDC_SESSION_STORAGE_KEY, "{not valid json");
+
+        const devResolved = yield* getActiveAuthResolution({
+          oidcEnabled: false,
+          neonAuthUrl: null,
+          allowDevAuth: true,
+          devUsers: FALLBACK_DEV_USERS,
+        });
+        expect(devResolved).toEqual({
+          mode: "dev",
+          devUserId: DEV_DEFAULT_USER_ID,
+          headers: { "x-dev-user-id": DEV_DEFAULT_USER_ID },
+        });
+
+        const prodResolved = yield* getActiveAuthResolution({
+          oidcEnabled: true,
+          neonAuthUrl: null,
+          allowDevAuth: false,
+          devUsers: FALLBACK_DEV_USERS,
+        });
+        expect(prodResolved).toEqual({ mode: "unauthenticated" });
+      }),
+    );
+  });
+});

@@ -1,5 +1,5 @@
 import { Command, UiSchema } from "@effect/ui";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { AppRoute } from "../routes.ts";
 import { ExpenseSync, GroupInviteInfo, WorkspaceSnapshot } from "../services/ExpenseSync.ts";
 
@@ -11,8 +11,10 @@ export const THEME_STORAGE_KEY = "jgexpenses:theme";
 export const readSavedTheme = (): ThemePreference => {
   if (typeof globalThis.window === "undefined") return "system";
   const saved = globalThis.window.localStorage?.getItem(THEME_STORAGE_KEY);
-  if (saved === "light" || saved === "dark" || saved === "system") return saved;
-  return "system";
+  return Option.getOrElse(
+    Schema.decodeUnknownOption(ThemePreference)(saved),
+    () => "system" as const,
+  );
 };
 
 export const GroupLedgerMessage = UiSchema.TaggedEnum({

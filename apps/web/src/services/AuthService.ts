@@ -1,7 +1,8 @@
 import { createAuthClient } from "@neon/auth";
 import { BetterAuthVanillaAdapter } from "@neon/auth/vanilla";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import type { HttpClient } from "effect/http";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { make as makeApiClient } from "../api/generated.ts";
 
 export const DEV_DEFAULT_USER_ID = "0193b8a0-0000-7000-8000-000000000010";
@@ -34,10 +35,11 @@ export interface AuthConfig {
   readonly devUsers: readonly UserProfile[];
 }
 
-interface OidcSession {
-  readonly accessToken: string;
-  readonly expiresAtMs: number;
-}
+const OidcSessionSchema = Schema.Struct({
+  accessToken: Schema.String,
+  expiresAtMs: Schema.Number,
+});
+type OidcSession = typeof OidcSessionSchema.Type;
 
 export const FALLBACK_DEV_USERS: readonly UserProfile[] = [
   {
@@ -137,43 +139,34 @@ const formatAuthError = (err: unknown, fallback: string): string => {
   return fallback;
 };
 
-export const getSavedDevUserId = (): string => {
-  if (typeof globalThis.window === "undefined") return DEV_DEFAULT_USER_ID;
-  return globalThis.window.localStorage?.getItem(DEV_USER_STORAGE_KEY) || DEV_DEFAULT_USER_ID;
-};
+export const getSavedDevUserId: Effect.Effect<string, never, KeyValueStore.KeyValueStore> =
+  KeyValueStore.KeyValueStore.use((kv) => kv.get(DEV_USER_STORAGE_KEY)).pipe(
+    Effect.map((saved) => (saved && saved.length > 0 ? saved : DEV_DEFAULT_USER_ID)),
+    Effect.orElseSucceed(() => DEV_DEFAULT_USER_ID),
+  );
 
-export const setSavedDevUserId = (userId: string): void => {
-  if (typeof globalThis.window === "undefined") return;
-  globalThis.window.localStorage?.setItem(DEV_USER_STORAGE_KEY, userId);
-};
+export const setSavedDevUserId = (
+  userId: string,
+): Effect.Effect<void, never, KeyValueStore.KeyValueStore> =>
+  KeyValueStore.KeyValueStore.use((kv) => kv.set(DEV_USER_STORAGE_KEY, userId)).pipe(Effect.ignore);
 
-const readOidcSession = (): OidcSession | null => {
-  if (typeof globalThis.window === "undefined") return null;
-  const raw = globalThis.window.localStorage?.getItem(OIDC_SESSION_STORAGE_KEY);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<OidcSession>;
-    if (typeof parsed.accessToken === "string" && typeof parsed.expiresAtMs === "number") {
-      return {
-        accessToken: parsed.accessToken,
-        expiresAtMs: parsed.expiresAtMs,
-      };
-    }
-  } catch {
-    // ignore malformed session
-  }
-  return null;
-};
+const readOidcSession: Effect.Effect<OidcSession | null, never, KeyValueStore.KeyValueStore> =
+  KeyValueStore.KeyValueStore.use((kv) =>
+    KeyValueStore.toSchemaStore(kv, OidcSessionSchema).get(OIDC_SESSION_STORAGE_KEY),
+  ).pipe(
+    Effect.map(Option.getOrNull),
+    Effect.orElseSucceed(() => null),
+  );
 
-const saveOidcSession = (session: OidcSession): void => {
-  if (typeof globalThis.window === "undefined") return;
-  globalThis.window.localStorage?.setItem(OIDC_SESSION_STORAGE_KEY, JSON.stringify(session));
-};
+const saveOidcSession = (
+  session: OidcSession,
+): Effect.Effect<void, never, KeyValueStore.KeyValueStore> =>
+  KeyValueStore.KeyValueStore.use((kv) =>
+    KeyValueStore.toSchemaStore(kv, OidcSessionSchema).set(OIDC_SESSION_STORAGE_KEY, session),
+  ).pipe(Effect.ignore);
 
-export const clearOidcSession = (): void => {
-  if (typeof globalThis.window === "undefined") return;
-  globalThis.window.localStorage?.removeItem(OIDC_SESSION_STORAGE_KEY);
-};
+export const clearOidcSession: Effect.Effect<void, never, KeyValueStore.KeyValueStore> =
+  KeyValueStore.KeyValueStore.use((kv) => kv.remove(OIDC_SESSION_STORAGE_KEY)).pipe(Effect.ignore);
 
 export const fetchAuthConfig = (http: HttpClient.HttpClient): Effect.Effect<AuthConfig> =>
   makeApiClient(http)
@@ -259,98 +252,116 @@ export const sendNeonEmailOtp = async (config: AuthConfig, email: string): Promi
   }
 };
 
-export const verifyNeonEmailOtp = async (
+export const verifyNeonEmailOtp = (
   config: AuthConfig,
   email: string,
   otp: string,
-): Promise<void> => {
-  if (!config.neonAuthUrl) {
-    throw new Error("Email sign-in is not configured on this server.");
-  }
-  const client = getNeonAuthClient(config.neonAuthUrl);
-  try {
-    const res = await client.signIn.emailOtp({
-      email: email.trim(),
-      otp: otp.trim(),
+): Effect.Effect<void, Error, KeyValueStore.KeyValueStore> =>
+  Effect.gen(function* () {
+    const neonAuthUrl = config.neonAuthUrl;
+    if (!neonAuthUrl) {
+      return yield* Effect.fail(new Error("Email sign-in is not configured on this server."));
+    }
+    yield* Effect.tryPromise({
+      try: async () => {
+        const client = getNeonAuthClient(neonAuthUrl);
+        const res = await client.signIn.emailOtp({
+          email: email.trim(),
+          otp: otp.trim(),
+        });
+        if (res.error) {
+          throw new Error(formatAuthError(res.error, "Invalid or expired code."));
+        }
+      },
+      catch: (err) => new Error(formatAuthError(err, "Invalid or expired code.")),
     });
-    if (res.error) {
-      throw new Error(formatAuthError(res.error, "Invalid or expired code."));
-    }
-  } catch (err) {
-    throw new Error(formatAuthError(err, "Invalid or expired code."));
-  }
 
-  const jwt = await fetchNeonJwt(config.neonAuthUrl, true);
-  if (!jwt) {
-    throw new Error("Signed in, but could not retrieve an access token. Please try again.");
-  }
-  saveOidcSession({
-    accessToken: jwt,
-    expiresAtMs: decodeJwtExpMs(jwt),
+    const jwt = yield* Effect.tryPromise({
+      try: () => fetchNeonJwt(neonAuthUrl, true),
+      catch: (err) => new Error(formatAuthError(err, "Could not retrieve an access token.")),
+    });
+    if (!jwt) {
+      return yield* Effect.fail(
+        new Error("Signed in, but could not retrieve an access token. Please try again."),
+      );
+    }
+    yield* saveOidcSession({
+      accessToken: jwt,
+      expiresAtMs: decodeJwtExpMs(jwt),
+    });
   });
-};
 
-export const signOutAuth = async (config: AuthConfig): Promise<void> => {
-  clearOidcSession();
-  if (config.neonAuthUrl) {
-    try {
-      await getNeonAuthClient(config.neonAuthUrl).signOut();
-    } catch {
-      // ignore network failure on offline sign-out
-    }
-  }
-};
-
-export const getActiveAuthResolution = async (
+export const signOutAuth = (
   config: AuthConfig,
-): Promise<
+): Effect.Effect<void, never, KeyValueStore.KeyValueStore> => {
+  const neonAuthUrl = config.neonAuthUrl;
+  return clearOidcSession.pipe(
+    Effect.andThen(
+      neonAuthUrl
+        ? Effect.tryPromise({
+            try: () => getNeonAuthClient(neonAuthUrl).signOut(),
+            catch: () => undefined,
+          }).pipe(Effect.ignore)
+        : Effect.void,
+    ),
+  );
+};
+
+export type AuthResolution =
   | { readonly mode: "oidc"; readonly headers: Record<string, string> }
   | { readonly mode: "dev"; readonly devUserId: string; readonly headers: Record<string, string> }
-  | { readonly mode: "unauthenticated" }
-> => {
-  const existing = readOidcSession();
+  | { readonly mode: "unauthenticated" };
 
-  if (config.neonAuthUrl) {
-    if (existing && existing.expiresAtMs - Date.now() > 60_000) {
+export const getActiveAuthResolution = (
+  config: AuthConfig,
+): Effect.Effect<AuthResolution, never, KeyValueStore.KeyValueStore> =>
+  Effect.gen(function* () {
+    const existing = yield* readOidcSession;
+    const neonAuthUrl = config.neonAuthUrl;
+
+    if (neonAuthUrl) {
+      if (existing && existing.expiresAtMs - Date.now() > 60_000) {
+        return {
+          mode: "oidc",
+          headers: { authorization: `Bearer ${existing.accessToken}` },
+        } satisfies AuthResolution;
+      }
+
+      const refreshedJwt = yield* Effect.promise(() =>
+        fetchNeonJwt(neonAuthUrl, existing !== null),
+      );
+      if (refreshedJwt) {
+        yield* saveOidcSession({
+          accessToken: refreshedJwt,
+          expiresAtMs: decodeJwtExpMs(refreshedJwt),
+        });
+        return {
+          mode: "oidc",
+          headers: { authorization: `Bearer ${refreshedJwt}` },
+        } satisfies AuthResolution;
+      }
+
+      if (existing && (existing.expiresAtMs > Date.now() || !config.allowDevAuth)) {
+        return {
+          mode: "oidc",
+          headers: { authorization: `Bearer ${existing.accessToken}` },
+        } satisfies AuthResolution;
+      }
+    } else if (existing && (existing.expiresAtMs > Date.now() || !config.allowDevAuth)) {
       return {
         mode: "oidc",
         headers: { authorization: `Bearer ${existing.accessToken}` },
-      };
+      } satisfies AuthResolution;
     }
 
-    const refreshedJwt = await fetchNeonJwt(config.neonAuthUrl, existing !== null);
-    if (refreshedJwt) {
-      saveOidcSession({
-        accessToken: refreshedJwt,
-        expiresAtMs: decodeJwtExpMs(refreshedJwt),
-      });
+    if (config.allowDevAuth) {
+      const devUserId = yield* getSavedDevUserId;
       return {
-        mode: "oidc",
-        headers: { authorization: `Bearer ${refreshedJwt}` },
-      };
+        mode: "dev",
+        devUserId,
+        headers: { "x-dev-user-id": devUserId },
+      } satisfies AuthResolution;
     }
 
-    if (existing && (existing.expiresAtMs > Date.now() || !config.allowDevAuth)) {
-      return {
-        mode: "oidc",
-        headers: { authorization: `Bearer ${existing.accessToken}` },
-      };
-    }
-  } else if (existing && (existing.expiresAtMs > Date.now() || !config.allowDevAuth)) {
-    return {
-      mode: "oidc",
-      headers: { authorization: `Bearer ${existing.accessToken}` },
-    };
-  }
-
-  if (config.allowDevAuth) {
-    const devUserId = getSavedDevUserId();
-    return {
-      mode: "dev",
-      devUserId,
-      headers: { "x-dev-user-id": devUserId },
-    };
-  }
-
-  return { mode: "unauthenticated" };
-};
+    return { mode: "unauthenticated" } satisfies AuthResolution;
+  });

@@ -185,6 +185,9 @@ importers:
 
   .:
     dependencies:
+      '@effect/platform-browser':
+        specifier: 4.2.1
+        version: 4.2.1(effect@4.2.1)
       '@effect/ui':
         specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@main
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@main(effect@4.2.1)
@@ -393,6 +396,11 @@ packages:
     hasBin: true
     peerDependencies:
       '@effect/platform-node': ^4.2.1
+      effect: ^4.2.1
+
+  '@effect/platform-browser@4.2.1':
+    resolution: {integrity: sha512-fb/98o5bprBBYPA1QmsQs8Ce4r/A0Atlz7p7Z2LqtJ8ZRqAMicGQWzgXOuV6y8Rt9hP8pE1NNanHbYhzBNRRbw==}
+    peerDependencies:
       effect: ^4.2.1
 
   '@effect/platform-node-shared@4.2.1':
@@ -1675,6 +1683,10 @@ snapshots:
       swagger2openapi: 7.0.8
     transitivePeerDependencies:
       - encoding
+
+  '@effect/platform-browser@4.2.1(effect@4.2.1)':
+    dependencies:
+      effect: 4.2.1
 
   '@effect/platform-node-shared@4.2.1(effect@4.2.1)':
     dependencies:
