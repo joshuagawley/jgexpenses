@@ -123,8 +123,7 @@ impl PgLedgerStore {
         .bind(format!("Member {}", &user_id.to_string()[..8]))
         .bind(format!("{user_id}@local.jgexpenses"))
         .execute(&mut **tx)
-        .await
-        .map_err(|e| ApiError::Internal(format!("ensure user failed: {e}")))?;
+        .await?;
         Ok(())
     }
 
@@ -138,8 +137,7 @@ impl PgLedgerStore {
         )
         .bind(actor_id)
         .fetch_all(&self.pool)
-        .await
-        .map_err(|e| ApiError::Internal(format!("list groups failed: {e}")))?;
+        .await?;
 
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
@@ -171,8 +169,7 @@ impl PgLedgerStore {
         )
         .bind(group_id)
         .fetch_all(&self.pool)
-        .await
-        .map_err(|e| ApiError::Internal(format!("fetch group members failed: {e}")))?;
+        .await?;
 
         Ok(rows
             .into_iter()
@@ -192,11 +189,7 @@ impl PgLedgerStore {
         creator_id: Uuid,
         additional_members: Vec<Uuid>,
     ) -> Result<GroupSummary, ApiError> {
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|e| ApiError::Internal(format!("begin tx failed: {e}")))?;
+        let mut tx = self.pool.begin().await?;
 
         Self::ensure_user_exists(&mut tx, creator_id).await?;
         sqlx::query(
@@ -207,8 +200,7 @@ impl PgLedgerStore {
         .bind(&name)
         .bind(base_currency.code())
         .execute(&mut *tx)
-        .await
-        .map_err(|e| ApiError::Internal(format!("insert group failed: {e}")))?;
+        .await?;
 
         for (idx, uid) in std::iter::once(creator_id)
             .chain(additional_members)
@@ -225,13 +217,10 @@ impl PgLedgerStore {
             .bind(uid)
             .bind(role)
             .execute(&mut *tx)
-            .await
-            .map_err(|e| ApiError::Internal(format!("insert group member failed: {e}")))?;
+            .await?;
         }
 
-        tx.commit()
-            .await
-            .map_err(|e| ApiError::Internal(format!("commit group tx failed: {e}")))?;
+        tx.commit().await?;
 
         let members = self.fetch_members(group_id).await?;
         Ok(GroupSummary {
@@ -250,18 +239,13 @@ impl PgLedgerStore {
         last_seq: i64,
         commands: Vec<GroupEvent>,
     ) -> Result<(i64, Vec<GroupEvent>, Vec<FxRate>), ApiError> {
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|e| ApiError::Internal(format!("begin sync tx failed: {e}")))?;
+        let mut tx = self.pool.begin().await?;
 
         // Lock the group row to assign strictly monotonic per-group sequence numbers.
         let group_row = sqlx::query("SELECT current_seq FROM groups WHERE id = $1 FOR UPDATE")
             .bind(group_id)
             .fetch_optional(&mut *tx)
-            .await
-            .map_err(|e| ApiError::Internal(format!("lock group failed: {e}")))?
+            .await?
             .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
 
         let is_member: Option<(i32,)> =
@@ -269,8 +253,7 @@ impl PgLedgerStore {
                 .bind(group_id)
                 .bind(actor_id)
                 .fetch_optional(&mut *tx)
-                .await
-                .map_err(|e| ApiError::Internal(format!("check membership failed: {e}")))?;
+                .await?;
 
         if is_member.is_none() {
             return Err(ApiError::Forbidden("not a member of this group".into()));
@@ -286,8 +269,7 @@ impl PgLedgerStore {
                 sqlx::query_as("SELECT 1 FROM group_events WHERE event_id = $1")
                     .bind(cmd.event_id)
                     .fetch_optional(&mut *tx)
-                    .await
-                    .map_err(|e| ApiError::Internal(format!("dedup check failed: {e}")))?;
+                    .await?;
             if already_exists.is_some() {
                 continue;
             }
@@ -311,23 +293,19 @@ impl PgLedgerStore {
             .bind(payload)
             .bind(cmd.created_at)
             .execute(&mut *tx)
-            .await
-            .map_err(|e| ApiError::Internal(format!("insert group_event failed: {e}")))?;
+            .await?;
         }
 
         sqlx::query("UPDATE groups SET current_seq = $1 WHERE id = $2")
             .bind(current_seq)
             .bind(group_id)
             .execute(&mut *tx)
-            .await
-            .map_err(|e| ApiError::Internal(format!("update current_seq failed: {e}")))?;
+            .await?;
 
         let delta = Self::fetch_delta_events(&mut tx, group_id, last_seq).await?;
         let fx_rates = Self::fetch_fx_rates(&mut tx).await?;
 
-        tx.commit()
-            .await
-            .map_err(|e| ApiError::Internal(format!("commit sync tx failed: {e}")))?;
+        tx.commit().await?;
 
         Ok((current_seq, delta, fx_rates))
     }
@@ -346,8 +324,7 @@ impl PgLedgerStore {
         .bind(group_id)
         .bind(last_seq)
         .fetch_all(&mut **tx)
-        .await
-        .map_err(|e| ApiError::Internal(format!("fetch delta events failed: {e}")))?;
+        .await?;
 
         let mut delta = Vec::with_capacity(event_rows.len());
         for row in event_rows {
@@ -379,8 +356,7 @@ impl PgLedgerStore {
              ORDER BY rate_date DESC",
         )
         .fetch_all(&mut **tx)
-        .await
-        .map_err(|e| ApiError::Internal(format!("fetch fx_rates failed: {e}")))?;
+        .await?;
 
         let mut fx_rates = Vec::with_capacity(fx_rows.len());
         for row in fx_rows {
@@ -411,8 +387,7 @@ impl PgLedgerStore {
         )
         .bind(actor_id)
         .fetch_all(&self.pool)
-        .await
-        .map_err(|e| ApiError::Internal(format!("list bank inbox failed: {e}")))?;
+        .await?;
 
         let mut items = Vec::with_capacity(rows.len());
         for row in rows {
@@ -444,8 +419,7 @@ impl PgLedgerStore {
         .bind(tx_id)
         .bind(actor_id)
         .execute(&self.pool)
-        .await
-        .map_err(|e| ApiError::Internal(format!("dismiss bank tx failed: {e}")))?;
+        .await?;
 
         if res.rows_affected() == 0 {
             return Err(ApiError::NotFound(format!(
@@ -470,8 +444,7 @@ impl PgLedgerStore {
         .bind(actor_id)
         .bind(expense_id)
         .execute(&self.pool)
-        .await
-        .map_err(|e| ApiError::Internal(format!("promote bank tx failed: {e}")))?;
+        .await?;
 
         if res.rows_affected() == 0 {
             return Err(ApiError::NotFound(format!(
@@ -485,8 +458,7 @@ impl PgLedgerStore {
         let row = sqlx::query("SELECT id, display_name, email FROM users WHERE id = $1")
             .bind(user_id)
             .fetch_optional(&self.pool)
-            .await
-            .map_err(|e| ApiError::Internal(format!("get user failed: {e}")))?;
+            .await?;
 
         Ok(row.map(|r| MemberSummary {
             user_id: r.get("id"),
@@ -503,8 +475,7 @@ impl PgLedgerStore {
              ORDER BY created_at ASC, id ASC",
         )
         .fetch_all(&self.pool)
-        .await
-        .map_err(|e| ApiError::Internal(format!("list dev users failed: {e}")))?;
+        .await?;
 
         Ok(rows
             .into_iter()
@@ -532,16 +503,14 @@ impl PgLedgerStore {
             sqlx::query("SELECT id, display_name, email FROM users WHERE oidc_subject = $1")
                 .bind(oidc_subject)
                 .fetch_optional(&self.pool)
-                .await
-                .map_err(|e| ApiError::Internal(format!("lookup oidc user failed: {e}")))?
+                .await?
         {
             let id: Uuid = existing.get("id");
             sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1")
                 .bind(id)
                 .bind(display_name)
                 .execute(&self.pool)
-                .await
-                .map_err(|e| ApiError::Internal(format!("update oidc user failed: {e}")))?;
+                .await?;
             return Ok(MemberSummary {
                 user_id: id,
                 display_name: display_name.to_owned(),
@@ -563,8 +532,7 @@ impl PgLedgerStore {
         .bind(display_name)
         .bind(&safe_email)
         .fetch_one(&self.pool)
-        .await
-        .map_err(|e| ApiError::Internal(format!("upsert oidc user failed: {e}")))?;
+        .await?;
 
         Ok(MemberSummary {
             user_id: row.get("id"),
@@ -578,8 +546,7 @@ impl PgLedgerStore {
             sqlx::query("SELECT id, name, base_currency, current_seq FROM groups WHERE id = $1")
                 .bind(group_id)
                 .fetch_optional(&self.pool)
-                .await
-                .map_err(|e| ApiError::Internal(format!("fetch group failed: {e}")))?
+                .await?
                 .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
 
         let base_raw: String = row.get("base_currency");
@@ -603,8 +570,7 @@ impl PgLedgerStore {
         let exists: Option<(i32,)> = sqlx::query_as("SELECT 1 FROM groups WHERE id = $1")
             .bind(group_id)
             .fetch_optional(&mut **tx)
-            .await
-            .map_err(|e| ApiError::Internal(format!("check group failed: {e}")))?;
+            .await?;
         if exists.is_none() {
             return Err(ApiError::NotFound(format!("group {group_id} not found")));
         }
@@ -614,8 +580,7 @@ impl PgLedgerStore {
                 .bind(group_id)
                 .bind(actor_id)
                 .fetch_optional(&mut **tx)
-                .await
-                .map_err(|e| ApiError::Internal(format!("check membership failed: {e}")))?;
+                .await?;
         if is_member.is_none() {
             return Err(ApiError::Forbidden("not a member of this group".into()));
         }
@@ -628,11 +593,7 @@ impl PgLedgerStore {
         actor_id: Uuid,
         email: &str,
     ) -> Result<GroupSummary, ApiError> {
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|e| ApiError::Internal(format!("begin tx failed: {e}")))?;
+        let mut tx = self.pool.begin().await?;
 
         Self::ensure_group_member(&mut tx, group_id, actor_id).await?;
 
@@ -640,8 +601,7 @@ impl PgLedgerStore {
             sqlx::query_as("SELECT id FROM users WHERE LOWER(email) = LOWER($1)")
                 .bind(email.trim())
                 .fetch_optional(&mut *tx)
-                .await
-                .map_err(|e| ApiError::Internal(format!("find user by email failed: {e}")))?;
+                .await?;
 
         let (target_user_id,) = user_row.ok_or_else(|| {
             ApiError::NotFound(
@@ -657,12 +617,9 @@ impl PgLedgerStore {
         .bind(group_id)
         .bind(target_user_id)
         .execute(&mut *tx)
-        .await
-        .map_err(|e| ApiError::Internal(format!("add group member failed: {e}")))?;
+        .await?;
 
-        tx.commit()
-            .await
-            .map_err(|e| ApiError::Internal(format!("commit add member tx failed: {e}")))?;
+        tx.commit().await?;
 
         self.fetch_group_summary(group_id).await
     }
@@ -673,11 +630,7 @@ impl PgLedgerStore {
         actor_id: Uuid,
         expires_in_hours: i64,
     ) -> Result<GroupInvite, ApiError> {
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|e| ApiError::Internal(format!("begin tx failed: {e}")))?;
+        let mut tx = self.pool.begin().await?;
 
         Self::ensure_group_member(&mut tx, group_id, actor_id).await?;
 
@@ -694,12 +647,9 @@ impl PgLedgerStore {
         .bind(actor_id)
         .bind(expires_at)
         .execute(&mut *tx)
-        .await
-        .map_err(|e| ApiError::Internal(format!("create invite failed: {e}")))?;
+        .await?;
 
-        tx.commit()
-            .await
-            .map_err(|e| ApiError::Internal(format!("commit invite tx failed: {e}")))?;
+        tx.commit().await?;
 
         Ok(GroupInvite {
             code,
@@ -713,11 +663,7 @@ impl PgLedgerStore {
         code: &str,
         actor_id: Uuid,
     ) -> Result<GroupSummary, ApiError> {
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|e| ApiError::Internal(format!("begin tx failed: {e}")))?;
+        let mut tx = self.pool.begin().await?;
 
         let row = sqlx::query(
             "SELECT group_id, expires_at, max_uses, use_count
@@ -727,8 +673,7 @@ impl PgLedgerStore {
         )
         .bind(code.trim())
         .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| ApiError::Internal(format!("lookup invite failed: {e}")))?
+        .await?
         .ok_or_else(|| ApiError::NotFound("Invite link not found.".into()))?;
 
         let group_id: Uuid = row.get("group_id");
@@ -749,20 +694,16 @@ impl PgLedgerStore {
         .bind(group_id)
         .bind(actor_id)
         .execute(&mut *tx)
-        .await
-        .map_err(|e| ApiError::Internal(format!("join group failed: {e}")))?;
+        .await?;
 
         if inserted.rows_affected() > 0 {
             sqlx::query("UPDATE group_invites SET use_count = use_count + 1 WHERE code = $1")
                 .bind(code.trim())
                 .execute(&mut *tx)
-                .await
-                .map_err(|e| ApiError::Internal(format!("increment invite use failed: {e}")))?;
+                .await?;
         }
 
-        tx.commit()
-            .await
-            .map_err(|e| ApiError::Internal(format!("commit join tx failed: {e}")))?;
+        tx.commit().await?;
 
         self.fetch_group_summary(group_id).await
     }
