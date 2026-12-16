@@ -183,42 +183,6 @@ export const AlertBanner = <M>(h: Html.H<M>, message: string | null, extraClass 
     )
     .children(message);
 
-export const FieldError = <M>(h: Html.H<M>, error: string | null) =>
-  error !== null &&
-  h.span.attr("role", "alert").class("block text-small text-sync-error").children(error);
-
-export const TextField = <M>(
-  h: Html.H<M>,
-  props: {
-    readonly label: string;
-    readonly value: string;
-    readonly error: string | null;
-    readonly attrs: Readonly<Record<string, string>>;
-    readonly extraInputClass?: string;
-    readonly onInput: (value: string) => M;
-    readonly onBlur: M;
-  },
-) =>
-  h.div.class("space-y-1").children(
-    h.label.class("block space-y-1").children(
-      h.span.class(LABEL_TEXT_CLS).children(props.label),
-      h.input
-        .attrs({
-          ...props.attrs,
-          "aria-invalid": props.error !== null ? "true" : "false",
-        })
-        .class(
-          INPUT_BASE_CLS,
-          props.extraInputClass ?? "",
-          props.error !== null ? "border-sync-error" : "border-action-secondary-border",
-        )
-        .value(props.value)
-        .on("input", ({ value }) => props.onInput(value))
-        .on("blur", props.onBlur),
-    ),
-    FieldError(h, props.error),
-  );
-
 export const DialogFooter = <M>(
   h: Html.H<M>,
   props: {
