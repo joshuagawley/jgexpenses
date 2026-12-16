@@ -41,39 +41,6 @@ const OidcSessionSchema = Schema.Struct({
 });
 type OidcSession = typeof OidcSessionSchema.Type;
 
-export const FALLBACK_DEV_USERS: readonly UserProfile[] = [
-  {
-    userId: DEV_DEFAULT_USER_ID,
-    displayName: "Joshua Gawley",
-    email: "self@joshuagawley.com",
-  },
-  {
-    userId: "0193b8a0-0000-7000-8000-000000000020",
-    displayName: "Nicholas Gawley",
-    email: "nicholas@example.com",
-  },
-  {
-    userId: "0193b8a0-0000-7000-8000-000000000030",
-    displayName: "Megan S",
-    email: "megan@example.com",
-  },
-  {
-    userId: "0193b8a0-0000-7000-8000-000000000040",
-    displayName: "Rowan Browning",
-    email: "rowan@example.com",
-  },
-  {
-    userId: "0193b8a0-0000-7000-8000-000000000050",
-    displayName: "Dom K",
-    email: "dom@example.com",
-  },
-  {
-    userId: "0193b8a0-0000-7000-8000-000000000060",
-    displayName: "Splodge",
-    email: "splodge@example.com",
-  },
-];
-
 interface NeonAuthFetchOptions {
   readonly headers?: Record<string, string>;
 }
@@ -187,7 +154,7 @@ export const fetchAuthConfig = (http: HttpClient.HttpClient): Effect.Effect<Auth
           oidcEnabled: false,
           neonAuthUrl: null,
           allowDevAuth: true,
-          devUsers: FALLBACK_DEV_USERS,
+          devUsers: [],
         }),
       ),
     );

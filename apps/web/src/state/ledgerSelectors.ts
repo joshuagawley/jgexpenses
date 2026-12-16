@@ -1,16 +1,11 @@
-import {
-  CURRENT_USER_ID,
-  type GroupSnapshot,
-  type LedgerEntry,
-  type WorkspaceSnapshot,
-} from "../services/ExpenseSync.ts";
+import type { GroupSnapshot, LedgerEntry, WorkspaceSnapshot } from "../services/ExpenseSync.ts";
 
 export const emptyWorkspace: WorkspaceSnapshot = {
-  currentUserId: CURRENT_USER_ID,
+  currentUserId: "",
   currentUser: {
-    userId: CURRENT_USER_ID,
-    displayName: "Joshua Gawley",
-    email: "self@joshuagawley.com",
+    userId: "",
+    displayName: "",
+    email: "",
   },
   auth: {
     mode: "dev",

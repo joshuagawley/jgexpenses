@@ -8,7 +8,6 @@ import {
   type AuthConfig,
   AuthState,
   DEV_DEFAULT_USER_ID,
-  FALLBACK_DEV_USERS,
   fetchAuthConfig,
   getActiveAuthResolution,
   sendNeonEmailOtp,
@@ -184,15 +183,6 @@ const GroupListSchema = Schema.Array(GroupConfigSchema);
 const BankInboxSchema = Schema.Array(BankTransaction);
 
 export const CURRENT_USER_ID = DEV_DEFAULT_USER_ID;
-const USER_NICHOLAS = "0193b8a0-0000-7000-8000-000000000020";
-const USER_MEGAN = "0193b8a0-0000-7000-8000-000000000030";
-const USER_ROWAN = "0193b8a0-0000-7000-8000-000000000040";
-const USER_DOM = "0193b8a0-0000-7000-8000-000000000050";
-const USER_SPLODGE = "0193b8a0-0000-7000-8000-000000000060";
-
-const GROUP_TWINS_ID = "0193b8a0-0000-7000-8000-000000000001";
-const GROUP_MEGAN_ID = "0193b8a0-0000-7000-8000-000000000002";
-const GROUP_COAKHEADS_ID = "0193b8a0-0000-7000-8000-000000000003";
 
 const computeInitials = (name: string): string => {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -237,209 +227,11 @@ const toGroupConfig = (
   members: api.members.map((m) => toMemberProfile(m, currentUserId)),
 });
 
-const DEMO_GROUPS: readonly GroupConfig[] = [
-  {
-    groupId: GROUP_TWINS_ID,
-    name: "Twins",
-    baseCurrency: "GBP",
-    serverSeq: 0,
-    members: [
-      {
-        userId: CURRENT_USER_ID,
-        name: "You",
-        fullName: "Joshua Gawley",
-        email: "self@joshuagawley.com",
-        initials: "JG",
-        isMe: true,
-      },
-      {
-        userId: USER_NICHOLAS,
-        name: "Nicholas Gawley",
-        fullName: "Nicholas Gawley",
-        email: "nicholas@example.com",
-        initials: "NG",
-        isMe: false,
-      },
-    ],
-  },
-  {
-    groupId: GROUP_MEGAN_ID,
-    name: "Megan & Josh",
-    baseCurrency: "GBP",
-    serverSeq: 0,
-    members: [
-      {
-        userId: CURRENT_USER_ID,
-        name: "You",
-        fullName: "Joshua Gawley",
-        email: "self@joshuagawley.com",
-        initials: "JG",
-        isMe: true,
-      },
-      {
-        userId: USER_MEGAN,
-        name: "Megan S",
-        fullName: "Megan S",
-        email: "megan@example.com",
-        initials: "MS",
-        isMe: false,
-      },
-    ],
-  },
-  {
-    groupId: GROUP_COAKHEADS_ID,
-    name: "Coakheads",
-    baseCurrency: "GBP",
-    serverSeq: 0,
-    members: [
-      {
-        userId: CURRENT_USER_ID,
-        name: "You",
-        fullName: "Joshua Gawley",
-        email: "self@joshuagawley.com",
-        initials: "JG",
-        isMe: true,
-      },
-      {
-        userId: USER_ROWAN,
-        name: "Rowan Browning",
-        fullName: "Rowan Browning",
-        email: "rowan@example.com",
-        initials: "RB",
-        isMe: false,
-      },
-      {
-        userId: USER_DOM,
-        name: "Dom K",
-        fullName: "Dom K",
-        email: "dom@example.com",
-        initials: "DK",
-        isMe: false,
-      },
-      {
-        userId: USER_SPLODGE,
-        name: "Splodge",
-        fullName: "Splodge",
-        email: "splodge@example.com",
-        initials: "SP",
-        isMe: false,
-      },
-    ],
-  },
-];
-
-const INITIAL_BANK_INBOX: readonly BankTransaction[] = [
-  {
-    id: "0193b8a0-0000-7000-8000-00000000b001",
-    isoDate: "2026-12-14T11:30:00Z",
-    merchant: "Sainsbury's Local",
-    bank: "Monzo",
-    amountMinor: 1640,
-  },
-  {
-    id: "0193b8a0-0000-7000-8000-00000000b002",
-    isoDate: "2026-12-13T09:15:00Z",
-    merchant: "TfL Travel Charge",
-    bank: "Monzo",
-    amountMinor: 560,
-  },
-  {
-    id: "0193b8a0-0000-7000-8000-00000000b003",
-    isoDate: "2026-12-11T19:45:00Z",
-    merchant: "Dishoom King's Cross",
-    bank: "Monzo",
-    amountMinor: 6850,
-  },
-];
-
 const storageKeysFor = (userId: string) => ({
   groupsList: `jgexpenses:v4:${userId}:groups`,
   groupPrefix: `jgexpenses:v4:${userId}:group:`,
   bankInbox: `jgexpenses:v4:${userId}:bank-inbox`,
 });
-
-const seedGroupClient = (cfg: GroupConfig): WasmGroupClient => {
-  const client = new WasmGroupClient(cfg.groupId, cfg.baseCurrency);
-  client.upsert_fx_rate_json(
-    JSON.stringify({
-      rate_date: "2026-12-12",
-      from: "EUR",
-      to: "GBP",
-      rate: "0.855",
-    }),
-  );
-
-  const memberIds = JSON.stringify(cfg.members.map((m) => m.userId));
-  if (cfg.groupId === GROUP_TWINS_ID) {
-    client.record_equal_expense(
-      CURRENT_USER_ID,
-      CURRENT_USER_ID,
-      "Milk",
-      BigInt(175),
-      "GBP",
-      memberIds,
-    );
-    client.record_equal_expense(
-      CURRENT_USER_ID,
-      CURRENT_USER_ID,
-      "Mum's gift from Sephora",
-      BigInt(4000),
-      "GBP",
-      memberIds,
-    );
-    client.record_equal_expense(
-      CURRENT_USER_ID,
-      CURRENT_USER_ID,
-      "Eurostar coffee",
-      BigInt(1000),
-      "EUR",
-      memberIds,
-    );
-    client.record_equal_expense(
-      USER_NICHOLAS,
-      USER_NICHOLAS,
-      "Sainos shop",
-      BigInt(3896),
-      "GBP",
-      memberIds,
-    );
-  } else if (cfg.groupId === GROUP_MEGAN_ID) {
-    client.record_equal_expense(
-      CURRENT_USER_ID,
-      CURRENT_USER_ID,
-      "Flat utilities",
-      BigInt(2500),
-      "GBP",
-      memberIds,
-    );
-    client.record_equal_expense(
-      USER_MEGAN,
-      USER_MEGAN,
-      "Dishoom dinner",
-      BigInt(5400),
-      "GBP",
-      memberIds,
-    );
-  } else if (cfg.groupId === GROUP_COAKHEADS_ID) {
-    client.record_equal_expense(
-      USER_ROWAN,
-      USER_ROWAN,
-      "Curry night",
-      BigInt(8560),
-      "GBP",
-      memberIds,
-    );
-    client.record_equal_expense(
-      CURRENT_USER_ID,
-      CURRENT_USER_ID,
-      "Airbnb deposit",
-      BigInt(17120),
-      "GBP",
-      memberIds,
-    );
-  }
-  return client;
-};
 
 const shortName = (profile: MemberProfile | undefined): string => {
   if (!profile) return "Member";
@@ -668,14 +460,14 @@ export class ExpenseSync extends Context.Service<
         oidcEnabled: false,
         neonAuthUrl: null,
         allowDevAuth: true,
-        devUsers: FALLBACK_DEV_USERS,
+        devUsers: [],
       };
       let authMode: "oidc" | "dev" | "unauthenticated" = "dev";
       let authHeaders: Record<string, string> = { "x-dev-user-id": DEV_DEFAULT_USER_ID };
       let currentUser: UserProfile = {
-        userId: DEV_DEFAULT_USER_ID,
-        displayName: "Joshua Gawley",
-        email: "self@joshuagawley.com",
+        userId: "",
+        displayName: "",
+        email: "",
       };
       let activeGroups: GroupConfig[] = [];
       let bankInbox: BankTransaction[] = [];
@@ -717,11 +509,7 @@ export class ExpenseSync extends Context.Service<
           const inboxOpt = yield* bankInboxStore
             .get(keys.bankInbox)
             .pipe(Effect.orElseSucceed(() => Option.none()));
-          bankInbox = Option.isSome(inboxOpt)
-            ? [...inboxOpt.value]
-            : userId === DEV_DEFAULT_USER_ID
-              ? [...INITIAL_BANK_INBOX]
-              : [];
+          bankInbox = Option.isSome(inboxOpt) ? [...inboxOpt.value] : [];
 
           if (serverGroups !== null) {
             activeGroups = [...serverGroups];
@@ -730,11 +518,7 @@ export class ExpenseSync extends Context.Service<
             const listOpt = yield* groupListStore
               .get(keys.groupsList)
               .pipe(Effect.orElseSucceed(() => Option.none()));
-            activeGroups = Option.isSome(listOpt)
-              ? [...listOpt.value]
-              : userId === DEV_DEFAULT_USER_ID
-                ? [...DEMO_GROUPS]
-                : [];
+            activeGroups = Option.isSome(listOpt) ? [...listOpt.value] : [];
           }
 
           for (const cfg of activeGroups) {
@@ -752,10 +536,6 @@ export class ExpenseSync extends Context.Service<
             }
             if (restored) {
               clients.set(cfg.groupId, restored);
-            } else if (serverGroups === null && userId === DEV_DEFAULT_USER_ID) {
-              const seeded = seedGroupClient(cfg);
-              clients.set(cfg.groupId, seeded);
-              yield* persistGroupClient(userId, cfg.groupId);
             } else {
               const fresh = new WasmGroupClient(cfg.groupId, cfg.baseCurrency);
               clients.set(cfg.groupId, fresh);
@@ -869,12 +649,11 @@ export class ExpenseSync extends Context.Service<
         if (Option.isSome(meOpt)) {
           currentUser = meOpt.value;
         } else if (resolved.mode === "dev") {
-          currentUser = cachedAuthConfig.devUsers.find((u) => u.userId === resolved.devUserId) ??
-            FALLBACK_DEV_USERS[0] ?? {
-              userId: resolved.devUserId,
-              displayName: "Dev User",
-              email: "dev@local.jgexpenses",
-            };
+          currentUser = cachedAuthConfig.devUsers.find((u) => u.userId === resolved.devUserId) ?? {
+            userId: resolved.devUserId,
+            displayName: "Dev User",
+            email: "dev@local.jgexpenses",
+          };
         }
 
         const serverGroupsOpt = yield* fetchServerGroups.pipe(Effect.option);

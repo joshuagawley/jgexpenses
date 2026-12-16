@@ -4,12 +4,25 @@ import { describe, expect, it } from "vitest";
 import {
   clearOidcSession,
   DEV_DEFAULT_USER_ID,
-  FALLBACK_DEV_USERS,
   getActiveAuthResolution,
   getSavedDevUserId,
   OIDC_SESSION_STORAGE_KEY,
   setSavedDevUserId,
+  type UserProfile,
 } from "./AuthService.ts";
+
+const TEST_DEV_USERS: readonly UserProfile[] = [
+  {
+    userId: DEV_DEFAULT_USER_ID,
+    displayName: "Alice",
+    email: "alice@example.com",
+  },
+  {
+    userId: "0193b8a0-0000-7000-8000-000000000020",
+    displayName: "Bob",
+    email: "bob@example.com",
+  },
+];
 
 const runWithMemoryKv = <A, E>(eff: Effect.Effect<A, E, KeyValueStore.KeyValueStore>) =>
   Effect.runPromise(eff.pipe(Effect.provide(KeyValueStore.layerMemory)));
@@ -41,7 +54,7 @@ describe("AuthService", () => {
           oidcEnabled: true,
           neonAuthUrl: null,
           allowDevAuth: false,
-          devUsers: FALLBACK_DEV_USERS,
+          devUsers: TEST_DEV_USERS,
         };
 
         const resolved = yield* getActiveAuthResolution(config);
@@ -67,7 +80,7 @@ describe("AuthService", () => {
           oidcEnabled: false,
           neonAuthUrl: null,
           allowDevAuth: true,
-          devUsers: FALLBACK_DEV_USERS,
+          devUsers: TEST_DEV_USERS,
         });
         expect(devResolved).toEqual({
           mode: "dev",
@@ -79,7 +92,7 @@ describe("AuthService", () => {
           oidcEnabled: true,
           neonAuthUrl: null,
           allowDevAuth: false,
-          devUsers: FALLBACK_DEV_USERS,
+          devUsers: TEST_DEV_USERS,
         });
         expect(prodResolved).toEqual({ mode: "unauthenticated" });
       }),
