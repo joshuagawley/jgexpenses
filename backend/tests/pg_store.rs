@@ -217,3 +217,30 @@ async fn bank_inbox_enforces_owner_privacy(pool: PgPool) {
         .unwrap();
     assert_eq!(store.list_bank_inbox(alice.user_id).await.unwrap().len(), 0);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "requires DATABASE_URL (Postgres)"]
+async fn upsert_oidc_user_skips_unchanged_name_and_updates_on_change(pool: PgPool) {
+    let store = PgLedgerStore::new(pool);
+
+    let first = store
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .await
+        .unwrap();
+    let second = store
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .await
+        .unwrap();
+    assert_eq!(second, first);
+
+    let updated = store
+        .upsert_oidc_user("oidc|alice", "Alice Updated", "alice@example.com")
+        .await
+        .unwrap();
+    assert_eq!(updated.user_id, first.user_id);
+    assert_eq!(updated.display_name, "Alice Updated");
+    assert_eq!(updated.email, "alice@example.com");
+
+    let fetched = store.get_user_by_id(first.user_id).await.unwrap().unwrap();
+    assert_eq!(fetched.display_name, "Alice Updated");
+}

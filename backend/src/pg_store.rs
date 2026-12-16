@@ -506,15 +506,19 @@ impl PgLedgerStore {
                 .await?
         {
             let id: Uuid = existing.get("id");
-            sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1")
-                .bind(id)
-                .bind(display_name)
-                .execute(&self.pool)
-                .await?;
+            let existing_name: String = existing.get("display_name");
+            let existing_email: String = existing.get("email");
+            if existing_name != display_name {
+                sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1")
+                    .bind(id)
+                    .bind(display_name)
+                    .execute(&self.pool)
+                    .await?;
+            }
             return Ok(MemberSummary {
                 user_id: id,
                 display_name: display_name.to_owned(),
-                email: existing.get("email"),
+                email: existing_email,
             });
         }
 
