@@ -45,6 +45,27 @@ Terraform outputs `service_url` — add `${service_url}` (without a trailing sla
 
 ## 3. Pushing New Releases
 
+### Recommended: Publish a GitHub Release
+
+Publishing a GitHub Release automatically triggers [deploy-prod.yml](../.github/workflows/deploy-prod.yml) (non-prerelease only):
+
+```bash
+gh release create v0.1.0 --generate-notes
+```
+
+Or publish a release in the GitHub UI. When published:
+1. `build-backend` and `build-web` run in parallel using `Swatinem/rust-cache@v2` and `pnpm` cache, executing the full CI suites (`just ci-domain`, `just ci-backend`, `just ci-core`, and `just ci-web`) before compiling release artifacts.
+2. `deploy` packages them in [Dockerfile.runtime](../Dockerfile.runtime) (~15s container build), tags the image with the release tag, pushes it to Artifact Registry, validates and applies Terraform against `gs://jgexpenses-prod-jg-tfstate`, and smoke-tests `/healthz`.
+3. Marking a release as a **pre-release** skips the production deploy.
+4. Manual `workflow_dispatch` remains available as a fallback (with an optional `image_tag` input, defaulting to the commit SHA).
+
+To configure [deploy-prod.yml](../.github/workflows/deploy-prod.yml) in GitHub:
+- **Secrets:** `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT`
+- **Variables (required):** `GCP_PROJECT_ID`, `NEON_AUTH_BASE_URL`
+- **Variables (optional):** `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_AUDIENCE`, `OIDC_JWKS_URI`, `CORS_ORIGINS`, `CUSTOM_DOMAIN`
+
+### Alternative: Local Cloud Build + Terraform
+
 Build & push a new image via Cloud Build using [cloudbuild.yaml](../cloudbuild.yaml) (uses `E2_HIGHCPU_8` + BuildKit remote layer caching against `:buildcache` in Artifact Registry, plus prebuilt `wasm-pack` and Cargo dependency stub layers):
 
 ```bash
@@ -56,9 +77,3 @@ gcloud builds submit \
 ```
 
 Or via `just deploy-image v3`. Update `image_uri` in `terraform.tfvars` and run `terraform -chdir=infra/terraform/envs/prod apply`.
-
-Alternatively, trigger the GitHub Actions workflow ([deploy-prod.yml](../.github/workflows/deploy-prod.yml)): `build-backend` and `build-web` compile & test in parallel using `Swatinem/rust-cache@v2` and `pnpm` cache, upload their artifacts, and `deploy` packages them in [Dockerfile.runtime](../Dockerfile.runtime) (~15s container build) before applying Terraform against `gs://jgexpenses-prod-jg-tfstate` with zero drift.
-
-To configure [deploy-prod.yml](../.github/workflows/deploy-prod.yml) in GitHub:
-- **Secrets:** `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT`
-- **Variables:** `GCP_PROJECT_ID`, `NEON_AUTH_BASE_URL` (and optionally `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_AUDIENCE` as empty strings `""` when using Neon Managed Auth)
