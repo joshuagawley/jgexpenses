@@ -26,6 +26,7 @@ import {
 import { BankInboxList } from "../design/BankInboxRow.ts";
 import { ExpenseDetailCard } from "../design/ExpenseDetailCard.ts";
 import { ExpenseList } from "../design/ExpenseRow.ts";
+import { AlertBanner, PRIMARY_BTN_CLS, SECONDARY_BTN_CLS } from "../design/FormPrimitives.ts";
 import { GroupBalanceCard, OverallBalancesCard } from "../design/GroupBalanceCard.ts";
 import { AppNavigation, AppRoute } from "../routes.ts";
 import { type GroupSnapshot, WorkspaceSnapshot } from "../services/ExpenseSync.ts";
@@ -62,6 +63,26 @@ const activeGroupForRoute = (
   if (route._tag === "Group") return findGroup(workspace, route.params.groupId);
   return findGroup(workspace, lastUsedGroupId);
 };
+
+const isNonGroupRoute = (route: AppRoute): boolean =>
+  route._tag === "Inbox" || route._tag === "Settings" || route._tag === "Join";
+
+const SESSION_RESET_STATE = {
+  selectedEntryId: null,
+  mobileBalancesOpen: false,
+  lastUsedGroupId: "",
+  pendingSignInEmail: null,
+  error: null,
+} as const;
+
+const groupTransition = (workspace: WorkspaceSnapshot, groupId: string) => ({
+  workspace,
+  lastUsedGroupId: groupId,
+  error: null,
+});
+
+const pushGroupCommand = (groupId: string) =>
+  AppNavigation.Group.push({ params: { groupId } }).pipe(Command.asNoop);
 
 const pageTitleFor = (route: AppRoute, activeGroup: GroupSnapshot | undefined): string => {
   switch (route._tag) {
@@ -115,12 +136,7 @@ const renderLoadingScreen = (h: Html.H<GroupLedgerMsg>, error: string | null) =>
             .class("text-title font-bold tracking-tight text-text-primary")
             .children("JGExpenses"),
           error !== null
-            ? h.div
-                .attr("role", "alert")
-                .class(
-                  "rounded-md border border-sync-error-border bg-sync-error-bg px-3 py-2 text-small text-sync-error",
-                )
-                .children(error)
+            ? AlertBanner(h, error)
             : h.p.class("text-body text-text-secondary").children("Loading…"),
         ),
     );
@@ -138,7 +154,8 @@ const renderMainHeaderActions = (
       h.button
         .attr("type", "button")
         .class(
-          "rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-2 text-body font-medium text-text-primary transition-colors hover:bg-surface-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:hidden",
+          "transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:hidden",
+          SECONDARY_BTN_CLS,
         )
         .on(
           "click",
@@ -150,7 +167,8 @@ const renderMainHeaderActions = (
     h.button
       .attr("type", "button")
       .class(
-        "hidden rounded-md bg-action-primary px-3.5 py-2 text-body font-semibold text-text-inverse transition-colors hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:inline-flex",
+        "hidden transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:inline-flex",
+        PRIMARY_BTN_CLS,
       )
       .on("click", GroupLedgerMessage.OpenedAddModal())
       .children("+ Add expense"),
@@ -224,14 +242,7 @@ const renderMainColumn = (
   },
 ) =>
   h.main.class("space-y-4").children(
-    model.error !== null &&
-      model.inviteGroupId === null &&
-      h.div
-        .attr("role", "alert")
-        .class(
-          "rounded-lg border border-sync-error-border bg-sync-error-bg px-4 py-3 text-body text-sync-error",
-        )
-        .children(model.error),
+    model.inviteGroupId === null && AlertBanner(h, model.error, "rounded-lg px-4 py-3 text-body"),
 
     opts.showGroupSummary && activeGroup !== undefined && MobileGroupSummaryCard(h, activeGroup),
 
@@ -479,9 +490,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         !$.model.workspaceLoaded ||
         $.model.workspace.auth.mode === "unauthenticated" ||
         $.model.workspace.groups.length === 0 ||
-        $.model.route._tag === "Inbox" ||
-        $.model.route._tag === "Settings" ||
-        $.model.route._tag === "Join"
+        isNonGroupRoute($.model.route)
       ) {
         return $;
       }
@@ -500,11 +509,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         CreateGroup.make({ name, baseCurrency }),
       ),
     CreatedGroupSucceeded: ($, { workspace, groupId }) =>
-      $.evolve({
-        workspace,
-        lastUsedGroupId: groupId,
-        error: null,
-      }).run(AppNavigation.Group.push({ params: { groupId } }).pipe(Command.asNoop)),
+      $.evolve(groupTransition(workspace, groupId)).run(pushGroupCommand(groupId)),
     OpenedInviteModal: ($, { groupId }) =>
       $.evolve({ inviteGroupId: groupId, activeInviteCode: null, error: null }),
     ClosedInviteModal: ($) =>
@@ -522,29 +527,16 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     RequestedJoinInvite: ($, { code }) =>
       $.evolve({ error: null }).run(JoinGroupByInvite.make({ code })),
     JoinedGroupSucceeded: ($, { workspace, groupId }) =>
-      $.evolve({
-        workspace,
-        lastUsedGroupId: groupId,
-        error: null,
-      }).run(AppNavigation.Group.push({ params: { groupId } }).pipe(Command.asNoop)),
+      $.evolve(groupTransition(workspace, groupId)).run(pushGroupCommand(groupId)),
     SelectedDevUser: ($, { userId }) =>
       $.evolve({
-        selectedEntryId: null,
-        mobileBalancesOpen: false,
+        ...SESSION_RESET_STATE,
         inviteGroupId: null,
         activeInviteCode: null,
-        lastUsedGroupId: "",
-        error: null,
       }).run(SwitchDevUser.make({ userId })),
     ClickedSignIn: ($) => {
       if ($.model.workspace.auth.neonAuthEnabled) {
-        return $.evolve({
-          selectedEntryId: null,
-          mobileBalancesOpen: false,
-          lastUsedGroupId: "",
-          pendingSignInEmail: null,
-          error: null,
-        }).run(SignOut.make());
+        return $.evolve(SESSION_RESET_STATE).run(SignOut.make());
       }
       return $;
     },
@@ -554,14 +546,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     RequestedVerifyEmailOtp: ($, { email, otp }) =>
       $.evolve({ error: null }).run(VerifyEmailOtp.make({ email, otp })),
     ResetSignInEmail: ($) => $.evolve({ pendingSignInEmail: null, error: null }),
-    ClickedSignOut: ($) =>
-      $.evolve({
-        selectedEntryId: null,
-        mobileBalancesOpen: false,
-        lastUsedGroupId: "",
-        pendingSignInEmail: null,
-        error: null,
-      }).run(SignOut.make()),
+    ClickedSignOut: ($) => $.evolve(SESSION_RESET_STATE).run(SignOut.make()),
     RequestedSettleGroup: ($, { groupId }) => {
       const group = findGroup($.model.workspace, groupId);
       if (!group || group.yourNetMinor === 0) return $;
@@ -647,10 +632,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     const activeGroup = activeGroupForRoute(model.workspace, model.route, model.lastUsedGroupId);
     const selectedEntry = findEntry(model.workspace, model.selectedEntryId);
     const inboxCount = model.workspace.bankInbox.length;
-    const showRightRail =
-      model.route._tag !== "Inbox" &&
-      model.route._tag !== "Settings" &&
-      model.route._tag !== "Join";
+    const showRightRail = !isNonGroupRoute(model.route);
     const showGroupSummary =
       model.route._tag === "Home" ||
       model.route._tag === "Group" ||
