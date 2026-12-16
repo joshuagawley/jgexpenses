@@ -6,6 +6,7 @@ import {
 } from "../commands/WorkspaceCommands.ts";
 import { ExpenseDetailCard } from "../design/ExpenseDetailCard.ts";
 import {
+  balancePresentation,
   computeOverallPeopleSummary,
   GroupBalanceCard,
   OverallBalancesCard,
@@ -253,14 +254,7 @@ export const MobileTabBar = (h: Html.H<GroupLedgerMsg>, props: MobileTabBarProps
 };
 
 export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSnapshot) => {
-  const tone =
-    group.yourNetMinor > 0
-      ? "text-money-credit"
-      : group.yourNetMinor < 0
-        ? "text-money-debt"
-        : "text-text-primary";
-  const label =
-    group.yourNetMinor > 0 ? "You are owed" : group.yourNetMinor < 0 ? "You owe" : "All settled up";
+  const { heroToneClass: tone, label } = balancePresentation(group.yourNetMinor, "you");
 
   return h.div
     .class("overflow-hidden rounded-lg border border-surface-border bg-surface-card lg:hidden")
@@ -334,6 +328,30 @@ export const MobileOverallSummaryCard = (
     );
 };
 
+const renderMobileGroupRow = (h: Html.H<GroupLedgerMsg>, grp: GroupSnapshot) => {
+  const { toneClass: tone, shortLabel: label } = balancePresentation(grp.yourNetMinor, "you");
+  return h.a
+    .attr("href", AppRoute.Group.href({ params: { groupId: grp.groupId } }))
+    .class(
+      "flex min-h-[68px] w-full items-center justify-between border-b border-surface-hairline px-4 py-3 text-left last:border-b-0 hover:bg-surface-canvas",
+    )
+    .children(
+      h.div.children(
+        h.div.class("text-body font-semibold text-text-primary").children(grp.name),
+        h.div.class("text-small text-text-secondary").children(`${grp.members.length} people`),
+      ),
+      h.div
+        .class("text-right tabular-nums")
+        .children(
+          h.div.class("text-small font-medium", tone).children(label),
+          grp.yourNetMinor !== 0 &&
+            h.div
+              .class("text-body font-semibold", tone)
+              .children(formatMinor(grp.yourNetMinor, grp.baseCurrency)),
+        ),
+    );
+};
+
 export const MobileGroupsIndex = (h: Html.H<GroupLedgerMsg>, groups: readonly GroupSnapshot[]) =>
   h.section
     .class("overflow-hidden rounded-lg border border-surface-border bg-surface-card")
@@ -356,42 +374,7 @@ export const MobileGroupsIndex = (h: Html.H<GroupLedgerMsg>, groups: readonly Gr
               .class("px-4 py-8 text-center text-body text-text-secondary")
               .children("Create a group or open an invite link to start sharing expenses."),
           ]
-        : groups.map((grp) => {
-            const tone =
-              grp.yourNetMinor > 0
-                ? "text-money-credit"
-                : grp.yourNetMinor < 0
-                  ? "text-money-debt"
-                  : "text-text-secondary";
-            const label =
-              grp.yourNetMinor > 0
-                ? "You are owed"
-                : grp.yourNetMinor < 0
-                  ? "You owe"
-                  : "Settled up";
-            return h.a
-              .attr("href", AppRoute.Group.href({ params: { groupId: grp.groupId } }))
-              .class(
-                "flex min-h-[68px] w-full items-center justify-between border-b border-surface-hairline px-4 py-3 text-left last:border-b-0 hover:bg-surface-canvas",
-              )
-              .children(
-                h.div.children(
-                  h.div.class("text-body font-semibold text-text-primary").children(grp.name),
-                  h.div
-                    .class("text-small text-text-secondary")
-                    .children(`${grp.members.length} people`),
-                ),
-                h.div
-                  .class("text-right tabular-nums")
-                  .children(
-                    h.div.class("text-small font-medium", tone).children(label),
-                    grp.yourNetMinor !== 0 &&
-                      h.div
-                        .class("text-body font-semibold", tone)
-                        .children(formatMinor(grp.yourNetMinor, grp.baseCurrency)),
-                  ),
-              );
-          })),
+        : groups.map((grp) => renderMobileGroupRow(h, grp))),
     );
 
 export interface MobileDetailSheetProps {
