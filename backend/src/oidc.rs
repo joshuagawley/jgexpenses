@@ -322,7 +322,7 @@ mod tests {
                 email: "joshua@example.com",
                 name: "Joshua Gawley",
             },
-            &EncodingKey::from_secret(b"secret"),
+            &EncodingKey::from_secret(b"secret").unwrap(),
         )
         .unwrap();
         assert!(matches!(
