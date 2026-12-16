@@ -1,12 +1,13 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
+import { Field, Form, fieldValidationProps } from "@effect/ui-kit";
 import { Option, Schema } from "effect";
 import {
   AlertBanner,
-  FieldError,
+  FIELD_ERROR_CLS,
   INPUT_BASE_CLS,
   LABEL_TEXT_CLS,
-  modalDialog,
+  ModalDialog,
   SECONDARY_BTN_CLS,
 } from "../design/FormPrimitives.ts";
 import { GroupSnapshot } from "../services/ExpenseSync.ts";
@@ -83,39 +84,47 @@ const renderShareInviteSection = (
 const renderAddByEmailForm = (
   h: Html.H<InviteMsg>,
   emailValue: string,
+  emailField: Validation.Field<unknown>,
   emailError: string | null,
   busy: boolean,
 ) =>
-  h.form.on("submit", InviteMessage.SubmittedEmail()).children(
-    h.div.class("space-y-2").children(
-      h.label.class("block space-y-1").children(
-        h.span.class(LABEL_TEXT_CLS).children("Add by email"),
-        h.div.class("flex gap-2").children(
-          h.input
-            .attrs({
-              type: "email",
-              name: "email",
-              placeholder: "friend@example.com",
-              "aria-invalid": emailError !== null ? "true" : "false",
-            })
-            .class(
-              "min-w-0 flex-1",
-              INPUT_BASE_CLS,
-              emailError !== null ? "border-sync-error" : "border-action-secondary-border",
-            )
-            .value(emailValue)
-            .on("input", ({ value }) => InviteMessage.ChangedEmail({ value }))
-            .on("blur", InviteMessage.BlurredEmail()),
-          h.button
-            .attr("type", "submit")
-            .disabled(busy)
-            .class("shrink-0 disabled:opacity-50", SECONDARY_BTN_CLS)
-            .children("Add"),
-        ),
+  Form(h, {
+    onEmit: { Submitted: () => InviteMessage.SubmittedEmail() },
+    view: (form) =>
+      form.root(h.form).children(
+        Field(h, {
+          key: "email",
+          props: fieldValidationProps(emailField),
+          view: (field) =>
+            field.root(h.div.class("space-y-2")).children(
+              field.label(h.label.class("block", LABEL_TEXT_CLS)).children("Add by email"),
+              h.div.class("flex gap-2").children(
+                field
+                  .control(h.input)
+                  .attrs({
+                    type: "email",
+                    name: "email",
+                    placeholder: "friend@example.com",
+                  })
+                  .class(
+                    "min-w-0 flex-1",
+                    INPUT_BASE_CLS,
+                    emailError !== null ? "border-sync-error" : "border-action-secondary-border",
+                  )
+                  .value(emailValue)
+                  .on("input", ({ value }) => InviteMessage.ChangedEmail({ value }))
+                  .on("blur", InviteMessage.BlurredEmail()),
+                h.button
+                  .attr("type", "submit")
+                  .disabled(busy)
+                  .class("shrink-0 disabled:opacity-50", SECONDARY_BTN_CLS)
+                  .children("Add"),
+              ),
+              field.error(h.span.class(FIELD_ERROR_CLS))?.children(emailError),
+            ),
+        }),
       ),
-      FieldError(h, emailError),
-    ),
-  );
+  });
 
 export const InviteMembersDialog = Html.component({
   name: "InviteMembersDialog",
@@ -169,35 +178,35 @@ export const InviteMembersDialog = Html.component({
     const emailError = emailField._tag === "Invalid" ? emailField.errors[0] : null;
     const joinUrl = h.props.inviteCode ? shareableJoinUrl(h.props.inviteCode) : null;
 
-    return modalDialog(
-      h,
-      "invite-members-title",
-      InviteMessage.ClickedClose(),
-      "max-w-[440px]",
-    ).children(
-      h.div
-        .class("mb-4 flex items-center justify-between gap-3")
-        .children(
-          h.h3
-            .attr("id", "invite-members-title")
-            .class("text-body font-bold text-text-primary")
-            .children(`Invite to ${h.props.group.name}`),
-          h.button
-            .attr("type", "button")
-            .class("text-small font-semibold text-text-link hover:underline")
-            .on("click", InviteMessage.ClickedClose())
-            .children("Done"),
-        ),
+    return ModalDialog(h, {
+      onClose: InviteMessage.ClickedClose(),
+      maxWidthClass: "max-w-[440px]",
+      children: (dialog) => [
+        h.div
+          .class("mb-4 flex items-center justify-between gap-3")
+          .children(
+            dialog
+              .title(h.h3.class("text-body font-bold text-text-primary"))
+              .children(`Invite to ${h.props.group.name}`),
+            dialog
+              .close(
+                h.button
+                  .attr("type", "button")
+                  .class("text-small font-semibold text-text-link hover:underline"),
+              )
+              .children("Done"),
+          ),
 
-      AlertBanner(h, h.props.error, "mb-4"),
+        AlertBanner(h, h.props.error, "mb-4"),
 
-      h.div
-        .class("space-y-5")
-        .children(
-          renderShareInviteSection(h, joinUrl, model.copied, h.props.busy),
-          h.div.class("h-px bg-surface-hairline"),
-          renderAddByEmailForm(h, model.form.values.email, emailError, h.props.busy),
-        ),
-    );
+        h.div
+          .class("space-y-5")
+          .children(
+            renderShareInviteSection(h, joinUrl, model.copied, h.props.busy),
+            h.div.class("h-px bg-surface-hairline"),
+            renderAddByEmailForm(h, model.form.values.email, emailField, emailError, h.props.busy),
+          ),
+      ],
+    });
   },
 });

@@ -5,8 +5,3 @@
 html {
   scrollbar-gutter: stable;
 }
-
-dialog::backdrop {
-  background-color: rgb(15 23 42 / 0.45);
-  backdrop-filter: blur(2px);
-}

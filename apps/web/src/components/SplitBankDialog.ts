@@ -1,7 +1,8 @@
 import { UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
+import { Form } from "@effect/ui-kit";
 import { Schema } from "effect";
-import { DialogFooter, LABEL_TEXT_CLS, modalDialog, SELECT_CLS } from "../design/FormPrimitives.ts";
+import { DialogFooter, LABEL_TEXT_CLS, ModalDialog, SELECT_CLS } from "../design/FormPrimitives.ts";
 import { formatMinor } from "../design/MoneyText.ts";
 import { BankTransaction, GroupSnapshot } from "../services/ExpenseSync.ts";
 
@@ -42,33 +43,41 @@ export const SplitBankDialog = Html.component({
     },
   },
   view: (h, model) =>
-    modalDialog(h, "split-bank-title", SplitBankMessage.Cancelled()).children(
-      h.form.on("submit", SplitBankMessage.Submitted()).children(
-        h.h3
-          .attr("id", "split-bank-title")
-          .class("mb-1 text-body font-bold text-text-primary")
-          .children("Split transaction"),
-        h.p
-          .class("mb-4 text-body text-text-secondary tabular-nums")
-          .children(`${h.props.item.merchant} · ${formatMinor(h.props.item.amountMinor, "GBP")}`),
-        h.label.class("block space-y-1").children(
-          h.span.class(LABEL_TEXT_CLS).children("Group"),
-          h.select
-            .attr("name", "groupId")
-            .class(SELECT_CLS)
-            .value(model.targetGroupId)
-            .on("change", ({ value }) => SplitBankMessage.ChangedGroup({ groupId: value }))
-            .children(
-              ...h.props.groups.map((grp) =>
-                h.option.attr("value", grp.groupId).children(grp.name),
+    ModalDialog(h, {
+      onClose: SplitBankMessage.Cancelled(),
+      children: (dialog) => [
+        Form(h, {
+          onEmit: { Submitted: () => SplitBankMessage.Submitted() },
+          view: (form) =>
+            form.root(h.form).children(
+              dialog
+                .title(h.h3.class("mb-1 text-body font-bold text-text-primary"))
+                .children("Split transaction"),
+              dialog
+                .description(h.p.class("mb-4 text-body text-text-secondary tabular-nums"))
+                .children(
+                  `${h.props.item.merchant} · ${formatMinor(h.props.item.amountMinor, "GBP")}`,
+                ),
+              h.label.class("block space-y-1").children(
+                h.span.class(LABEL_TEXT_CLS).children("Group"),
+                h.select
+                  .attr("name", "groupId")
+                  .class(SELECT_CLS)
+                  .value(model.targetGroupId)
+                  .on("change", ({ value }) => SplitBankMessage.ChangedGroup({ groupId: value }))
+                  .children(
+                    ...h.props.groups.map((grp) =>
+                      h.option.attr("value", grp.groupId).children(grp.name),
+                    ),
+                  ),
               ),
+              DialogFooter(h, {
+                cancelLabel: "Cancel",
+                onCancel: SplitBankMessage.Cancelled(),
+                submitLabel: "Split equally",
+              }),
             ),
-        ),
-        DialogFooter(h, {
-          cancelLabel: "Cancel",
-          onCancel: SplitBankMessage.Cancelled(),
-          submitLabel: "Split equally",
         }),
-      ),
-    ),
+      ],
+    }),
 });

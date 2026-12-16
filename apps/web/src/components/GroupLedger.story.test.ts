@@ -1,6 +1,6 @@
 import { Router } from "@effect/ui";
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing";
-import { Locator, Story } from "@effect/ui/testing";
+import { HtmlLocator, HtmlPlay, HtmlScene } from "@effect/ui/html/testing";
+import { Locator, Story, TestHost } from "@effect/ui/testing";
 import { Effect } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { describe, expect, it } from "vitest";
@@ -25,6 +25,7 @@ import { CURRENT_USER_ID, type WorkspaceSnapshot } from "../services/ExpenseSync
 import { AddExpenseDialog, AddExpenseEvents } from "./AddExpenseDialog.ts";
 import { CreateGroupDialog, CreateGroupEvents } from "./CreateGroupDialog.ts";
 import { GroupLedgerNoDeps } from "./GroupLedger.ts";
+import { SettleWarningDialog, SettleWarningEvents } from "./SettleWarningDialog.ts";
 import { SignInEvents, SignInView } from "./SignInView.ts";
 
 const OTHER_USER = "0193b8a0-0000-7000-8000-000000000020";
@@ -110,28 +111,25 @@ const makeWorkspace = (overrides?: Partial<WorkspaceSnapshot>): WorkspaceSnapsho
 });
 
 describe("AddExpenseDialog", () => {
-  it("validates fields with @effect/ui Validation and emits typed Submitted event", () => {
+  it("validates fields with @effect/ui Validation and emits typed Submitted event", async () => {
     const group = makeWorkspace().groups[0];
     if (!group) throw new Error("Expected group fixture");
 
-    Effect.gen(function* () {
-      const scene = yield* HtmlScene.make(AddExpenseDialog, {
-        group,
-        defaultPayerId: CURRENT_USER_ID,
-      });
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group,
+          defaultPayerId: CURRENT_USER_ID,
+        });
 
-      scene
-        .click(HtmlLocator.role("button", { name: "Save offline" }))
-        .expect(Locator.text("Enter a description."))
-        .toExist()
-        .expect(Locator.text("Enter an amount."))
-        .toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        yield* play.expect(Locator.text("Enter a description.")).toExist();
+        yield* play.expect(Locator.text("Enter an amount.")).toExist();
 
-      scene
-        .type(HtmlLocator.label("Description"), "Milk")
-        .type(HtmlLocator.label("Amount"), "1.75")
-        .click(HtmlLocator.role("button", { name: "Save offline" }))
-        .emitted(
+        yield* play.type(HtmlLocator.label("Description"), "Milk");
+        yield* play.type(HtmlLocator.label("Amount"), "1.75");
+        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        expect(play.root.emitted).toEqual([
           AddExpenseEvents.Submitted({
             groupId: GROUP_TWINS,
             paidBy: CURRENT_USER_ID,
@@ -139,31 +137,56 @@ describe("AddExpenseDialog", () => {
             amountMinor: 175,
             currency: "GBP",
           }),
-        );
-    }).pipe(Effect.scoped, Effect.runSync);
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
   });
 });
 
 describe("CreateGroupDialog", () => {
-  it("validates group name and emits Submitted event", () => {
-    Effect.gen(function* () {
-      const scene = yield* HtmlScene.make(CreateGroupDialog, {});
+  it("validates group name and emits Submitted event", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(CreateGroupDialog, {});
 
-      scene
-        .click(HtmlLocator.role("button", { name: "Create group" }))
-        .expect(Locator.text("Enter a group name."))
-        .toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Create group" }));
+        yield* play.expect(Locator.text("Enter a group name.")).toExist();
 
-      scene
-        .type(HtmlLocator.label("Group name"), "Lisbon trip")
-        .click(HtmlLocator.role("button", { name: "Create group" }))
-        .emitted(
+        yield* play.type(HtmlLocator.label("Group name"), "Lisbon trip");
+        yield* play.click(HtmlLocator.role("button", { name: "Create group" }));
+        expect(play.root.emitted).toEqual([
           CreateGroupEvents.Submitted({
             name: "Lisbon trip",
             baseCurrency: "GBP",
           }),
-        );
-    }).pipe(Effect.scoped, Effect.runSync);
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+});
+
+describe("SettleWarningDialog", () => {
+  it("renders AlertDialog and emits Confirmed or Dismissed", async () => {
+    const baseGroup = makeWorkspace().groups[0];
+    if (!baseGroup) throw new Error("Expected group fixture");
+    const group = { ...baseGroup, pendingCount: 1, yourSyncedNetMinor: 0 };
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(SettleWarningDialog, { group });
+        yield* play.expect(HtmlLocator.role("alertdialog")).toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Wait to sync" }));
+        expect(play.root.emitted).toEqual([SettleWarningEvents.Dismissed()]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(SettleWarningDialog, { group });
+        yield* play.click(HtmlLocator.role("button", { name: "Settle anyway" }));
+        expect(play.root.emitted).toEqual([SettleWarningEvents.Confirmed()]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
   });
 });
 
