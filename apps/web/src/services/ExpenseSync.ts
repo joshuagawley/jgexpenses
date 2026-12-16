@@ -5,7 +5,6 @@ import initWasm, { WasmGroupClient } from "../wasm/jgexpenses_core_wasm.js";
 import {
   type AuthConfig,
   AuthState,
-  completeOidcCallbackIfPresent,
   DEV_DEFAULT_USER_ID,
   FALLBACK_DEV_USERS,
   fetchAuthConfig,
@@ -13,7 +12,6 @@ import {
   sendNeonEmailOtp,
   setSavedDevUserId,
   signOutAuth,
-  startOidcLogin,
   UserProfile,
   verifyNeonEmailOtp,
 } from "./AuthService.ts";
@@ -654,7 +652,6 @@ export class ExpenseSync extends Context.Service<
     switchDevUser(input: {
       readonly userId: string;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
-    startSignIn(input: { readonly returnHash: string }): Effect.Effect<void, ExpenseSyncError>;
     sendEmailOtp(input: { readonly email: string }): Effect.Effect<void, ExpenseSyncError>;
     verifyEmailOtp(input: {
       readonly email: string;
@@ -673,8 +670,6 @@ export class ExpenseSync extends Context.Service<
       let cachedAuthConfig: AuthConfig = {
         oidcEnabled: false,
         neonAuthUrl: null,
-        oidcIssuer: null,
-        oidcClientId: null,
         allowDevAuth: true,
         devUsers: FALLBACK_DEV_USERS,
       };
@@ -877,11 +872,6 @@ export class ExpenseSync extends Context.Service<
       const bootstrapWorkspace = Effect.gen(function* () {
         yield* ensureWasmReady;
         cachedAuthConfig = yield* fetchAuthConfig(http);
-
-        yield* Effect.tryPromise({
-          try: () => completeOidcCallbackIfPresent(cachedAuthConfig),
-          catch: (e) => new ExpenseSyncError({ reason: String(e) }),
-        });
 
         const resolved = yield* Effect.promise(() => getActiveAuthResolution(cachedAuthConfig));
         authMode = resolved.mode;
@@ -1217,16 +1207,6 @@ export class ExpenseSync extends Context.Service<
           initialized = false;
         }).pipe(Effect.flatMap(() => loadWorkspace));
 
-      const startSignIn = (input: { readonly returnHash: string }) =>
-        ensureInitialized.pipe(
-          Effect.flatMap(() =>
-            Effect.tryPromise({
-              try: () => startOidcLogin(cachedAuthConfig, input.returnHash),
-              catch: (e) => new ExpenseSyncError({ reason: String(e) }),
-            }),
-          ),
-        );
-
       const sendEmailOtp = (input: { readonly email: string }) =>
         ensureInitialized.pipe(
           Effect.flatMap(() =>
@@ -1289,7 +1269,6 @@ export class ExpenseSync extends Context.Service<
         addMemberByEmail,
         joinByInvite,
         switchDevUser,
-        startSignIn,
         sendEmailOtp,
         verifyEmailOtp,
         signOut,

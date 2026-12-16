@@ -7,7 +7,6 @@ import { make as makeApiClient } from "../api/generated.ts";
 export const DEV_DEFAULT_USER_ID = "0193b8a0-0000-7000-8000-000000000010";
 export const DEV_USER_STORAGE_KEY = "jgexpenses:auth:dev-user-id";
 export const OIDC_SESSION_STORAGE_KEY = "jgexpenses:auth:oidc-session";
-export const PKCE_STATE_STORAGE_KEY = "jgexpenses:auth:pkce-state";
 
 export const UserProfile = Schema.Struct({
   userId: Schema.String,
@@ -31,25 +30,13 @@ export type AuthState = typeof AuthState.Type;
 export interface AuthConfig {
   readonly oidcEnabled: boolean;
   readonly neonAuthUrl: string | null;
-  readonly oidcIssuer: string | null;
-  readonly oidcClientId: string | null;
   readonly allowDevAuth: boolean;
   readonly devUsers: readonly UserProfile[];
 }
 
 interface OidcSession {
   readonly accessToken: string;
-  readonly refreshToken?: string | undefined;
   readonly expiresAtMs: number;
-  readonly tokenEndpoint?: string | undefined;
-}
-
-interface PkcePendingState {
-  readonly state: string;
-  readonly codeVerifier: string;
-  readonly tokenEndpoint: string;
-  readonly redirectUri: string;
-  readonly returnHash: string;
 }
 
 export const FALLBACK_DEV_USERS: readonly UserProfile[] = [
@@ -150,26 +137,6 @@ const formatAuthError = (err: unknown, fallback: string): string => {
   return fallback;
 };
 
-const toBase64Url = (bytes: Uint8Array): string => {
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return globalThis.btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-};
-
-const randomVerifier = (byteLength = 32): string => {
-  const bytes = new Uint8Array(byteLength);
-  globalThis.crypto.getRandomValues(bytes);
-  return toBase64Url(bytes);
-};
-
-const sha256Base64Url = async (input: string): Promise<string> => {
-  const encoded = new TextEncoder().encode(input);
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", encoded);
-  return toBase64Url(new Uint8Array(digest));
-};
-
 export const getSavedDevUserId = (): string => {
   if (typeof globalThis.window === "undefined") return DEV_DEFAULT_USER_ID;
   return globalThis.window.localStorage?.getItem(DEV_USER_STORAGE_KEY) || DEV_DEFAULT_USER_ID;
@@ -189,9 +156,7 @@ const readOidcSession = (): OidcSession | null => {
     if (typeof parsed.accessToken === "string" && typeof parsed.expiresAtMs === "number") {
       return {
         accessToken: parsed.accessToken,
-        refreshToken: typeof parsed.refreshToken === "string" ? parsed.refreshToken : undefined,
         expiresAtMs: parsed.expiresAtMs,
-        tokenEndpoint: typeof parsed.tokenEndpoint === "string" ? parsed.tokenEndpoint : undefined,
       };
     }
   } catch {
@@ -217,8 +182,6 @@ export const fetchAuthConfig = (http: HttpClient.HttpClient): Effect.Effect<Auth
       Effect.map((api) => ({
         oidcEnabled: api.oidc_enabled,
         neonAuthUrl: api.neon_auth_url ?? null,
-        oidcIssuer: api.oidc_issuer ?? null,
-        oidcClientId: api.oidc_client_id ?? null,
         allowDevAuth: api.allow_dev_auth,
         devUsers: api.dev_users.map((u) => ({
           userId: u.user_id,
@@ -230,8 +193,6 @@ export const fetchAuthConfig = (http: HttpClient.HttpClient): Effect.Effect<Auth
         (): AuthConfig => ({
           oidcEnabled: false,
           neonAuthUrl: null,
-          oidcIssuer: null,
-          oidcClientId: null,
           allowDevAuth: true,
           devUsers: FALLBACK_DEV_USERS,
         }),
@@ -340,114 +301,6 @@ export const signOutAuth = async (config: AuthConfig): Promise<void> => {
   }
 };
 
-const selectBearerToken = (payload: {
-  readonly access_token?: string;
-  readonly id_token?: string;
-}): string | undefined => {
-  if (isJwt(payload.id_token)) return payload.id_token;
-  if (isJwt(payload.access_token)) return payload.access_token;
-  return payload.id_token || payload.access_token;
-};
-
-export const completeOidcCallbackIfPresent = async (config: AuthConfig): Promise<void> => {
-  if (typeof globalThis.window === "undefined") return;
-  const url = new URL(globalThis.window.location.href);
-  const code = url.searchParams.get("code");
-  const state = url.searchParams.get("state");
-  if (!code || !state) return;
-
-  const pendingRaw = globalThis.window.sessionStorage?.getItem(PKCE_STATE_STORAGE_KEY);
-  if (!pendingRaw) return;
-  globalThis.window.sessionStorage?.removeItem(PKCE_STATE_STORAGE_KEY);
-
-  let pending: PkcePendingState;
-  try {
-    pending = JSON.parse(pendingRaw) as PkcePendingState;
-  } catch {
-    return;
-  }
-  if (pending.state !== state || !config.oidcClientId) return;
-
-  const body = new URLSearchParams({
-    grant_type: "authorization_code",
-    client_id: config.oidcClientId,
-    code,
-    redirect_uri: pending.redirectUri,
-    code_verifier: pending.codeVerifier,
-  });
-
-  const resp = await globalThis.fetch(pending.tokenEndpoint, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: body.toString(),
-  });
-  if (!resp.ok) {
-    throw new Error(`OIDC token exchange failed (${resp.status})`);
-  }
-
-  const tokenPayload = (await resp.json()) as {
-    access_token?: string;
-    id_token?: string;
-    refresh_token?: string;
-    expires_in?: number;
-  };
-  const bearer = selectBearerToken(tokenPayload);
-  if (!bearer) throw new Error("OIDC provider returned no token");
-
-  const expiresInMs = (tokenPayload.expires_in ?? 3600) * 1000;
-  saveOidcSession({
-    accessToken: bearer,
-    refreshToken: tokenPayload.refresh_token,
-    expiresAtMs: Date.now() + expiresInMs,
-    tokenEndpoint: pending.tokenEndpoint,
-  });
-
-  const cleanHash = pending.returnHash || "#/";
-  globalThis.window.history.replaceState({}, "", `${url.pathname}${cleanHash}`);
-};
-
-export const startOidcLogin = async (config: AuthConfig, returnHash: string): Promise<void> => {
-  if (typeof globalThis.window === "undefined") return;
-  if (!config.oidcIssuer || !config.oidcClientId) {
-    throw new Error("OIDC is not configured on this server.");
-  }
-
-  const discoveryUrl = `${config.oidcIssuer.replace(/\/+$/, "")}/.well-known/openid-configuration`;
-  const resp = await globalThis.fetch(discoveryUrl);
-  if (!resp.ok) throw new Error(`OIDC discovery failed (${resp.status})`);
-  const discovery = (await resp.json()) as {
-    authorization_endpoint?: string;
-    token_endpoint?: string;
-  };
-  if (!discovery.authorization_endpoint || !discovery.token_endpoint) {
-    throw new Error("OIDC discovery missing authorization or token endpoint");
-  }
-
-  const state = randomVerifier(16);
-  const codeVerifier = randomVerifier(32);
-  const codeChallenge = await sha256Base64Url(codeVerifier);
-  const redirectUri = `${globalThis.window.location.origin}${globalThis.window.location.pathname}`;
-
-  const pending: PkcePendingState = {
-    state,
-    codeVerifier,
-    tokenEndpoint: discovery.token_endpoint,
-    redirectUri,
-    returnHash,
-  };
-  globalThis.window.sessionStorage?.setItem(PKCE_STATE_STORAGE_KEY, JSON.stringify(pending));
-
-  const authUrl = new URL(discovery.authorization_endpoint);
-  authUrl.searchParams.set("response_type", "code");
-  authUrl.searchParams.set("client_id", config.oidcClientId);
-  authUrl.searchParams.set("redirect_uri", redirectUri);
-  authUrl.searchParams.set("scope", "openid profile email offline_access");
-  authUrl.searchParams.set("state", state);
-  authUrl.searchParams.set("code_challenge", codeChallenge);
-  authUrl.searchParams.set("code_challenge_method", "S256");
-  globalThis.window.location.assign(authUrl.toString());
-};
-
 export const getActiveAuthResolution = async (
   config: AuthConfig,
 ): Promise<
@@ -483,70 +336,11 @@ export const getActiveAuthResolution = async (
         headers: { authorization: `Bearer ${existing.accessToken}` },
       };
     }
-
-    if (config.allowDevAuth) {
-      const devUserId = getSavedDevUserId();
-      return {
-        mode: "dev",
-        devUserId,
-        headers: { "x-dev-user-id": devUserId },
-      };
-    }
-
-    return { mode: "unauthenticated" };
-  }
-
-  if (existing) {
-    if (
-      existing.expiresAtMs - Date.now() < 60_000 &&
-      existing.refreshToken &&
-      existing.tokenEndpoint &&
-      config.oidcClientId
-    ) {
-      try {
-        const body = new URLSearchParams({
-          grant_type: "refresh_token",
-          client_id: config.oidcClientId,
-          refresh_token: existing.refreshToken,
-        });
-        const resp = await globalThis.fetch(existing.tokenEndpoint, {
-          method: "POST",
-          headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: body.toString(),
-        });
-        if (resp.ok) {
-          const payload = (await resp.json()) as {
-            access_token?: string;
-            id_token?: string;
-            refresh_token?: string;
-            expires_in?: number;
-          };
-          const bearer = selectBearerToken(payload);
-          if (bearer) {
-            const updated: OidcSession = {
-              accessToken: bearer,
-              refreshToken: payload.refresh_token ?? existing.refreshToken,
-              expiresAtMs: Date.now() + (payload.expires_in ?? 3600) * 1000,
-              tokenEndpoint: existing.tokenEndpoint,
-            };
-            saveOidcSession(updated);
-            return {
-              mode: "oidc",
-              headers: { authorization: `Bearer ${updated.accessToken}` },
-            };
-          }
-        }
-      } catch {
-        // offline or refresh failed; keep existing token until expired
-      }
-    }
-
-    if (existing.expiresAtMs > Date.now() || !config.allowDevAuth) {
-      return {
-        mode: "oidc",
-        headers: { authorization: `Bearer ${existing.accessToken}` },
-      };
-    }
+  } else if (existing && (existing.expiresAtMs > Date.now() || !config.allowDevAuth)) {
+    return {
+      mode: "oidc",
+      headers: { authorization: `Bearer ${existing.accessToken}` },
+    };
   }
 
   if (config.allowDevAuth) {

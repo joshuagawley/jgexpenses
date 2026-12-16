@@ -31,7 +31,6 @@ const SignInMessage = UiSchema.TaggedEnum({
   SubmittedOtp: {},
   ClickedResend: {},
   ClickedChangeEmail: {},
-  ClickedOidcSignIn: {},
 });
 
 export const SignInEvents = UiSchema.TaggedEnum({
@@ -39,14 +38,12 @@ export const SignInEvents = UiSchema.TaggedEnum({
   SubmittedOtp: { email: Schema.String, otp: Schema.String },
   RequestedResend: { email: Schema.String },
   ChangedEmail: {},
-  RequestedOidcSignIn: {},
 });
 
 export const SignInView = Html.component({
   name: "SignInView",
   props: Schema.Struct({
     neonAuthEnabled: Schema.Boolean,
-    oidcEnabled: Schema.Boolean,
     pendingEmail: Schema.NullOr(Schema.String),
     inviteCode: Schema.NullOr(Schema.String),
     busy: Schema.Boolean,
@@ -103,7 +100,6 @@ export const SignInView = Html.component({
     },
     ClickedChangeEmail: ($) =>
       $.evolve({ otpForm: OtpStepForm.init({ otp: "" }) }).emit(SignInEvents.ChangedEmail()),
-    ClickedOidcSignIn: ($) => $.emit(SignInEvents.RequestedOidcSignIn()),
   },
   view: (h, model) => {
     const emailField = EmailStepForm.validate(model.emailForm).fields.email;
@@ -252,14 +248,9 @@ export const SignInView = Html.component({
                           .children("Use a different email"),
                       ),
                   )
-            : h.button
-                .attr("type", "button")
-                .disabled(h.props.busy || !h.props.oidcEnabled)
-                .class(
-                  "w-full rounded-md bg-action-primary px-4 py-2.5 text-body font-semibold text-text-inverse transition-colors hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-50",
-                )
-                .on("click", SignInMessage.ClickedOidcSignIn())
-                .children("Sign in"),
+            : h.p
+                .class("text-body text-text-secondary")
+                .children("Email sign-in is not configured on this server."),
         ),
     );
   },

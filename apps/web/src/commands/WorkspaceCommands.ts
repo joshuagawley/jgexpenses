@@ -334,21 +334,6 @@ export class SwitchDevUser extends Command.Service<SwitchDevUser>()("ledger/Swit
   );
 }
 
-export class StartOidcSignIn extends Command.Service<StartOidcSignIn>()("ledger/StartOidcSignIn", {
-  args: {
-    returnHash: Schema.String,
-  },
-  success: Schema.Void,
-  mode: "queue",
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const sync = yield* ExpenseSync;
-      return (args) => sync.startSignIn(args).pipe(Effect.ignore);
-    }),
-  );
-}
-
 export class SendEmailOtp extends Command.Service<SendEmailOtp>()("ledger/SendEmailOtp", {
   args: {
     email: Schema.String,
@@ -441,7 +426,6 @@ export const LedgerCommandsLayer = Layer.mergeAll(
   AddMemberByEmail.layer,
   JoinGroupByInvite.layer,
   SwitchDevUser.layer,
-  StartOidcSignIn.layer,
   SendEmailOtp.layer,
   VerifyEmailOtp.layer,
   SignOut.layer,

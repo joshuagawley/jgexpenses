@@ -169,7 +169,6 @@ describe("SignInView", () => {
     Effect.gen(function* () {
       const emailScene = yield* HtmlScene.make(SignInView, {
         neonAuthEnabled: true,
-        oidcEnabled: true,
         pendingEmail: null,
         inviteCode: null,
         busy: false,
@@ -188,7 +187,6 @@ describe("SignInView", () => {
 
       const otpScene = yield* HtmlScene.make(SignInView, {
         neonAuthEnabled: true,
-        oidcEnabled: true,
         pendingEmail: "joshua@example.com",
         inviteCode: "jg-abc123",
         busy: false,

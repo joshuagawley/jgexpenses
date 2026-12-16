@@ -17,7 +17,6 @@ import {
   SendEmailOtp,
   SignOut,
   SplitBankTx,
-  StartOidcSignIn,
   SwitchDevUser,
   SyncAllGroups,
   ThemePreference,
@@ -245,9 +244,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
           error: null,
         }).run(SignOut.make());
       }
-      const returnHash =
-        typeof globalThis.window !== "undefined" ? globalThis.window.location.hash : "#/";
-      return $.run(StartOidcSignIn.make({ returnHash }).pipe(Command.asNoop));
+      return $;
     },
     RequestedSendEmailOtp: ($, { email }) =>
       $.evolve({ error: null }).run(SendEmailOtp.make({ email })),
@@ -351,7 +348,6 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         key: "sign-in",
         props: {
           neonAuthEnabled: model.workspace.auth.neonAuthEnabled,
-          oidcEnabled: model.workspace.auth.oidcEnabled,
           pendingEmail: model.pendingSignInEmail,
           inviteCode: model.route._tag === "Join" ? model.route.params.code : null,
           busy: h.isRunning(SendEmailOtp) || h.isRunning(VerifyEmailOtp),
@@ -363,7 +359,6 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
             GroupLedgerMessage.RequestedVerifyEmailOtp({ email, otp }),
           RequestedResend: ({ email }) => GroupLedgerMessage.RequestedSendEmailOtp({ email }),
           ChangedEmail: () => GroupLedgerMessage.ResetSignInEmail(),
-          RequestedOidcSignIn: () => GroupLedgerMessage.ClickedSignIn(),
         },
       });
     }
