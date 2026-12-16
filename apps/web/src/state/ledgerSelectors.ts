@@ -163,6 +163,75 @@ export const shortName = (profile: MemberProfile | undefined): string => {
   return profile.name.split(" ")[0] ?? profile.name;
 };
 
+type WasmExpense = typeof WasmExpenseSchema.Type;
+type WasmDebt = typeof WasmDebtSchema.Type;
+
+const buildMemberBreakdown = (
+  memberId: string,
+  debts: readonly WasmDebt[],
+  profileById: ReadonlyMap<string, MemberProfile>,
+): BreakdownLine[] => {
+  const breakdown: BreakdownLine[] = [];
+  for (const d of debts) {
+    if (d.to === memberId) {
+      breakdown.push({
+        otherUserId: d.from,
+        otherName: profileById.get(d.from)?.name ?? "Member",
+        direction: "credit",
+        amountMinor: d.amount_minor,
+      });
+    } else if (d.from === memberId) {
+      breakdown.push({
+        otherUserId: d.to,
+        otherName: profileById.get(d.to)?.name ?? "Member",
+        direction: "debt",
+        amountMinor: d.amount_minor,
+      });
+    }
+  }
+  return breakdown;
+};
+
+const projectExpenseEntry = (
+  e: WasmExpense,
+  cfg: GroupConfig,
+  currentUserId: string,
+  profileById: ReadonlyMap<string, MemberProfile>,
+  pendingSet: ReadonlySet<string>,
+): LedgerEntry => {
+  const payerProfile = profileById.get(e.paid_by);
+  const myShare = e.splits.find((s) => s.user_id === currentUserId)?.amount_minor ?? 0;
+  const yourNet =
+    e.paid_by === currentUserId ? e.fx_snapshot.base_amount_minor - myShare : -myShare;
+  const isForeign = e.original_amount.currency !== e.fx_snapshot.base_currency;
+
+  return {
+    id: e.expense_id,
+    groupId: cfg.groupId,
+    groupName: cfg.name,
+    kind: "expense",
+    isoDate: e.updated_at,
+    title: e.description,
+    payerId: e.paid_by,
+    payerName: shortName(payerProfile),
+    amountMinor: e.original_amount.amount_minor,
+    currency: e.original_amount.currency,
+    baseAmountMinor: e.fx_snapshot.base_amount_minor,
+    fxRate: isForeign
+      ? `1 ${e.original_amount.currency} = ${currencySymbol(e.fx_snapshot.base_currency)}${e.fx_snapshot.rate}`
+      : null,
+    fxIsEstimate: isForeign && e.fx_snapshot.source === "cached_estimate",
+    impactType: yourNet >= 0 ? "credit" : "debt",
+    impactMinor: Math.abs(yourNet),
+    unsynced: pendingSet.has(e.expense_id),
+    shares: e.splits.map((s) => ({
+      userId: s.user_id,
+      name: profileById.get(s.user_id)?.name ?? "Member",
+      amountMinor: s.amount_minor,
+    })),
+  };
+};
+
 export const projectGroupSnapshot = (
   cfg: GroupConfig,
   snap: WasmGroupSnapshot,
@@ -171,71 +240,15 @@ export const projectGroupSnapshot = (
   const pendingSet = new Set(snap.pending_ids);
   const profileById = new Map(cfg.members.map((m) => [m.userId, m]));
 
-  const members: MemberBalance[] = cfg.members.map((m) => {
-    const breakdown: BreakdownLine[] = [];
-    for (const d of snap.debts) {
-      if (d.to === m.userId) {
-        const other = profileById.get(d.from);
-        breakdown.push({
-          otherUserId: d.from,
-          otherName: other?.name ?? "Member",
-          direction: "credit",
-          amountMinor: d.amount_minor,
-        });
-      } else if (d.from === m.userId) {
-        const other = profileById.get(d.to);
-        breakdown.push({
-          otherUserId: d.to,
-          otherName: other?.name ?? "Member",
-          direction: "debt",
-          amountMinor: d.amount_minor,
-        });
-      }
-    }
-    return {
-      ...m,
-      netMinor: snap.net_balances[m.userId] ?? 0,
-      breakdown,
-    };
-  });
+  const members: MemberBalance[] = cfg.members.map((m) => ({
+    ...m,
+    netMinor: snap.net_balances[m.userId] ?? 0,
+    breakdown: buildMemberBreakdown(m.userId, snap.debts, profileById),
+  }));
 
   const expenseEntries: LedgerEntry[] = Object.values(snap.expenses)
     .filter((e) => !e.deleted)
-    .map((e) => {
-      const payerProfile = profileById.get(e.paid_by);
-      const myShare = e.splits.find((s) => s.user_id === currentUserId)?.amount_minor ?? 0;
-      const yourNet =
-        e.paid_by === currentUserId ? e.fx_snapshot.base_amount_minor - myShare : -myShare;
-      const impactType = yourNet >= 0 ? "credit" : "debt";
-      return {
-        id: e.expense_id,
-        groupId: cfg.groupId,
-        groupName: cfg.name,
-        kind: "expense" as const,
-        isoDate: e.updated_at,
-        title: e.description,
-        payerId: e.paid_by,
-        payerName: shortName(payerProfile),
-        amountMinor: e.original_amount.amount_minor,
-        currency: e.original_amount.currency,
-        baseAmountMinor: e.fx_snapshot.base_amount_minor,
-        fxRate:
-          e.original_amount.currency !== e.fx_snapshot.base_currency
-            ? `1 ${e.original_amount.currency} = ${currencySymbol(e.fx_snapshot.base_currency)}${e.fx_snapshot.rate}`
-            : null,
-        fxIsEstimate:
-          e.original_amount.currency !== e.fx_snapshot.base_currency &&
-          e.fx_snapshot.source === "cached_estimate",
-        impactType,
-        impactMinor: Math.abs(yourNet),
-        unsynced: pendingSet.has(e.expense_id),
-        shares: e.splits.map((s) => ({
-          userId: s.user_id,
-          name: profileById.get(s.user_id)?.name ?? "Member",
-          amountMinor: s.amount_minor,
-        })),
-      };
-    });
+    .map((e) => projectExpenseEntry(e, cfg, currentUserId, profileById, pendingSet));
 
   const settlementEntries: LedgerEntry[] = Object.entries(snap.settlements).map(
     ([settlementId, s]) => {

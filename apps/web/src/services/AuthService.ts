@@ -103,24 +103,24 @@ const getNeonAuthClient = (neonAuthUrl: string): NeonManagedClient => {
   return created;
 };
 
+const AUTH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  TOO_MANY_ATTEMPTS: "Too many attempts. Request a new code.",
+  INVALID_OTP: "That code is invalid or expired. Check your email or request a new one.",
+};
+
+const nonEmptyString = (value: unknown): string | null =>
+  typeof value === "string" && value.length > 0 ? value : null;
+
 const formatAuthError = (err: unknown, fallback: string): string => {
-  if (typeof err === "string" && err.length > 0) return err;
-  if (err && typeof err === "object") {
-    const maybe = err as { message?: unknown; code?: unknown; statusText?: unknown };
-    if (maybe.code === "TOO_MANY_ATTEMPTS") {
-      return "Too many attempts. Request a new code.";
-    }
-    if (maybe.code === "INVALID_OTP") {
-      return "That code is invalid or expired. Check your email or request a new one.";
-    }
-    if (typeof maybe.message === "string" && maybe.message.length > 0) {
-      return maybe.message;
-    }
-    if (typeof maybe.statusText === "string" && maybe.statusText.length > 0) {
-      return maybe.statusText;
-    }
+  const direct = nonEmptyString(err);
+  if (direct !== null) return direct;
+  if (!err || typeof err !== "object") return fallback;
+
+  const maybe = err as { message?: unknown; code?: unknown; statusText?: unknown };
+  if (typeof maybe.code === "string" && maybe.code in AUTH_ERROR_MESSAGES) {
+    return AUTH_ERROR_MESSAGES[maybe.code] ?? fallback;
   }
-  return fallback;
+  return nonEmptyString(maybe.message) ?? nonEmptyString(maybe.statusText) ?? fallback;
 };
 
 export const getSavedDevUserId: Effect.Effect<string, never, KeyValueStore.KeyValueStore> =
@@ -296,6 +296,28 @@ export type AuthResolution =
   | { readonly mode: "dev"; readonly devUserId: string; readonly headers: Record<string, string> }
   | { readonly mode: "unauthenticated" };
 
+const oidcResolution = (accessToken: string): AuthResolution => ({
+  mode: "oidc",
+  headers: { authorization: `Bearer ${accessToken}` },
+});
+
+const canReuseSession = (existing: OidcSession | null, allowDevAuth: boolean): boolean =>
+  existing !== null && (existing.expiresAtMs > Date.now() || !allowDevAuth);
+
+const tryRefreshNeonSession = (
+  neonAuthUrl: string,
+  hasExisting: boolean,
+): Effect.Effect<AuthResolution | null, never, KeyValueStore.KeyValueStore> =>
+  Effect.gen(function* () {
+    const refreshedJwt = yield* Effect.promise(() => fetchNeonJwt(neonAuthUrl, hasExisting));
+    if (!refreshedJwt) return null;
+    yield* saveOidcSession({
+      accessToken: refreshedJwt,
+      expiresAtMs: decodeJwtExpMs(refreshedJwt),
+    });
+    return oidcResolution(refreshedJwt);
+  });
+
 export const getActiveAuthResolution = (
   config: AuthConfig,
 ): Effect.Effect<AuthResolution, never, KeyValueStore.KeyValueStore> =>
@@ -305,37 +327,14 @@ export const getActiveAuthResolution = (
 
     if (neonAuthUrl) {
       if (existing && existing.expiresAtMs - Date.now() > 60_000) {
-        return {
-          mode: "oidc",
-          headers: { authorization: `Bearer ${existing.accessToken}` },
-        } satisfies AuthResolution;
+        return oidcResolution(existing.accessToken);
       }
+      const refreshed = yield* tryRefreshNeonSession(neonAuthUrl, existing !== null);
+      if (refreshed) return refreshed;
+    }
 
-      const refreshedJwt = yield* Effect.promise(() =>
-        fetchNeonJwt(neonAuthUrl, existing !== null),
-      );
-      if (refreshedJwt) {
-        yield* saveOidcSession({
-          accessToken: refreshedJwt,
-          expiresAtMs: decodeJwtExpMs(refreshedJwt),
-        });
-        return {
-          mode: "oidc",
-          headers: { authorization: `Bearer ${refreshedJwt}` },
-        } satisfies AuthResolution;
-      }
-
-      if (existing && (existing.expiresAtMs > Date.now() || !config.allowDevAuth)) {
-        return {
-          mode: "oidc",
-          headers: { authorization: `Bearer ${existing.accessToken}` },
-        } satisfies AuthResolution;
-      }
-    } else if (existing && (existing.expiresAtMs > Date.now() || !config.allowDevAuth)) {
-      return {
-        mode: "oidc",
-        headers: { authorization: `Bearer ${existing.accessToken}` },
-      } satisfies AuthResolution;
+    if (existing && canReuseSession(existing, config.allowDevAuth)) {
+      return oidcResolution(existing.accessToken);
     }
 
     if (config.allowDevAuth) {
