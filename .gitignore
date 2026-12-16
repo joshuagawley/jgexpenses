@@ -40,3 +40,6 @@ apps/android/local.properties
 .serena/cache/
 .serena/memories/
 .serena/project.local.yml
+
+# Wrangler local state
+.wrangler/

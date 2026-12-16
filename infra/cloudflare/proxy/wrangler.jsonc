@@ -1,0 +1,23 @@
+{
+  "name": "jgexpenses-proxy",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "env": {
+    "dev": {
+      "name": "jgexpenses-proxy-dev",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [{ "pattern": "jgexpenses-dev.joshuagawley.com", "custom_domain": true }],
+      "vars": { "UPSTREAM_ORIGIN": "https://jgexpenses-dev-301977695947.europe-west2.run.app" }
+    },
+    "prod": {
+      "name": "jgexpenses-proxy-prod",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [{ "pattern": "jgexpenses.joshuagawley.com", "custom_domain": true }],
+      "vars": { "UPSTREAM_ORIGIN": "https://jgexpenses-prod-301977695947.europe-west2.run.app" }
+    }
+  }
+}

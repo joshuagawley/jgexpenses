@@ -77,3 +77,23 @@ gcloud builds submit \
 ```
 
 Or via `just deploy-image v3`. Update `image_uri` in `terraform.tfvars` and run `terraform -chdir=infra/terraform/envs/prod apply`.
+
+---
+
+## 4. Custom Domains (Cloudflare)
+
+| Environment | URL | Upstream |
+| --- | --- | --- |
+| dev | https://jgexpenses-dev.joshuagawley.com | `jgexpenses-dev-301977695947.europe-west2.run.app` |
+| prod | https://jgexpenses.joshuagawley.com | `jgexpenses-prod-301977695947.europe-west2.run.app` |
+
+Cloud Run domain mappings cannot be created in `europe-west2`, so a Cloudflare Worker ([infra/cloudflare/proxy](../infra/cloudflare/proxy)) proxies each domain to its run.app URL. The Worker Custom Domain creates the DNS record and edge certificate. Names stay one level deep because Cloudflare's free Universal SSL only covers `*.joshuagawley.com`.
+
+```bash
+cd infra/cloudflare/proxy
+wrangler login            # once
+wrangler deploy --env dev
+wrangler deploy --env prod
+```
+
+Each domain must also be listed in Neon Managed Auth's **Trusted Domains** for its branch, and in the `CORS_ORIGINS` GitHub variable if that is set.
