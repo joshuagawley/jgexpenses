@@ -180,7 +180,7 @@ jobs:
       - if: needs.changes.outputs.deploy_target != 'none'
         run: cargo build -p jgexpenses-backend --release --locked
       - if: needs.changes.outputs.deploy_target != 'none'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-binary
           path: target/release/jgexpenses-backend
@@ -209,7 +209,7 @@ jobs:
       - run: pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
       - run: just ci-web
       - if: needs.changes.outputs.deploy_target != 'none'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-dist
           path: apps/web/dist
