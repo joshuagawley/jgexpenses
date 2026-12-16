@@ -135,9 +135,7 @@ pub fn split_weighted_with_payer(
         .collect()
 }
 
-/// Splits an itemized supermarket/restaurant receipt, allocating tax, tip, and basket discounts
-/// proportionally to each participant's itemized subtotal with penny-exact conservation.
-pub fn split_receipt(input: &ReceiptSplitInput) -> Result<Vec<SplitShare>, DomainError> {
+fn validate_receipt_adjustments(input: &ReceiptSplitInput) -> Result<(), DomainError> {
     if input.tax_minor < 0 || input.tip_minor < 0 || input.discount_minor < 0 {
         return Err(DomainError::NegativeAmount(
             input
@@ -146,7 +144,12 @@ pub fn split_receipt(input: &ReceiptSplitInput) -> Result<Vec<SplitShare>, Domai
                 .min(input.discount_minor),
         ));
     }
+    Ok(())
+}
 
+fn accumulate_item_subtotals(
+    input: &ReceiptSplitInput,
+) -> Result<(BTreeMap<Uuid, i64>, i64), DomainError> {
     let mut subtotals: BTreeMap<Uuid, i64> = BTreeMap::new();
     let mut items_total: i64 = 0;
 
@@ -172,6 +175,14 @@ pub fn split_receipt(input: &ReceiptSplitInput) -> Result<Vec<SplitShare>, Domai
     if subtotals.is_empty() {
         return Err(DomainError::EmptyParticipants);
     }
+    Ok((subtotals, items_total))
+}
+
+/// Splits an itemized supermarket/restaurant receipt, allocating tax, tip, and basket discounts
+/// proportionally to each participant's itemized subtotal with penny-exact conservation.
+pub fn split_receipt(input: &ReceiptSplitInput) -> Result<Vec<SplitShare>, DomainError> {
+    validate_receipt_adjustments(input)?;
+    let (subtotals, items_total) = accumulate_item_subtotals(input)?;
 
     let grand_total = items_total
         .checked_add(input.tax_minor)

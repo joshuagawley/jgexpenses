@@ -96,6 +96,101 @@ fn validate_splits<S: BuildHasher>(
     Ok(sum)
 }
 
+fn validate_fx_snapshot(fx: &FxSnapshot) -> Result<(), DomainError> {
+    if fx.base_amount_minor < 0 {
+        return Err(DomainError::NegativeAmount(fx.base_amount_minor));
+    }
+    if fx.rate <= Decimal::ZERO {
+        return Err(DomainError::InvalidFxRate(fx.rate));
+    }
+    Ok(())
+}
+
+fn validate_expense_created<S: BuildHasher>(
+    description: &str,
+    paid_by: &Uuid,
+    original_amount: &Money,
+    fx_snapshot: &FxSnapshot,
+    splits: &[SplitShare],
+    members: &HashSet<Uuid, S>,
+) -> Result<(), DomainError> {
+    if description.trim().is_empty() {
+        return Err(DomainError::EmptyDescription);
+    }
+    if original_amount.amount_minor < 0 {
+        return Err(DomainError::NegativeAmount(original_amount.amount_minor));
+    }
+    validate_fx_snapshot(fx_snapshot)?;
+    if !members.contains(paid_by) {
+        return Err(DomainError::NonMemberUser(*paid_by));
+    }
+    let split_sum = validate_splits(splits, members)?;
+    if split_sum != fx_snapshot.base_amount_minor {
+        return Err(DomainError::SplitSumMismatch {
+            expected: fx_snapshot.base_amount_minor,
+            actual: split_sum,
+        });
+    }
+    Ok(())
+}
+
+fn validate_expense_patch<S: BuildHasher>(
+    patch: &ExpensePatch,
+    members: &HashSet<Uuid, S>,
+) -> Result<(), DomainError> {
+    if let Some(desc) = &patch.description
+        && desc.trim().is_empty()
+    {
+        return Err(DomainError::EmptyDescription);
+    }
+    if let Some(paid_by) = &patch.paid_by
+        && !members.contains(paid_by)
+    {
+        return Err(DomainError::NonMemberUser(*paid_by));
+    }
+    if let Some(orig) = &patch.original_amount
+        && orig.amount_minor < 0
+    {
+        return Err(DomainError::NegativeAmount(orig.amount_minor));
+    }
+    if let Some(fx) = &patch.fx_snapshot {
+        validate_fx_snapshot(fx)?;
+    }
+    if let Some(splits) = &patch.splits {
+        let split_sum = validate_splits(splits, members)?;
+        if let Some(fx) = &patch.fx_snapshot
+            && split_sum != fx.base_amount_minor
+        {
+            return Err(DomainError::SplitSumMismatch {
+                expected: fx.base_amount_minor,
+                actual: split_sum,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn validate_settlement<S: BuildHasher>(
+    from_user: &Uuid,
+    to_user: &Uuid,
+    base_amount_minor: i64,
+    members: &HashSet<Uuid, S>,
+) -> Result<(), DomainError> {
+    if base_amount_minor <= 0 {
+        return Err(DomainError::InvalidSettlementAmount(base_amount_minor));
+    }
+    if from_user == to_user {
+        return Err(DomainError::SelfSettlement(*from_user));
+    }
+    if !members.contains(from_user) {
+        return Err(DomainError::NonMemberUser(*from_user));
+    }
+    if !members.contains(to_user) {
+        return Err(DomainError::NonMemberUser(*to_user));
+    }
+    Ok(())
+}
+
 impl GroupEvent {
     /// Validates domain invariants for an incoming or locally created group event.
     pub fn validate<S: BuildHasher>(
@@ -118,89 +213,23 @@ impl GroupEvent {
                 fx_snapshot,
                 splits,
                 ..
-            } => {
-                if description.trim().is_empty() {
-                    return Err(DomainError::EmptyDescription);
-                }
-                if original_amount.amount_minor < 0 {
-                    return Err(DomainError::NegativeAmount(original_amount.amount_minor));
-                }
-                if fx_snapshot.base_amount_minor < 0 {
-                    return Err(DomainError::NegativeAmount(fx_snapshot.base_amount_minor));
-                }
-                if fx_snapshot.rate <= Decimal::ZERO {
-                    return Err(DomainError::InvalidFxRate(fx_snapshot.rate));
-                }
-                if !members.contains(paid_by) {
-                    return Err(DomainError::NonMemberUser(*paid_by));
-                }
-                let split_sum = validate_splits(splits, members)?;
-                if split_sum != fx_snapshot.base_amount_minor {
-                    return Err(DomainError::SplitSumMismatch {
-                        expected: fx_snapshot.base_amount_minor,
-                        actual: split_sum,
-                    });
-                }
-            }
-            EventKind::ExpensePatched { patch, .. } => {
-                if let Some(desc) = &patch.description
-                    && desc.trim().is_empty()
-                {
-                    return Err(DomainError::EmptyDescription);
-                }
-                if let Some(paid_by) = &patch.paid_by
-                    && !members.contains(paid_by)
-                {
-                    return Err(DomainError::NonMemberUser(*paid_by));
-                }
-                if let Some(orig) = &patch.original_amount
-                    && orig.amount_minor < 0
-                {
-                    return Err(DomainError::NegativeAmount(orig.amount_minor));
-                }
-                if let Some(fx) = &patch.fx_snapshot {
-                    if fx.base_amount_minor < 0 {
-                        return Err(DomainError::NegativeAmount(fx.base_amount_minor));
-                    }
-                    if fx.rate <= Decimal::ZERO {
-                        return Err(DomainError::InvalidFxRate(fx.rate));
-                    }
-                }
-                if let Some(splits) = &patch.splits {
-                    let split_sum = validate_splits(splits, members)?;
-                    if let Some(fx) = &patch.fx_snapshot
-                        && split_sum != fx.base_amount_minor
-                    {
-                        return Err(DomainError::SplitSumMismatch {
-                            expected: fx.base_amount_minor,
-                            actual: split_sum,
-                        });
-                    }
-                }
-            }
+            } => validate_expense_created(
+                description,
+                paid_by,
+                original_amount,
+                fx_snapshot,
+                splits,
+                members,
+            ),
+            EventKind::ExpensePatched { patch, .. } => validate_expense_patch(patch, members),
             EventKind::SettlementRecorded {
                 from_user,
                 to_user,
                 base_amount_minor,
                 ..
-            } => {
-                if *base_amount_minor <= 0 {
-                    return Err(DomainError::InvalidSettlementAmount(*base_amount_minor));
-                }
-                if from_user == to_user {
-                    return Err(DomainError::SelfSettlement(*from_user));
-                }
-                if !members.contains(from_user) {
-                    return Err(DomainError::NonMemberUser(*from_user));
-                }
-                if !members.contains(to_user) {
-                    return Err(DomainError::NonMemberUser(*to_user));
-                }
-            }
-            EventKind::ExpenseDeleted { .. } | EventKind::ReceiptParsed { .. } => {}
+            } => validate_settlement(from_user, to_user, *base_amount_minor, members),
+            EventKind::ExpenseDeleted { .. } | EventKind::ReceiptParsed { .. } => Ok(()),
         }
-
-        Ok(())
     }
 }
 

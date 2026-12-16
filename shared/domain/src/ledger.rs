@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Currency, EventKind, FxSnapshot, GroupEvent, Money, SplitShare};
+use crate::{Currency, EventKind, ExpensePatch, FxSnapshot, GroupEvent, Money, SplitShare};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Expense {
@@ -17,6 +17,33 @@ pub struct Expense {
     pub deleted: bool,
     pub updated_at: DateTime<Utc>,
     pub concurrent_edit_flagged: bool,
+}
+
+impl Expense {
+    fn apply_patch(&mut self, patch: &ExpensePatch, created_at: DateTime<Utc>) {
+        // Flag if an out-of-order offline edit arrived after a newer timestamp.
+        if created_at < self.updated_at {
+            self.concurrent_edit_flagged = true;
+        }
+        if let Some(desc) = &patch.description {
+            self.description.clone_from(desc);
+        }
+        if let Some(paid_by) = patch.paid_by {
+            self.paid_by = paid_by;
+        }
+        if let Some(orig) = patch.original_amount {
+            self.original_amount = orig;
+        }
+        if let Some(fx) = patch.fx_snapshot {
+            self.fx_snapshot = fx;
+        }
+        if let Some(splits) = &patch.splits {
+            self.splits.clone_from(splits);
+        }
+        if created_at > self.updated_at {
+            self.updated_at = created_at;
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,28 +119,7 @@ impl GroupState {
             }
             EventKind::ExpensePatched { expense_id, patch } => {
                 if let Some(expense) = self.expenses.get_mut(expense_id) {
-                    // Flag if an out-of-order offline edit arrived after a newer timestamp.
-                    if event.created_at < expense.updated_at {
-                        expense.concurrent_edit_flagged = true;
-                    }
-                    if let Some(desc) = &patch.description {
-                        expense.description.clone_from(desc);
-                    }
-                    if let Some(paid_by) = patch.paid_by {
-                        expense.paid_by = paid_by;
-                    }
-                    if let Some(orig) = patch.original_amount {
-                        expense.original_amount = orig;
-                    }
-                    if let Some(fx) = patch.fx_snapshot {
-                        expense.fx_snapshot = fx;
-                    }
-                    if let Some(splits) = &patch.splits {
-                        expense.splits.clone_from(splits);
-                    }
-                    if event.created_at > expense.updated_at {
-                        expense.updated_at = event.created_at;
-                    }
+                    expense.apply_patch(patch, event.created_at);
                 }
             }
             EventKind::ExpenseDeleted { expense_id } => {
