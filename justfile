@@ -22,7 +22,7 @@ dev-infra-down:
 
 # Run the Rust backend locally
 dev-backend:
-    cargo run --manifest-path backend/Cargo.toml
+    cargo run -p jgexpenses-backend
 
 # Build Rust WASM bindings into apps/web/src/wasm
 build-wasm:
@@ -30,7 +30,7 @@ build-wasm:
 
 # Export backend OpenAPI 3.1 spec to apps/web/openapi.json
 export-openapi:
-    cargo run --quiet --manifest-path backend/Cargo.toml --bin export_openapi > apps/web/openapi.json
+    cargo run --quiet -p jgexpenses-backend --bin export_openapi > apps/web/openapi.json
 
 # Export backend OpenAPI spec and regenerate TypeScript Effect API client
 generate-api: export-openapi
@@ -48,13 +48,13 @@ dev-web: build-tokens build-wasm
 # --- Formatting ---
 
 fmt-domain:
-    cargo fmt --manifest-path shared/domain/Cargo.toml
+    cargo fmt -p jgexpenses-domain
 
 fmt-core:
-    cargo fmt --all --manifest-path core/Cargo.toml
+    cargo fmt -p jgexpenses-sync-core -p jgexpenses-core-wasm -p jgexpenses-core-uniffi
 
 fmt-backend:
-    cargo fmt --manifest-path backend/Cargo.toml
+    cargo fmt -p jgexpenses-backend
 
 fmt-web:
     pnpm --dir apps/web run fmt
@@ -65,13 +65,13 @@ fmt-infra:
 fmt: fmt-domain fmt-core fmt-backend fmt-web fmt-infra
 
 fmt-check-domain:
-    cargo fmt --manifest-path shared/domain/Cargo.toml -- --check
+    cargo fmt -p jgexpenses-domain -- --check
 
 fmt-check-core:
-    cargo fmt --all --manifest-path core/Cargo.toml -- --check
+    cargo fmt -p jgexpenses-sync-core -p jgexpenses-core-wasm -p jgexpenses-core-uniffi -- --check
 
 fmt-check-backend:
-    cargo fmt --manifest-path backend/Cargo.toml -- --check
+    cargo fmt -p jgexpenses-backend -- --check
 
 fmt-check-web:
     pnpm --dir apps/web run fmt:check
@@ -84,14 +84,14 @@ fmt-check: fmt-check-domain fmt-check-core fmt-check-backend fmt-check-web fmt-c
 # --- Linting ---
 
 lint-domain:
-    cargo clippy --manifest-path shared/domain/Cargo.toml --all-targets -- -D warnings
+    cargo clippy -p jgexpenses-domain --all-targets -- -D warnings
 
 lint-core:
-    cargo clippy --manifest-path core/Cargo.toml --workspace --all-targets -- -D warnings
-    cargo check --manifest-path core/Cargo.toml -p jgexpenses-core-wasm --target wasm32-unknown-unknown
+    cargo clippy -p jgexpenses-sync-core -p jgexpenses-core-wasm -p jgexpenses-core-uniffi --all-targets -- -D warnings
+    cargo check -p jgexpenses-core-wasm --target wasm32-unknown-unknown
 
 lint-backend:
-    cargo clippy --manifest-path backend/Cargo.toml --all-targets -- -D warnings
+    cargo clippy -p jgexpenses-backend --all-targets -- -D warnings
 
 lint-web:
     pnpm --dir apps/web run lint
@@ -105,13 +105,13 @@ lint: lint-domain lint-core lint-backend lint-web lint-infra
 # --- Testing ---
 
 test-domain:
-    cargo test --manifest-path shared/domain/Cargo.toml
+    cargo test -p jgexpenses-domain
 
 test-core:
-    cargo test --manifest-path core/Cargo.toml --workspace
+    cargo test -p jgexpenses-sync-core -p jgexpenses-core-wasm -p jgexpenses-core-uniffi
 
 test-backend:
-    cargo test --manifest-path backend/Cargo.toml
+    cargo test -p jgexpenses-backend
 
 test-web:
     pnpm --dir apps/web run test

@@ -27,20 +27,28 @@ jobs:
         with:
           filters: |
             domain:
+              - 'Cargo.toml'
+              - 'Cargo.lock'
               - 'shared/domain/**'
               - 'rustfmt.toml'
               - 'justfile'
             core:
+              - 'Cargo.toml'
+              - 'Cargo.lock'
               - 'shared/domain/**'
               - 'core/**'
               - 'rustfmt.toml'
               - 'justfile'
             backend:
+              - 'Cargo.toml'
+              - 'Cargo.lock'
               - 'shared/domain/**'
               - 'backend/**'
               - 'rustfmt.toml'
               - 'justfile'
             web:
+              - 'Cargo.toml'
+              - 'Cargo.lock'
               - 'shared/domain/**'
               - 'core/**'
               - 'apps/web/**'
@@ -50,6 +58,8 @@ jobs:
               - 'design/**'
               - 'justfile'
             openapi:
+              - 'Cargo.toml'
+              - 'Cargo.lock'
               - 'shared/domain/**'
               - 'backend/**'
               - 'apps/web/openapi.json'
@@ -73,8 +83,6 @@ jobs:
           components: rustfmt, clippy
       - uses: rui314/setup-mold@v1
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: shared/domain
       - run: just ci-domain
 
   core:
@@ -92,8 +100,6 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: rui314/setup-mold@v1
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: core
       - run: just ci-core
 
   backend:
@@ -124,8 +130,6 @@ jobs:
           components: rustfmt, clippy
       - uses: rui314/setup-mold@v1
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: backend
       - name: Run backend CI
         env:
           DATABASE_URL: postgres://jgexpenses:jgexpenses_dev_password@127.0.0.1:5432/jgexpenses
@@ -142,8 +146,6 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: core
       - uses: jetli/wasm-pack-action@v0.4.0
       - uses: pnpm/action-setup@v6
         with:
@@ -186,8 +188,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: rui314/setup-mold@v1
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: backend
       - uses: pnpm/action-setup@v6
         with:
           version: 12.29.0

@@ -46,20 +46,16 @@ jobs:
           components: rustfmt, clippy
       - uses: rui314/setup-mold@v1
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            shared/domain
-            backend
       - run: just ci-domain
       - name: Run backend CI
         env:
           DATABASE_URL: postgres://jgexpenses:jgexpenses_dev_password@127.0.0.1:5432/jgexpenses
         run: just ci-backend
-      - run: cargo build --manifest-path backend/Cargo.toml --release --locked
+      - run: cargo build -p jgexpenses-backend --release --locked
       - uses: actions/upload-artifact@v4
         with:
           name: backend-binary
-          path: backend/target/release/jgexpenses-backend
+          path: target/release/jgexpenses-backend
           retention-days: 1
 
   build-web:
@@ -76,8 +72,6 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: rui314/setup-mold@v1
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: core
       - run: just ci-core
       - uses: jetli/wasm-pack-action@v0.4.0
       - uses: pnpm/action-setup@v6

@@ -9,14 +9,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
 WORKDIR /app
 
 # Cache WASM dependency compilation separately from workspace source edits.
+COPY Cargo.toml Cargo.lock ./
 COPY shared/domain/Cargo.toml ./shared/domain/Cargo.toml
-COPY core/Cargo.toml core/Cargo.lock ./core/
 COPY core/sync-core/Cargo.toml ./core/sync-core/Cargo.toml
 COPY core/core-wasm/Cargo.toml ./core/core-wasm/Cargo.toml
 COPY core/core-uniffi/Cargo.toml ./core/core-uniffi/Cargo.toml
-RUN mkdir -p shared/domain/src core/sync-core/src core/core-wasm/src core/core-uniffi/src \
-    && touch shared/domain/src/lib.rs core/sync-core/src/lib.rs core/core-wasm/src/lib.rs core/core-uniffi/src/lib.rs \
-    && cargo build --manifest-path core/Cargo.toml --release --locked --target wasm32-unknown-unknown -p jgexpenses-core-wasm
+COPY backend/Cargo.toml ./backend/Cargo.toml
+RUN mkdir -p shared/domain/src core/sync-core/src core/core-wasm/src core/core-uniffi/src backend/src \
+    && touch shared/domain/src/lib.rs core/sync-core/src/lib.rs core/core-wasm/src/lib.rs core/core-uniffi/src/lib.rs backend/src/lib.rs \
+    && printf 'fn main() {}\n' > backend/src/main.rs \
+    && cargo build --release --locked --target wasm32-unknown-unknown -p jgexpenses-core-wasm
 
 COPY shared/domain/src ./shared/domain/src
 COPY core/sync-core/src ./core/sync-core/src
@@ -41,24 +43,28 @@ ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=mold" 
 WORKDIR /app
 
 # Cache backend dependency compilation separately from application source edits.
+COPY Cargo.toml Cargo.lock ./
 COPY shared/domain/Cargo.toml ./shared/domain/Cargo.toml
-COPY backend/Cargo.toml backend/Cargo.lock ./backend/
-RUN mkdir -p shared/domain/src backend/src \
-    && touch shared/domain/src/lib.rs backend/src/lib.rs \
+COPY core/sync-core/Cargo.toml ./core/sync-core/Cargo.toml
+COPY core/core-wasm/Cargo.toml ./core/core-wasm/Cargo.toml
+COPY core/core-uniffi/Cargo.toml ./core/core-uniffi/Cargo.toml
+COPY backend/Cargo.toml ./backend/Cargo.toml
+RUN mkdir -p shared/domain/src core/sync-core/src core/core-wasm/src core/core-uniffi/src backend/src \
+    && touch shared/domain/src/lib.rs core/sync-core/src/lib.rs core/core-wasm/src/lib.rs core/core-uniffi/src/lib.rs backend/src/lib.rs \
     && printf 'fn main() {}\n' > backend/src/main.rs \
-    && cargo build --manifest-path backend/Cargo.toml --release --locked
+    && cargo build -p jgexpenses-backend --release --locked
 
 COPY shared/domain/src ./shared/domain/src
 COPY backend/src ./backend/src
 COPY backend/migrations ./backend/migrations
 RUN find shared/domain/src backend/src -name "*.rs" -exec touch {} + \
-    && cargo build --manifest-path backend/Cargo.toml --release --locked
+    && cargo build -p jgexpenses-backend --release --locked
 
 FROM ubuntu:24.04 AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --create-home appuser
 WORKDIR /app
-COPY --from=backend-builder /app/backend/target/release/jgexpenses-backend /usr/local/bin/jgexpenses-backend
+COPY --from=backend-builder /app/target/release/jgexpenses-backend /usr/local/bin/jgexpenses-backend
 COPY --from=web-builder /app/apps/web/dist /app/web
 RUN chown -R appuser:appuser /app
 
