@@ -26,7 +26,6 @@ import {
 import { BankInboxList } from "../design/BankInboxRow.ts";
 import { ExpenseDetailCard } from "../design/ExpenseDetailCard.ts";
 import { ExpenseList } from "../design/ExpenseRow.ts";
-import { AlertBanner, PRIMARY_BTN_CLS, SECONDARY_BTN_CLS } from "../design/FormPrimitives.ts";
 import { GroupBalanceCard, OverallBalancesCard } from "../design/GroupBalanceCard.ts";
 import { AppNavigation, AppRoute } from "../routes.ts";
 import { type GroupSnapshot, WorkspaceSnapshot } from "../services/ExpenseSync.ts";
@@ -36,7 +35,21 @@ import {
   emptyWorkspace,
   findEntry,
   findGroup,
+  type LedgerEntry,
 } from "../state/ledgerSelectors.ts";
+import {
+  Alert,
+  Button,
+  Card,
+  CardHeader,
+  CenteredPage,
+  EmptyState,
+  Heading,
+  Inline,
+  Stack,
+  Text,
+  ToastViewport,
+} from "../ui/index.ts";
 import { AddExpenseDialog } from "./AddExpenseDialog.ts";
 import {
   DesktopSidebar,
@@ -101,8 +114,6 @@ const pageTitleFor = (route: AppRoute, activeGroup: GroupSnapshot | undefined): 
   }
 };
 
-import type { LedgerEntry } from "../state/ledgerSelectors.ts";
-
 const GroupLedgerModel = Schema.Struct({
   route: AppRoute,
   theme: ThemePreference,
@@ -124,22 +135,15 @@ const GroupLedgerModel = Schema.Struct({
 type GroupLedgerModel = typeof GroupLedgerModel.Type;
 
 const renderLoadingScreen = (h: Html.H<GroupLedgerMsg>, error: string | null) =>
-  h.div
-    .class("grid min-h-screen place-items-center bg-surface-canvas px-4")
-    .children(
-      h.div
-        .class(
-          "w-full max-w-[380px] space-y-3 rounded-lg border border-surface-border bg-surface-card p-6 shadow-sm",
-        )
-        .children(
-          h.h1
-            .class("text-title font-bold tracking-tight text-text-primary")
-            .children("JGExpenses"),
-          error !== null
-            ? AlertBanner(h, error)
-            : h.p.class("text-body text-text-secondary").children("Loading…"),
-        ),
-    );
+  CenteredPage(h, {
+    gap: "sm-md",
+    children: [
+      Heading(h, { level: 1, children: "JGExpenses" }),
+      error !== null
+        ? Alert(h, { tone: "danger", message: error })
+        : Text(h, { as: "p", tone: "secondary", children: "Loading…" }),
+    ],
+  });
 
 const renderMainHeaderActions = (
   h: Html.H<GroupLedgerMsg>,
@@ -149,46 +153,37 @@ const renderMainHeaderActions = (
 ) =>
   showRightRail &&
   activeGroup !== undefined &&
-  h.div.class("flex items-center gap-2").children(
-    route._tag !== "All" &&
-      h.button
-        .attr("type", "button")
-        .class(
-          "transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:hidden",
-          SECONDARY_BTN_CLS,
-        )
-        .on(
-          "click",
-          GroupLedgerMessage.OpenedInviteModal({
+  Inline(h, {
+    children: [
+      route._tag !== "All" &&
+        Button(h, {
+          variant: "secondary",
+          className: "lg:hidden",
+          onPress: GroupLedgerMessage.OpenedInviteModal({
             groupId: activeGroup.groupId,
           }),
-        )
-        .children("Invite"),
-    h.button
-      .attr("type", "button")
-      .class(
-        "hidden transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:inline-flex",
-        PRIMARY_BTN_CLS,
-      )
-      .on("click", GroupLedgerMessage.OpenedAddModal())
-      .children("+ Add expense"),
-  );
+          children: "Invite",
+        }),
+      Button(h, {
+        variant: "primary",
+        className: "hidden lg:inline-flex",
+        onPress: GroupLedgerMessage.OpenedAddModal(),
+        children: "+ Add expense",
+      }),
+    ],
+  });
 
 const renderEmptyGroupsState = (h: Html.H<GroupLedgerMsg>) =>
-  h.div
-    .class("space-y-3 p-6 text-center")
-    .children(
-      h.p
-        .class("text-body text-text-secondary")
-        .children("No groups yet. Create one to start tracking expenses."),
-      h.button
-        .attr("type", "button")
-        .class(
-          "rounded-md bg-action-primary px-4 py-2 text-body font-semibold text-text-inverse hover:bg-action-primary-hover",
-        )
-        .on("click", GroupLedgerMessage.OpenedCreateGroupModal())
-        .children("+ New group"),
-    );
+  EmptyState(h, {
+    className: "p-6 py-6",
+    message: "No groups yet. Create one to start tracking expenses.",
+    action: Button(h, {
+      variant: "primary",
+      className: "px-4 py-2",
+      onPress: GroupLedgerMessage.OpenedCreateGroupModal(),
+      children: "+ New group",
+    }),
+  });
 
 const renderRouteBody = (
   h: Html.H<GroupLedgerMsg>,
@@ -248,29 +243,33 @@ const renderMainColumn = (
     readonly joiningInvite: boolean;
   },
 ) =>
-  h.main.class("space-y-4").children(
-    opts.showGroupSummary && activeGroup !== undefined && MobileGroupSummaryCard(h, activeGroup),
+  Stack(h, {
+    as: "main",
+    gap: "md",
+    children: [
+      opts.showGroupSummary && activeGroup !== undefined && MobileGroupSummaryCard(h, activeGroup),
 
-    model.route._tag === "All" && MobileOverallSummaryCard(h, model.workspace.groups),
+      model.route._tag === "All" && MobileOverallSummaryCard(h, model.workspace.groups),
 
-    model.route._tag === "Groups"
-      ? MobileGroupsIndex(h, model.workspace.groups)
-      : h.section
-          .class("overflow-hidden rounded-lg border border-surface-border bg-surface-card")
-          .children(
-            h.div
-              .class(
-                "flex items-center justify-between gap-3 border-b border-surface-border px-4 py-4 lg:px-6",
-              )
-              .children(
-                h.h1
-                  .class("text-title font-bold tracking-tight text-text-primary")
-                  .children(pageTitleFor(model.route, activeGroup)),
-                renderMainHeaderActions(h, model.route, activeGroup, opts.showRightRail),
-              ),
-            renderRouteBody(h, model, activeGroup, opts.joiningInvite),
-          ),
-  );
+      model.route._tag === "Groups"
+        ? MobileGroupsIndex(h, model.workspace.groups)
+        : Card(h, {
+            as: "section",
+            padding: "none",
+            overflowHidden: true,
+            children: [
+              CardHeader(h, {
+                title: Heading(h, {
+                  level: 1,
+                  children: pageTitleFor(model.route, activeGroup),
+                }),
+                action: renderMainHeaderActions(h, model.route, activeGroup, opts.showRightRail),
+              }),
+              renderRouteBody(h, model, activeGroup, opts.joiningInvite),
+            ],
+          }),
+    ],
+  });
 
 const renderRightRail = (
   h: Html.H<GroupLedgerMsg>,
@@ -750,49 +749,7 @@ const GroupLedgerShell = Html.component({
         h.div.children(
           ToasterRelay(h, {}),
           GroupLedgerNoDeps(h, { key: "ledger", props: h.props }),
-          toastProvider
-            .viewport(
-              h.div.class(
-                "fixed right-4 bottom-20 left-4 z-50 m-0 flex flex-col gap-2 border-0 bg-transparent p-0 overflow-visible sm:left-auto sm:w-[360px] lg:bottom-4",
-              ),
-            )
-            .children(
-              ...toastProvider.toasts.map((toast) =>
-                toastProvider
-                  .root({
-                    element: h.div.class(
-                      "flex items-start justify-between gap-3 rounded-lg border border-sync-error-border bg-sync-error-bg px-4 py-3 text-small text-sync-error shadow-lg",
-                    ),
-                    toast,
-                  })
-                  .children(
-                    toastProvider
-                      .content({ element: h.div.class("min-w-0 flex-1"), toast })
-                      .children(
-                        toast.title !== undefined &&
-                          toastProvider
-                            .title({ element: h.div.class("font-medium"), toast })
-                            .children(toast.title),
-                        toast.description !== undefined &&
-                          toastProvider
-                            .description({
-                              element: h.div.class("mt-0.5 text-text-secondary"),
-                              toast,
-                            })
-                            .children(toast.description),
-                      ),
-                    toastProvider
-                      .close({
-                        element: h.button
-                          .attr("type", "button")
-                          .attr("aria-label", "Dismiss")
-                          .class("shrink-0 font-semibold hover:underline"),
-                        toast,
-                      })
-                      .children("Dismiss"),
-                  ),
-              ),
-            ),
+          ToastViewport(h, { provider: toastProvider }),
         ),
     }),
 });

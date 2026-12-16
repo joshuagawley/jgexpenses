@@ -1,21 +1,34 @@
 import type { Html } from "@effect/ui/html";
 import type { BreakdownLine, GroupSnapshot, MemberBalance } from "../services/ExpenseSync.ts";
+import {
+  Avatar,
+  Button,
+  Card,
+  Divider,
+  Heading,
+  HoverCard,
+  Inline,
+  Stack,
+  Stat,
+  StatusDot,
+  Text,
+} from "../ui/index.ts";
 import { formatMinor } from "./MoneyText.ts";
 
 export const balancePresentation = (
   minor: number,
   subject: "you" | "member",
 ): {
-  readonly toneClass: string;
-  readonly heroToneClass: string;
+  readonly tone: "credit" | "debt" | "secondary";
+  readonly heroTone: "credit" | "debt" | "primary";
   readonly label: string;
   readonly shortLabel: string;
   readonly prefix: string;
 } => {
   if (minor > 0) {
     return {
-      toneClass: "text-money-credit",
-      heroToneClass: "text-money-credit",
+      tone: "credit",
+      heroTone: "credit",
       label: subject === "you" ? "You are owed" : "Is owed",
       shortLabel: subject === "you" ? "You are owed" : "Is owed",
       prefix: subject === "you" ? "You are owed " : "Is owed ",
@@ -23,16 +36,16 @@ export const balancePresentation = (
   }
   if (minor < 0) {
     return {
-      toneClass: "text-money-debt",
-      heroToneClass: "text-money-debt",
+      tone: "debt",
+      heroTone: "debt",
       label: subject === "you" ? "You owe" : "Owes",
       shortLabel: subject === "you" ? "You owe" : "Owes",
       prefix: subject === "you" ? "You owe " : "Owes ",
     };
   }
   return {
-    toneClass: "text-text-secondary",
-    heroToneClass: "text-text-primary",
+    tone: "secondary",
+    heroTone: "primary",
     label: subject === "you" ? "All settled up" : "Settled up",
     shortLabel: "Settled up",
     prefix: "Settled up",
@@ -57,27 +70,26 @@ const renderUnsyncedNotice = <M>(
   const syncNow = opts.onSyncNow;
   return (
     opts.pendingCount > 0 &&
-    h.div.class("mt-2 flex items-center justify-between gap-2 text-small font-medium").children(
-      h.span
-        .class("flex min-w-0 items-center gap-1.5 text-sync-pending")
-        .children(
-          h.span.class("h-1.5 w-1.5 shrink-0 rounded-full bg-sync-pending"),
-          h.span
-            .class("truncate")
-            .children(
-              `Includes ${opts.pendingCount} unsynced ${opts.pendingCount === 1 ? "expense" : "expenses"}`,
-            ),
-        ),
-      syncNow !== undefined &&
-        h.button
-          .attr("type", "button")
-          .disabled(opts.syncing === true || opts.online === false)
-          .class(
-            "shrink-0 font-semibold text-text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-45",
-          )
-          .on("click", syncNow)
-          .children(syncButtonLabel(opts.syncing, opts.online)),
-    )
+    Inline(h, {
+      justify: "between",
+      className: "mt-2 text-small font-medium",
+      children: [
+        StatusDot(h, {
+          tone: "warning",
+          truncate: true,
+          label: `Includes ${opts.pendingCount} unsynced ${opts.pendingCount === 1 ? "expense" : "expenses"}`,
+        }),
+        syncNow !== undefined &&
+          Button(h, {
+            variant: "link",
+            size: "sm",
+            disabled: opts.syncing === true || opts.online === false,
+            className: "shrink-0",
+            onPress: syncNow,
+            children: syncButtonLabel(opts.syncing, opts.online),
+          }),
+      ],
+    })
   );
 };
 
@@ -106,55 +118,51 @@ const renderBreakdownLine = <M>(h: Html.H<M>, b: BreakdownLine, isMe: boolean) =
     );
 };
 
-const renderPopover = <M>(h: Html.H<M>, member: MemberBalance, groupName: string) =>
-  h.div
-    .attr("role", "tooltip")
-    .class(
-      "pointer-events-none invisible absolute top-1/2 right-[calc(100%+14px)] z-30 w-[268px] -translate-y-1/2 translate-x-1 rounded-lg border border-surface-border bg-surface-popover p-4 text-text-inverse opacity-0 shadow-xl transition-all duration-150 group-hover/bal:visible group-hover/bal:translate-x-0 group-hover/bal:opacity-100 group-focus-within/bal:visible group-focus-within/bal:translate-x-0 group-focus-within/bal:opacity-100",
-    )
+const renderPopoverContent = <M>(h: Html.H<M>, member: MemberBalance, groupName: string) => [
+  h.div.class("text-body font-bold text-white").children(member.fullName),
+  h.div.class("mt-0.5 text-small text-slate-400").children(member.email),
+  h.div.class("my-2.5 h-px bg-slate-700/60"),
+  h.ul
+    .class("space-y-1.5 text-small text-slate-200")
     .children(
-      h.div.class("text-body font-bold text-white").children(member.fullName),
-      h.div.class("mt-0.5 text-small text-slate-400").children(member.email),
-      h.div.class("my-2.5 h-px bg-slate-700/60"),
-      h.ul
-        .class("space-y-1.5 text-small text-slate-200")
-        .children(
-          ...(member.breakdown.length === 0
-            ? [h.li.children(`All settled up in ${groupName}`)]
-            : member.breakdown.map((b) => renderBreakdownLine(h, b, member.isMe))),
-        ),
-    );
+      ...(member.breakdown.length === 0
+        ? [h.li.children(`All settled up in ${groupName}`)]
+        : member.breakdown.map((b) => renderBreakdownLine(h, b, member.isMe))),
+    ),
+];
 
 const renderOtherMemberRow = <M>(h: Html.H<M>, member: MemberBalance, groupName: string) => {
-  const { toneClass, prefix } = balancePresentation(member.netMinor, "member");
-  return h.div
-    .attr("tabindex", "0")
-    .class(
-      "group/bal relative flex items-center gap-3 rounded-md p-2 transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-    )
-    .children(
-      h.div
-        .class(
-          "grid h-[34px] w-[34px] shrink-0 place-items-center rounded-full border border-surface-border bg-surface-subtle text-small font-semibold text-text-tertiary",
-        )
-        .children(member.initials),
-      h.div
-        .class("min-w-0 flex-1 leading-snug")
-        .children(
-          h.div.class("truncate text-body font-semibold text-text-primary").children(member.name),
-          h.div
-            .class("text-small font-medium tabular-nums", toneClass)
-            .children(
-              member.netMinor === 0
-                ? "Settled up"
-                : h.span.children(
-                    prefix,
-                    h.strong.class("font-bold").children(formatMinor(member.netMinor, "GBP")),
-                  ),
-            ),
-        ),
-      renderPopover(h, member, groupName),
-    );
+  const { tone, prefix } = balancePresentation(member.netMinor, "member");
+  return HoverCard(h, {
+    triggerClassName: "flex items-center gap-3 p-2 hover:bg-surface-subtle",
+    trigger: [
+      Avatar(h, { initials: member.initials }),
+      h.div.class("min-w-0 flex-1 leading-snug").children(
+        Text(h, { as: "div", weight: "semibold", truncate: true, children: member.name }),
+        member.netMinor === 0
+          ? Text(h, {
+              as: "div",
+              variant: "small",
+              weight: "medium",
+              tone,
+              tabular: true,
+              children: "Settled up",
+            })
+          : Text(h, {
+              as: "div",
+              variant: "small",
+              weight: "medium",
+              tone,
+              tabular: true,
+              children: h.span.children(
+                prefix,
+                h.strong.class("font-bold").children(formatMinor(member.netMinor, "GBP")),
+              ),
+            }),
+      ),
+    ],
+    content: renderPopoverContent(h, member, groupName),
+  });
 };
 
 export interface GroupBalanceCardProps<M> {
@@ -175,61 +183,62 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
   const { group } = props;
   const me = group.members.find((m) => m.isMe);
   const others = group.members.filter((m) => !m.isMe);
-  const { label: statusText, heroToneClass: heroTone } = balancePresentation(
-    group.yourNetMinor,
-    "you",
-  );
+  const { label: statusText, heroTone } = balancePresentation(group.yourNetMinor, "you");
 
-  return h.div.class("rounded-lg border border-surface-border bg-surface-card p-6").children(
-    h.div
-      .class("mb-3 flex items-center justify-between gap-2")
-      .children(
-        h.h2.class("text-body font-semibold text-text-primary").children("Group balances"),
-        props.onInvite !== undefined &&
-          h.button
-            .attr("type", "button")
-            .class(
-              "text-small font-semibold text-text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-            )
-            .on("click", props.onInvite)
-            .children("Invite"),
+  const heroStat = Stat(h, {
+    label: statusText,
+    value: formatMinor(group.yourNetMinor, group.baseCurrency),
+    size: "display",
+    tone: heroTone,
+  });
+
+  return Card(h, {
+    padding: "lg",
+    children: [
+      Inline(h, {
+        justify: "between",
+        className: "mb-3",
+        children: [
+          Heading(h, { level: 2, weight: "semibold", children: "Group balances" }),
+          props.onInvite !== undefined &&
+            Button(h, {
+              variant: "link",
+              size: "sm",
+              onPress: props.onInvite,
+              children: "Invite",
+            }),
+        ],
+      }),
+      me !== undefined
+        ? HoverCard(h, {
+            triggerClassName: "-mx-2 -mt-1.5 px-2 py-1.5 hover:bg-surface-subtle",
+            trigger: heroStat,
+            content: renderPopoverContent(h, me, group.name),
+          })
+        : heroStat,
+      renderUnsyncedNotice(h, {
+        pendingCount: group.pendingCount,
+        onSyncNow: props.onSyncNow,
+        syncing: props.syncing,
+        online: props.online,
+      }),
+      h.div.class("mt-3").children(
+        Button(h, {
+          variant: "secondary",
+          fullWidth: true,
+          disabled: group.yourNetMinor === 0,
+          onPress: props.onSettleUp,
+          children: "Settle up",
+        }),
       ),
-    h.div
-      .attr("tabindex", "0")
-      .class(
-        "group/bal relative -mx-2 -mt-1.5 rounded-md px-2 py-1.5 transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-      )
-      .children(
-        h.div.class("text-small text-text-secondary").children(statusText),
-        h.div
-          .class(
-            "mt-0.5 text-display leading-[1.15] font-bold tracking-tight tabular-nums",
-            heroTone,
-          )
-          .children(formatMinor(group.yourNetMinor, group.baseCurrency)),
-        me !== undefined && renderPopover(h, me, group.name),
-      ),
-    renderUnsyncedNotice(h, {
-      pendingCount: group.pendingCount,
-      onSyncNow: props.onSyncNow,
-      syncing: props.syncing,
-      online: props.online,
-    }),
-    h.div.class("mt-3").children(
-      h.button
-        .attr("type", "button")
-        .disabled(group.yourNetMinor === 0)
-        .class(
-          "w-full rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-2 text-body font-medium text-text-primary transition-colors hover:bg-surface-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-default disabled:opacity-45",
-        )
-        .on("click", props.onSettleUp)
-        .children("Settle up"),
-    ),
-    h.div.class("my-4 h-px bg-surface-hairline"),
-    h.div
-      .class("-mx-2 flex flex-col gap-1")
-      .children(...others.map((member) => renderOtherMemberRow(h, member, group.name))),
-  );
+      Divider(h, { spacing: "lg" }),
+      Stack(h, {
+        gap: "xs",
+        className: "-mx-2",
+        children: others.map((member) => renderOtherMemberRow(h, member, group.name)),
+      }),
+    ],
+  });
 };
 
 export interface PersonSummary {
@@ -299,64 +308,84 @@ export interface OverallBalancesCardProps<M> {
 export const OverallBalancesCard = <M>(h: Html.H<M>, props: OverallBalancesCardProps<M>) => {
   const { people, owedToYouMinor, youOweMinor } = computeOverallPeopleSummary(props.groups);
 
-  return h.div.class("rounded-lg border border-surface-border bg-surface-card p-6").children(
-    h.h2.class("mb-3 text-body font-semibold text-text-primary").children("Overall balances"),
-    h.div
-      .class("flex flex-col gap-3")
-      .children(
-        h.div.children(
-          h.div.class("text-small text-text-secondary").children("You are owed"),
-          h.div
-            .class(
-              "text-2xl leading-[1.15] font-bold tracking-tight text-money-credit tabular-nums",
-            )
-            .children(formatMinor(owedToYouMinor, "GBP")),
-        ),
-        h.div.children(
-          h.div.class("text-small text-text-secondary").children("You owe"),
-          h.div
-            .class("text-2xl leading-[1.15] font-bold tracking-tight text-money-debt tabular-nums")
-            .children(formatMinor(youOweMinor, "GBP")),
-        ),
-      ),
-    renderUnsyncedNotice(h, {
-      pendingCount: props.totalPendingCount,
-      onSyncNow: props.onSyncNow,
-      syncing: props.syncing,
-      online: props.online,
-    }),
-    h.div.class("my-4 h-px bg-surface-hairline"),
-    people.length === 0
-      ? h.p.class("text-small text-text-secondary").children("All settled up across all groups.")
-      : h.div.class("flex flex-col gap-3").children(
-          ...people.map((person) => {
-            const tone = person.netMinor > 0 ? "text-money-credit" : "text-money-debt";
-            const prefix = person.netMinor > 0 ? "Owes you " : "You owe ";
-            return h.div
-              .class("flex items-center justify-between gap-2")
-              .children(
-                h.div
-                  .class("min-w-0")
-                  .children(
-                    h.div
-                      .class("truncate text-body font-semibold text-text-primary")
-                      .children(person.name),
-                    h.div
-                      .class("text-small font-medium tabular-nums", tone)
-                      .children(
+  return Card(h, {
+    padding: "lg",
+    children: [
+      Heading(h, {
+        level: 2,
+        weight: "semibold",
+        className: "mb-3",
+        children: "Overall balances",
+      }),
+      Stack(h, {
+        gap: "sm-md",
+        children: [
+          Stat(h, {
+            label: "You are owed",
+            value: formatMinor(owedToYouMinor, "GBP"),
+            size: "lg",
+            tone: "credit",
+          }),
+          Stat(h, {
+            label: "You owe",
+            value: formatMinor(youOweMinor, "GBP"),
+            size: "lg",
+            tone: "debt",
+          }),
+        ],
+      }),
+      renderUnsyncedNotice(h, {
+        pendingCount: props.totalPendingCount,
+        onSyncNow: props.onSyncNow,
+        syncing: props.syncing,
+        online: props.online,
+      }),
+      Divider(h, { spacing: "lg" }),
+      people.length === 0
+        ? Text(h, {
+            as: "p",
+            variant: "small",
+            tone: "secondary",
+            children: "All settled up across all groups.",
+          })
+        : Stack(h, {
+            gap: "sm-md",
+            children: people.map((person) => {
+              const tone = person.netMinor > 0 ? "credit" : "debt";
+              const prefix = person.netMinor > 0 ? "Owes you " : "You owe ";
+              return Inline(h, {
+                justify: "between",
+                children: [
+                  h.div.class("min-w-0").children(
+                    Text(h, {
+                      as: "div",
+                      weight: "semibold",
+                      truncate: true,
+                      children: person.name,
+                    }),
+                    Text(h, {
+                      as: "div",
+                      variant: "small",
+                      weight: "medium",
+                      tone,
+                      tabular: true,
+                      children: h.span.children(
                         prefix,
                         h.strong.class("font-bold").children(formatMinor(person.netMinor, "GBP")),
                       ),
+                    }),
                   ),
-                h.button
-                  .attr("type", "button")
-                  .class(
-                    "shrink-0 rounded-md border border-action-secondary-border bg-action-secondary-bg px-2.5 py-1 text-small font-medium text-text-primary hover:bg-surface-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-                  )
-                  .on("click", props.onSettleGroup(person.groupId))
-                  .children("Settle"),
-              );
+                  Button(h, {
+                    variant: "secondary",
+                    size: "sm",
+                    className: "shrink-0 py-1",
+                    onPress: props.onSettleGroup(person.groupId),
+                    children: "Settle",
+                  }),
+                ],
+              });
+            }),
           }),
-        ),
-  );
+    ],
+  });
 };

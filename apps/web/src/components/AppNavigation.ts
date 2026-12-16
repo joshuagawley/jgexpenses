@@ -1,5 +1,4 @@
 import type { Html } from "@effect/ui/html";
-import { NavigationLinks } from "@effect/ui-kit";
 import {
   GroupLedgerMessage,
   type GroupLedgerMsg,
@@ -23,6 +22,23 @@ import { formatMinor } from "../design/MoneyText.ts";
 import { SyncStatusPill } from "../design/SyncStatusPill.ts";
 import { AppRoute } from "../routes.ts";
 import type { GroupSnapshot, LedgerEntry } from "../services/ExpenseSync.ts";
+import {
+  Badge,
+  BottomSheet,
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  Heading,
+  IconButton,
+  Inline,
+  NavList,
+  Stack,
+  Stat,
+  StatusDot,
+  TabBar,
+  Text,
+} from "../ui/index.ts";
 
 export interface DesktopSidebarProps {
   readonly route: AppRoute;
@@ -30,14 +46,6 @@ export interface DesktopSidebarProps {
   readonly groups: readonly GroupSnapshot[];
   readonly inboxCount: number;
 }
-
-const SIDEBAR_LINK_BASE_CLS =
-  "flex w-full items-center rounded-md border px-2.5 py-2 text-left text-body transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring";
-
-const navLinkClasses = (active: boolean) =>
-  active
-    ? "border-surface-border bg-surface-card font-semibold text-text-primary shadow-xs"
-    : "border-transparent font-medium text-text-secondary hover:bg-surface-subtle hover:text-text-primary";
 
 export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarProps) => {
   const isGroupView =
@@ -50,131 +58,93 @@ export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarP
     .attr("aria-label", "Primary navigation")
     .class("hidden flex-col lg:sticky lg:top-8 lg:flex lg:h-[calc(100dvh-4rem)] lg:self-start")
     .children(
-      h.div
-        .class("px-2.5 pt-1 pb-6 text-body font-bold tracking-tight text-text-primary")
-        .children("JGExpenses"),
-      NavigationLinks(h, {
-        key: "sidebar-primary",
-        props: { orientation: "vertical" },
-        view: (navigationLinks) =>
-          navigationLinks.root(h.nav.attr("aria-label", "Main views")).children(
-            navigationLinks.list(h.ul.class("flex flex-col gap-0.5")).children(
-              navigationLinks.item(h.li).children(
-                navigationLinks
-                  .link({
-                    element: h.a
-                      .attr("href", AppRoute.All.href())
-                      .class(
-                        SIDEBAR_LINK_BASE_CLS,
-                        "justify-between",
-                        navLinkClasses(props.route._tag === "All"),
-                      ),
-                    active: props.route._tag === "All",
-                  })
-                  .children(
-                    h.span
-                      .class("flex min-w-0 items-center gap-2.5")
-                      .children(ListIcon(h, 16), "All expenses"),
-                  ),
-              ),
-              navigationLinks.item(h.li).children(
-                navigationLinks
-                  .link({
-                    element: h.a
-                      .attr("href", AppRoute.Inbox.href())
-                      .class(
-                        SIDEBAR_LINK_BASE_CLS,
-                        "justify-between",
-                        navLinkClasses(props.route._tag === "Inbox"),
-                      ),
-                    active: props.route._tag === "Inbox",
-                  })
-                  .children(
-                    h.span
-                      .class("flex min-w-0 items-center gap-2.5")
-                      .children(InboxTrayIcon(h, 16, "text-bank-private-accent"), "Bank inbox"),
-                    props.inboxCount > 0 &&
-                      h.span
-                        .class(
-                          "rounded-pill border border-bank-private-border bg-bank-private-bg px-2 py-0.5 text-small font-semibold text-bank-private-accent tabular-nums",
-                        )
-                        .children(String(props.inboxCount)),
-                  ),
-              ),
-            ),
-          ),
+      Text(h, {
+        as: "div",
+        weight: "bold",
+        className: "px-2.5 pt-1 pb-6 tracking-tight",
+        children: "JGExpenses",
       }),
-      h.div
-        .class(
-          "flex items-center justify-between px-2.5 pt-6 pb-2 text-small font-semibold text-text-secondary",
-        )
-        .children(
+      NavList(h, {
+        key: "sidebar-primary",
+        ariaLabel: "Main views",
+        items: [
+          {
+            href: AppRoute.All.href(),
+            label: "All expenses",
+            active: props.route._tag === "All",
+            leading: ListIcon(h, 16),
+          },
+          {
+            href: AppRoute.Inbox.href(),
+            label: "Bank inbox",
+            active: props.route._tag === "Inbox",
+            leading: InboxTrayIcon(h, 16, "text-bank-private-accent"),
+            badge:
+              props.inboxCount > 0
+                ? Badge(h, {
+                    tone: "info",
+                    tabular: true,
+                    children: String(props.inboxCount),
+                  })
+                : undefined,
+          },
+        ],
+      }),
+      Inline(h, {
+        justify: "between",
+        className: "px-2.5 pt-6 pb-2 text-small font-semibold text-text-secondary",
+        children: [
           h.span.children("Groups"),
-          h.button
-            .attr("type", "button")
-            .class(
-              "rounded-sm px-1.5 py-0.5 text-small font-semibold text-text-link hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-            )
-            .on("click", GroupLedgerMessage.OpenedCreateGroupModal())
-            .children("+ New"),
-        ),
+          Button(h, {
+            variant: "link",
+            size: "sm",
+            className: "rounded-sm px-1.5 py-0.5 hover:bg-surface-subtle hover:no-underline",
+            onPress: GroupLedgerMessage.OpenedCreateGroupModal(),
+            children: "+ New",
+          }),
+        ],
+      }),
       props.groups.length === 0
-        ? h.div.class("px-2.5 py-2 text-small text-text-secondary").children("No groups yet")
-        : NavigationLinks(h, {
+        ? Text(h, {
+            as: "div",
+            variant: "small",
+            tone: "secondary",
+            className: "px-2.5 py-2",
+            children: "No groups yet",
+          })
+        : NavList(h, {
             key: "sidebar-groups",
-            props: { orientation: "vertical" },
-            view: (navigationLinks) =>
-              navigationLinks.root(h.nav.attr("aria-label", "Groups")).children(
-                navigationLinks.list(h.ul.class("flex flex-col gap-0.5")).children(
-                  props.groups.map((grp) => {
-                    const isActive = isGroupView && props.activeGroupId === grp.groupId;
-                    return navigationLinks.item(h.li.key(grp.groupId)).children(
-                      navigationLinks
-                        .link({
-                          element: h.a
-                            .attr("href", AppRoute.Group.href({ params: { groupId: grp.groupId } }))
-                            .class(SIDEBAR_LINK_BASE_CLS, "gap-2.5", navLinkClasses(isActive)),
-                          active: isActive,
-                        })
-                        .children(
-                          h.span
-                            .class("grid h-4 w-4 shrink-0 place-items-center")
-                            .children(
-                              h.span.class(
-                                "h-2 w-2 rounded-full",
-                                isActive ? "bg-action-primary" : "bg-surface-border",
-                              ),
-                            ),
-                          h.span.class("truncate").children(grp.name),
-                        ),
-                    );
-                  }),
-                ),
-              ),
+            ariaLabel: "Groups",
+            items: props.groups.map((grp) => {
+              const isActive = isGroupView && props.activeGroupId === grp.groupId;
+              return {
+                key: grp.groupId,
+                href: AppRoute.Group.href({ params: { groupId: grp.groupId } }),
+                label: grp.name,
+                active: isActive,
+                leading: h.span
+                  .class("grid h-4 w-4 shrink-0 place-items-center")
+                  .children(
+                    h.span.class(
+                      "h-2 w-2 rounded-full",
+                      isActive ? "bg-action-primary" : "bg-surface-border",
+                    ),
+                  ),
+              };
+            }),
           }),
       h.div.class("mt-auto pt-6").children(
-        NavigationLinks(h, {
+        NavList(h, {
           key: "sidebar-settings",
-          props: { orientation: "vertical" },
-          view: (navigationLinks) =>
-            navigationLinks.root(h.nav.attr("aria-label", "Account and settings")).children(
-              navigationLinks.list(h.ul).children(
-                navigationLinks.item(h.li).children(
-                  navigationLinks
-                    .link({
-                      element: h.a
-                        .attr("href", AppRoute.Settings.href())
-                        .class(
-                          SIDEBAR_LINK_BASE_CLS,
-                          "gap-2.5",
-                          navLinkClasses(props.route._tag === "Settings"),
-                        ),
-                      active: props.route._tag === "Settings",
-                    })
-                    .children(SettingsIcon(h, 16), h.span.children("Settings")),
-                ),
-              ),
-            ),
+          ariaLabel: "Account and settings",
+          items: [
+            {
+              href: AppRoute.Settings.href(),
+              label: "Settings",
+              active: props.route._tag === "Settings",
+              leading: SettingsIcon(h, 16),
+            },
+          ],
         }),
       ),
     );
@@ -205,32 +175,26 @@ export const MobileTopBar = (h: Html.H<GroupLedgerMsg>, props: MobileTopBarProps
               "inline-flex min-h-[44px] min-w-[44px] items-center gap-1 pr-2 text-body font-medium text-text-link",
             )
             .children(ChevronLeftIcon(h, 16), h.span.children("Groups"))
-        : h.span
-            .class("text-body font-bold tracking-tight text-text-primary")
-            .children("JGExpenses"),
-      h.div.class("flex items-center gap-2").children(
-        showLedgerActions &&
-          SyncStatusPill(h, {
-            pendingCount: props.totalPendingCount,
-            syncing: h.isRunning(SyncAllGroups),
-            online: props.online,
-            hasError: props.hasError,
-            onClick: GroupLedgerMessage.ClickedSync(),
-          }),
-        showLedgerActions &&
-          h.button
-            .attr("type", "button")
-            .attr("aria-label", "Add expense")
-            .class("grid h-[44px] w-[44px] place-items-center")
-            .on("click", GroupLedgerMessage.OpenedAddModal())
-            .children(
-              h.span
-                .class(
-                  "grid h-[34px] w-[34px] place-items-center rounded-full bg-action-primary text-title leading-none text-text-inverse hover:bg-action-primary-hover",
-                )
-                .children("+"),
-            ),
-      ),
+        : Text(h, { weight: "bold", className: "tracking-tight", children: "JGExpenses" }),
+      Inline(h, {
+        children: [
+          showLedgerActions &&
+            SyncStatusPill(h, {
+              pendingCount: props.totalPendingCount,
+              syncing: h.isRunning(SyncAllGroups),
+              online: props.online,
+              hasError: props.hasError,
+              onClick: GroupLedgerMessage.ClickedSync(),
+            }),
+          showLedgerActions &&
+            IconButton(h, {
+              ariaLabel: "Add expense",
+              variant: "primary",
+              onPress: GroupLedgerMessage.OpenedAddModal(),
+              children: "+",
+            }),
+        ],
+      }),
     );
 };
 
@@ -239,9 +203,6 @@ export interface MobileTabBarProps {
   readonly activeGroupId: string | undefined;
   readonly inboxCount: number;
 }
-
-const tabClasses = (active: boolean) =>
-  active ? "font-semibold text-text-link" : "font-medium text-text-secondary";
 
 export const MobileTabBar = (h: Html.H<GroupLedgerMsg>, props: MobileTabBarProps) => {
   const isGroupsTab =
@@ -254,115 +215,85 @@ export const MobileTabBar = (h: Html.H<GroupLedgerMsg>, props: MobileTabBarProps
       ? AppRoute.Group.href({ params: { groupId: props.activeGroupId } })
       : AppRoute.Groups.href();
 
-  return NavigationLinks(h, {
+  return TabBar(h, {
     key: "mobile-tabs",
-    props: { orientation: "horizontal" },
-    view: (navigationLinks) =>
-      navigationLinks
-        .root(
-          h.nav
-            .attr("aria-label", "Mobile navigation")
-            .class(
-              "fixed right-0 bottom-0 left-0 z-20 h-[64px] border-t border-surface-border bg-surface-card lg:hidden",
-            ),
-        )
-        .children(
-          navigationLinks.list(h.ul.class("grid h-full grid-cols-4")).children(
-            navigationLinks.item(h.li.class("flex")).children(
-              navigationLinks
-                .link({
-                  element: h.a
-                    .attr("href", groupsHref)
-                    .class(
-                      "flex w-full flex-col items-center justify-center gap-1 text-small",
-                      tabClasses(isGroupsTab),
-                    ),
-                  active: isGroupsTab,
-                })
-                .children(GroupsIcon(h, 18), h.span.children("Groups")),
-            ),
-            navigationLinks.item(h.li.class("flex")).children(
-              navigationLinks
-                .link({
-                  element: h.a
-                    .attr("href", AppRoute.All.href())
-                    .class(
-                      "flex w-full flex-col items-center justify-center gap-1 text-small",
-                      tabClasses(props.route._tag === "All"),
-                    ),
-                  active: props.route._tag === "All",
-                })
-                .children(ListIcon(h, 18), h.span.children("All expenses")),
-            ),
-            navigationLinks.item(h.li.class("flex")).children(
-              navigationLinks
-                .link({
-                  element: h.a
-                    .attr("href", AppRoute.Inbox.href())
-                    .class(
-                      "relative flex w-full flex-col items-center justify-center gap-1 text-small",
-                      tabClasses(props.route._tag === "Inbox"),
-                    ),
-                  active: props.route._tag === "Inbox",
-                })
-                .children(
-                  InboxTrayIcon(h, 18),
-                  h.span.children("Bank inbox"),
-                  props.inboxCount > 0 &&
-                    h.span
-                      .class(
-                        "absolute top-1.5 right-4 rounded-pill border border-bank-private-border bg-bank-private-bg px-1.5 text-[10px] font-semibold text-bank-private-accent tabular-nums",
-                      )
-                      .children(String(props.inboxCount)),
-                ),
-            ),
-            navigationLinks.item(h.li.class("flex")).children(
-              navigationLinks
-                .link({
-                  element: h.a
-                    .attr("href", AppRoute.Settings.href())
-                    .class(
-                      "flex w-full flex-col items-center justify-center gap-1 text-small",
-                      tabClasses(props.route._tag === "Settings"),
-                    ),
-                  active: props.route._tag === "Settings",
-                })
-                .children(SettingsIcon(h, 18), h.span.children("Settings")),
-            ),
-          ),
-        ),
+    ariaLabel: "Mobile navigation",
+    items: [
+      {
+        href: groupsHref,
+        label: "Groups",
+        active: isGroupsTab,
+        icon: GroupsIcon(h, 18),
+      },
+      {
+        href: AppRoute.All.href(),
+        label: "All expenses",
+        active: props.route._tag === "All",
+        icon: ListIcon(h, 18),
+      },
+      {
+        href: AppRoute.Inbox.href(),
+        label: "Bank inbox",
+        active: props.route._tag === "Inbox",
+        icon: InboxTrayIcon(h, 18),
+        badge:
+          props.inboxCount > 0
+            ? Badge(h, {
+                tone: "info",
+                size: "xs",
+                tabular: true,
+                className: "absolute top-1.5 right-4",
+                children: String(props.inboxCount),
+              })
+            : undefined,
+      },
+      {
+        href: AppRoute.Settings.href(),
+        label: "Settings",
+        active: props.route._tag === "Settings",
+        icon: SettingsIcon(h, 18),
+      },
+    ],
   });
 };
 
 export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSnapshot) => {
-  const { heroToneClass: tone, label } = balancePresentation(group.yourNetMinor, "you");
+  const { heroTone, label } = balancePresentation(group.yourNetMinor, "you");
 
-  return h.div
-    .class("overflow-hidden rounded-lg border border-surface-border bg-surface-card lg:hidden")
-    .children(
-      h.div.class("flex items-center justify-between gap-3 p-4").children(
-        h.div.children(
-          h.div.class("text-small text-text-secondary").children(label),
-          h.div
-            .class("mt-0.5 text-display leading-[1.15] font-bold tracking-tight tabular-nums", tone)
-            .children(formatMinor(group.yourNetMinor, group.baseCurrency)),
-          group.pendingCount > 0 &&
-            h.div
-              .class("mt-1.5 flex items-center gap-1.5 text-small font-medium text-sync-pending")
-              .children(
-                h.span.class("h-1.5 w-1.5 rounded-full bg-sync-pending"),
-                `Includes ${group.pendingCount} unsynced`,
-              ),
-        ),
-        h.button
-          .attr("type", "button")
-          .disabled(group.yourNetMinor === 0)
-          .class(
-            "min-h-[44px] shrink-0 rounded-md border border-action-secondary-border bg-action-secondary-bg px-3.5 text-body font-medium text-text-primary disabled:opacity-45",
-          )
-          .on("click", GroupLedgerMessage.RequestedSettleGroup({ groupId: group.groupId }))
-          .children("Settle up"),
-      ),
+  return Card(h, {
+    padding: "none",
+    overflowHidden: true,
+    className: "lg:hidden",
+    children: [
+      Inline(h, {
+        justify: "between",
+        gap: "sm-md",
+        className: "p-4",
+        children: [
+          h.div.children(
+            Stat(h, {
+              label,
+              value: formatMinor(group.yourNetMinor, group.baseCurrency),
+              size: "display",
+              tone: heroTone,
+            }),
+            group.pendingCount > 0 &&
+              StatusDot(h, {
+                tone: "warning",
+                label: `Includes ${group.pendingCount} unsynced`,
+                className: "mt-1.5",
+              }),
+          ),
+          Button(h, {
+            variant: "secondary",
+            touchTarget: "always",
+            disabled: group.yourNetMinor === 0,
+            className: "shrink-0 px-3.5",
+            onPress: GroupLedgerMessage.RequestedSettleGroup({ groupId: group.groupId }),
+            children: "Settle up",
+          }),
+        ],
+      }),
       h.button
         .attr("type", "button")
         .class(
@@ -370,7 +301,8 @@ export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSn
         )
         .on("click", GroupLedgerMessage.ToggledMobileBalancesSheet({ open: true }))
         .children(h.span.children("Group balances"), h.span.children("View all ›")),
-    );
+    ],
+  });
 };
 
 export const MobileOverallSummaryCard = (
@@ -378,27 +310,32 @@ export const MobileOverallSummaryCard = (
   groups: readonly GroupSnapshot[],
 ) => {
   const overall = computeOverallPeopleSummary(groups);
-  return h.div
-    .class("overflow-hidden rounded-lg border border-surface-border bg-surface-card lg:hidden")
-    .children(
-      h.div
-        .class("flex items-start justify-between gap-3 p-4")
-        .children(
-          h.div.children(
-            h.div.class("text-small text-text-secondary").children("You are owed"),
-            h.div
-              .class("text-2xl font-bold text-money-credit tabular-nums")
-              .children(formatMinor(overall.owedToYouMinor, "GBP")),
-          ),
-          h.div
-            .class("text-right")
-            .children(
-              h.div.class("text-small text-text-secondary").children("You owe"),
-              h.div
-                .class("text-2xl font-bold text-money-debt tabular-nums")
-                .children(formatMinor(overall.youOweMinor, "GBP")),
-            ),
-        ),
+  return Card(h, {
+    padding: "none",
+    overflowHidden: true,
+    className: "lg:hidden",
+    children: [
+      Inline(h, {
+        align: "start",
+        justify: "between",
+        gap: "sm-md",
+        className: "p-4",
+        children: [
+          Stat(h, {
+            label: "You are owed",
+            value: formatMinor(overall.owedToYouMinor, "GBP"),
+            size: "lg",
+            tone: "credit",
+          }),
+          Stat(h, {
+            label: "You owe",
+            value: formatMinor(overall.youOweMinor, "GBP"),
+            size: "lg",
+            tone: "debt",
+            align: "right",
+          }),
+        ],
+      }),
       h.button
         .attr("type", "button")
         .class(
@@ -406,11 +343,12 @@ export const MobileOverallSummaryCard = (
         )
         .on("click", GroupLedgerMessage.ToggledMobileBalancesSheet({ open: true }))
         .children(h.span.children("Balances by person"), h.span.children("View all ›")),
-    );
+    ],
+  });
 };
 
 const renderMobileGroupRow = (h: Html.H<GroupLedgerMsg>, grp: GroupSnapshot) => {
-  const { toneClass: tone, shortLabel: label } = balancePresentation(grp.yourNetMinor, "you");
+  const { tone, shortLabel: label } = balancePresentation(grp.yourNetMinor, "you");
   return h.a
     .attr("href", AppRoute.Group.href({ params: { groupId: grp.groupId } }))
     .class(
@@ -418,45 +356,54 @@ const renderMobileGroupRow = (h: Html.H<GroupLedgerMsg>, grp: GroupSnapshot) => 
     )
     .children(
       h.div.children(
-        h.div.class("text-body font-semibold text-text-primary").children(grp.name),
-        h.div.class("text-small text-text-secondary").children(`${grp.members.length} people`),
+        Text(h, { as: "div", weight: "semibold", children: grp.name }),
+        Text(h, {
+          as: "div",
+          variant: "small",
+          tone: "secondary",
+          children: `${grp.members.length} people`,
+        }),
       ),
-      h.div
-        .class("text-right tabular-nums")
-        .children(
-          h.div.class("text-small font-medium", tone).children(label),
-          grp.yourNetMinor !== 0 &&
-            h.div
-              .class("text-body font-semibold", tone)
-              .children(formatMinor(grp.yourNetMinor, grp.baseCurrency)),
-        ),
+      h.div.class("text-right tabular-nums").children(
+        Text(h, { as: "div", variant: "small", weight: "medium", tone, children: label }),
+        grp.yourNetMinor !== 0 &&
+          Text(h, {
+            as: "div",
+            weight: "semibold",
+            tone,
+            children: formatMinor(grp.yourNetMinor, grp.baseCurrency),
+          }),
+      ),
     );
 };
 
 export const MobileGroupsIndex = (h: Html.H<GroupLedgerMsg>, groups: readonly GroupSnapshot[]) =>
-  h.section
-    .class("overflow-hidden rounded-lg border border-surface-border bg-surface-card")
-    .children(
-      h.div
-        .class("flex items-center justify-between border-b border-surface-border px-4 py-3")
-        .children(
-          h.span.class("text-title font-bold text-text-primary").children("Groups"),
-          h.button
-            .attr("type", "button")
-            .class(
-              "min-h-[36px] rounded-md bg-action-primary px-3 py-1.5 text-small font-semibold text-text-inverse hover:bg-action-primary-hover",
-            )
-            .on("click", GroupLedgerMessage.OpenedCreateGroupModal())
-            .children("+ New group"),
-        ),
+  Card(h, {
+    as: "section",
+    padding: "none",
+    overflowHidden: true,
+    children: [
+      CardHeader(h, {
+        compact: true,
+        title: Heading(h, { level: 1, children: "Groups" }),
+        action: Button(h, {
+          variant: "primary",
+          size: "sm",
+          className: "min-h-[36px] px-3",
+          onPress: GroupLedgerMessage.OpenedCreateGroupModal(),
+          children: "+ New group",
+        }),
+      }),
       ...(groups.length === 0
         ? [
-            h.div
-              .class("px-4 py-8 text-center text-body text-text-secondary")
-              .children("Create a group or open an invite link to start sharing expenses."),
+            EmptyState(h, {
+              compact: true,
+              message: "Create a group or open an invite link to start sharing expenses.",
+            }),
           ]
         : groups.map((grp) => renderMobileGroupRow(h, grp))),
-    );
+    ],
+  });
 
 export interface MobileDetailSheetProps {
   readonly route: AppRoute;
@@ -469,16 +416,21 @@ export interface MobileDetailSheetProps {
 type MobileSheetCard = ReturnType<typeof OverallBalancesCard<GroupLedgerMsg>>;
 
 const wrapMobileBalanceSheet = (h: Html.H<GroupLedgerMsg>, card: MobileSheetCard) =>
-  h.div.class("space-y-3").children(
-    h.div.class("flex justify-end").children(
-      h.button
-        .attr("type", "button")
-        .class("text-small font-semibold text-text-link")
-        .on("click", GroupLedgerMessage.ToggledMobileBalancesSheet({ open: false }))
-        .children("Close"),
-    ),
-    card,
-  );
+  Stack(h, {
+    gap: "sm-md",
+    children: [
+      Inline(h, {
+        justify: "end",
+        children: Button(h, {
+          variant: "link",
+          size: "sm",
+          onPress: GroupLedgerMessage.ToggledMobileBalancesSheet({ open: false }),
+          children: "Close",
+        }),
+      }),
+      card,
+    ],
+  });
 
 const renderMobileDetailContent = (h: Html.H<GroupLedgerMsg>, props: MobileDetailSheetProps) => {
   if (props.selectedEntry !== undefined) {
@@ -513,10 +465,6 @@ const renderMobileDetailContent = (h: Html.H<GroupLedgerMsg>, props: MobileDetai
 };
 
 export const MobileDetailSheet = (h: Html.H<GroupLedgerMsg>, props: MobileDetailSheetProps) =>
-  h.div
-    .class("fixed inset-0 z-40 flex items-end bg-slate-900/40 lg:hidden")
-    .children(
-      h.div
-        .class("max-h-[80vh] w-full overflow-y-auto rounded-t-2xl bg-surface-card p-4 pb-8")
-        .children(renderMobileDetailContent(h, props)),
-    );
+  BottomSheet(h, {
+    children: renderMobileDetailContent(h, props),
+  });

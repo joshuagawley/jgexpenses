@@ -1,5 +1,6 @@
 import type { Html } from "@effect/ui/html";
 import type { LedgerEntry } from "../services/ExpenseSync.ts";
+import { Button, Card, Divider, Heading, Inline, KeyValueRow, Stack, Text } from "../ui/index.ts";
 import { formatDateParts, formatMinor } from "./MoneyText.ts";
 
 export interface ExpenseDetailCardProps<M> {
@@ -20,91 +21,101 @@ export const ExpenseDetailCard = <M>(h: Html.H<M>, props: ExpenseDetailCardProps
       ? `${formatMinor(entry.amountMinor, entry.currency)} (${formatMinor(entry.baseAmountMinor, "GBP")})`
       : formatMinor(entry.amountMinor, entry.currency);
 
-  const impactColor = entry.impactType === "credit" ? "text-money-credit" : "text-money-debt";
+  const impactTone = entry.impactType === "credit" ? "credit" : "debt";
   const impactLabel = entry.impactType === "credit" ? "You lent" : "You borrowed";
 
-  return h.div
-    .class("rounded-lg border border-surface-border bg-surface-card p-5")
-    .children(
-      h.div
-        .class("mb-3 flex items-center justify-between gap-3")
-        .children(
-          h.button
-            .attr("type", "button")
-            .class(
-              "inline-flex items-center gap-1 text-small font-semibold text-text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-            )
-            .on("click", props.onClose)
-            .children(`← ${props.closeLabel}`),
-          h.span
-            .class("shrink-0 text-small text-text-secondary tabular-nums")
-            .children(`${day} ${monthShort}`),
-        ),
-      h.h3.class("text-body font-bold text-text-primary").children(entry.title),
-      h.p
-        .class("mt-0.5 text-small text-text-secondary tabular-nums")
-        .children(
+  return Card(h, {
+    padding: "md",
+    children: [
+      Inline(h, {
+        justify: "between",
+        gap: "sm-md",
+        className: "mb-3",
+        children: [
+          Button(h, {
+            variant: "link",
+            size: "sm",
+            onPress: props.onClose,
+            children: `← ${props.closeLabel}`,
+          }),
+          Text(h, {
+            variant: "small",
+            tone: "secondary",
+            tabular: true,
+            className: "shrink-0",
+            children: `${day} ${monthShort}`,
+          }),
+        ],
+      }),
+      Heading(h, { level: 3, children: entry.title }),
+      Text(h, {
+        as: "p",
+        variant: "small",
+        tone: "secondary",
+        tabular: true,
+        className: "mt-0.5",
+        children:
           entry.kind === "settlement"
             ? `Settled · ${formatMinor(entry.amountMinor, entry.currency)}`
             : `${entry.payerName} paid ${paidDisplay}`,
-        ),
+      }),
       entry.kind === "expense" &&
-        h.div
-          .class("mt-4 border-t border-surface-hairline pt-3")
-          .children(
-            h.div
-              .class("space-y-1.5")
-              .children(
-                ...entry.shares.map((share) =>
-                  h.div
-                    .class("flex items-center justify-between gap-3 text-body")
-                    .children(
-                      h.span.class("min-w-0 truncate text-text-secondary").children(share.name),
-                      h.span
-                        .class("shrink-0 font-semibold text-text-primary tabular-nums")
-                        .children(formatMinor(share.amountMinor, "GBP")),
-                    ),
-                ),
-              ),
-            h.div
-              .class(
-                "mt-3 flex items-center justify-between gap-3 border-t border-surface-hairline pt-3 text-body",
-              )
-              .children(
-                h.span.class("font-medium", impactColor).children(impactLabel),
-                h.span
-                  .class("shrink-0 font-semibold tabular-nums", impactColor)
-                  .children(formatMinor(entry.impactMinor, "GBP")),
-              ),
-          ),
+        h.div.class("mt-4 border-t border-surface-hairline pt-3").children(
+          Stack(h, {
+            gap: "xs",
+            className: "gap-1.5",
+            children: entry.shares.map((share) =>
+              KeyValueRow(h, {
+                label: share.name,
+                value: formatMinor(share.amountMinor, "GBP"),
+              }),
+            ),
+          }),
+          Divider(h, { spacing: "md" }),
+          KeyValueRow(h, {
+            label: impactLabel,
+            value: formatMinor(entry.impactMinor, "GBP"),
+            tone: impactTone,
+          }),
+        ),
       entry.fxRate !== null &&
         h.div
-          .class(
-            "mt-3 space-y-1.5 rounded-md border border-surface-border bg-surface-canvas p-3 text-small text-text-secondary tabular-nums",
-          )
+          .class("mt-3 space-y-1.5 rounded-md border border-surface-border bg-surface-canvas p-3")
           .children(
-            h.div
-              .class("flex items-center justify-between gap-3")
-              .children(
-                h.span.children("Original amount"),
-                h.strong
-                  .class("shrink-0 text-text-primary")
-                  .children(formatMinor(entry.amountMinor, entry.currency)),
-              ),
-            h.div
-              .class("flex items-center justify-between gap-3")
-              .children(
-                h.span.children("Exchange rate"),
-                h.strong.class("shrink-0 text-text-primary").children(entry.fxRate),
-              ),
-            h.div
-              .class("flex items-center justify-between gap-3")
-              .children(
-                h.span.children("Group base (GBP)"),
-                h.strong
-                  .class("shrink-0 text-text-primary")
-                  .children(formatMinor(entry.baseAmountMinor, "GBP")),
-              ),
+            KeyValueRow(h, {
+              size: "sm",
+              boldValue: false,
+              label: "Original amount",
+              value: Text(h, {
+                as: "strong",
+                variant: "small",
+                weight: "bold",
+                children: formatMinor(entry.amountMinor, entry.currency),
+              }),
+            }),
+            KeyValueRow(h, {
+              size: "sm",
+              boldValue: false,
+              label: "Exchange rate",
+              value: Text(h, {
+                as: "strong",
+                variant: "small",
+                weight: "bold",
+                children: entry.fxRate,
+              }),
+            }),
+            KeyValueRow(h, {
+              size: "sm",
+              boldValue: false,
+              label: "Group base (GBP)",
+              value: Text(h, {
+                as: "strong",
+                variant: "small",
+                weight: "bold",
+                children: formatMinor(entry.baseAmountMinor, "GBP"),
+              }),
+            }),
           ),
-    );
+    ],
+  });
 };
