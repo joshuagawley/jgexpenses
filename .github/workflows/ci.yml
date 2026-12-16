@@ -94,6 +94,20 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: jgexpenses
+          POSTGRES_PASSWORD: jgexpenses_dev_password
+          POSTGRES_DB: jgexpenses
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U jgexpenses -d jgexpenses"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=5
     steps:
       - uses: actions/checkout@v7
       - uses: extractions/setup-just@v4
@@ -104,6 +118,10 @@ jobs:
         with:
           workspaces: backend
       - run: just ci-backend
+      - name: Run Postgres integration tests
+        env:
+          DATABASE_URL: postgres://jgexpenses:jgexpenses_dev_password@127.0.0.1:5432/jgexpenses
+        run: cargo test --manifest-path backend/Cargo.toml --test pg_store -- --ignored
 
   web:
     needs: changes
