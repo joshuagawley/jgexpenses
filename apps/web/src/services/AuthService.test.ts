@@ -8,6 +8,7 @@ import {
   getActiveAuthResolution,
   getSavedDevUserId,
   OIDC_SESSION_STORAGE_KEY,
+  sendNeonEmailOtp,
   setSavedDevUserId,
   type UserProfile,
 } from "./AuthService.ts";
@@ -113,5 +114,15 @@ describe("AuthService", () => {
     expect(decodeJwtExpMs(`${header}.${noExpPayload}.sig`, 1_000)).toBe(1_000 + 14 * 60_000);
     expect(decodeJwtExpMs("not-a-jwt", 1_000)).toBe(1_000 + 14 * 60_000);
     expect(decodeJwtExpMs(`${header}.%%%invalid-base64%%%.sig`, 1_000)).toBe(1_000 + 14 * 60_000);
+  });
+
+  it("fails sendNeonEmailOtp with AuthError when neonAuthUrl is missing", async () => {
+    const exit = await Effect.runPromiseExit(
+      sendNeonEmailOtp(
+        { oidcEnabled: true, neonAuthUrl: null, allowDevAuth: false, devUsers: [] },
+        "alice@example.com",
+      ),
+    );
+    expect(exit._tag).toBe("Failure");
   });
 });

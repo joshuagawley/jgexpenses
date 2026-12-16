@@ -1,6 +1,6 @@
 import { createAuthClient } from "@neon/auth";
 import { BetterAuthVanillaAdapter } from "@neon/auth/vanilla";
-import { Context, Data, Effect, Layer, Option, Schema } from "effect";
+import { Cache, Context, Data, Effect, Layer, Option, Ref, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { make as makeApiClient } from "../api/generated.ts";
@@ -86,21 +86,30 @@ interface NeonManagedClient {
   };
 }
 
-const neonClientCache = new Map<string, NeonManagedClient>();
+type NeonClientCache = Cache.Cache<string, NeonManagedClient>;
 
-const getNeonAuthClient = (neonAuthUrl: string): NeonManagedClient => {
-  const normalized = neonAuthUrl.replace(/\/+$/, "");
-  const existing = neonClientCache.get(normalized);
-  if (existing) return existing;
-  const created = createAuthClient(normalized, {
+const createNeonClient = (normalizedUrl: string): NeonManagedClient =>
+  createAuthClient(normalizedUrl, {
     adapter: BetterAuthVanillaAdapter({
       fetchOptions: {
         credentials: "include",
       },
     }),
   }) as unknown as NeonManagedClient;
-  neonClientCache.set(normalized, created);
-  return created;
+
+const makeNeonClientCache: Effect.Effect<NeonClientCache> = Cache.make({
+  capacity: 8,
+  lookup: (normalizedUrl: string) => Effect.sync(() => createNeonClient(normalizedUrl)),
+});
+
+const getNeonClient = (
+  neonAuthUrl: string,
+  clientCache?: NeonClientCache,
+): Effect.Effect<NeonManagedClient> => {
+  const normalized = neonAuthUrl.replace(/\/+$/, "");
+  return clientCache
+    ? Cache.get(clientCache, normalized)
+    : Effect.sync(() => createNeonClient(normalized));
 };
 
 const AUTH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
@@ -202,78 +211,90 @@ export const decodeJwtExpMs = (token: string, nowMs = Date.now()): number => {
   }
 };
 
-const fetchNeonJwt = async (neonAuthUrl: string, forceRefresh = false): Promise<string | null> => {
-  const client = getNeonAuthClient(neonAuthUrl);
-  const reqOpts = forceRefresh
-    ? { fetchOptions: { headers: { "X-Force-Fetch": "1" } } }
-    : undefined;
-  try {
-    const tokenRes = await client.token(reqOpts);
-    const direct = tokenRes.data?.token;
-    if (isJwt(direct)) return direct;
-  } catch {
-    // fallback to getSession below
-  }
-  try {
-    const sessionRes = await client.getSession(reqOpts);
-    const sessionToken = sessionRes.data?.session?.token;
-    if (isJwt(sessionToken)) return sessionToken;
-  } catch {
-    // no active session or offline
-  }
-  return null;
-};
+const fetchNeonJwt = (
+  client: NeonManagedClient,
+  forceRefresh = false,
+): Effect.Effect<string | null> =>
+  Effect.gen(function* () {
+    const reqOpts = forceRefresh
+      ? { fetchOptions: { headers: { "X-Force-Fetch": "1" } } }
+      : undefined;
+    const tokenRes = yield* Effect.tryPromise({
+      try: () => client.token(reqOpts),
+      catch: () => undefined,
+    }).pipe(Effect.option);
+    if (Option.isSome(tokenRes) && isJwt(tokenRes.value.data?.token)) {
+      return tokenRes.value.data.token;
+    }
+    const sessionRes = yield* Effect.tryPromise({
+      try: () => client.getSession(reqOpts),
+      catch: () => undefined,
+    }).pipe(Effect.option);
+    const sessionToken = Option.isSome(sessionRes) ? sessionRes.value.data?.session?.token : null;
+    return isJwt(sessionToken) ? sessionToken : null;
+  });
 
-export const sendNeonEmailOtp = async (config: AuthConfig, email: string): Promise<void> => {
-  if (!config.neonAuthUrl) {
-    throw new Error("Email sign-in is not configured on this server.");
-  }
-  const client = getNeonAuthClient(config.neonAuthUrl);
-  try {
-    const res = await client.emailOtp.sendVerificationOtp({
-      email: email.trim(),
-      type: "sign-in",
+export const sendNeonEmailOtp = (
+  config: AuthConfig,
+  email: string,
+  clientCache?: NeonClientCache,
+): Effect.Effect<void, AuthError> =>
+  Effect.gen(function* () {
+    if (!config.neonAuthUrl) {
+      return yield* new AuthError({
+        reason: "Email sign-in is not configured on this server.",
+      });
+    }
+    const client = yield* getNeonClient(config.neonAuthUrl, clientCache);
+    const res = yield* Effect.tryPromise({
+      try: () =>
+        client.emailOtp.sendVerificationOtp({
+          email: email.trim(),
+          type: "sign-in",
+        }),
+      catch: (err) =>
+        new AuthError({ reason: formatAuthError(err, "Could not send sign-in code.") }),
     });
     if (res.error) {
-      throw new Error(formatAuthError(res.error, "Could not send sign-in code."));
+      return yield* new AuthError({
+        reason: formatAuthError(res.error, "Could not send sign-in code."),
+      });
     }
-  } catch (err) {
-    throw new Error(formatAuthError(err, "Could not send sign-in code."));
-  }
-};
+  });
 
 export const verifyNeonEmailOtp = (
   config: AuthConfig,
   email: string,
   otp: string,
-): Effect.Effect<void, Error, KeyValueStore.KeyValueStore> =>
+  clientCache?: NeonClientCache,
+): Effect.Effect<void, AuthError, KeyValueStore.KeyValueStore> =>
   Effect.gen(function* () {
     const neonAuthUrl = config.neonAuthUrl;
     if (!neonAuthUrl) {
-      return yield* Effect.fail(new Error("Email sign-in is not configured on this server."));
+      return yield* new AuthError({
+        reason: "Email sign-in is not configured on this server.",
+      });
     }
-    yield* Effect.tryPromise({
-      try: async () => {
-        const client = getNeonAuthClient(neonAuthUrl);
-        const res = await client.signIn.emailOtp({
+    const client = yield* getNeonClient(neonAuthUrl, clientCache);
+    const res = yield* Effect.tryPromise({
+      try: () =>
+        client.signIn.emailOtp({
           email: email.trim(),
           otp: otp.trim(),
-        });
-        if (res.error) {
-          throw new Error(formatAuthError(res.error, "Invalid or expired code."));
-        }
-      },
-      catch: (err) => new Error(formatAuthError(err, "Invalid or expired code.")),
+        }),
+      catch: (err) => new AuthError({ reason: formatAuthError(err, "Invalid or expired code.") }),
     });
+    if (res.error) {
+      return yield* new AuthError({
+        reason: formatAuthError(res.error, "Invalid or expired code."),
+      });
+    }
 
-    const jwt = yield* Effect.tryPromise({
-      try: () => fetchNeonJwt(neonAuthUrl, true),
-      catch: (err) => new Error(formatAuthError(err, "Could not retrieve an access token.")),
-    });
+    const jwt = yield* fetchNeonJwt(client, true);
     if (!jwt) {
-      return yield* Effect.fail(
-        new Error("Signed in, but could not retrieve an access token. Please try again."),
-      );
+      return yield* new AuthError({
+        reason: "Signed in, but could not retrieve an access token. Please try again.",
+      });
     }
     yield* saveOidcSession({
       accessToken: jwt,
@@ -283,15 +304,21 @@ export const verifyNeonEmailOtp = (
 
 export const signOutAuth = (
   config: AuthConfig,
+  clientCache?: NeonClientCache,
 ): Effect.Effect<void, never, KeyValueStore.KeyValueStore> => {
   const neonAuthUrl = config.neonAuthUrl;
   return clearOidcSession.pipe(
     Effect.andThen(
       neonAuthUrl
-        ? Effect.tryPromise({
-            try: () => getNeonAuthClient(neonAuthUrl).signOut(),
-            catch: () => undefined,
-          }).pipe(Effect.ignore)
+        ? getNeonClient(neonAuthUrl, clientCache).pipe(
+            Effect.flatMap((client) =>
+              Effect.tryPromise({
+                try: () => client.signOut(),
+                catch: () => undefined,
+              }),
+            ),
+            Effect.ignore,
+          )
         : Effect.void,
     ),
   );
@@ -313,9 +340,11 @@ const canReuseSession = (existing: OidcSession | null, allowDevAuth: boolean): b
 const tryRefreshNeonSession = (
   neonAuthUrl: string,
   hasExisting: boolean,
+  clientCache?: NeonClientCache,
 ): Effect.Effect<AuthResolution | null, never, KeyValueStore.KeyValueStore> =>
   Effect.gen(function* () {
-    const refreshedJwt = yield* Effect.promise(() => fetchNeonJwt(neonAuthUrl, hasExisting));
+    const client = yield* getNeonClient(neonAuthUrl, clientCache);
+    const refreshedJwt = yield* fetchNeonJwt(client, hasExisting);
     if (!refreshedJwt) return null;
     yield* saveOidcSession({
       accessToken: refreshedJwt,
@@ -326,6 +355,7 @@ const tryRefreshNeonSession = (
 
 export const getActiveAuthResolution = (
   config: AuthConfig,
+  clientCache?: NeonClientCache,
 ): Effect.Effect<AuthResolution, never, KeyValueStore.KeyValueStore> =>
   Effect.gen(function* () {
     const existing = yield* readOidcSession;
@@ -335,7 +365,7 @@ export const getActiveAuthResolution = (
       if (existing && existing.expiresAtMs - Date.now() > 60_000) {
         return oidcResolution(existing.accessToken);
       }
-      const refreshed = yield* tryRefreshNeonSession(neonAuthUrl, existing !== null);
+      const refreshed = yield* tryRefreshNeonSession(neonAuthUrl, existing !== null, clientCache);
       if (refreshed) return refreshed;
     }
 
@@ -375,63 +405,69 @@ export class AuthService extends Context.Service<
     Effect.gen(function* () {
       const http = yield* HttpClient.HttpClient;
       const kv = yield* KeyValueStore.KeyValueStore;
+      const clientCache = yield* makeNeonClientCache;
       const provideKv = <A, E>(
         eff: Effect.Effect<A, E, KeyValueStore.KeyValueStore>,
       ): Effect.Effect<A, E> => Effect.provideService(eff, KeyValueStore.KeyValueStore, kv);
 
-      let configLoaded = false;
-      let cachedAuthConfig: AuthConfig = {
-        oidcEnabled: false,
-        neonAuthUrl: null,
-        allowDevAuth: true,
-        devUsers: [],
-      };
-      let authMode: AuthMode = "dev";
-      let authHeaders: Record<string, string> = { "x-dev-user-id": DEV_DEFAULT_USER_ID };
-      let currentUser: UserProfile = emptyUserProfile;
-
-      const toAuthState = (): AuthState => ({
-        mode: authMode,
-        oidcEnabled: cachedAuthConfig.oidcEnabled,
-        neonAuthEnabled: Boolean(cachedAuthConfig.neonAuthUrl),
-        allowDevAuth: cachedAuthConfig.allowDevAuth,
-        devUsers: [...cachedAuthConfig.devUsers],
+      const stateRef = yield* Ref.make<{
+        readonly configLoaded: boolean;
+        readonly authConfig: AuthConfig;
+        readonly authMode: AuthMode;
+        readonly authHeaders: Readonly<Record<string, string>>;
+        readonly currentUser: UserProfile;
+      }>({
+        configLoaded: false,
+        authConfig: {
+          oidcEnabled: false,
+          neonAuthUrl: null,
+          allowDevAuth: true,
+          devUsers: [],
+        },
+        authMode: "dev",
+        authHeaders: { "x-dev-user-id": DEV_DEFAULT_USER_ID },
+        currentUser: emptyUserProfile,
       });
 
-      const ensureAuthConfig: Effect.Effect<AuthConfig> = Effect.suspend(() =>
-        configLoaded
-          ? Effect.succeed(cachedAuthConfig)
-          : fetchAuthConfig(http).pipe(
-              Effect.tap((cfg) =>
-                Effect.sync(() => {
-                  cachedAuthConfig = cfg;
-                  configLoaded = true;
-                }),
-              ),
-            ),
-      );
+      const toAuthState = (authMode: AuthMode, authConfig: AuthConfig): AuthState => ({
+        mode: authMode,
+        oidcEnabled: authConfig.oidcEnabled,
+        neonAuthEnabled: Boolean(authConfig.neonAuthUrl),
+        allowDevAuth: authConfig.allowDevAuth,
+        devUsers: [...authConfig.devUsers],
+      });
+
+      const ensureAuthConfig: Effect.Effect<AuthConfig> = Effect.gen(function* () {
+        const state = yield* Ref.get(stateRef);
+        if (state.configLoaded) return state.authConfig;
+        const cfg = yield* fetchAuthConfig(http);
+        yield* Ref.update(stateRef, (s) => ({ ...s, authConfig: cfg, configLoaded: true }));
+        return cfg;
+      });
 
       const bootstrap: Effect.Effect<AuthSessionSnapshot> = Effect.gen(function* () {
-        cachedAuthConfig = yield* fetchAuthConfig(http);
-        configLoaded = true;
-
-        const resolved = yield* provideKv(getActiveAuthResolution(cachedAuthConfig));
-        authMode = resolved.mode;
+        const authConfig = yield* fetchAuthConfig(http);
+        const resolved = yield* provideKv(getActiveAuthResolution(authConfig, clientCache));
 
         if (resolved.mode === "unauthenticated") {
-          authHeaders = {};
-          currentUser = emptyUserProfile;
+          yield* Ref.set(stateRef, {
+            configLoaded: true,
+            authConfig,
+            authMode: resolved.mode,
+            authHeaders: {},
+            currentUser: emptyUserProfile,
+          });
           return {
-            mode: authMode,
-            currentUser,
-            auth: toAuthState(),
-            headers: authHeaders,
+            mode: resolved.mode,
+            currentUser: emptyUserProfile,
+            auth: toAuthState(resolved.mode, authConfig),
+            headers: {},
           };
         }
 
-        authHeaders = resolved.headers;
+        const headers = resolved.headers;
         const meOpt = yield* makeApiClient(
-          HttpClient.mapRequest(http, (req) => HttpClientRequest.setHeaders(req, authHeaders)),
+          HttpClient.mapRequest(http, (req) => HttpClientRequest.setHeaders(req, headers)),
         )
           .me(undefined)
           .pipe(
@@ -445,77 +481,72 @@ export class AuthService extends Context.Service<
             Effect.option,
           );
 
+        let currentUser = emptyUserProfile;
         if (Option.isSome(meOpt)) {
           currentUser = meOpt.value;
         } else if (resolved.mode === "dev") {
-          currentUser = cachedAuthConfig.devUsers.find((u) => u.userId === resolved.devUserId) ?? {
+          currentUser = authConfig.devUsers.find((u) => u.userId === resolved.devUserId) ?? {
             userId: resolved.devUserId,
             displayName: "Dev User",
             email: "dev@local.jgexpenses",
           };
         }
 
-        return {
-          mode: authMode,
+        yield* Ref.set(stateRef, {
+          configLoaded: true,
+          authConfig,
+          authMode: resolved.mode,
+          authHeaders: headers,
           currentUser,
-          auth: toAuthState(),
-          headers: authHeaders,
+        });
+
+        return {
+          mode: resolved.mode,
+          currentUser,
+          auth: toAuthState(resolved.mode, authConfig),
+          headers,
         };
       });
 
-      const getHeaders: Effect.Effect<Readonly<Record<string, string>>> = provideKv(
-        getActiveAuthResolution(cachedAuthConfig),
-      ).pipe(
-        Effect.map((resolved) => {
-          authMode = resolved.mode;
-          authHeaders = resolved.mode === "unauthenticated" ? {} : resolved.headers;
-          return authHeaders;
-        }),
-      );
+      const getHeaders: Effect.Effect<Readonly<Record<string, string>>> = Effect.gen(function* () {
+        const state = yield* Ref.get(stateRef);
+        const resolved = yield* provideKv(getActiveAuthResolution(state.authConfig, clientCache));
+        const headers = resolved.mode === "unauthenticated" ? {} : resolved.headers;
+        yield* Ref.update(stateRef, (s) => ({
+          ...s,
+          authMode: resolved.mode,
+          authHeaders: headers,
+        }));
+        return headers;
+      });
 
-      const getState = Effect.sync(() => ({
-        currentUser,
-        auth: toAuthState(),
-      }));
+      const getState = Ref.get(stateRef).pipe(
+        Effect.map((s) => ({
+          currentUser: s.currentUser,
+          auth: toAuthState(s.authMode, s.authConfig),
+        })),
+      );
 
       const switchDevUser = (userId: string): Effect.Effect<void> =>
         provideKv(setSavedDevUserId(userId));
 
       const sendEmailOtp = (email: string): Effect.Effect<void, AuthError> =>
-        ensureAuthConfig.pipe(
-          Effect.flatMap((cfg) =>
-            Effect.tryPromise({
-              try: () => sendNeonEmailOtp(cfg, email),
-              catch: (e) =>
-                new AuthError({
-                  reason: e instanceof Error ? e.message : String(e),
-                }),
-            }),
-          ),
-        );
+        ensureAuthConfig.pipe(Effect.flatMap((cfg) => sendNeonEmailOtp(cfg, email, clientCache)));
 
       const verifyEmailOtp = (email: string, otp: string): Effect.Effect<void, AuthError> =>
         ensureAuthConfig.pipe(
-          Effect.flatMap((cfg) =>
-            provideKv(verifyNeonEmailOtp(cfg, email, otp)).pipe(
-              Effect.mapError(
-                (e) =>
-                  new AuthError({
-                    reason: e instanceof Error ? e.message : String(e),
-                  }),
-              ),
-            ),
-          ),
+          Effect.flatMap((cfg) => provideKv(verifyNeonEmailOtp(cfg, email, otp, clientCache))),
         );
 
-      const signOut: Effect.Effect<void> = provideKv(signOutAuth(cachedAuthConfig)).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            authHeaders = {};
-            currentUser = emptyUserProfile;
-          }),
-        ),
-      );
+      const signOut: Effect.Effect<void> = Effect.gen(function* () {
+        const state = yield* Ref.get(stateRef);
+        yield* provideKv(signOutAuth(state.authConfig, clientCache));
+        yield* Ref.update(stateRef, (s) => ({
+          ...s,
+          authHeaders: {},
+          currentUser: emptyUserProfile,
+        }));
+      });
 
       return AuthService.of({
         bootstrap,
