@@ -13,7 +13,7 @@ iso_currency = { version = "0.7", features = ["with-serde"] }
 rust_decimal.workspace = true
 serde.workspace = true
 thiserror.workspace = true
-utoipa = { version = "5", optional = true, features = ["chrono", "uuid"] }
+utoipa = { version = "6", optional = true, features = ["chrono", "uuid"] }
 uuid.workspace = true
 
 [dev-dependencies]

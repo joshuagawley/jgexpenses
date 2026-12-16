@@ -1034,20 +1034,20 @@
           "fx_snapshot": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/FxSnapshot"
               },
               {
-                "$ref": "#/components/schemas/FxSnapshot"
+                "type": "null"
               }
             ]
           },
           "original_amount": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/Money"
               },
               {
-                "$ref": "#/components/schemas/Money"
+                "type": "null"
               }
             ]
           },
