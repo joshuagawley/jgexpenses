@@ -47,20 +47,6 @@ impl Modify for SecurityAddon {
         version = "0.1.0",
         description = "Offline-first group expense ledger and owner-private UK bank inbox API. Import `/openapi.json` directly into Bruno or explore interactively at `/docs`."
     ),
-    paths(
-        crate::routes::health::healthz,
-        crate::routes::auth::auth_config,
-        crate::routes::auth::me,
-        crate::routes::sync::list_groups,
-        crate::routes::sync::create_group,
-        crate::routes::sync::sync_group,
-        crate::routes::sync::add_group_member,
-        crate::routes::sync::create_group_invite,
-        crate::routes::sync::join_group_invite,
-        crate::routes::bank_inbox::list_bank_inbox,
-        crate::routes::bank_inbox::dismiss_bank_transaction,
-        crate::routes::bank_inbox::promote_bank_transaction,
-    ),
     components(schemas(
         HealthResponse,
         ErrorBody,

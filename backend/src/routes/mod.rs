@@ -4,19 +4,35 @@ pub mod health;
 pub mod sync;
 
 use axum::http::HeaderValue;
-use axum::{Json, Router, routing::get, routing::post};
+use axum::{Json, Router, routing::get};
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
     services::{ServeDir, ServeFile},
     trace::TraceLayer,
 };
 use utoipa::OpenApi;
+use utoipa_axum::{router::OpenApiRouter, routes};
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::{openapi::ApiDoc, state::AppState};
 
-async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
-    Json(ApiDoc::openapi())
+pub fn api_router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .routes(routes!(health::healthz))
+        .routes(routes!(auth::auth_config))
+        .routes(routes!(auth::me))
+        .routes(routes!(sync::list_groups, sync::create_group))
+        .routes(routes!(sync::sync_group))
+        .routes(routes!(sync::add_group_member))
+        .routes(routes!(sync::create_group_invite))
+        .routes(routes!(sync::join_group_invite))
+        .routes(routes!(bank_inbox::list_bank_inbox))
+        .routes(routes!(bank_inbox::dismiss_bank_transaction))
+        .routes(routes!(bank_inbox::promote_bank_transaction))
+}
+
+pub fn openapi_spec() -> utoipa::openapi::OpenApi {
+    api_router().split_for_parts().1
 }
 
 pub fn build_router(state: AppState) -> Router {
@@ -31,35 +47,15 @@ pub fn build_router(state: AppState) -> Router {
         CorsLayer::very_permissive().allow_origin(AllowOrigin::list(origins))
     };
 
-    let router = Router::new()
-        .route("/healthz", get(health::healthz))
-        .route("/openapi.json", get(openapi_json))
-        .merge(Scalar::with_url("/docs", ApiDoc::openapi()))
-        .route("/v1/auth/config", get(auth::auth_config))
-        .route("/v1/me", get(auth::me))
+    let (router, api) = api_router().split_for_parts();
+    let openapi_for_json = api.clone();
+
+    let router = router
         .route(
-            "/v1/groups",
-            get(sync::list_groups).post(sync::create_group),
+            "/openapi.json",
+            get(move || async move { Json(openapi_for_json) }),
         )
-        .route("/v1/groups/{group_id}/sync", post(sync::sync_group))
-        .route(
-            "/v1/groups/{group_id}/members",
-            post(sync::add_group_member),
-        )
-        .route(
-            "/v1/groups/{group_id}/invites",
-            post(sync::create_group_invite),
-        )
-        .route("/v1/invites/{code}/join", post(sync::join_group_invite))
-        .route("/v1/bank-inbox", get(bank_inbox::list_bank_inbox))
-        .route(
-            "/v1/bank-inbox/{tx_id}/dismiss",
-            post(bank_inbox::dismiss_bank_transaction),
-        )
-        .route(
-            "/v1/bank-inbox/{tx_id}/promote",
-            post(bank_inbox::promote_bank_transaction),
-        );
+        .merge(Scalar::with_url("/docs", api));
 
     let router = if let Some(dir) = state.static_dir.clone() {
         router.fallback_service(

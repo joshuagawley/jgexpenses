@@ -28,6 +28,10 @@ dev-backend:
 build-wasm:
     wasm-pack build core/core-wasm --target web --out-dir ../../apps/web/src/wasm --no-pack
 
+# Export backend OpenAPI 3.1 spec to apps/web/openapi.json
+export-openapi:
+    cargo run --quiet --manifest-path backend/Cargo.toml --bin export_openapi > apps/web/openapi.json
+
 # Build cross-platform design tokens (Web Tailwind v4, SwiftUI, Jetpack Compose)
 build-tokens:
     pnpm --dir design run build
