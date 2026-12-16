@@ -29,12 +29,14 @@ jobs:
             domain:
               - 'Cargo.toml'
               - 'Cargo.lock'
+              - 'rust-toolchain.toml'
               - 'shared/domain/**'
               - 'rustfmt.toml'
               - 'justfile'
             core:
               - 'Cargo.toml'
               - 'Cargo.lock'
+              - 'rust-toolchain.toml'
               - 'shared/domain/**'
               - 'core/**'
               - 'rustfmt.toml'
@@ -42,6 +44,7 @@ jobs:
             backend:
               - 'Cargo.toml'
               - 'Cargo.lock'
+              - 'rust-toolchain.toml'
               - 'shared/domain/**'
               - 'backend/**'
               - 'rustfmt.toml'
@@ -49,6 +52,7 @@ jobs:
             web:
               - 'Cargo.toml'
               - 'Cargo.lock'
+              - 'rust-toolchain.toml'
               - 'shared/domain/**'
               - 'core/**'
               - 'apps/web/**'
@@ -60,6 +64,7 @@ jobs:
             openapi:
               - 'Cargo.toml'
               - 'Cargo.lock'
+              - 'rust-toolchain.toml'
               - 'shared/domain/**'
               - 'backend/**'
               - 'apps/web/openapi.json'
