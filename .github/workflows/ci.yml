@@ -153,7 +153,7 @@ jobs:
 
   backend:
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.openapi == 'true'
     runs-on: ubuntu-24.04
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
@@ -183,6 +183,16 @@ jobs:
         env:
           DATABASE_URL: postgres://jgexpenses:jgexpenses_dev_password@127.0.0.1:5432/jgexpenses
         run: just ci-backend
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: apps/web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - run: pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
+      - run: just ci-api
 
   # Separate job so its rust-cache key holds release artifacts (the backend
   # job's key is saved before any release build and never re-saved).
@@ -255,31 +265,6 @@ jobs:
       - run: pnpm --dir design install --frozen-lockfile
       - run: just ci-design
 
-  openapi:
-    needs: changes
-    if: needs.changes.outputs.openapi == 'true'
-    runs-on: ubuntu-24.04
-    env:
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
-      - run: rustup toolchain install
-      - uses: rui314/setup-mold@v1
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: pnpm/action-setup@v6
-        with:
-          package_json_file: apps/web/package.json
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: apps/web/pnpm-lock.yaml
-      - run: pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
-      - run: just ci-api
-
   infra:
     needs: changes
     if: needs.changes.outputs.infra == 'true'
@@ -291,7 +276,7 @@ jobs:
       - run: just ci-infra
 
   deploy-dev:
-    needs: [changes, domain, core, backend, backend-release, web, design, openapi, infra]
+    needs: [changes, domain, core, backend, backend-release, web, design, infra]
     if: needs.changes.outputs.deploy_target == 'dev'
     permissions:
       contents: read
@@ -306,7 +291,7 @@ jobs:
     secrets: inherit
 
   deploy-prod:
-    needs: [changes, domain, core, backend, backend-release, web, design, openapi, infra]
+    needs: [changes, domain, core, backend, backend-release, web, design, infra]
     if: needs.changes.outputs.deploy_target == 'production'
     permissions:
       contents: read
