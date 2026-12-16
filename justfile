@@ -12,13 +12,13 @@ setup-hooks:
 
 # --- Local Development ---
 
-# Start local PostgreSQL and MinIO (S3-compatible object storage)
-dev-infra:
-    docker compose up -d
+# Print the direct connection string for the Neon `dev` branch
+dev-db-url:
+    neon connection-string dev
 
-# Stop local infrastructure containers
-dev-infra-down:
-    docker compose down
+# Reset the Neon `dev` branch to match its parent (`production`)
+dev-db-reset:
+    neon branches reset dev --parent
 
 # Run the Rust backend locally
 dev-backend:
