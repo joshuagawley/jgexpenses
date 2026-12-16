@@ -179,21 +179,27 @@ export const fetchAuthConfig = (http: HttpClient.HttpClient): Effect.Effect<Auth
 const isJwt = (token: string | undefined | null): token is string =>
   typeof token === "string" && token.split(".").length === 3;
 
-const decodeJwtExpMs = (token: string): number => {
-  const fallback = Date.now() + 14 * 60_000;
+const JwtPayloadSchema = Schema.Struct({
+  exp: Schema.optional(Schema.Finite),
+});
+const decodeJwtPayload = Schema.decodeUnknownOption(Schema.fromJsonString(JwtPayloadSchema));
+
+export const decodeJwtExpMs = (token: string, nowMs = Date.now()): number => {
+  const fallback = nowMs + 14 * 60_000;
+  const payloadPart = token.split(".")[1];
+  if (!payloadPart) return fallback;
   try {
-    const payloadPart = token.split(".")[1];
-    if (!payloadPart) return fallback;
     const base64 = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
     const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
-    const payload = JSON.parse(globalThis.atob(padded)) as { exp?: unknown };
-    if (typeof payload.exp === "number" && Number.isFinite(payload.exp)) {
-      return payload.exp * 1000;
-    }
+    return decodeJwtPayload(globalThis.atob(padded)).pipe(
+      Option.flatMap((payload) =>
+        payload.exp !== undefined ? Option.some(payload.exp * 1000) : Option.none(),
+      ),
+      Option.getOrElse(() => fallback),
+    );
   } catch {
-    // ignore malformed JWT payload
+    return fallback;
   }
-  return fallback;
 };
 
 const fetchNeonJwt = async (neonAuthUrl: string, forceRefresh = false): Promise<string | null> => {

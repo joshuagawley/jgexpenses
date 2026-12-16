@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   clearOidcSession,
   DEV_DEFAULT_USER_ID,
+  decodeJwtExpMs,
   getActiveAuthResolution,
   getSavedDevUserId,
   OIDC_SESSION_STORAGE_KEY,
@@ -97,5 +98,20 @@ describe("AuthService", () => {
         expect(prodResolved).toEqual({ mode: "unauthenticated" });
       }),
     );
+  });
+
+  it("decodes JWT exp claim via Schema.fromJsonString and falls back when malformed", () => {
+    const header = globalThis.btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+    const payload = globalThis
+      .btoa(JSON.stringify({ exp: 1_800_000_000 }))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    expect(decodeJwtExpMs(`${header}.${payload}.sig`, 1_000)).toBe(1_800_000_000_000);
+
+    const noExpPayload = globalThis.btoa(JSON.stringify({ sub: "user-1" }));
+    expect(decodeJwtExpMs(`${header}.${noExpPayload}.sig`, 1_000)).toBe(1_000 + 14 * 60_000);
+    expect(decodeJwtExpMs("not-a-jwt", 1_000)).toBe(1_000 + 14 * 60_000);
+    expect(decodeJwtExpMs(`${header}.%%%invalid-base64%%%.sig`, 1_000)).toBe(1_000 + 14 * 60_000);
   });
 });

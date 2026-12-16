@@ -1,7 +1,7 @@
 import { Context, Data, Effect, Layer, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { make as makeApiClient, type SyncRequest } from "../api/generated.ts";
+import { make as makeApiClient, SyncRequest } from "../api/generated.ts";
 import {
   BankTransaction,
   type GroupConfig,
@@ -33,6 +33,17 @@ export class ExpenseSyncError extends Data.TaggedError("ExpenseSyncError")<{
 
 const decodeWasmGroupSnapshot = Schema.decodeUnknownEffect(
   Schema.fromJsonString(WasmGroupSnapshotSchema),
+);
+const decodeSyncRequest = Schema.decodeUnknownEffect(Schema.fromJsonString(SyncRequest));
+const WasmRecordedEventSchema = Schema.Struct({
+  kind: Schema.optional(
+    Schema.Struct({
+      expense_id: Schema.optional(Schema.String),
+    }),
+  ),
+});
+const decodeWasmRecordedEvent = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(WasmRecordedEventSchema),
 );
 
 const GroupListSchema = Schema.Array(GroupConfigSchema);
@@ -312,8 +323,14 @@ export class ExpenseSync extends Context.Service<
             if (!found) throw new Error(`Unknown group ${groupId}`);
             return found;
           });
-          const payload = yield* trySync(
-            () => JSON.parse(client.build_sync_request_json()) as SyncRequest,
+          const payload = yield* trySync(() => client.build_sync_request_json()).pipe(
+            Effect.flatMap((json) =>
+              decodeSyncRequest(json).pipe(
+                Effect.mapError(
+                  (e) => new ExpenseSyncError({ reason: `Invalid sync request: ${e.message}` }),
+                ),
+              ),
+            ),
           );
           const resp = yield* authedApi
             .syncGroup(groupId, { payload })
@@ -473,13 +490,13 @@ export class ExpenseSync extends Context.Service<
       const recordBankSplitLocally = (
         uid: string,
         input: { readonly bankId: string; readonly groupId: string },
-      ): string | null => {
+      ): string => {
         const idx = bankInbox.findIndex((b) => b.id === input.bankId);
         if (idx === -1) throw new Error("Bank transaction not found");
         const [item] = bankInbox.splice(idx, 1);
         if (!item) throw new Error("Bank transaction not found");
         const { cfg, client } = findGroupAndClient(input.groupId);
-        const evJson = client.record_equal_expense(
+        return client.record_equal_expense(
           uid,
           uid,
           item.merchant,
@@ -487,15 +504,17 @@ export class ExpenseSync extends Context.Service<
           "GBP",
           JSON.stringify(cfg.members.map((m) => m.userId)),
         );
-        const parsed = JSON.parse(evJson) as { kind?: { expense_id?: string } };
-        return parsed.kind?.expense_id ?? null;
       };
 
       const splitBankTransaction = (input: { readonly bankId: string; readonly groupId: string }) =>
         runAndSnapshot(
           Effect.gen(function* () {
             const uid = yield* currentUserIdEffect;
-            const expenseId = yield* trySync(() => recordBankSplitLocally(uid, input));
+            const evJson = yield* trySync(() => recordBankSplitLocally(uid, input));
+            const expenseId = yield* decodeWasmRecordedEvent(evJson).pipe(
+              Effect.map((ev) => ev.kind?.expense_id ?? null),
+              Effect.orElseSucceed(() => null),
+            );
             yield* persistGroupClient(uid, input.groupId);
             yield* persistBankInbox(uid);
             if (expenseId) {
