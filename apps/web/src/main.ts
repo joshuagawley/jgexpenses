@@ -3,6 +3,7 @@ import { BrowserKeyValueStore, IndexedDb } from "@effect/platform-browser";
 import { Router } from "@effect/ui";
 import { BrowserHost, BrowserRouter } from "@effect/ui/html";
 import { Effect, Layer } from "effect";
+import { DevTools } from "effect/devtools";
 import { FetchHttpClient } from "effect/http";
 import { readSavedTheme } from "#/commands/WorkspaceCommands.ts";
 import { GroupLedger } from "#/components/GroupLedger.ts";
@@ -26,10 +27,14 @@ const initialProps = Effect.all({
   initialTheme: readSavedTheme,
 });
 
+// Streams spans to a local Effect DevTools server (ws://localhost:34437) in dev builds only.
+const devToolsLayer = import.meta.env.DEV ? DevTools.layer() : Layer.empty;
+
 const Main = BrowserHost.mount(GroupLedger, initialProps, root).pipe(
   Layer.provide(BrowserRouter.layerHash({ routes: AppRoute })),
   Layer.provide(FetchHttpClient.layer),
   Layer.provide(browserKeyValueStoreLayer),
+  Layer.provide(devToolsLayer),
 );
 
 Layer.launch(Main).pipe(Effect.runFork);

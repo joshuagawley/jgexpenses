@@ -810,19 +810,28 @@ export class ExpenseSync extends Context.Service<
           ),
         );
 
+      const guarded =
+        (name: string) =>
+        <A>(eff: Effect.Effect<A, ExpenseSyncError>): Effect.Effect<A, ExpenseSyncError> =>
+          wasmMutex.withPermit(eff).pipe(Effect.withSpan(`ExpenseSync.${name}`));
+
       return ExpenseSync.of({
-        loadWorkspace: wasmMutex.withPermit(loadWorkspaceUnlocked),
-        resetAndReloadWorkspace: wasmMutex.withPermit(resetAndReloadWorkspaceUnlocked),
-        recordExpense: (input) => wasmMutex.withPermit(recordExpense(input)),
-        recordSettlement: (input) => wasmMutex.withPermit(recordSettlement(input)),
-        splitBankTransaction: (input) => wasmMutex.withPermit(splitBankTransaction(input)),
-        dismissBankTransaction: (input) => wasmMutex.withPermit(dismissBankTransaction(input)),
-        syncGroup: (input) => wasmMutex.withPermit(syncGroup(input)),
-        syncAllGroups: wasmMutex.withPermit(syncAllGroups),
-        createGroup: (input) => wasmMutex.withPermit(createGroup(input)),
-        createInvite: (input) => wasmMutex.withPermit(createInvite(input)),
-        addMemberByEmail: (input) => wasmMutex.withPermit(addMemberByEmail(input)),
-        joinByInvite: (input) => wasmMutex.withPermit(joinByInvite(input)),
+        loadWorkspace: guarded("loadWorkspace")(loadWorkspaceUnlocked),
+        resetAndReloadWorkspace: guarded("resetAndReloadWorkspace")(
+          resetAndReloadWorkspaceUnlocked,
+        ),
+        recordExpense: (input) => guarded("recordExpense")(recordExpense(input)),
+        recordSettlement: (input) => guarded("recordSettlement")(recordSettlement(input)),
+        splitBankTransaction: (input) =>
+          guarded("splitBankTransaction")(splitBankTransaction(input)),
+        dismissBankTransaction: (input) =>
+          guarded("dismissBankTransaction")(dismissBankTransaction(input)),
+        syncGroup: (input) => guarded("syncGroup")(syncGroup(input)),
+        syncAllGroups: guarded("syncAllGroups")(syncAllGroups),
+        createGroup: (input) => guarded("createGroup")(createGroup(input)),
+        createInvite: (input) => guarded("createInvite")(createInvite(input)),
+        addMemberByEmail: (input) => guarded("addMemberByEmail")(addMemberByEmail(input)),
+        joinByInvite: (input) => guarded("joinByInvite")(joinByInvite(input)),
       });
     }),
   );
