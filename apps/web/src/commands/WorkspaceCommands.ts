@@ -72,18 +72,25 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   PressedEscape: {},
   SucceededWorkspace: { workspace: WorkspaceSnapshot },
   FailedWorkspace: { reason: Schema.String },
+  SessionExpired: { reason: Schema.String },
 });
 export type GroupLedgerMsg = typeof GroupLedgerMessage.Type;
 
 type WorkspaceCommandError = AuthError | ExpenseSyncError;
 
-const failWorkspace = (err: WorkspaceCommandError) =>
-  GroupLedgerMessage.FailedWorkspace({ reason: err.message });
-
 const matchWorkspace = <A>(
   eff: Effect.Effect<A, WorkspaceCommandError>,
   onSuccess: (value: A) => GroupLedgerMsg,
-) => eff.pipe(Effect.match({ onSuccess, onFailure: failWorkspace }));
+) =>
+  eff.pipe(
+    Effect.map(onSuccess),
+    Effect.catchReason("ExpenseSyncError", "UnauthenticatedError", (reason) =>
+      Effect.succeed(GroupLedgerMessage.SessionExpired({ reason: reason.message })),
+    ),
+    Effect.catch((err) =>
+      Effect.succeed(GroupLedgerMessage.FailedWorkspace({ reason: err.message })),
+    ),
+  );
 
 const matchSnapshot = (eff: Effect.Effect<WorkspaceSnapshot, WorkspaceCommandError>) =>
   matchWorkspace(eff, (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }));

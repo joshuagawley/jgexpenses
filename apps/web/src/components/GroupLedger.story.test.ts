@@ -16,6 +16,7 @@ import {
   RecordOfflineExpense,
   RecordSettlement,
   readSavedTheme,
+  SignOut,
   SplitBankTx,
   SwitchDevUser,
   SyncAllGroups,
@@ -557,6 +558,50 @@ describe("GroupLedger", () => {
             id: "workspace-error",
           });
           expect(s.model.error).toBeNull();
+        }),
+      ),
+    );
+  });
+
+  it("resets to unauthenticated mode and clears session on SessionExpired", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          s.expectExact(LoadWorkspace);
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({
+              workspace: makeWorkspace({
+                auth: {
+                  mode: "oidc",
+                  oidcEnabled: true,
+                  neonAuthEnabled: true,
+                  allowDevAuth: false,
+                  devUsers: [],
+                },
+              }),
+            }),
+          );
+
+          const expiredMessage = "Your session has expired. Please sign in again.";
+          s.send(GroupLedgerMessage.SessionExpired({ reason: expiredMessage })).expectExact(
+            SignOut,
+          );
+          s.sent(ToastProvider, {
+            _tag: "RequestedAdd",
+            toast: {
+              id: "workspace-error",
+              title: expiredMessage,
+              type: "error",
+              priority: "high",
+            },
+          });
+          s.resolve(SignOut, GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }));
+          expect(s.model.workspace.auth.mode).toBe("unauthenticated");
+          expect(s.model.workspace.auth.neonAuthEnabled).toBe(true);
+          expect(s.model.workspace.groups).toEqual([]);
+          expect(s.model.error).toBe(expiredMessage);
         }),
       ),
     );

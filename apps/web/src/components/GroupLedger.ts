@@ -624,6 +624,30 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
           priority: "high",
         },
       }),
+    SessionExpired: ($, { reason }) =>
+      $.evolve({
+        ...SESSION_RESET_STATE,
+        inviteGroupId: null,
+        activeInviteCode: null,
+        workspace: {
+          ...emptyWorkspace,
+          auth: {
+            ...$.model.workspace.auth,
+            mode: "unauthenticated",
+          },
+        },
+        error: reason,
+      })
+        .run(SignOut.make().pipe(Command.asNoop))
+        .send(ToastProvider, {
+          _tag: "RequestedAdd",
+          toast: {
+            id: WORKSPACE_ERROR_TOAST_ID,
+            title: reason,
+            type: "error",
+            priority: "high",
+          },
+        }),
   },
   view: (h, model) => {
     if (!model.workspaceLoaded) {
