@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 use jgexpenses_backend::{config::AppConfig, routes::build_router, state::AppState};
 
@@ -8,9 +8,15 @@ use jgexpenses_backend::{config::AppConfig, routes::build_router, state::AppStat
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = dotenvy::dotenv();
 
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .init();
+    let logs = tracing_subscriber::registry()
+        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()));
+    // Cloud Run always sets K_SERVICE; there, emit JSON that Cloud Logging parses
+    // (severity, message, fields). Elsewhere keep human-readable output.
+    if std::env::var_os("K_SERVICE").is_some() {
+        logs.with(tracing_stackdriver::layer()).init();
+    } else {
+        logs.with(tracing_subscriber::fmt::layer()).init();
+    }
 
     let config = AppConfig::from_env();
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
