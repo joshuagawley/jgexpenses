@@ -67,3 +67,15 @@ variable "custom_domain" {
   description = "Optional custom domain mapped to the Cloud Run service."
   default     = null
 }
+
+variable "manage_shared_resources" {
+  type        = bool
+  description = "Whether this environment manages project-wide shared resources (enabled APIs and Artifact Registry repository). Set false for secondary environments in the same GCP project."
+  default     = true
+}
+
+variable "service_account_id" {
+  type        = string
+  description = "Optional override for the Cloud Run runtime service account ID (defaults to <project_name>-runner)."
+  default     = ""
+}

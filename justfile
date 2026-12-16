@@ -98,7 +98,7 @@ lint-web:
     pnpm --dir apps/web run typecheck
 
 lint-infra:
-    @if command -v terraform >/dev/null 2>&1; then terraform -chdir=infra/terraform/envs/prod init -backend=false && terraform -chdir=infra/terraform/envs/prod validate; else echo "terraform not installed; skipping lint-infra"; fi
+    @if command -v terraform >/dev/null 2>&1; then terraform -chdir=infra/terraform/envs/prod init -backend=false && terraform -chdir=infra/terraform/envs/prod validate && terraform -chdir=infra/terraform/envs/dev init -backend=false && terraform -chdir=infra/terraform/envs/dev validate; else echo "terraform not installed; skipping lint-infra"; fi
 
 lint: lint-domain lint-core lint-backend lint-web lint-infra
 

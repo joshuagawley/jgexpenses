@@ -5,17 +5,24 @@ locals {
     "secretmanager.googleapis.com",
     "cloudbuild.googleapis.com",
   ])
-  service_name = "${var.project_name}-${var.environment}"
+  service_name      = "${var.project_name}-${var.environment}"
+  runner_account_id = var.service_account_id != "" ? var.service_account_id : "${var.project_name}-runner"
 }
 
 resource "google_project_service" "enabled" {
-  for_each           = local.services
+  for_each           = var.manage_shared_resources ? local.services : toset([])
   project            = var.project_id
   service            = each.value
   disable_on_destroy = false
 }
 
+moved {
+  from = google_artifact_registry_repository.containers
+  to   = google_artifact_registry_repository.containers[0]
+}
+
 resource "google_artifact_registry_repository" "containers" {
+  count         = var.manage_shared_resources ? 1 : 0
   project       = var.project_id
   location      = var.region
   repository_id = var.project_name
@@ -35,8 +42,8 @@ resource "google_artifact_registry_repository" "containers" {
 
 resource "google_service_account" "runner" {
   project      = var.project_id
-  account_id   = "${var.project_name}-runner"
-  display_name = "JGExpenses Cloud Run Runtime"
+  account_id   = local.runner_account_id
+  display_name = var.service_account_id != "" ? "JGExpenses Cloud Run Runtime (${var.environment})" : "JGExpenses Cloud Run Runtime"
 }
 
 resource "google_secret_manager_secret" "database_url" {
