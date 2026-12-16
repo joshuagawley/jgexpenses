@@ -110,7 +110,16 @@ test-domain:
 test-core:
     cargo test -p jgexpenses-sync-core -p jgexpenses-core-wasm -p jgexpenses-core-uniffi
 
+# sqlx tests create and drop a database per test. Through Neon's pooler, idle
+# pgbouncer sessions keep old test databases open and the drop fails, so prefer
+# the direct URL from .env unless DATABASE_URL is already set (as in CI).
 test-backend:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "${DATABASE_URL:-}" ] && [ -f .env ]; then
+        unpooled="$(sed -n 's/^DATABASE_URL_UNPOOLED=//p' .env | tr -d '"')"
+        if [ -n "$unpooled" ]; then export DATABASE_URL="$unpooled"; fi
+    fi
     cargo test -p jgexpenses-backend
 
 test-web:
