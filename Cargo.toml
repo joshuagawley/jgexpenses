@@ -27,6 +27,17 @@ uuid = { version = "1", features = ["v7", "serde", "js"] }
 all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 cognitive_complexity = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+float_arithmetic = "deny"
+redundant_clone = "deny"
+use_self = "deny"
 module_name_repetitions = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"

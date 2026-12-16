@@ -48,6 +48,7 @@ impl AppState {
         })
     }
 
+    #[cfg(test)]
     pub fn for_tests_with_pool(pool: PgPool) -> Self {
         Self {
             store: PgLedgerStore::new(pool),
@@ -61,6 +62,7 @@ impl AppState {
         }
     }
 
+    #[cfg(test)]
     pub async fn for_seeded_tests(pool: PgPool) -> Self {
         let state = Self::for_tests_with_pool(pool);
         state
