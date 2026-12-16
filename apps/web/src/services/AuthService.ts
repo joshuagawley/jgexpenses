@@ -1,7 +1,8 @@
 import { createAuthClient } from "@neon/auth";
 import { BetterAuthVanillaAdapter } from "@neon/auth/vanilla";
-import { Cache, Context, Data, Effect, Layer, Option, Ref, Schema } from "effect";
+import { Cache, Clock, Context, Data, Effect, Layer, Option, Ref, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
+import { Jwt } from "effect/jose";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { make as makeApiClient } from "#/api/generated.ts";
 
@@ -241,28 +242,22 @@ export const fetchAuthConfig = (http: HttpClient.HttpClient): Effect.Effect<Auth
 const isJwt = (token: string | undefined | null): token is string =>
   typeof token === "string" && token.split(".").length === 3;
 
-const JwtPayloadSchema = Schema.Struct({
-  exp: Schema.optional(Schema.Finite),
-});
-const decodeJwtPayload = Schema.decodeUnknownOption(Schema.fromJsonString(JwtPayloadSchema));
+const decodeExpClaim = Schema.decodeUnknownOption(Schema.Finite);
 
-export const decodeJwtExpMs = (token: string, nowMs = Date.now()): number => {
-  const fallback = nowMs + 14 * 60_000;
-  const payloadPart = token.split(".")[1];
-  if (!payloadPart) return fallback;
-  try {
-    const base64 = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
-    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
-    return decodeJwtPayload(globalThis.atob(padded)).pipe(
-      Option.flatMap((payload) =>
-        payload.exp !== undefined ? Option.some(payload.exp * 1000) : Option.none(),
+export const decodeJwtExpMs = (token: string, nowMs?: number): Effect.Effect<number> =>
+  Effect.gen(function* () {
+    const now = nowMs ?? (yield* Clock.currentTimeMillis);
+    const fallback = now + 14 * 60_000;
+    return yield* Jwt.decodeUnverified(token).pipe(
+      Effect.map(({ claims }) =>
+        decodeExpClaim(claims.exp).pipe(
+          Option.map((exp) => exp * 1000),
+          Option.getOrElse(() => fallback),
+        ),
       ),
-      Option.getOrElse(() => fallback),
+      Effect.orElseSucceed(() => fallback),
     );
-  } catch {
-    return fallback;
-  }
-};
+  });
 
 const fetchNeonJwt = (
   client: NeonManagedClient,
@@ -374,7 +369,7 @@ export const verifyNeonEmailOtp = (
     }
     yield* saveOidcSession({
       accessToken: jwt,
-      expiresAtMs: decodeJwtExpMs(jwt),
+      expiresAtMs: yield* decodeJwtExpMs(jwt),
     });
   });
 
@@ -424,7 +419,7 @@ const tryRefreshNeonSession = (
     if (!refreshedJwt) return null;
     yield* saveOidcSession({
       accessToken: refreshedJwt,
-      expiresAtMs: decodeJwtExpMs(refreshedJwt),
+      expiresAtMs: yield* decodeJwtExpMs(refreshedJwt),
     });
     return oidcResolution(refreshedJwt);
   });
