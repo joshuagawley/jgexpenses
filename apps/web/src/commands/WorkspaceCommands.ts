@@ -1,5 +1,5 @@
 import { Command, UiSchema } from "@effect/ui";
-import { Effect, Layer, Option, Schema } from "effect";
+import { type Context, Effect, Layer, Option, Schema } from "effect";
 import { AppRoute } from "../routes.ts";
 import { AuthService } from "../services/AuthService.ts";
 import { ExpenseSync, GroupInviteInfo, WorkspaceSnapshot } from "../services/ExpenseSync.ts";
@@ -65,21 +65,41 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
 });
 export type GroupLedgerMsg = typeof GroupLedgerMessage.Type;
 
+const failWorkspace = (err: { readonly reason: string }) =>
+  GroupLedgerMessage.FailedWorkspace({ reason: err.reason });
+
+const matchWorkspace = <A>(
+  eff: Effect.Effect<A, { readonly reason: string }>,
+  onSuccess: (value: A) => GroupLedgerMsg,
+) => eff.pipe(Effect.match({ onSuccess, onFailure: failWorkspace }));
+
+const matchSnapshot = (eff: Effect.Effect<WorkspaceSnapshot, { readonly reason: string }>) =>
+  matchWorkspace(eff, (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }));
+
+const syncCmd = <H>(make: (sync: Context.Service.Shape<typeof ExpenseSync>) => H) =>
+  Effect.gen(function* () {
+    return make(yield* ExpenseSync);
+  });
+
+const authCmd = <H>(make: (auth: Context.Service.Shape<typeof AuthService>) => H) =>
+  Effect.gen(function* () {
+    return make(yield* AuthService);
+  });
+
+const authSyncCmd = <H>(
+  make: (
+    auth: Context.Service.Shape<typeof AuthService>,
+    sync: Context.Service.Shape<typeof ExpenseSync>,
+  ) => H,
+) =>
+  Effect.gen(function* () {
+    return make(yield* AuthService, yield* ExpenseSync);
+  });
+
 export class LoadWorkspace extends Command.Service<LoadWorkspace>()("ledger/LoadWorkspace", {
   success: GroupLedgerMessage,
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const sync = yield* ExpenseSync;
-      return () =>
-        sync.loadWorkspace.pipe(
-          Effect.match({
-            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
-            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
-          }),
-        );
-    }),
-  );
+  static readonly layer = this.toLayer(syncCmd((sync) => () => matchSnapshot(sync.loadWorkspace)));
 }
 
 export class RecordOfflineExpense extends Command.Service<RecordOfflineExpense>()(
@@ -97,16 +117,7 @@ export class RecordOfflineExpense extends Command.Service<RecordOfflineExpense>(
   },
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const sync = yield* ExpenseSync;
-      return (args) =>
-        sync.recordExpense(args).pipe(
-          Effect.match({
-            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
-            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
-          }),
-        );
-    }),
+    syncCmd((sync) => (args) => matchSnapshot(sync.recordExpense(args))),
   );
 }
 
@@ -124,16 +135,7 @@ export class RecordSettlement extends Command.Service<RecordSettlement>()(
   },
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const sync = yield* ExpenseSync;
-      return (args) =>
-        sync.recordSettlement(args).pipe(
-          Effect.match({
-            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
-            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
-          }),
-        );
-    }),
+    syncCmd((sync) => (args) => matchSnapshot(sync.recordSettlement(args))),
   );
 }
 
@@ -146,16 +148,7 @@ export class SplitBankTx extends Command.Service<SplitBankTx>()("ledger/SplitBan
   mode: "queue",
 }) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const sync = yield* ExpenseSync;
-      return (args) =>
-        sync.splitBankTransaction(args).pipe(
-          Effect.match({
-            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
-            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
-          }),
-        );
-    }),
+    syncCmd((sync) => (args) => matchSnapshot(sync.splitBankTransaction(args))),
   );
 }
 
@@ -167,16 +160,7 @@ export class DismissBankTx extends Command.Service<DismissBankTx>()("ledger/Dism
   mode: "queue",
 }) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const sync = yield* ExpenseSync;
-      return (args) =>
-        sync.dismissBankTransaction(args).pipe(
-          Effect.match({
-            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
-            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
-          }),
-        );
-    }),
+    syncCmd((sync) => (args) => matchSnapshot(sync.dismissBankTransaction(args))),
   );
 }
 
@@ -188,16 +172,7 @@ export class SyncGroup extends Command.Service<SyncGroup>()("ledger/SyncGroup", 
   mode: "queue",
 }) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const sync = yield* ExpenseSync;
-      return (args) =>
-        sync.syncGroup(args).pipe(
-          Effect.match({
-            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
-            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
-          }),
-        );
-    }),
+    syncCmd((sync) => (args) => matchSnapshot(sync.syncGroup(args))),
   );
 }
 
@@ -205,18 +180,7 @@ export class SyncAllGroups extends Command.Service<SyncAllGroups>()("ledger/Sync
   success: GroupLedgerMessage,
   mode: "queue",
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const sync = yield* ExpenseSync;
-      return () =>
-        sync.syncAllGroups.pipe(
-          Effect.match({
-            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
-            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
-          }),
-        );
-    }),
-  );
+  static readonly layer = this.toLayer(syncCmd((sync) => () => matchSnapshot(sync.syncAllGroups)));
 }
 
 export class CreateGroup extends Command.Service<CreateGroup>()("ledger/CreateGroup", {
@@ -228,17 +192,12 @@ export class CreateGroup extends Command.Service<CreateGroup>()("ledger/CreateGr
   mode: "queue",
 }) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const sync = yield* ExpenseSync;
-      return (args) =>
-        sync.createGroup(args).pipe(
-          Effect.match({
-            onSuccess: ({ workspace, groupId }) =>
-              GroupLedgerMessage.CreatedGroupSucceeded({ workspace, groupId }),
-            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
-          }),
-        );
-    }),
+    syncCmd(
+      (sync) => (args) =>
+        matchWorkspace(sync.createGroup(args), ({ workspace, groupId }) =>
+          GroupLedgerMessage.CreatedGroupSucceeded({ workspace, groupId }),
+        ),
+    ),
   );
 }
 
@@ -253,16 +212,12 @@ export class CreateGroupInvite extends Command.Service<CreateGroupInvite>()(
   },
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const sync = yield* ExpenseSync;
-      return (args) =>
-        sync.createInvite(args).pipe(
-          Effect.match({
-            onSuccess: (invite) => GroupLedgerMessage.CreatedInviteSucceeded({ invite }),
-            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
-          }),
-        );
-    }),
+    syncCmd(
+      (sync) => (args) =>
+        matchWorkspace(sync.createInvite(args), (invite) =>
+          GroupLedgerMessage.CreatedInviteSucceeded({ invite }),
+        ),
+    ),
   );
 }
 
@@ -278,16 +233,7 @@ export class AddMemberByEmail extends Command.Service<AddMemberByEmail>()(
   },
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const sync = yield* ExpenseSync;
-      return (args) =>
-        sync.addMemberByEmail(args).pipe(
-          Effect.match({
-            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
-            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
-          }),
-        );
-    }),
+    syncCmd((sync) => (args) => matchSnapshot(sync.addMemberByEmail(args))),
   );
 }
 
@@ -302,17 +248,12 @@ export class JoinGroupByInvite extends Command.Service<JoinGroupByInvite>()(
   },
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const sync = yield* ExpenseSync;
-      return (args) =>
-        sync.joinByInvite(args).pipe(
-          Effect.match({
-            onSuccess: ({ workspace, groupId }) =>
-              GroupLedgerMessage.JoinedGroupSucceeded({ workspace, groupId }),
-            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
-          }),
-        );
-    }),
+    syncCmd(
+      (sync) => (args) =>
+        matchWorkspace(sync.joinByInvite(args), ({ workspace, groupId }) =>
+          GroupLedgerMessage.JoinedGroupSucceeded({ workspace, groupId }),
+        ),
+    ),
   );
 }
 
@@ -324,18 +265,12 @@ export class SwitchDevUser extends Command.Service<SwitchDevUser>()("ledger/Swit
   mode: "queue",
 }) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const auth = yield* AuthService;
-      const sync = yield* ExpenseSync;
-      return (args) =>
-        auth.switchDevUser(args.userId).pipe(
-          Effect.flatMap(() => sync.resetAndReloadWorkspace),
-          Effect.match({
-            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
-            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
-          }),
-        );
-    }),
+    authSyncCmd(
+      (auth, sync) => (args) =>
+        matchSnapshot(
+          auth.switchDevUser(args.userId).pipe(Effect.flatMap(() => sync.resetAndReloadWorkspace)),
+        ),
+    ),
   );
 }
 
@@ -347,16 +282,12 @@ export class SendEmailOtp extends Command.Service<SendEmailOtp>()("ledger/SendEm
   mode: "queue",
 }) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const auth = yield* AuthService;
-      return (args) =>
-        auth.sendEmailOtp(args.email).pipe(
-          Effect.match({
-            onSuccess: () => GroupLedgerMessage.SentEmailOtpSucceeded({ email: args.email.trim() }),
-            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
-          }),
-        );
-    }),
+    authCmd(
+      (auth) => (args) =>
+        matchWorkspace(auth.sendEmailOtp(args.email), () =>
+          GroupLedgerMessage.SentEmailOtpSucceeded({ email: args.email.trim() }),
+        ),
+    ),
   );
 }
 
@@ -369,19 +300,15 @@ export class VerifyEmailOtp extends Command.Service<VerifyEmailOtp>()("ledger/Ve
   mode: "queue",
 }) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const auth = yield* AuthService;
-      const sync = yield* ExpenseSync;
-      return (args) =>
-        auth.verifyEmailOtp(args.email, args.otp).pipe(
-          Effect.mapError((err) => ({ reason: err.reason })),
-          Effect.flatMap(() => sync.resetAndReloadWorkspace),
-          Effect.match({
-            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
-            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
-          }),
-        );
-    }),
+    authSyncCmd(
+      (auth, sync) => (args) =>
+        matchSnapshot(
+          auth.verifyEmailOtp(args.email, args.otp).pipe(
+            Effect.mapError((err) => ({ reason: err.reason })),
+            Effect.flatMap(() => sync.resetAndReloadWorkspace),
+          ),
+        ),
+    ),
   );
 }
 
@@ -390,18 +317,10 @@ export class SignOut extends Command.Service<SignOut>()("ledger/SignOut", {
   mode: "queue",
 }) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const auth = yield* AuthService;
-      const sync = yield* ExpenseSync;
-      return () =>
-        auth.signOut.pipe(
-          Effect.flatMap(() => sync.resetAndReloadWorkspace),
-          Effect.match({
-            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
-            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
-          }),
-        );
-    }),
+    authSyncCmd(
+      (auth, sync) => () =>
+        matchSnapshot(auth.signOut.pipe(Effect.flatMap(() => sync.resetAndReloadWorkspace))),
+    ),
   );
 }
 
