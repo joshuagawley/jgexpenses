@@ -177,10 +177,22 @@ jobs:
         env:
           DATABASE_URL: postgres://jgexpenses:jgexpenses_dev_password@127.0.0.1:5432/jgexpenses
         run: just ci-backend
-      - if: needs.changes.outputs.deploy_target != 'none'
-        run: cargo build -p jgexpenses-backend --release --locked
-      - if: needs.changes.outputs.deploy_target != 'none'
-        uses: actions/upload-artifact@v7
+
+  # Separate job so its rust-cache key holds release artifacts (the backend
+  # job's key is saved before any release build and never re-saved).
+  backend-release:
+    needs: changes
+    if: needs.changes.outputs.deploy_target != 'none'
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: rui314/setup-mold@v1
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p jgexpenses-backend --release --locked
+      - uses: actions/upload-artifact@v7
         with:
           name: backend-binary
           path: target/release/jgexpenses-backend
@@ -267,7 +279,7 @@ jobs:
       - run: just ci-infra
 
   deploy-dev:
-    needs: [changes, domain, core, backend, web, design, openapi, infra]
+    needs: [changes, domain, core, backend, backend-release, web, design, openapi, infra]
     if: needs.changes.outputs.deploy_target == 'dev'
     permissions:
       contents: read
@@ -282,7 +294,7 @@ jobs:
     secrets: inherit
 
   deploy-prod:
-    needs: [changes, domain, core, backend, web, design, openapi, infra]
+    needs: [changes, domain, core, backend, backend-release, web, design, openapi, infra]
     if: needs.changes.outputs.deploy_target == 'production'
     permissions:
       contents: read
