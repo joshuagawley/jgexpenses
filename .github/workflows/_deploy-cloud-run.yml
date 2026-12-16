@@ -1,0 +1,181 @@
+name: Deploy Cloud Run
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "GitHub deployment environment name"
+        required: true
+        type: string
+      tf_dir:
+        description: "Terraform environment directory"
+        required: true
+        type: string
+      image_name:
+        description: "Artifact Registry image name"
+        required: true
+        type: string
+      image_tag:
+        description: "Container image tag"
+        required: true
+        type: string
+      display_name:
+        description: "Human-readable environment name for summaries"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-backend:
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: jgexpenses
+          POSTGRES_PASSWORD: jgexpenses_dev_password
+          POSTGRES_DB: jgexpenses
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U jgexpenses -d jgexpenses"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
+      - run: rustup toolchain install
+      - uses: rui314/setup-mold@v1
+      - uses: Swatinem/rust-cache@v2
+      - run: just ci-domain
+      - name: Run backend CI
+        env:
+          DATABASE_URL: postgres://jgexpenses:jgexpenses_dev_password@127.0.0.1:5432/jgexpenses
+        run: just ci-backend
+      - run: cargo build -p jgexpenses-backend --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-binary
+          path: target/release/jgexpenses-backend
+          retention-days: 1
+
+  build-web:
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
+      - run: rustup toolchain install
+      - uses: rui314/setup-mold@v1
+      - uses: Swatinem/rust-cache@v2
+      - run: just ci-core
+      - uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: v0.15.1 # keep in sync with WASM_PACK_VERSION in Dockerfile
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: apps/web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - run: pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
+      - run: just ci-web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+          retention-days: 1
+
+  deploy:
+    needs: [build-backend, build-web]
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    env:
+      GCP_REGION: europe-west2
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-binary
+          path: .release-context
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: .release-context/web
+
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker auth for Artifact Registry
+        run: gcloud auth configure-docker europe-west2-docker.pkg.dev --quiet
+
+      - name: Package and push thin runtime image
+        env:
+          IMAGE_NAME: ${{ inputs.image_name }}
+          TAG: ${{ inputs.image_tag }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          if ! [[ "${TAG}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "::error::Invalid container image tag: '${TAG}'" >&2
+            exit 1
+          fi
+          IMAGE="europe-west2-docker.pkg.dev/${GCP_PROJECT_ID}/jgexpenses/${IMAGE_NAME}:${TAG}"
+          docker build -f Dockerfile.runtime -t "${IMAGE}" .release-context
+          docker push "${IMAGE}"
+          echo "IMAGE=${IMAGE}" >> "$GITHUB_ENV"
+          echo "DEPLOY_TAG=${TAG}" >> "$GITHUB_ENV"
+
+      - uses: hashicorp/setup-terraform@v4
+
+      - name: Terraform Init, Validate & Apply
+        env:
+          TF_DIR: ${{ inputs.tf_dir }}
+          TF_VAR_project_id: ${{ vars.GCP_PROJECT_ID }}
+          TF_VAR_region: ${{ env.GCP_REGION }}
+          TF_VAR_image_uri: ${{ env.IMAGE }}
+          TF_VAR_neon_auth_base_url: ${{ vars.NEON_AUTH_BASE_URL }}
+          TF_VAR_oidc_issuer: ${{ vars.OIDC_ISSUER }}
+          TF_VAR_oidc_client_id: ${{ vars.OIDC_CLIENT_ID }}
+          TF_VAR_oidc_audience: ${{ vars.OIDC_AUDIENCE }}
+          TF_VAR_oidc_jwks_uri: ${{ vars.OIDC_JWKS_URI }}
+          TF_VAR_cors_origins: ${{ vars.CORS_ORIGINS }}
+          CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
+        run: |
+          terraform -chdir="${TF_DIR}" init
+          terraform -chdir="${TF_DIR}" validate
+          ARGS=(-auto-approve)
+          if [[ -n "${CUSTOM_DOMAIN}" ]]; then
+            ARGS+=(-var="custom_domain=${CUSTOM_DOMAIN}")
+          fi
+          terraform -chdir="${TF_DIR}" apply "${ARGS[@]}"
+          SERVICE_URL="$(terraform -chdir="${TF_DIR}" output -raw service_url)"
+          echo "SERVICE_URL=${SERVICE_URL}" >> "$GITHUB_ENV"
+
+      - name: Smoke test /healthz
+        env:
+          DISPLAY_NAME: ${{ inputs.display_name }}
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors "${SERVICE_URL}/healthz"
+          {
+            echo "### ${DISPLAY_NAME} Deployment"
+            echo ""
+            echo "- **Tag:** \`${DEPLOY_TAG}\`"
+            echo "- **Image:** \`${IMAGE}\`"
+            echo "- **URL:** ${SERVICE_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"
