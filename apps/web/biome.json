@@ -20,6 +20,14 @@
     }
   },
   "files": {
-    "includes": ["**", "!dist", "!src/wasm", "!src/styles/tokens.css", "!node_modules"]
+    "includes": [
+      "**",
+      "!dist",
+      "!src/wasm",
+      "!src/styles/tokens.css",
+      "!openapi.json",
+      "!src/api/generated.ts",
+      "!node_modules"
+    ]
   }
 }

@@ -32,6 +32,11 @@ build-wasm:
 export-openapi:
     cargo run --quiet --manifest-path backend/Cargo.toml --bin export_openapi > apps/web/openapi.json
 
+# Export backend OpenAPI spec and regenerate TypeScript Effect API client
+generate-api: export-openapi
+    mkdir -p apps/web/src/api
+    pnpm --dir apps/web exec openapigen --spec openapi.json --format httpclient --name ApiClient > apps/web/src/api/generated.ts
+
 # Build cross-platform design tokens (Web Tailwind v4, SwiftUI, Jetpack Compose)
 build-tokens:
     pnpm --dir design run build
@@ -126,6 +131,9 @@ ci-web: build-wasm fmt-check-web lint-web test-web
 
 ci-design: build-tokens
     git diff --exit-code apps/web/src/styles/tokens.css apps/ios/DesignSystem/Generated/DesignTokens.swift apps/android/app/src/main/java/com/jgexpenses/design/generated/DesignTokens.kt
+
+ci-api: generate-api
+    git diff --exit-code apps/web/openapi.json apps/web/src/api/generated.ts
 
 ci-infra: fmt-check-infra lint-infra
 

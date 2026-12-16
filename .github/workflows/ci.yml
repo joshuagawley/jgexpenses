@@ -18,6 +18,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       web: ${{ steps.filter.outputs.web }}
       design: ${{ steps.filter.outputs.design }}
+      openapi: ${{ steps.filter.outputs.openapi }}
       infra: ${{ steps.filter.outputs.infra }}
     steps:
       - uses: actions/checkout@v7
@@ -47,6 +48,12 @@ jobs:
               - 'justfile'
             design:
               - 'design/**'
+              - 'justfile'
+            openapi:
+              - 'shared/domain/**'
+              - 'backend/**'
+              - 'apps/web/openapi.json'
+              - 'apps/web/src/api/generated.ts'
               - 'justfile'
             infra:
               - 'infra/terraform/**'
@@ -140,6 +147,28 @@ jobs:
           cache-dependency-path: design/pnpm-lock.yaml
       - run: pnpm --dir design install --frozen-lockfile
       - run: just ci-design
+
+  openapi:
+    needs: changes
+    if: needs.changes.outputs.openapi == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.29.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - run: pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
+      - run: just ci-api
 
   infra:
     needs: changes

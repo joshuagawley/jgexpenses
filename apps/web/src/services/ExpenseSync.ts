@@ -1,5 +1,6 @@
 import { Context, Data, Effect, Layer, Option, Schema } from "effect";
-import { HttpClient, HttpClientRequest, type HttpClient as HttpClientService } from "effect/http";
+import { HttpClient, HttpClientRequest } from "effect/http";
+import { make as makeApiClient, type SyncRequest } from "../api/generated.ts";
 import initWasm, { WasmGroupClient } from "../wasm/jgexpenses_core_wasm.js";
 import {
   type AuthConfig,
@@ -160,69 +161,6 @@ const decodeWasmGroupState = Schema.decodeUnknownEffect(WasmGroupStateFromJson);
 const decodeWasmBalances = Schema.decodeUnknownEffect(WasmBalancesFromJson);
 const decodeWasmDebts = Schema.decodeUnknownEffect(WasmDebtsFromJson);
 const decodeWasmPendingIds = Schema.decodeUnknownEffect(WasmPendingIdsFromJson);
-
-const ApiMemberSchema = Schema.Struct({
-  user_id: Schema.String,
-  display_name: Schema.String,
-  email: Schema.String,
-});
-
-const ApiGroupSummarySchema = Schema.Struct({
-  group_id: Schema.String,
-  name: Schema.String,
-  base_currency: Schema.String,
-  current_seq: Schema.Number,
-  members: Schema.Array(ApiMemberSchema),
-});
-
-const ListGroupsApiFromJson = Schema.fromJsonString(
-  Schema.Struct({
-    groups: Schema.Array(ApiGroupSummarySchema),
-  }),
-);
-const GroupSummaryApiFromJson = Schema.fromJsonString(ApiGroupSummarySchema);
-const CreateGroupApiFromJson = Schema.fromJsonString(
-  Schema.Struct({
-    group_id: Schema.String,
-    name: Schema.String,
-    base_currency: Schema.String,
-    members: Schema.Array(ApiMemberSchema),
-  }),
-);
-const CreateInviteApiFromJson = Schema.fromJsonString(
-  Schema.Struct({
-    code: Schema.String,
-    group_id: Schema.String,
-    expires_at: Schema.String,
-  }),
-);
-const MeApiFromJson = Schema.fromJsonString(ApiMemberSchema);
-const BankInboxApiFromJson = Schema.fromJsonString(
-  Schema.Struct({
-    transactions: Schema.Array(
-      Schema.Struct({
-        id: Schema.String,
-        iso_date: Schema.String,
-        merchant: Schema.String,
-        bank: Schema.String,
-        amount_minor: Schema.Number,
-      }),
-    ),
-  }),
-);
-
-const apiDecoder = <T, I>(schema: Schema.Codec<T, I>) => {
-  const decode = Schema.decodeUnknownEffect(schema);
-  return (raw: unknown): Effect.Effect<T, ExpenseSyncError> =>
-    decode(raw).pipe(Effect.mapError((e) => new ExpenseSyncError({ reason: e.message })));
-};
-
-const decodeListGroupsApi = apiDecoder(ListGroupsApiFromJson);
-const decodeGroupSummaryApi = apiDecoder(GroupSummaryApiFromJson);
-const decodeCreateGroupApi = apiDecoder(CreateGroupApiFromJson);
-const decodeCreateInviteApi = apiDecoder(CreateInviteApiFromJson);
-const decodeMeApi = apiDecoder(MeApiFromJson);
-const decodeBankInboxApi = apiDecoder(BankInboxApiFromJson);
 
 interface MemberProfile {
   readonly userId: string;
@@ -652,44 +590,17 @@ const extractGroupSnapshot = (
     ),
   );
 
-const executeApiText = (
-  http: HttpClientService.HttpClient,
-  req: HttpClientRequest.HttpClientRequest,
-): Effect.Effect<string, ExpenseSyncError> =>
-  http.execute(req).pipe(
-    Effect.mapError((e) => new ExpenseSyncError({ reason: e.message })),
-    Effect.flatMap((res) =>
-      res.text.pipe(
-        Effect.mapError((e) => new ExpenseSyncError({ reason: String(e) })),
-        Effect.flatMap((bodyText) => {
-          if (res.status >= 200 && res.status < 300) {
-            return Effect.succeed(bodyText);
-          }
-          try {
-            const parsed = JSON.parse(bodyText) as { error?: string };
-            if (typeof parsed.error === "string" && parsed.error.length > 0) {
-              return Effect.fail(new ExpenseSyncError({ reason: parsed.error }));
-            }
-          } catch {
-            // non-JSON error body
-          }
-          return Effect.fail(
-            new ExpenseSyncError({ reason: `Request failed with HTTP ${res.status}` }),
-          );
-        }),
-      ),
-    ),
-  );
-
-const withHeaders = (
-  req: HttpClientRequest.HttpClientRequest,
-  headers: Readonly<Record<string, string>>,
-): HttpClientRequest.HttpClientRequest => {
-  let next = req;
-  for (const [k, v] of Object.entries(headers)) {
-    next = HttpClientRequest.setHeader(next, k, v);
+const toSyncError = (err: unknown): ExpenseSyncError => {
+  if (err && typeof err === "object" && "cause" in err) {
+    const cause = (err as { cause?: unknown }).cause;
+    if (cause && typeof cause === "object" && "error" in cause) {
+      const apiError = (cause as { error?: unknown }).error;
+      if (typeof apiError === "string" && apiError.length > 0) {
+        return new ExpenseSyncError({ reason: apiError });
+      }
+    }
   }
-  return next;
+  return new ExpenseSyncError({ reason: err instanceof Error ? err.message : String(err) });
 };
 
 export class ExpenseSync extends Context.Service<
@@ -899,32 +810,39 @@ export class ExpenseSync extends Context.Service<
           }),
         );
 
+      const apiWithHeaders = (headers: Readonly<Record<string, string>>) =>
+        makeApiClient(
+          HttpClient.mapRequest(http, (req) => HttpClientRequest.setHeaders(req, headers)),
+        );
+
+      const authedApi = makeApiClient(http, {
+        transformClient: (client) =>
+          ensureFreshAuthHeaders.pipe(
+            Effect.map((headers) =>
+              HttpClient.mapRequest(client, (req) => HttpClientRequest.setHeaders(req, headers)),
+            ),
+          ),
+      });
+
       const syncOneGroup = (groupId: string): Effect.Effect<void, ExpenseSyncError> =>
         Effect.try({
           try: () => {
             const client = clients.get(groupId);
             if (!client) throw new Error(`Unknown group ${groupId}`);
-            return { client, reqBody: client.build_sync_request_json() };
+            return {
+              client,
+              payload: JSON.parse(client.build_sync_request_json()) as SyncRequest,
+            };
           },
           catch: (e) => new ExpenseSyncError({ reason: String(e) }),
         }).pipe(
-          Effect.flatMap(({ client, reqBody }) =>
-            ensureFreshAuthHeaders.pipe(
-              Effect.flatMap((headers) =>
-                executeApiText(
-                  http,
-                  withHeaders(
-                    HttpClientRequest.post(`/v1/groups/${groupId}/sync`).pipe(
-                      HttpClientRequest.bodyText(reqBody, "application/json"),
-                    ),
-                    headers,
-                  ),
-                ),
-              ),
-              Effect.flatMap((respText) =>
+          Effect.flatMap(({ client, payload }) =>
+            authedApi.syncGroup(groupId, { payload }).pipe(
+              Effect.mapError(toSyncError),
+              Effect.flatMap((resp) =>
                 Effect.try({
                   try: () => {
-                    client.apply_sync_response_json(respText);
+                    client.apply_sync_response_json(JSON.stringify(resp));
                     persistGroupClient(currentUser.userId, groupId);
                   },
                   catch: (e) => new ExpenseSyncError({ reason: String(e) }),
@@ -934,11 +852,8 @@ export class ExpenseSync extends Context.Service<
           ),
         );
 
-      const refreshBankInboxFromServer = ensureFreshAuthHeaders.pipe(
-        Effect.flatMap((headers) =>
-          executeApiText(http, withHeaders(HttpClientRequest.get("/v1/bank-inbox"), headers)),
-        ),
-        Effect.flatMap(decodeBankInboxApi),
+      const refreshBankInboxFromServer = authedApi.listBankInbox(undefined).pipe(
+        Effect.mapError(toSyncError),
         Effect.tap((payload) =>
           Effect.sync(() => {
             bankInbox = payload.transactions.map((t) => ({
@@ -954,11 +869,8 @@ export class ExpenseSync extends Context.Service<
         Effect.ignore,
       );
 
-      const fetchServerGroups = ensureFreshAuthHeaders.pipe(
-        Effect.flatMap((headers) =>
-          executeApiText(http, withHeaders(HttpClientRequest.get("/v1/groups"), headers)),
-        ),
-        Effect.flatMap(decodeListGroupsApi),
+      const fetchServerGroups = authedApi.listGroups(undefined).pipe(
+        Effect.mapError(toSyncError),
         Effect.map((payload) => payload.groups.map((g) => toGroupConfig(g, currentUser.userId))),
       );
 
@@ -984,20 +896,19 @@ export class ExpenseSync extends Context.Service<
         }
 
         authHeaders = resolved.headers;
-        const meOpt = yield* executeApiText(
-          http,
-          withHeaders(HttpClientRequest.get("/v1/me"), authHeaders),
-        ).pipe(
-          Effect.flatMap(decodeMeApi),
-          Effect.map(
-            (u): UserProfile => ({
-              userId: u.user_id,
-              displayName: u.display_name,
-              email: u.email,
-            }),
-          ),
-          Effect.option,
-        );
+        const meOpt = yield* apiWithHeaders(authHeaders)
+          .me(undefined)
+          .pipe(
+            Effect.mapError(toSyncError),
+            Effect.map(
+              (u): UserProfile => ({
+                userId: u.user_id,
+                displayName: u.display_name,
+                email: u.email,
+              }),
+            ),
+            Effect.option,
+          );
 
         if (Option.isSome(meOpt)) {
           currentUser = meOpt.value;
@@ -1161,18 +1072,9 @@ export class ExpenseSync extends Context.Service<
           ),
           Effect.flatMap((expenseId) =>
             expenseId
-              ? executeApiText(
-                  http,
-                  withHeaders(
-                    HttpClientRequest.post(`/v1/bank-inbox/${input.bankId}/promote`).pipe(
-                      HttpClientRequest.bodyText(
-                        JSON.stringify({ expense_id: expenseId }),
-                        "application/json",
-                      ),
-                    ),
-                    authHeaders,
-                  ),
-                ).pipe(Effect.ignore)
+              ? authedApi
+                  .promoteBankTransaction(input.bankId, { payload: { expense_id: expenseId } })
+                  .pipe(Effect.ignore)
               : Effect.void,
           ),
           Effect.flatMap(() => buildSnapshotOnly),
@@ -1190,13 +1092,7 @@ export class ExpenseSync extends Context.Service<
             }),
           ),
           Effect.flatMap(() =>
-            executeApiText(
-              http,
-              withHeaders(
-                HttpClientRequest.post(`/v1/bank-inbox/${input.bankId}/dismiss`),
-                authHeaders,
-              ),
-            ).pipe(Effect.ignore),
+            authedApi.dismissBankTransaction(input.bankId, undefined).pipe(Effect.ignore),
           ),
           Effect.flatMap(() => buildSnapshotOnly),
         );
@@ -1240,25 +1136,16 @@ export class ExpenseSync extends Context.Service<
 
       const createGroup = (input: { readonly name: string; readonly baseCurrency: string }) =>
         ensureInitialized.pipe(
-          Effect.flatMap(() => ensureFreshAuthHeaders),
-          Effect.flatMap((headers) =>
-            executeApiText(
-              http,
-              withHeaders(
-                HttpClientRequest.post("/v1/groups").pipe(
-                  HttpClientRequest.bodyText(
-                    JSON.stringify({
-                      name: input.name,
-                      base_currency: input.baseCurrency,
-                    }),
-                    "application/json",
-                  ),
-                ),
-                headers,
-              ),
-            ),
+          Effect.flatMap(() =>
+            authedApi
+              .createGroup({
+                payload: {
+                  name: input.name,
+                  base_currency: input.baseCurrency,
+                },
+              })
+              .pipe(Effect.mapError(toSyncError)),
           ),
-          Effect.flatMap(decodeCreateGroupApi),
           Effect.flatMap((created) =>
             Effect.sync(() => {
               const cfg = toGroupConfig(created, currentUser.userId);
@@ -1273,22 +1160,11 @@ export class ExpenseSync extends Context.Service<
 
       const createInvite = (input: { readonly groupId: string }) =>
         ensureInitialized.pipe(
-          Effect.flatMap(() => ensureFreshAuthHeaders),
-          Effect.flatMap((headers) =>
-            executeApiText(
-              http,
-              withHeaders(
-                HttpClientRequest.post(`/v1/groups/${input.groupId}/invites`).pipe(
-                  HttpClientRequest.bodyText(
-                    JSON.stringify({ expires_in_hours: 168 }),
-                    "application/json",
-                  ),
-                ),
-                headers,
-              ),
-            ),
+          Effect.flatMap(() =>
+            authedApi
+              .createGroupInvite(input.groupId, { payload: { expires_in_hours: 168 } })
+              .pipe(Effect.mapError(toSyncError)),
           ),
-          Effect.flatMap(decodeCreateInviteApi),
           Effect.map(
             (inv): GroupInviteInfo => ({
               code: inv.code,
@@ -1300,22 +1176,11 @@ export class ExpenseSync extends Context.Service<
 
       const addMemberByEmail = (input: { readonly groupId: string; readonly email: string }) =>
         ensureInitialized.pipe(
-          Effect.flatMap(() => ensureFreshAuthHeaders),
-          Effect.flatMap((headers) =>
-            executeApiText(
-              http,
-              withHeaders(
-                HttpClientRequest.post(`/v1/groups/${input.groupId}/members`).pipe(
-                  HttpClientRequest.bodyText(
-                    JSON.stringify({ email: input.email }),
-                    "application/json",
-                  ),
-                ),
-                headers,
-              ),
-            ),
+          Effect.flatMap(() =>
+            authedApi
+              .addGroupMember(input.groupId, { payload: { email: input.email } })
+              .pipe(Effect.mapError(toSyncError)),
           ),
-          Effect.flatMap(decodeGroupSummaryApi),
           Effect.tap((updated) =>
             Effect.sync(() => {
               upsertGroupLocally(toGroupConfig(updated, currentUser.userId));
@@ -1326,17 +1191,9 @@ export class ExpenseSync extends Context.Service<
 
       const joinByInvite = (input: { readonly code: string }) =>
         ensureInitialized.pipe(
-          Effect.flatMap(() => ensureFreshAuthHeaders),
-          Effect.flatMap((headers) =>
-            executeApiText(
-              http,
-              withHeaders(
-                HttpClientRequest.post(`/v1/invites/${encodeURIComponent(input.code)}/join`),
-                headers,
-              ),
-            ),
+          Effect.flatMap(() =>
+            authedApi.joinGroupInvite(input.code, undefined).pipe(Effect.mapError(toSyncError)),
           ),
-          Effect.flatMap(decodeGroupSummaryApi),
           Effect.flatMap((joined) => {
             const cfg = toGroupConfig(joined, currentUser.userId);
             upsertGroupLocally(cfg);

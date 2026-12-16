@@ -1,0 +1,1442 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "JGExpenses API",
+    "description": "Offline-first group expense ledger and owner-private UK bank inbox API. Import `/openapi.json` directly into Bruno or explore interactively at `/docs`.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "description": "Service is healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/config": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "auth_config",
+        "responses": {
+          "200": {
+            "description": "Public client authentication configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthConfigResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bank-inbox": {
+      "get": {
+        "tags": [
+          "Bank inbox"
+        ],
+        "operationId": "list_bank_inbox",
+        "responses": {
+          "200": {
+            "description": "Owner-private unpromoted bank transactions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankInboxResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/bank-inbox/{tx_id}/dismiss": {
+      "post": {
+        "tags": [
+          "Bank inbox"
+        ],
+        "operationId": "dismiss_bank_transaction",
+        "parameters": [
+          {
+            "name": "tx_id",
+            "in": "path",
+            "description": "Bank transaction identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Bank transaction dismissed"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Bank transaction not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/bank-inbox/{tx_id}/promote": {
+      "post": {
+        "tags": [
+          "Bank inbox"
+        ],
+        "operationId": "promote_bank_transaction",
+        "parameters": [
+          {
+            "name": "tx_id",
+            "in": "path",
+            "description": "Bank transaction identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromoteBankTxRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Bank transaction marked as promoted to a group expense"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Bank transaction not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/groups": {
+      "get": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "list_groups",
+        "responses": {
+          "200": {
+            "description": "Groups the authenticated user belongs to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListGroupsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "create_group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGroupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Group created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateGroupResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid group request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/groups/{group_id}/invites": {
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "create_group_invite",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInviteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Shareable invite link created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupInvite"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/groups/{group_id}/members": {
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "add_group_member",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddMemberRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Existing user added to group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid email address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group or user email not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/groups/{group_id}/sync": {
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "sync_group",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Events synced idempotently and delta returned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request body group_id does not match URL path",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/invites/{code}/join": {
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "join_group_invite",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "description": "Invite code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Joined group via invite code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invite code has expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Invite code not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/me": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "Authenticated user profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AddMemberRequest": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          }
+        }
+      },
+      "AuthConfigResponse": {
+        "type": "object",
+        "required": [
+          "oidc_enabled",
+          "allow_dev_auth",
+          "dev_users"
+        ],
+        "properties": {
+          "allow_dev_auth": {
+            "type": "boolean"
+          },
+          "dev_users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberSummary"
+            }
+          },
+          "neon_auth_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oidc_client_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oidc_enabled": {
+            "type": "boolean"
+          },
+          "oidc_issuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "BankInboxItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "iso_date",
+          "merchant",
+          "bank",
+          "amount_minor",
+          "currency"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bank": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "example": "GBP"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "iso_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "merchant": {
+            "type": "string"
+          }
+        }
+      },
+      "BankInboxResponse": {
+        "type": "object",
+        "required": [
+          "transactions"
+        ],
+        "properties": {
+          "transactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BankInboxItem"
+            }
+          }
+        }
+      },
+      "CreateGroupRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "base_currency"
+        ],
+        "properties": {
+          "base_currency": {
+            "type": "string",
+            "example": "GBP"
+          },
+          "member_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateGroupResponse": {
+        "type": "object",
+        "required": [
+          "group_id",
+          "name",
+          "base_currency",
+          "members"
+        ],
+        "properties": {
+          "base_currency": {
+            "type": "string",
+            "example": "GBP"
+          },
+          "group_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberSummary"
+            }
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateInviteRequest": {
+        "type": "object",
+        "properties": {
+          "expires_in_hours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "ErrorBody": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "EventKind": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "expense_id",
+              "description",
+              "paid_by",
+              "original_amount",
+              "fx_snapshot",
+              "splits",
+              "type"
+            ],
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "expense_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "fx_snapshot": {
+                "$ref": "#/components/schemas/FxSnapshot"
+              },
+              "original_amount": {
+                "$ref": "#/components/schemas/Money"
+              },
+              "paid_by": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "splits": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SplitShare"
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "expense_created"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Field-level LWW patch so non-overlapping offline edits merge cleanly.",
+            "required": [
+              "expense_id",
+              "patch",
+              "type"
+            ],
+            "properties": {
+              "expense_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "patch": {
+                "$ref": "#/components/schemas/ExpensePatch"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "expense_patched"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "expense_id",
+              "type"
+            ],
+            "properties": {
+              "expense_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "expense_deleted"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "settlement_id",
+              "from_user",
+              "to_user",
+              "base_amount_minor",
+              "type"
+            ],
+            "properties": {
+              "base_amount_minor": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "from_user": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "settlement_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "to_user": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "settlement_recorded"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "expense_id",
+              "receipt_id",
+              "items",
+              "tax_minor",
+              "tip_minor",
+              "discount_minor",
+              "needs_review",
+              "type"
+            ],
+            "properties": {
+              "discount_minor": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "expense_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LineItem"
+                }
+              },
+              "merchant": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "needs_review": {
+                "type": "boolean"
+              },
+              "receipt_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "tax_minor": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "tip_minor": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "receipt_parsed"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ExpensePatch": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fx_snapshot": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FxSnapshot"
+              }
+            ]
+          },
+          "original_amount": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Money"
+              }
+            ]
+          },
+          "paid_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "splits": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SplitShare"
+            }
+          }
+        }
+      },
+      "FxRate": {
+        "type": "object",
+        "required": [
+          "rate_date",
+          "from",
+          "to",
+          "rate"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "EUR"
+          },
+          "rate": {
+            "type": "string",
+            "description": "Exact decimal exchange rate: `1 major unit of from = rate major units of to`.",
+            "example": "0.855"
+          },
+          "rate_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "example": "GBP"
+          }
+        }
+      },
+      "FxSnapshot": {
+        "type": "object",
+        "required": [
+          "rate_date",
+          "rate",
+          "source",
+          "base_currency",
+          "base_amount_minor"
+        ],
+        "properties": {
+          "base_amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "base_currency": {
+            "type": "string",
+            "example": "GBP"
+          },
+          "rate": {
+            "type": "string",
+            "example": "0.855"
+          },
+          "rate_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "source": {
+            "$ref": "#/components/schemas/FxSource"
+          }
+        }
+      },
+      "FxSource": {
+        "type": "string",
+        "enum": [
+          "cached_estimate",
+          "daily_official",
+          "bank_settled",
+          "manual"
+        ]
+      },
+      "GroupEvent": {
+        "type": "object",
+        "description": "Append-only group mutation event shared between offline clients and the server event log.",
+        "required": [
+          "event_id",
+          "group_id",
+          "actor_id",
+          "created_at",
+          "kind"
+        ],
+        "properties": {
+          "actor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Client-generated `UUIDv7` used for idempotency across retries."
+          },
+          "group_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EventKind"
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Server-assigned monotonic per-group sequence number (`None` while unacked in local outbox)."
+          }
+        }
+      },
+      "GroupInvite": {
+        "type": "object",
+        "required": [
+          "code",
+          "group_id",
+          "expires_at"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "group_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "GroupSummary": {
+        "type": "object",
+        "required": [
+          "group_id",
+          "name",
+          "base_currency",
+          "current_seq",
+          "members"
+        ],
+        "properties": {
+          "base_currency": {
+            "type": "string",
+            "example": "GBP"
+          },
+          "current_seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "group_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberSummary"
+            }
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "LineItem": {
+        "type": "object",
+        "required": [
+          "name",
+          "total_minor",
+          "assigned_to"
+        ],
+        "properties": {
+          "assigned_to": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "total_minor": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ListGroupsResponse": {
+        "type": "object",
+        "required": [
+          "groups"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupSummary"
+            }
+          }
+        }
+      },
+      "MemberSummary": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "display_name",
+          "email"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "Money": {
+        "type": "object",
+        "description": "Monetary amount stored in integer minor units (e.g. pence for GBP, cents for EUR/USD).",
+        "required": [
+          "amount_minor",
+          "currency"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "type": "string",
+            "example": "GBP"
+          }
+        }
+      },
+      "PromoteBankTxRequest": {
+        "type": "object",
+        "required": [
+          "expense_id"
+        ],
+        "properties": {
+          "expense_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "SplitShare": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "amount_minor"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "SyncRequest": {
+        "type": "object",
+        "description": "Wire payload pushed by offline clients to `POST /v1/groups/{group_id}/sync`.",
+        "required": [
+          "group_id",
+          "last_seq",
+          "commands"
+        ],
+        "properties": {
+          "commands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupEvent"
+            }
+          },
+          "group_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_seq": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SyncResponse": {
+        "type": "object",
+        "description": "Wire payload returned by `POST /v1/groups/{group_id}/sync`.",
+        "required": [
+          "group_id",
+          "new_seq",
+          "events",
+          "fx_rates"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupEvent"
+            }
+          },
+          "fx_rates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FxRate"
+            }
+          },
+          "group_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "new_seq": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer_auth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "OIDC Bearer JWT for production authentication."
+      },
+      "dev_user_id": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-dev-user-id",
+        "description": "Local development user UUID header (e.g. 0193b8a0-0000-7000-8000-000000000010 for Joshua Gawley) when ALLOW_DEV_AUTH is enabled."
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "System",
+      "description": "Service health endpoints"
+    },
+    {
+      "name": "Auth",
+      "description": "OIDC client discovery and authenticated identity"
+    },
+    {
+      "name": "Groups",
+      "description": "Dynamic group management, invites, and idempotent event sync"
+    },
+    {
+      "name": "Bank inbox",
+      "description": "Strictly owner-private UK Open Banking transaction inbox"
+    }
+  ]
+}

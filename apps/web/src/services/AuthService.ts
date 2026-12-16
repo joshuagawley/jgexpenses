@@ -1,7 +1,8 @@
 import { createAuthClient } from "@neon/auth";
 import { BetterAuthVanillaAdapter } from "@neon/auth/vanilla";
 import { Effect, Schema } from "effect";
-import { type HttpClient, HttpClientRequest } from "effect/http";
+import type { HttpClient } from "effect/http";
+import { make as makeApiClient } from "../api/generated.ts";
 
 export const DEV_DEFAULT_USER_ID = "0193b8a0-0000-7000-8000-000000000010";
 export const DEV_USER_STORAGE_KEY = "jgexpenses:auth:dev-user-id";
@@ -83,24 +84,6 @@ export const FALLBACK_DEV_USERS: readonly UserProfile[] = [
     email: "splodge@example.com",
   },
 ];
-
-const AuthConfigApiFromJson = Schema.fromJsonString(
-  Schema.Struct({
-    oidc_enabled: Schema.Boolean,
-    neon_auth_url: Schema.optional(Schema.NullOr(Schema.String)),
-    oidc_issuer: Schema.NullOr(Schema.String),
-    oidc_client_id: Schema.NullOr(Schema.String),
-    allow_dev_auth: Schema.Boolean,
-    dev_users: Schema.Array(
-      Schema.Struct({
-        user_id: Schema.String,
-        display_name: Schema.String,
-        email: Schema.String,
-      }),
-    ),
-  }),
-);
-const decodeAuthConfigApi = Schema.decodeUnknownEffect(AuthConfigApiFromJson);
 
 interface NeonAuthFetchOptions {
   readonly headers?: Record<string, string>;
@@ -228,33 +211,32 @@ export const clearOidcSession = (): void => {
 };
 
 export const fetchAuthConfig = (http: HttpClient.HttpClient): Effect.Effect<AuthConfig> =>
-  HttpClientRequest.get("/v1/auth/config").pipe(
-    http.execute,
-    Effect.flatMap((res) => res.text),
-    Effect.flatMap(decodeAuthConfigApi),
-    Effect.map((api) => ({
-      oidcEnabled: api.oidc_enabled,
-      neonAuthUrl: api.neon_auth_url ?? null,
-      oidcIssuer: api.oidc_issuer,
-      oidcClientId: api.oidc_client_id,
-      allowDevAuth: api.allow_dev_auth,
-      devUsers: api.dev_users.map((u) => ({
-        userId: u.user_id,
-        displayName: u.display_name,
-        email: u.email,
+  makeApiClient(http)
+    .authConfig(undefined)
+    .pipe(
+      Effect.map((api) => ({
+        oidcEnabled: api.oidc_enabled,
+        neonAuthUrl: api.neon_auth_url ?? null,
+        oidcIssuer: api.oidc_issuer ?? null,
+        oidcClientId: api.oidc_client_id ?? null,
+        allowDevAuth: api.allow_dev_auth,
+        devUsers: api.dev_users.map((u) => ({
+          userId: u.user_id,
+          displayName: u.display_name,
+          email: u.email,
+        })),
       })),
-    })),
-    Effect.orElseSucceed(
-      (): AuthConfig => ({
-        oidcEnabled: false,
-        neonAuthUrl: null,
-        oidcIssuer: null,
-        oidcClientId: null,
-        allowDevAuth: true,
-        devUsers: FALLBACK_DEV_USERS,
-      }),
-    ),
-  );
+      Effect.orElseSucceed(
+        (): AuthConfig => ({
+          oidcEnabled: false,
+          neonAuthUrl: null,
+          oidcIssuer: null,
+          oidcClientId: null,
+          allowDevAuth: true,
+          devUsers: FALLBACK_DEV_USERS,
+        }),
+      ),
+    );
 
 const isJwt = (token: string | undefined | null): token is string =>
   typeof token === "string" && token.split(".").length === 3;
