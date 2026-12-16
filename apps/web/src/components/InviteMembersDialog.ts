@@ -1,6 +1,14 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
+import {
+  AlertBanner,
+  FieldError,
+  INPUT_BASE_CLS,
+  LABEL_TEXT_CLS,
+  modalDialog,
+  SECONDARY_BTN_CLS,
+} from "../design/FormPrimitives.ts";
 import { GroupSnapshot } from "../services/ExpenseSync.ts";
 
 const EmailForm = Validation.make(
@@ -64,9 +72,7 @@ const renderShareInviteSection = (
       : h.button
           .attr("type", "button")
           .disabled(busy)
-          .class(
-            "w-full rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-2 text-body font-medium text-text-primary hover:bg-surface-canvas disabled:opacity-50",
-          )
+          .class("w-full disabled:opacity-50", SECONDARY_BTN_CLS)
           .on("click", InviteMessage.ClickedGenerateInvite())
           .children(busy ? "Generating…" : "Generate invite link"),
     h.p
@@ -83,7 +89,7 @@ const renderAddByEmailForm = (
   h.form.on("submit", InviteMessage.SubmittedEmail()).children(
     h.div.class("space-y-2").children(
       h.label.class("block space-y-1").children(
-        h.span.class("text-small font-semibold text-text-secondary").children("Add by email"),
+        h.span.class(LABEL_TEXT_CLS).children("Add by email"),
         h.div.class("flex gap-2").children(
           h.input
             .attrs({
@@ -93,7 +99,8 @@ const renderAddByEmailForm = (
               "aria-invalid": emailError !== null ? "true" : "false",
             })
             .class(
-              "min-w-0 flex-1 rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring",
+              "min-w-0 flex-1",
+              INPUT_BASE_CLS,
               emailError !== null ? "border-sync-error" : "border-action-secondary-border",
             )
             .value(emailValue)
@@ -102,14 +109,11 @@ const renderAddByEmailForm = (
           h.button
             .attr("type", "submit")
             .disabled(busy)
-            .class(
-              "shrink-0 rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-2 text-body font-medium text-text-primary hover:bg-surface-canvas disabled:opacity-50",
-            )
+            .class("shrink-0 disabled:opacity-50", SECONDARY_BTN_CLS)
             .children("Add"),
         ),
       ),
-      emailError !== null &&
-        h.span.attr("role", "alert").class("block text-small text-sync-error").children(emailError),
+      FieldError(h, emailError),
     ),
   );
 
@@ -165,43 +169,35 @@ export const InviteMembersDialog = Html.component({
     const emailError = emailField._tag === "Invalid" ? emailField.errors[0] : null;
     const joinUrl = h.props.inviteCode ? shareableJoinUrl(h.props.inviteCode) : null;
 
-    return h.dialog
-      .modal(true)
-      .attr("aria-labelledby", "invite-members-title")
-      .class(
-        "m-auto w-[calc(100%-2rem)] max-w-[440px] rounded-lg border border-surface-border bg-surface-card p-6 text-text-primary shadow-xl",
-      )
-      .on("cancel", InviteMessage.ClickedClose())
-      .children(
-        h.div
-          .class("mb-4 flex items-center justify-between gap-3")
-          .children(
-            h.h3
-              .attr("id", "invite-members-title")
-              .class("text-body font-bold text-text-primary")
-              .children(`Invite to ${h.props.group.name}`),
-            h.button
-              .attr("type", "button")
-              .class("text-small font-semibold text-text-link hover:underline")
-              .on("click", InviteMessage.ClickedClose())
-              .children("Done"),
-          ),
+    return modalDialog(
+      h,
+      "invite-members-title",
+      InviteMessage.ClickedClose(),
+      "max-w-[440px]",
+    ).children(
+      h.div
+        .class("mb-4 flex items-center justify-between gap-3")
+        .children(
+          h.h3
+            .attr("id", "invite-members-title")
+            .class("text-body font-bold text-text-primary")
+            .children(`Invite to ${h.props.group.name}`),
+          h.button
+            .attr("type", "button")
+            .class("text-small font-semibold text-text-link hover:underline")
+            .on("click", InviteMessage.ClickedClose())
+            .children("Done"),
+        ),
 
-        h.props.error !== null &&
-          h.div
-            .attr("role", "alert")
-            .class(
-              "mb-4 rounded-md border border-sync-error-border bg-sync-error-bg px-3 py-2 text-small text-sync-error",
-            )
-            .children(h.props.error),
+      AlertBanner(h, h.props.error, "mb-4"),
 
-        h.div
-          .class("space-y-5")
-          .children(
-            renderShareInviteSection(h, joinUrl, model.copied, h.props.busy),
-            h.div.class("h-px bg-surface-hairline"),
-            renderAddByEmailForm(h, model.form.values.email, emailError, h.props.busy),
-          ),
-      );
+      h.div
+        .class("space-y-5")
+        .children(
+          renderShareInviteSection(h, joinUrl, model.copied, h.props.busy),
+          h.div.class("h-px bg-surface-hairline"),
+          renderAddByEmailForm(h, model.form.values.email, emailError, h.props.busy),
+        ),
+    );
   },
 });

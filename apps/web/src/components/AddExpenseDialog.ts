@@ -1,6 +1,13 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
+import {
+  DialogFooter,
+  LABEL_TEXT_CLS,
+  modalDialog,
+  SELECT_CLS,
+  TextField,
+} from "../design/FormPrimitives.ts";
 import { GroupSnapshot } from "../services/ExpenseSync.ts";
 
 const POSITIVE_AMOUNT = /^\d+(?:\.\d{1,2})?$/;
@@ -114,126 +121,80 @@ export const AddExpenseDialog = Html.component({
     const descError = descField._tag === "Invalid" ? descField.errors[0] : null;
     const amountError = amountField._tag === "Invalid" ? amountField.errors[0] : null;
 
-    return h.dialog
-      .modal(true)
-      .attr("aria-labelledby", "add-expense-title")
-      .class(
-        "m-auto w-[calc(100%-2rem)] max-w-[400px] rounded-lg border border-surface-border bg-surface-card p-6 text-text-primary shadow-xl",
-      )
-      .on("cancel", AddExpenseMessage.Cancelled())
-      .children(
-        h.form.on("submit", AddExpenseMessage.Submitted()).children(
-          h.h3
-            .attr("id", "add-expense-title")
-            .class("mb-4 text-body font-bold text-text-primary")
-            .children("Add expense"),
-          h.div.class("space-y-3").children(
-            h.div.class("space-y-1").children(
-              h.label.class("block space-y-1").children(
-                h.span
-                  .class("text-small font-semibold text-text-secondary")
-                  .children("Description"),
-                h.input
-                  .attrs({
-                    type: "text",
-                    name: "description",
-                    placeholder: "Sainos shop, Eurostar coffee…",
-                    autofocus: "",
-                    "aria-invalid": descError !== null ? "true" : "false",
-                  })
-                  .class(
-                    "w-full rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring",
-                    descError !== null ? "border-sync-error" : "border-action-secondary-border",
-                  )
-                  .value(model.form.values.description)
-                  .on("input", ({ value }) => AddExpenseMessage.ChangedDescription({ value }))
-                  .on("blur", AddExpenseMessage.BlurredDescription()),
-              ),
-              descError !== null &&
-                h.span
-                  .attr("role", "alert")
-                  .class("block text-small text-sync-error")
-                  .children(descError),
-            ),
-            h.div.class("grid grid-cols-[1fr_92px] gap-2").children(
-              h.div.class("space-y-1").children(
-                h.label.class("block space-y-1").children(
-                  h.span.class("text-small font-semibold text-text-secondary").children("Amount"),
-                  h.input
-                    .attrs({
-                      type: "text",
-                      inputmode: "decimal",
-                      name: "amount",
-                      placeholder: "16.40",
-                      "aria-invalid": amountError !== null ? "true" : "false",
-                    })
-                    .class(
-                      "w-full rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary tabular-nums focus-visible:outline-2 focus-visible:outline-focus-ring",
-                      amountError !== null ? "border-sync-error" : "border-action-secondary-border",
-                    )
-                    .value(model.form.values.amount)
-                    .on("input", ({ value }) => AddExpenseMessage.ChangedAmount({ value }))
-                    .on("blur", AddExpenseMessage.BlurredAmount()),
-                ),
-                amountError !== null &&
-                  h.span
-                    .attr("role", "alert")
-                    .class("block text-small text-sync-error")
-                    .children(amountError),
-              ),
-              h.label.class("block space-y-1").children(
-                h.span.class("text-small font-semibold text-text-secondary").children("Currency"),
-                h.select
-                  .attr("name", "currency")
-                  .class(
-                    "w-full rounded-md border border-action-secondary-border bg-surface-input px-2.5 py-2 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring",
-                  )
-                  .value(model.form.values.currency)
-                  .on("change", ({ value }) =>
-                    AddExpenseMessage.SelectedCurrency({
-                      value: value === "EUR" ? "EUR" : "GBP",
-                    }),
-                  )
-                  .children(
-                    h.option.attr("value", "GBP").children("GBP"),
-                    h.option.attr("value", "EUR").children("EUR"),
-                  ),
-              ),
-            ),
+    return modalDialog(h, "add-expense-title", AddExpenseMessage.Cancelled()).children(
+      h.form.on("submit", AddExpenseMessage.Submitted()).children(
+        h.h3
+          .attr("id", "add-expense-title")
+          .class("mb-4 text-body font-bold text-text-primary")
+          .children("Add expense"),
+        h.div.class("space-y-3").children(
+          TextField(h, {
+            label: "Description",
+            value: model.form.values.description,
+            error: descError,
+            attrs: {
+              type: "text",
+              name: "description",
+              placeholder: "Sainos shop, Eurostar coffee…",
+              autofocus: "",
+            },
+            onInput: (value) => AddExpenseMessage.ChangedDescription({ value }),
+            onBlur: AddExpenseMessage.BlurredDescription(),
+          }),
+          h.div.class("grid grid-cols-[1fr_92px] gap-2").children(
+            TextField(h, {
+              label: "Amount",
+              value: model.form.values.amount,
+              error: amountError,
+              attrs: {
+                type: "text",
+                inputmode: "decimal",
+                name: "amount",
+                placeholder: "16.40",
+              },
+              extraInputClass: "tabular-nums",
+              onInput: (value) => AddExpenseMessage.ChangedAmount({ value }),
+              onBlur: AddExpenseMessage.BlurredAmount(),
+            }),
             h.label.class("block space-y-1").children(
-              h.span.class("text-small font-semibold text-text-secondary").children("Paid by"),
+              h.span.class(LABEL_TEXT_CLS).children("Currency"),
               h.select
-                .attr("name", "payerId")
+                .attr("name", "currency")
                 .class(
-                  "w-full rounded-md border border-action-secondary-border bg-surface-input px-3 py-2 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring",
+                  "w-full rounded-md border border-action-secondary-border bg-surface-input px-2.5 py-2 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring",
                 )
-                .value(model.form.values.payerId)
-                .on("change", ({ value }) => AddExpenseMessage.SelectedPayer({ value }))
+                .value(model.form.values.currency)
+                .on("change", ({ value }) =>
+                  AddExpenseMessage.SelectedCurrency({
+                    value: value === "EUR" ? "EUR" : "GBP",
+                  }),
+                )
                 .children(
-                  ...h.props.group.members.map((m) =>
-                    h.option.attr("value", m.userId).children(`${m.name} (split equally)`),
-                  ),
+                  h.option.attr("value", "GBP").children("GBP"),
+                  h.option.attr("value", "EUR").children("EUR"),
                 ),
             ),
           ),
-          h.div
-            .class("mt-5 flex justify-end gap-2")
-            .children(
-              h.button
-                .attr("type", "button")
-                .class(
-                  "rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-2 text-body font-medium text-text-primary hover:bg-surface-canvas",
-                )
-                .on("click", AddExpenseMessage.Cancelled())
-                .children("Cancel"),
-              h.button
-                .attr("type", "submit")
-                .class(
-                  "rounded-md bg-action-primary px-3.5 py-2 text-body font-semibold text-text-inverse hover:bg-action-primary-hover",
-                )
-                .children("Save offline"),
-            ),
+          h.label.class("block space-y-1").children(
+            h.span.class(LABEL_TEXT_CLS).children("Paid by"),
+            h.select
+              .attr("name", "payerId")
+              .class(SELECT_CLS)
+              .value(model.form.values.payerId)
+              .on("change", ({ value }) => AddExpenseMessage.SelectedPayer({ value }))
+              .children(
+                ...h.props.group.members.map((m) =>
+                  h.option.attr("value", m.userId).children(`${m.name} (split equally)`),
+                ),
+              ),
+          ),
         ),
-      );
+        DialogFooter(h, {
+          cancelLabel: "Cancel",
+          onCancel: AddExpenseMessage.Cancelled(),
+          submitLabel: "Save offline",
+        }),
+      ),
+    );
   },
 });

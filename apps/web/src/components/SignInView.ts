@@ -1,6 +1,7 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
+import { AlertBanner, TextField } from "../design/FormPrimitives.ts";
 
 const EmailStepForm = Validation.make(
   {
@@ -42,6 +43,9 @@ export const SignInEvents = UiSchema.TaggedEnum({
 
 type SignInMsg = typeof SignInMessage.Type;
 
+const SIGN_IN_SUBMIT_CLS =
+  "w-full rounded-md bg-action-primary px-4 py-2.5 text-body font-semibold text-text-inverse transition-colors hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-50";
+
 const renderEmailStepForm = (
   h: Html.H<SignInMsg>,
   email: string,
@@ -52,37 +56,23 @@ const renderEmailStepForm = (
     .class("space-y-4")
     .on("submit", SignInMessage.SubmittedEmail())
     .children(
-      h.div.class("space-y-1").children(
-        h.label.class("block space-y-1").children(
-          h.span.class("text-small font-semibold text-text-secondary").children("Email address"),
-          h.input
-            .attrs({
-              type: "email",
-              name: "email",
-              autocomplete: "email",
-              placeholder: "you@example.com",
-              "aria-invalid": emailError !== null ? "true" : "false",
-            })
-            .class(
-              "w-full rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring",
-              emailError !== null ? "border-sync-error" : "border-action-secondary-border",
-            )
-            .value(email)
-            .on("input", ({ value }) => SignInMessage.ChangedEmail({ value }))
-            .on("blur", SignInMessage.BlurredEmail()),
-        ),
-        emailError !== null &&
-          h.span
-            .attr("role", "alert")
-            .class("block text-small text-sync-error")
-            .children(emailError),
-      ),
+      TextField(h, {
+        label: "Email address",
+        value: email,
+        error: emailError,
+        attrs: {
+          type: "email",
+          name: "email",
+          autocomplete: "email",
+          placeholder: "you@example.com",
+        },
+        onInput: (value) => SignInMessage.ChangedEmail({ value }),
+        onBlur: SignInMessage.BlurredEmail(),
+      }),
       h.button
         .attr("type", "submit")
         .disabled(busy)
-        .class(
-          "w-full rounded-md bg-action-primary px-4 py-2.5 text-body font-semibold text-text-inverse transition-colors hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-50",
-        )
+        .class(SIGN_IN_SUBMIT_CLS)
         .children(busy ? "Sending code…" : "Send sign-in code"),
     );
 
@@ -96,38 +86,26 @@ const renderOtpStepForm = (
     .class("space-y-4")
     .on("submit", SignInMessage.SubmittedOtp())
     .children(
-      h.div.class("space-y-1").children(
-        h.label.class("block space-y-1").children(
-          h.span
-            .class("text-small font-semibold text-text-secondary")
-            .children("Verification code"),
-          h.input
-            .attrs({
-              type: "text",
-              name: "otp",
-              inputmode: "numeric",
-              autocomplete: "one-time-code",
-              maxlength: "6",
-              placeholder: "123456",
-              "aria-invalid": otpError !== null ? "true" : "false",
-            })
-            .class(
-              "w-full rounded-md border bg-surface-input px-3 py-2 text-body tracking-widest text-text-primary tabular-nums focus-visible:outline-2 focus-visible:outline-focus-ring",
-              otpError !== null ? "border-sync-error" : "border-action-secondary-border",
-            )
-            .value(otp)
-            .on("input", ({ value }) => SignInMessage.ChangedOtp({ value }))
-            .on("blur", SignInMessage.BlurredOtp()),
-        ),
-        otpError !== null &&
-          h.span.attr("role", "alert").class("block text-small text-sync-error").children(otpError),
-      ),
+      TextField(h, {
+        label: "Verification code",
+        value: otp,
+        error: otpError,
+        attrs: {
+          type: "text",
+          name: "otp",
+          inputmode: "numeric",
+          autocomplete: "one-time-code",
+          maxlength: "6",
+          placeholder: "123456",
+        },
+        extraInputClass: "tracking-widest tabular-nums",
+        onInput: (value) => SignInMessage.ChangedOtp({ value }),
+        onBlur: SignInMessage.BlurredOtp(),
+      }),
       h.button
         .attr("type", "submit")
         .disabled(busy)
-        .class(
-          "w-full rounded-md bg-action-primary px-4 py-2.5 text-body font-semibold text-text-inverse transition-colors hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-50",
-        )
+        .class(SIGN_IN_SUBMIT_CLS)
         .children(busy ? "Signing in…" : "Verify and sign in"),
       h.div
         .class("flex items-center justify-between gap-3 text-small")
@@ -259,13 +237,7 @@ export const SignInView = Html.component({
               ),
           ),
 
-          h.props.error !== null &&
-            h.div
-              .attr("role", "alert")
-              .class(
-                "rounded-md border border-sync-error-border bg-sync-error-bg px-3 py-2 text-small text-sync-error",
-              )
-              .children(h.props.error),
+          AlertBanner(h, h.props.error),
 
           h.props.inviteCode !== null &&
             h.div

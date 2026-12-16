@@ -1,6 +1,13 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
+import {
+  DialogFooter,
+  LABEL_TEXT_CLS,
+  modalDialog,
+  SELECT_CLS,
+  TextField,
+} from "../design/FormPrimitives.ts";
 
 const GroupForm = Validation.make(
   {
@@ -74,85 +81,50 @@ export const CreateGroupDialog = Html.component({
     const nameField = validated.fields.name;
     const nameError = nameField._tag === "Invalid" ? nameField.errors[0] : null;
 
-    return h.dialog
-      .modal(true)
-      .attr("aria-labelledby", "create-group-title")
-      .class(
-        "m-auto w-[calc(100%-2rem)] max-w-[400px] rounded-lg border border-surface-border bg-surface-card p-6 text-text-primary shadow-xl",
-      )
-      .on("cancel", CreateGroupMessage.Cancelled())
-      .children(
-        h.form.on("submit", CreateGroupMessage.Submitted()).children(
-          h.h3
-            .attr("id", "create-group-title")
-            .class("mb-4 text-body font-bold text-text-primary")
-            .children("New group"),
-          h.div.class("space-y-3").children(
-            h.div.class("space-y-1").children(
-              h.label.class("block space-y-1").children(
-                h.span.class("text-small font-semibold text-text-secondary").children("Group name"),
-                h.input
-                  .attrs({
-                    type: "text",
-                    name: "groupName",
-                    placeholder: "Lisbon trip, Flat 4B…",
-                    autofocus: "",
-                    "aria-invalid": nameError !== null ? "true" : "false",
-                  })
-                  .class(
-                    "w-full rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring",
-                    nameError !== null ? "border-sync-error" : "border-action-secondary-border",
-                  )
-                  .value(model.form.values.name)
-                  .on("input", ({ value }) => CreateGroupMessage.ChangedName({ value }))
-                  .on("blur", CreateGroupMessage.BlurredName()),
+    return modalDialog(h, "create-group-title", CreateGroupMessage.Cancelled()).children(
+      h.form.on("submit", CreateGroupMessage.Submitted()).children(
+        h.h3
+          .attr("id", "create-group-title")
+          .class("mb-4 text-body font-bold text-text-primary")
+          .children("New group"),
+        h.div.class("space-y-3").children(
+          TextField(h, {
+            label: "Group name",
+            value: model.form.values.name,
+            error: nameError,
+            attrs: {
+              type: "text",
+              name: "groupName",
+              placeholder: "Lisbon trip, Flat 4B…",
+              autofocus: "",
+            },
+            onInput: (value) => CreateGroupMessage.ChangedName({ value }),
+            onBlur: CreateGroupMessage.BlurredName(),
+          }),
+          h.label.class("block space-y-1").children(
+            h.span.class(LABEL_TEXT_CLS).children("Base currency"),
+            h.select
+              .attr("name", "baseCurrency")
+              .class(SELECT_CLS)
+              .value(model.form.values.baseCurrency)
+              .on("change", ({ value }) =>
+                CreateGroupMessage.SelectedCurrency({
+                  value: parseBaseCurrency(value),
+                }),
+              )
+              .children(
+                h.option.attr("value", "GBP").children("GBP (£)"),
+                h.option.attr("value", "EUR").children("EUR (€)"),
+                h.option.attr("value", "USD").children("USD ($)"),
               ),
-              nameError !== null &&
-                h.span
-                  .attr("role", "alert")
-                  .class("block text-small text-sync-error")
-                  .children(nameError),
-            ),
-            h.label.class("block space-y-1").children(
-              h.span
-                .class("text-small font-semibold text-text-secondary")
-                .children("Base currency"),
-              h.select
-                .attr("name", "baseCurrency")
-                .class(
-                  "w-full rounded-md border border-action-secondary-border bg-surface-input px-3 py-2 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring",
-                )
-                .value(model.form.values.baseCurrency)
-                .on("change", ({ value }) =>
-                  CreateGroupMessage.SelectedCurrency({
-                    value: parseBaseCurrency(value),
-                  }),
-                )
-                .children(
-                  h.option.attr("value", "GBP").children("GBP (£)"),
-                  h.option.attr("value", "EUR").children("EUR (€)"),
-                  h.option.attr("value", "USD").children("USD ($)"),
-                ),
-            ),
           ),
-          h.div
-            .class("mt-5 flex justify-end gap-2")
-            .children(
-              h.button
-                .attr("type", "button")
-                .class(
-                  "rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-2 text-body font-medium text-text-primary hover:bg-surface-canvas",
-                )
-                .on("click", CreateGroupMessage.Cancelled())
-                .children("Cancel"),
-              h.button
-                .attr("type", "submit")
-                .class(
-                  "rounded-md bg-action-primary px-3.5 py-2 text-body font-semibold text-text-inverse hover:bg-action-primary-hover",
-                )
-                .children("Create group"),
-            ),
         ),
-      );
+        DialogFooter(h, {
+          cancelLabel: "Cancel",
+          onCancel: CreateGroupMessage.Cancelled(),
+          submitLabel: "Create group",
+        }),
+      ),
+    );
   },
 });
