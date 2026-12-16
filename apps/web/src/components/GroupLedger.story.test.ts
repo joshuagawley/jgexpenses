@@ -27,6 +27,7 @@ import { CreateGroupDialog, CreateGroupEvents } from "./CreateGroupDialog.ts";
 import { GroupLedgerNoDeps } from "./GroupLedger.ts";
 import { SettleWarningDialog, SettleWarningEvents } from "./SettleWarningDialog.ts";
 import { SignInEvents, SignInView } from "./SignInView.ts";
+import { SplitBankDialog, SplitBankEvents } from "./SplitBankDialog.ts";
 
 const OTHER_USER = "0193b8a0-0000-7000-8000-000000000020";
 const GROUP_TWINS = "0193b8a0-0000-7000-8000-000000000001";
@@ -128,6 +129,8 @@ describe("AddExpenseDialog", () => {
 
         yield* play.type(HtmlLocator.label("Description"), "Milk");
         yield* play.type(HtmlLocator.label("Amount"), "1.75");
+        yield* play.click(HtmlLocator.role("combobox", { name: "Currency" }));
+        yield* play.click(HtmlLocator.role("option", { name: "EUR" }));
         yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
         expect(play.root.emitted).toEqual([
           AddExpenseEvents.Submitted({
@@ -135,7 +138,7 @@ describe("AddExpenseDialog", () => {
             paidBy: CURRENT_USER_ID,
             description: "Milk",
             amountMinor: 175,
-            currency: "GBP",
+            currency: "EUR",
           }),
         ]);
       }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
@@ -185,6 +188,36 @@ describe("SettleWarningDialog", () => {
         const play = yield* HtmlPlay.make(SettleWarningDialog, { group });
         yield* play.click(HtmlLocator.role("button", { name: "Settle anyway" }));
         expect(play.root.emitted).toEqual([SettleWarningEvents.Confirmed()]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+});
+
+describe("SplitBankDialog", () => {
+  it("selects target group with Select and emits Submitted", async () => {
+    const ws = makeWorkspace();
+    const item = ws.bankInbox[0];
+    const twins = ws.groups[0];
+    if (!item || !twins) throw new Error("Expected bank/group fixture");
+    const lisbon = { ...twins, groupId: GROUP_LISBON, name: "Lisbon trip" };
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(SplitBankDialog, {
+          item,
+          groups: [twins, lisbon],
+          defaultGroupId: GROUP_TWINS,
+        });
+
+        yield* play.click(HtmlLocator.role("combobox", { name: "Group" }));
+        yield* play.click(HtmlLocator.role("option", { name: "Lisbon trip" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Split equally" }));
+        expect(play.root.emitted).toEqual([
+          SplitBankEvents.Submitted({
+            bankId: item.id,
+            groupId: GROUP_LISBON,
+          }),
+        ]);
       }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
     );
   });

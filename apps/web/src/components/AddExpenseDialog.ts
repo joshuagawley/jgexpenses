@@ -1,37 +1,29 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
-import { Form } from "@effect/ui-kit";
+import { Field, Form, NumberField } from "@effect/ui-kit";
 import { Option, Schema } from "effect";
 import {
   DialogFooter,
+  FIELD_ERROR_CLS,
   FieldInput,
+  INPUT_BASE_CLS,
   LABEL_TEXT_CLS,
   ModalDialog,
-  SELECT_CLS,
+  SELECT_TRIGGER_CLS,
+  SelectField,
 } from "../design/FormPrimitives.ts";
 import { GroupSnapshot } from "../services/ExpenseSync.ts";
 
-const POSITIVE_AMOUNT = /^\d+(?:\.\d{1,2})?$/;
+const CURRENCY_OPTIONS = [
+  { value: "GBP", label: "GBP" },
+  { value: "EUR", label: "EUR" },
+] as const;
 
 const ExpenseForm = Validation.make(
   {
     description: {
       required: "Enter a description.",
       rules: [[(v) => v.trim().length > 0, "Enter a description."]],
-    },
-    amount: {
-      required: "Enter an amount.",
-      rules: [
-        [
-          (v) => {
-            const trimmed = v.trim();
-            if (!POSITIVE_AMOUNT.test(trimmed)) return false;
-            const parsed = Number.parseFloat(trimmed);
-            return Number.isFinite(parsed) && parsed > 0;
-          },
-          "Enter a positive amount (e.g. 16.40).",
-        ],
-      ],
     },
     currency: {
       value: Schema.Literals(["GBP", "EUR"]),
@@ -43,12 +35,25 @@ const ExpenseForm = Validation.make(
   { mode: "onBlur" },
 );
 
+const validateAmount = (amount: number | null, showError: boolean): string | null => {
+  if (!showError) return null;
+  if (amount === null) return "Enter an amount.";
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return "Enter a positive amount (e.g. 16.40).";
+  }
+  return null;
+};
+
 const AddExpenseMessage = UiSchema.TaggedEnum({
   ChangedDescription: { value: Schema.String },
   BlurredDescription: {},
-  ChangedAmount: { value: Schema.String },
+  ChangedAmount: { value: Schema.NullOr(Schema.Number) },
   BlurredAmount: {},
+  RequestedOpenCurrency: {},
+  RequestedCloseCurrency: {},
   SelectedCurrency: { value: Schema.Literals(["GBP", "EUR"]) },
+  RequestedOpenPayer: {},
+  RequestedClosePayer: {},
   SelectedPayer: { value: Schema.String },
   Submitted: {},
   Cancelled: {},
@@ -73,6 +78,11 @@ export const AddExpenseDialog = Html.component({
   }),
   model: Schema.Struct({
     form: ExpenseForm.State,
+    amount: Schema.NullOr(Schema.Number),
+    amountTouched: Schema.Boolean,
+    submitted: Schema.Boolean,
+    currencySelectOpen: Schema.Boolean,
+    payerSelectOpen: Schema.Boolean,
   }),
   message: AddExpenseMessage,
   events: AddExpenseEvents,
@@ -80,36 +90,51 @@ export const AddExpenseDialog = Html.component({
   init: ($) => ({
     form: ExpenseForm.init({
       description: "",
-      amount: "",
       currency: "GBP",
       payerId: $.props.defaultPayerId,
     }),
+    amount: null,
+    amountTouched: false,
+    submitted: false,
+    currencySelectOpen: false,
+    payerSelectOpen: false,
   }),
   update: {
     ChangedDescription: ($, { value }) =>
       $.evolve({ form: ExpenseForm.change($.model.form, "description", value) }),
     BlurredDescription: ($) => $.evolve({ form: ExpenseForm.blur($.model.form, "description") }),
-    ChangedAmount: ($, { value }) =>
-      $.evolve({ form: ExpenseForm.change($.model.form, "amount", value) }),
-    BlurredAmount: ($) => $.evolve({ form: ExpenseForm.blur($.model.form, "amount") }),
+    ChangedAmount: ($, { value }) => $.evolve({ amount: value }),
+    BlurredAmount: ($) => $.evolve({ amountTouched: true }),
+    RequestedOpenCurrency: ($) => $.evolve({ currencySelectOpen: true }),
+    RequestedCloseCurrency: ($) => $.evolve({ currencySelectOpen: false }),
     SelectedCurrency: ($, { value }) =>
-      $.evolve({ form: ExpenseForm.change($.model.form, "currency", value) }),
+      $.evolve({
+        form: ExpenseForm.change($.model.form, "currency", value),
+        currencySelectOpen: false,
+      }),
+    RequestedOpenPayer: ($) => $.evolve({ payerSelectOpen: true }),
+    RequestedClosePayer: ($) => $.evolve({ payerSelectOpen: false }),
     SelectedPayer: ($, { value }) =>
-      $.evolve({ form: ExpenseForm.change($.model.form, "payerId", value) }),
+      $.evolve({
+        form: ExpenseForm.change($.model.form, "payerId", value),
+        payerSelectOpen: false,
+      }),
     Cancelled: ($) => $.emit(AddExpenseEvents.Cancelled()),
     Submitted: ($) => {
       const submittedForm = ExpenseForm.submit($.model.form);
       const validated = ExpenseForm.validate(submittedForm);
-      if (Option.isNone(validated.value)) {
-        return $.evolve({ form: submittedForm });
+      const amount = $.model.amount;
+      const amountValid = amount !== null && Number.isFinite(amount) && amount > 0;
+      if (Option.isNone(validated.value) || !amountValid) {
+        return $.evolve({ form: submittedForm, submitted: true });
       }
-      const { description, amount, currency, payerId } = validated.value.value;
-      return $.evolve({ form: submittedForm }).emit(
+      const { description, currency, payerId } = validated.value.value;
+      return $.evolve({ form: submittedForm, submitted: true }).emit(
         AddExpenseEvents.Submitted({
           groupId: $.props.group.groupId,
           paidBy: payerId,
           description: description.trim(),
-          amountMinor: Math.round(Number.parseFloat(amount.trim()) * 100),
+          amountMinor: Math.round(amount * 100),
           currency,
         }),
       );
@@ -118,9 +143,8 @@ export const AddExpenseDialog = Html.component({
   view: (h, model) => {
     const validated = ExpenseForm.validate(model.form);
     const descField = validated.fields.description;
-    const amountField = validated.fields.amount;
     const descError = descField._tag === "Invalid" ? descField.errors[0] : null;
-    const amountError = amountField._tag === "Invalid" ? amountField.errors[0] : null;
+    const amountError = validateAmount(model.amount, model.amountTouched || model.submitted);
 
     return ModalDialog(h, {
       onClose: AddExpenseMessage.Cancelled(),
@@ -149,54 +173,81 @@ export const AddExpenseDialog = Html.component({
                   onBlur: AddExpenseMessage.BlurredDescription(),
                 }),
                 h.div.class("grid grid-cols-[1fr_92px] gap-2").children(
-                  FieldInput(h, {
+                  Field(h, {
                     key: "amount",
-                    label: "Amount",
-                    value: model.form.values.amount,
-                    field: amountField,
-                    error: amountError,
-                    attrs: {
-                      type: "text",
-                      inputmode: "decimal",
-                      name: "amount",
-                      placeholder: "16.40",
+                    props: {
+                      invalid: amountError !== null ? true : undefined,
+                      filled: model.amount !== null,
                     },
-                    extraInputClass: "tabular-nums",
-                    onInput: (value) => AddExpenseMessage.ChangedAmount({ value }),
-                    onBlur: AddExpenseMessage.BlurredAmount(),
+                    view: (field) =>
+                      NumberField(h, {
+                        props: {
+                          value: model.amount,
+                          min: 0,
+                          step: 0.01,
+                          name: "amount",
+                          format: { minimumFractionDigits: 0, maximumFractionDigits: 2 },
+                          allowOutOfRange: true,
+                          disabled: field.disabled,
+                        },
+                        onEmit: {
+                          Updated: ({ value }) => AddExpenseMessage.ChangedAmount({ value }),
+                          Committed: () => AddExpenseMessage.BlurredAmount(),
+                        },
+                        view: (numberField) =>
+                          numberField
+                            .root(field.root(h.div.class("space-y-1")))
+                            .children(
+                              field
+                                .label(h.label.class("block", LABEL_TEXT_CLS))
+                                .children("Amount"),
+                              numberField.input(
+                                field.control(
+                                  h.input
+                                    .attr("placeholder", "16.40")
+                                    .class(
+                                      INPUT_BASE_CLS,
+                                      "tabular-nums",
+                                      amountError !== null
+                                        ? "border-sync-error"
+                                        : "border-action-secondary-border",
+                                    ),
+                                ),
+                              ),
+                              field.error(h.span.class(FIELD_ERROR_CLS))?.children(amountError),
+                            ),
+                      }),
                   }),
-                  h.label.class("block space-y-1").children(
-                    h.span.class(LABEL_TEXT_CLS).children("Currency"),
-                    h.select
-                      .attr("name", "currency")
-                      .class(
-                        "w-full rounded-md border border-action-secondary-border bg-surface-input px-2.5 py-2 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring",
-                      )
-                      .value(model.form.values.currency)
-                      .on("change", ({ value }) =>
-                        AddExpenseMessage.SelectedCurrency({
-                          value: value === "EUR" ? "EUR" : "GBP",
-                        }),
-                      )
-                      .children(
-                        h.option.attr("value", "GBP").children("GBP"),
-                        h.option.attr("value", "EUR").children("EUR"),
-                      ),
-                  ),
+                  SelectField(h, {
+                    key: "currency",
+                    label: "Currency",
+                    name: "currency",
+                    open: model.currencySelectOpen,
+                    value: model.form.values.currency,
+                    items: CURRENCY_OPTIONS,
+                    triggerClass: `${SELECT_TRIGGER_CLS} px-2.5`,
+                    onRequestedOpen: AddExpenseMessage.RequestedOpenCurrency(),
+                    onRequestedClose: AddExpenseMessage.RequestedCloseCurrency(),
+                    onPicked: (value) =>
+                      AddExpenseMessage.SelectedCurrency({
+                        value: value === "EUR" ? "EUR" : "GBP",
+                      }),
+                  }),
                 ),
-                h.label.class("block space-y-1").children(
-                  h.span.class(LABEL_TEXT_CLS).children("Paid by"),
-                  h.select
-                    .attr("name", "payerId")
-                    .class(SELECT_CLS)
-                    .value(model.form.values.payerId)
-                    .on("change", ({ value }) => AddExpenseMessage.SelectedPayer({ value }))
-                    .children(
-                      ...h.props.group.members.map((m) =>
-                        h.option.attr("value", m.userId).children(`${m.name} (split equally)`),
-                      ),
-                    ),
-                ),
+                SelectField(h, {
+                  key: "payer",
+                  label: "Paid by",
+                  name: "payerId",
+                  open: model.payerSelectOpen,
+                  value: model.form.values.payerId,
+                  items: h.props.group.members.map((m) => ({
+                    value: m.userId,
+                    label: `${m.name} (split equally)`,
+                  })),
+                  onRequestedOpen: AddExpenseMessage.RequestedOpenPayer(),
+                  onRequestedClose: AddExpenseMessage.RequestedClosePayer(),
+                  onPicked: (value) => AddExpenseMessage.SelectedPayer({ value }),
+                }),
               ),
               DialogFooter(h, {
                 cancelLabel: "Cancel",

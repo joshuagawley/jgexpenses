@@ -1,11 +1,16 @@
 import { type Component, type Validation, View } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
-import { Dialog, Field, fieldValidationProps } from "@effect/ui-kit";
+import { Dialog, Field, fieldValidationProps, Select } from "@effect/ui-kit";
 
 export const INPUT_BASE_CLS =
   "w-full rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring";
-export const SELECT_CLS =
-  "w-full rounded-md border border-action-secondary-border bg-surface-input px-3 py-2 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring";
+export const SELECT_TRIGGER_CLS =
+  "flex w-full items-center justify-between gap-2 rounded-md border border-action-secondary-border bg-surface-input px-3 py-2 text-left text-body text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring";
+export const SELECT_POSITIONER_CLS = "m-0 border-0 bg-transparent p-0 overflow-visible";
+export const SELECT_POPUP_CLS =
+  "min-w-[var(--anchor-width)] rounded-md border border-surface-border bg-surface-card p-1 shadow-lg";
+export const SELECT_ITEM_CLS =
+  "flex cursor-pointer items-center justify-between gap-2 rounded-sm px-2.5 py-1.5 text-body text-text-primary data-[highlighted]:bg-surface-subtle data-[selected]:font-semibold";
 export const PRIMARY_BTN_CLS =
   "rounded-md bg-action-primary px-3.5 py-2 text-body font-semibold text-text-inverse hover:bg-action-primary-hover";
 export const SECONDARY_BTN_CLS =
@@ -45,6 +50,87 @@ export const ModalDialog = <M, C extends View.Children<M>>(
                 .children(props.children(dialog)),
             ),
         ) ?? View.text(""),
+  });
+
+export interface SelectOption {
+  readonly value: string;
+  readonly label: string;
+}
+
+export const SelectField = <M>(
+  h: Html.H<M>,
+  props: {
+    readonly key: string;
+    readonly label: string;
+    readonly name: string;
+    readonly open: boolean;
+    readonly value: string;
+    readonly items: readonly SelectOption[];
+    readonly triggerClass?: string;
+    readonly onRequestedOpen: M;
+    readonly onRequestedClose: M;
+    readonly onPicked: (value: string) => M;
+  },
+) =>
+  Field(h, {
+    key: props.key,
+    props: { filled: props.value.length > 0 },
+    view: (field) =>
+      Select(h, {
+        props: {
+          open: props.open,
+          value: props.value,
+          items: [...props.items],
+          name: props.name,
+          disabled: field.disabled,
+        },
+        onEmit: {
+          RequestedOpen: () => props.onRequestedOpen,
+          RequestedClose: () => props.onRequestedClose,
+          Picked: ({ value }) => props.onPicked(String(value)),
+          Settled: () => undefined,
+        },
+        view: (select) =>
+          field
+            .root(h.div.class("space-y-1"))
+            .children(
+              select.label(h.div.class(LABEL_TEXT_CLS)).children(props.label),
+              field
+                .focusWithin(h.div)
+                .children(
+                  select
+                    .trigger(
+                      field.member(
+                        h.button
+                          .attr("type", "button")
+                          .class(props.triggerClass ?? SELECT_TRIGGER_CLS),
+                      ),
+                    )
+                    .children(
+                      select.value(h.span.class("truncate")),
+                      select.icon(h.span.class("shrink-0 text-text-secondary")).children("▾"),
+                    ),
+                  select
+                    .positioner(h.div.class(SELECT_POSITIONER_CLS))
+                    .children(
+                      select
+                        .popup(h.div.class(SELECT_POPUP_CLS))
+                        .children(
+                          props.items.map(({ label: itemLabel, value: itemValue }) =>
+                            select
+                              .item({ element: h.div.class(SELECT_ITEM_CLS), value: itemValue })
+                              .children(
+                                select.itemText(h.div).children(itemLabel),
+                                select
+                                  .itemIndicator({ element: h.span, value: itemValue })
+                                  ?.children("✓"),
+                              ),
+                          ),
+                        ),
+                    ),
+                ),
+            ),
+      }),
   });
 
 export const FieldInput = <M>(

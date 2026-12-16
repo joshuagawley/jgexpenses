@@ -2,11 +2,13 @@ import { UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Form } from "@effect/ui-kit";
 import { Schema } from "effect";
-import { DialogFooter, LABEL_TEXT_CLS, ModalDialog, SELECT_CLS } from "../design/FormPrimitives.ts";
+import { DialogFooter, ModalDialog, SelectField } from "../design/FormPrimitives.ts";
 import { formatMinor } from "../design/MoneyText.ts";
 import { BankTransaction, GroupSnapshot } from "../services/ExpenseSync.ts";
 
 const SplitBankMessage = UiSchema.TaggedEnum({
+  RequestedOpenGroup: {},
+  RequestedCloseGroup: {},
   ChangedGroup: { groupId: Schema.String },
   Submitted: {},
   Cancelled: {},
@@ -26,15 +28,19 @@ export const SplitBankDialog = Html.component({
   }),
   model: Schema.Struct({
     targetGroupId: Schema.String,
+    groupSelectOpen: Schema.Boolean,
   }),
   message: SplitBankMessage,
   events: SplitBankEvents,
 }).make({
   init: ($) => ({
     targetGroupId: $.props.defaultGroupId || $.props.groups[0]?.groupId || "",
+    groupSelectOpen: false,
   }),
   update: {
-    ChangedGroup: ($, { groupId }) => $.evolve({ targetGroupId: groupId }),
+    RequestedOpenGroup: ($) => $.evolve({ groupSelectOpen: true }),
+    RequestedCloseGroup: ($) => $.evolve({ groupSelectOpen: false }),
+    ChangedGroup: ($, { groupId }) => $.evolve({ targetGroupId: groupId, groupSelectOpen: false }),
     Cancelled: ($) => $.emit(SplitBankEvents.Cancelled()),
     Submitted: ($) => {
       const groupId = $.model.targetGroupId || $.props.groups[0]?.groupId;
@@ -58,19 +64,20 @@ export const SplitBankDialog = Html.component({
                 .children(
                   `${h.props.item.merchant} · ${formatMinor(h.props.item.amountMinor, "GBP")}`,
                 ),
-              h.label.class("block space-y-1").children(
-                h.span.class(LABEL_TEXT_CLS).children("Group"),
-                h.select
-                  .attr("name", "groupId")
-                  .class(SELECT_CLS)
-                  .value(model.targetGroupId)
-                  .on("change", ({ value }) => SplitBankMessage.ChangedGroup({ groupId: value }))
-                  .children(
-                    ...h.props.groups.map((grp) =>
-                      h.option.attr("value", grp.groupId).children(grp.name),
-                    ),
-                  ),
-              ),
+              SelectField(h, {
+                key: "group",
+                label: "Group",
+                name: "groupId",
+                open: model.groupSelectOpen,
+                value: model.targetGroupId,
+                items: h.props.groups.map((grp) => ({
+                  value: grp.groupId,
+                  label: grp.name,
+                })),
+                onRequestedOpen: SplitBankMessage.RequestedOpenGroup(),
+                onRequestedClose: SplitBankMessage.RequestedCloseGroup(),
+                onPicked: (groupId) => SplitBankMessage.ChangedGroup({ groupId }),
+              }),
               DialogFooter(h, {
                 cancelLabel: "Cancel",
                 onCancel: SplitBankMessage.Cancelled(),

@@ -2,13 +2,13 @@ import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Form } from "@effect/ui-kit";
 import { Option, Schema } from "effect";
-import {
-  DialogFooter,
-  FieldInput,
-  LABEL_TEXT_CLS,
-  ModalDialog,
-  SELECT_CLS,
-} from "../design/FormPrimitives.ts";
+import { DialogFooter, FieldInput, ModalDialog, SelectField } from "../design/FormPrimitives.ts";
+
+const BASE_CURRENCY_OPTIONS = [
+  { value: "GBP", label: "GBP (£)" },
+  { value: "EUR", label: "EUR (€)" },
+  { value: "USD", label: "USD ($)" },
+] as const;
 
 const GroupForm = Validation.make(
   {
@@ -26,6 +26,8 @@ const GroupForm = Validation.make(
 const CreateGroupMessage = UiSchema.TaggedEnum({
   ChangedName: { value: Schema.String },
   BlurredName: {},
+  RequestedOpenCurrency: {},
+  RequestedCloseCurrency: {},
   SelectedCurrency: { value: Schema.Literals(["GBP", "EUR", "USD"]) },
   Submitted: {},
   Cancelled: {},
@@ -46,6 +48,7 @@ export const CreateGroupDialog = Html.component({
   props: Schema.Struct({}),
   model: Schema.Struct({
     form: GroupForm.State,
+    currencySelectOpen: Schema.Boolean,
   }),
   message: CreateGroupMessage,
   events: CreateGroupEvents,
@@ -55,13 +58,19 @@ export const CreateGroupDialog = Html.component({
       name: "",
       baseCurrency: "GBP",
     }),
+    currencySelectOpen: false,
   }),
   update: {
     ChangedName: ($, { value }) =>
       $.evolve({ form: GroupForm.change($.model.form, "name", value) }),
     BlurredName: ($) => $.evolve({ form: GroupForm.blur($.model.form, "name") }),
+    RequestedOpenCurrency: ($) => $.evolve({ currencySelectOpen: true }),
+    RequestedCloseCurrency: ($) => $.evolve({ currencySelectOpen: false }),
     SelectedCurrency: ($, { value }) =>
-      $.evolve({ form: GroupForm.change($.model.form, "baseCurrency", value) }),
+      $.evolve({
+        form: GroupForm.change($.model.form, "baseCurrency", value),
+        currencySelectOpen: false,
+      }),
     Cancelled: ($) => $.emit(CreateGroupEvents.Cancelled()),
     Submitted: ($) => {
       const submittedForm = GroupForm.submit($.model.form);
@@ -108,23 +117,20 @@ export const CreateGroupDialog = Html.component({
                   onInput: (value) => CreateGroupMessage.ChangedName({ value }),
                   onBlur: CreateGroupMessage.BlurredName(),
                 }),
-                h.label.class("block space-y-1").children(
-                  h.span.class(LABEL_TEXT_CLS).children("Base currency"),
-                  h.select
-                    .attr("name", "baseCurrency")
-                    .class(SELECT_CLS)
-                    .value(model.form.values.baseCurrency)
-                    .on("change", ({ value }) =>
-                      CreateGroupMessage.SelectedCurrency({
-                        value: parseBaseCurrency(value),
-                      }),
-                    )
-                    .children(
-                      h.option.attr("value", "GBP").children("GBP (£)"),
-                      h.option.attr("value", "EUR").children("EUR (€)"),
-                      h.option.attr("value", "USD").children("USD ($)"),
-                    ),
-                ),
+                SelectField(h, {
+                  key: "baseCurrency",
+                  label: "Base currency",
+                  name: "baseCurrency",
+                  open: model.currencySelectOpen,
+                  value: model.form.values.baseCurrency,
+                  items: BASE_CURRENCY_OPTIONS,
+                  onRequestedOpen: CreateGroupMessage.RequestedOpenCurrency(),
+                  onRequestedClose: CreateGroupMessage.RequestedCloseCurrency(),
+                  onPicked: (value) =>
+                    CreateGroupMessage.SelectedCurrency({
+                      value: parseBaseCurrency(value),
+                    }),
+                }),
               ),
               DialogFooter(h, {
                 cancelLabel: "Cancel",
