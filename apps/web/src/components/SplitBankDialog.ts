@@ -52,18 +52,16 @@ export const SplitBankDialog = Html.component({
     ModalDialog(h, {
       onClose: SplitBankMessage.Cancelled(),
       children: (dialog) => [
+        dialog
+          .title(h.h3.class("mb-1 text-body font-bold text-text-primary"))
+          .children("Split transaction"),
+        dialog
+          .description(h.p.class("mb-4 text-body text-text-secondary tabular-nums"))
+          .children(`${h.props.item.merchant} · ${formatMinor(h.props.item.amountMinor, "GBP")}`),
         Form(h, {
           onEmit: { Submitted: () => SplitBankMessage.Submitted() },
           view: (form) =>
             form.root(h.form).children(
-              dialog
-                .title(h.h3.class("mb-1 text-body font-bold text-text-primary"))
-                .children("Split transaction"),
-              dialog
-                .description(h.p.class("mb-4 text-body text-text-secondary tabular-nums"))
-                .children(
-                  `${h.props.item.merchant} · ${formatMinor(h.props.item.amountMinor, "GBP")}`,
-                ),
               SelectField(h, {
                 key: "group",
                 label: "Group",

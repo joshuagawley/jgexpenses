@@ -125,6 +125,10 @@ describe("AddExpenseDialog", () => {
           defaultPayerId: CURRENT_USER_ID,
         });
 
+        yield* play.expect(HtmlLocator.role("dialog", { name: "Add expense" })).toExist();
+        yield* play
+          .expect(HtmlLocator.role("dialog", { name: "Add expense" }))
+          .toHaveAttribute("aria-labelledby");
         yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
         yield* play.expect(Locator.text("Enter a description.")).toExist();
         yield* play.expect(Locator.text("Enter an amount.")).toExist();
@@ -154,6 +158,10 @@ describe("CreateGroupDialog", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(CreateGroupDialog, {});
 
+        yield* play.expect(HtmlLocator.role("dialog", { name: "New group" })).toExist();
+        yield* play
+          .expect(HtmlLocator.role("dialog", { name: "New group" }))
+          .toHaveAttribute("aria-labelledby");
         yield* play.click(HtmlLocator.role("button", { name: "Create group" }));
         yield* play.expect(Locator.text("Enter a group name.")).toExist();
 
@@ -211,6 +219,13 @@ describe("SplitBankDialog", () => {
           defaultGroupId: GROUP_TWINS,
         });
 
+        yield* play.expect(HtmlLocator.role("dialog", { name: "Split transaction" })).toExist();
+        yield* play
+          .expect(HtmlLocator.role("dialog", { name: "Split transaction" }))
+          .toHaveAttribute("aria-labelledby");
+        yield* play
+          .expect(HtmlLocator.role("dialog", { name: "Split transaction" }))
+          .toHaveAttribute("aria-describedby");
         yield* play.click(HtmlLocator.role("combobox", { name: "Group" }));
         yield* play.click(HtmlLocator.role("option", { name: "Lisbon trip" }));
         yield* play.click(HtmlLocator.role("button", { name: "Split equally" }));

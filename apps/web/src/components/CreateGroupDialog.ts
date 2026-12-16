@@ -94,13 +94,13 @@ export const CreateGroupDialog = Html.component({
     return ModalDialog(h, {
       onClose: CreateGroupMessage.Cancelled(),
       children: (dialog) => [
+        dialog
+          .title(h.h3.class("mb-4 text-body font-bold text-text-primary"))
+          .children("New group"),
         Form(h, {
           onEmit: { Submitted: () => CreateGroupMessage.Submitted() },
           view: (form) =>
             form.root(h.form).children(
-              dialog
-                .title(h.h3.class("mb-4 text-body font-bold text-text-primary"))
-                .children("New group"),
               h.div.class("space-y-3").children(
                 FieldInput(h, {
                   key: "name",

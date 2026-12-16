@@ -149,13 +149,13 @@ export const AddExpenseDialog = Html.component({
     return ModalDialog(h, {
       onClose: AddExpenseMessage.Cancelled(),
       children: (dialog) => [
+        dialog
+          .title(h.h3.class("mb-4 text-body font-bold text-text-primary"))
+          .children("Add expense"),
         Form(h, {
           onEmit: { Submitted: () => AddExpenseMessage.Submitted() },
           view: (form) =>
             form.root(h.form).children(
-              dialog
-                .title(h.h3.class("mb-4 text-body font-bold text-text-primary"))
-                .children("Add expense"),
               h.div.class("space-y-3").children(
                 FieldInput(h, {
                   key: "description",
