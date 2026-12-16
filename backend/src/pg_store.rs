@@ -33,7 +33,18 @@ impl PgLedgerStore {
         }
 
         let mut tx = self.pool.begin().await?;
+        Self::seed_dev_users(&mut tx).await?;
+        Self::seed_dev_groups(&mut tx).await?;
+        Self::seed_dev_fx_rates(&mut tx).await?;
+        Self::seed_dev_bank_inbox(&mut tx).await?;
+        tx.commit().await?;
+        tracing::info!("seeded dev fixtures into PostgreSQL");
+        Ok(())
+    }
 
+    async fn seed_dev_users(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ) -> Result<(), sqlx::Error> {
         for user in dev_seed::users() {
             sqlx::query(
                 "INSERT INTO users (id, oidc_subject, display_name, email)
@@ -44,10 +55,15 @@ impl PgLedgerStore {
             .bind(format!("dev:{}", user.user_id))
             .bind(&user.display_name)
             .bind(&user.email)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         }
+        Ok(())
+    }
 
+    async fn seed_dev_groups(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ) -> Result<(), sqlx::Error> {
         for (group_id, name, base_currency, member_raws) in dev_seed::groups() {
             sqlx::query(
                 "INSERT INTO groups (id, name, base_currency, current_seq)
@@ -57,7 +73,7 @@ impl PgLedgerStore {
             .bind(group_id)
             .bind(name)
             .bind(base_currency.code())
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
 
             for raw in member_raws {
@@ -69,12 +85,17 @@ impl PgLedgerStore {
                     )
                     .bind(group_id)
                     .bind(uid)
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await?;
                 }
             }
         }
+        Ok(())
+    }
 
+    async fn seed_dev_fx_rates(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ) -> Result<(), sqlx::Error> {
         let today = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap_or(NaiveDate::MIN);
         for (from, rate) in [("EUR", "0.855"), ("USD", "0.785")] {
             sqlx::query(
@@ -85,10 +106,15 @@ impl PgLedgerStore {
             .bind(today)
             .bind(from)
             .bind(rate)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         }
+        Ok(())
+    }
 
+    async fn seed_dev_bank_inbox(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ) -> Result<(), sqlx::Error> {
         for (owner_id, item) in dev_seed::bank_inbox() {
             sqlx::query(
                 "INSERT INTO bank_transactions (id, user_id, external_tx_id, amount_minor, currency, merchant, booked_at, status)
@@ -102,12 +128,9 @@ impl PgLedgerStore {
             .bind(item.currency.code())
             .bind(&item.merchant)
             .bind(item.iso_date)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         }
-
-        tx.commit().await?;
-        tracing::info!("seeded dev fixtures into PostgreSQL");
         Ok(())
     }
 
