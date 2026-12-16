@@ -63,7 +63,7 @@ COPY backend/migrations ./backend/migrations
 RUN find shared/domain/src backend/src -name "*.rs" -exec touch {} + \
     && cargo build -p jgexpenses-backend --release --locked
 
-FROM ubuntu:24.04 AS runtime
+FROM ubuntu:26.04 AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --create-home appuser
 WORKDIR /app
