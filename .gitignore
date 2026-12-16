@@ -22,7 +22,6 @@ apps/android/local.properties
 **/*.tfstate.*
 **/*.tfvars
 !**/example.tfvars
-.terraform.lock.hcl
 
 # Environment & Secrets
 .env
