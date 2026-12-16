@@ -28,10 +28,10 @@ COPY core/core-uniffi/src ./core/core-uniffi/src
 RUN find shared/domain/src core -name "*.rs" -exec touch {} + \
     && wasm-pack build core/core-wasm --target web --out-dir /out/wasm --no-pack
 
-FROM node:24-slim AS web-builder
+FROM node:26-slim AS web-builder
 # Corepack resolves pnpm from the "packageManager" field of package.json in the working directory.
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-RUN corepack enable
+RUN npm install -g corepack@latest && corepack enable
 WORKDIR /app/apps/web
 COPY apps/web/package.json apps/web/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile --allow-build=esbuild
