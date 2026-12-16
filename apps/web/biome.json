@@ -24,6 +24,9 @@
             "maxAllowedComplexity": 15
           }
         }
+      },
+      "style": {
+        "noNestedTernary": "error"
       }
     }
   },

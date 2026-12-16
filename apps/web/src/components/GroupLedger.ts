@@ -394,6 +394,15 @@ const renderActiveDialogs = (
   ];
 };
 
+const documentTitleFor = (
+  model: GroupLedgerModel,
+  activeGroup: GroupSnapshot | undefined,
+): string => {
+  if (!model.workspaceLoaded) return "JGExpenses";
+  if (model.workspace.auth.mode === "unauthenticated") return "Sign in · JGExpenses";
+  return `${pageTitleFor(model.route, activeGroup)} · JGExpenses`;
+};
+
 const GroupLedgerDef = Html.component({
   name: "GroupLedger",
   props: Schema.Struct({ route: AppRoute }),
@@ -423,13 +432,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     }).run(LoadWorkspace.make()),
   head: ({ model }) => {
     const activeGroup = activeGroupForRoute(model.workspace, model.route, model.lastUsedGroupId);
-    const title = !model.workspaceLoaded
-      ? "JGExpenses"
-      : model.workspace.auth.mode === "unauthenticated"
-        ? "Sign in · JGExpenses"
-        : `${pageTitleFor(model.route, activeGroup)} · JGExpenses`;
     return [
-      Head.title(title),
+      Head.title(documentTitleFor(model, activeGroup)),
       ...(model.theme === "system" ? [] : [HtmlHead.htmlData("data-theme", model.theme)]),
     ];
   },

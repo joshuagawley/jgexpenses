@@ -201,11 +201,9 @@ export const MobileTabBar = (h: Html.H<GroupLedgerMsg>, props: MobileTabBarProps
     props.route._tag === "Group" ||
     props.route._tag === "NotFound";
   const groupsHref =
-    props.route._tag === "Group" || props.route._tag === "Home"
-      ? AppRoute.Groups.href()
-      : props.activeGroupId
-        ? AppRoute.Group.href({ params: { groupId: props.activeGroupId } })
-        : AppRoute.Groups.href();
+    props.route._tag !== "Group" && props.route._tag !== "Home" && props.activeGroupId
+      ? AppRoute.Group.href({ params: { groupId: props.activeGroupId } })
+      : AppRoute.Groups.href();
 
   return h.nav
     .attr("aria-label", "Mobile navigation")
@@ -385,47 +383,57 @@ export interface MobileDetailSheetProps {
   readonly totalPendingCount: number;
 }
 
-export const MobileDetailSheet = (h: Html.H<GroupLedgerMsg>, props: MobileDetailSheetProps) =>
-  h.div.class("fixed inset-0 z-40 flex items-end bg-slate-900/40 lg:hidden").children(
-    h.div
-      .class("max-h-[80vh] w-full overflow-y-auto rounded-t-2xl bg-surface-card p-4 pb-8")
-      .children(
-        props.selectedEntry !== undefined
-          ? ExpenseDetailCard(h, {
-              entry: props.selectedEntry,
-              closeLabel: "Close",
-              onClose: GroupLedgerMessage.SelectedEntry({ entryId: null }),
-            })
-          : props.route._tag === "All"
-            ? h.div.class("space-y-3").children(
-                h.div.class("flex justify-end").children(
-                  h.button
-                    .attr("type", "button")
-                    .class("text-small font-semibold text-text-link")
-                    .on("click", GroupLedgerMessage.ToggledMobileBalancesSheet({ open: false }))
-                    .children("Close"),
-                ),
-                OverallBalancesCard(h, {
-                  groups: props.groups,
-                  totalPendingCount: props.totalPendingCount,
-                  onSettleGroup: (groupId) => GroupLedgerMessage.RequestedSettleGroup({ groupId }),
-                }),
-              )
-            : props.activeGroup !== undefined &&
-              h.div.class("space-y-3").children(
-                h.div.class("flex justify-end").children(
-                  h.button
-                    .attr("type", "button")
-                    .class("text-small font-semibold text-text-link")
-                    .on("click", GroupLedgerMessage.ToggledMobileBalancesSheet({ open: false }))
-                    .children("Close"),
-                ),
-                GroupBalanceCard(h, {
-                  group: props.activeGroup,
-                  onSettleUp: GroupLedgerMessage.RequestedSettleGroup({
-                    groupId: props.activeGroup.groupId,
-                  }),
-                }),
-              ),
-      ),
+type MobileSheetCard = ReturnType<typeof OverallBalancesCard<GroupLedgerMsg>>;
+
+const wrapMobileBalanceSheet = (h: Html.H<GroupLedgerMsg>, card: MobileSheetCard) =>
+  h.div.class("space-y-3").children(
+    h.div.class("flex justify-end").children(
+      h.button
+        .attr("type", "button")
+        .class("text-small font-semibold text-text-link")
+        .on("click", GroupLedgerMessage.ToggledMobileBalancesSheet({ open: false }))
+        .children("Close"),
+    ),
+    card,
   );
+
+const renderMobileDetailContent = (h: Html.H<GroupLedgerMsg>, props: MobileDetailSheetProps) => {
+  if (props.selectedEntry !== undefined) {
+    return ExpenseDetailCard(h, {
+      entry: props.selectedEntry,
+      closeLabel: "Close",
+      onClose: GroupLedgerMessage.SelectedEntry({ entryId: null }),
+    });
+  }
+  if (props.route._tag === "All") {
+    return wrapMobileBalanceSheet(
+      h,
+      OverallBalancesCard(h, {
+        groups: props.groups,
+        totalPendingCount: props.totalPendingCount,
+        onSettleGroup: (groupId) => GroupLedgerMessage.RequestedSettleGroup({ groupId }),
+      }),
+    );
+  }
+  if (props.activeGroup !== undefined) {
+    return wrapMobileBalanceSheet(
+      h,
+      GroupBalanceCard(h, {
+        group: props.activeGroup,
+        onSettleUp: GroupLedgerMessage.RequestedSettleGroup({
+          groupId: props.activeGroup.groupId,
+        }),
+      }),
+    );
+  }
+  return false;
+};
+
+export const MobileDetailSheet = (h: Html.H<GroupLedgerMsg>, props: MobileDetailSheetProps) =>
+  h.div
+    .class("fixed inset-0 z-40 flex items-end bg-slate-900/40 lg:hidden")
+    .children(
+      h.div
+        .class("max-h-[80vh] w-full overflow-y-auto rounded-t-2xl bg-surface-card p-4 pb-8")
+        .children(renderMobileDetailContent(h, props)),
+    );

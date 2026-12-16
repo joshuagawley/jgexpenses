@@ -28,6 +28,11 @@ export const CreateGroupEvents = UiSchema.TaggedEnum({
   Cancelled: {},
 });
 
+const parseBaseCurrency = (value: string): "GBP" | "EUR" | "USD" => {
+  if (value === "EUR" || value === "USD") return value;
+  return "GBP";
+};
+
 export const CreateGroupDialog = Html.component({
   name: "CreateGroupDialog",
   props: Schema.Struct({}),
@@ -120,7 +125,7 @@ export const CreateGroupDialog = Html.component({
                 .value(model.form.values.baseCurrency)
                 .on("change", ({ value }) =>
                   CreateGroupMessage.SelectedCurrency({
-                    value: value === "EUR" ? "EUR" : value === "USD" ? "USD" : "GBP",
+                    value: parseBaseCurrency(value),
                   }),
                 )
                 .children(
