@@ -55,11 +55,13 @@ jobs:
         with:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          token_format: access_token
 
-      - uses: google-github-actions/setup-gcloud@v3
-
-      - name: Configure Docker auth for Artifact Registry
-        run: gcloud auth configure-docker europe-west2-docker.pkg.dev --quiet
+      - uses: docker/login-action@v4
+        with:
+          registry: europe-west2-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
 
       - name: Package and push thin runtime image
         env:
