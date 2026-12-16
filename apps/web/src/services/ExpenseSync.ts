@@ -185,26 +185,6 @@ const extractGroupSnapshot = (
 const isRetryableStatus = (status: number): boolean =>
   status >= 500 || status === 429 || status === 408;
 
-export const isRetryableHttpError = (err: ApiCallError): boolean => {
-  if (HttpClientError.isHttpClientError(err)) {
-    switch (err.reason._tag) {
-      case "TransportError":
-        return true;
-      case "StatusCodeError":
-        return isRetryableStatus(err.reason.response.status);
-      case "DecodeError":
-      case "EmptyBodyError":
-      case "EncodeError":
-      case "InvalidUrlError":
-        return false;
-    }
-  }
-  if (Schema.isSchemaError(err)) {
-    return false;
-  }
-  return isRetryableStatus(err.response.status);
-};
-
 const fromHttpClientError = (err: HttpClientError.HttpClientError): ExpenseSyncErrorReason => {
   if (err.reason._tag === "TransportError") {
     return new NetworkError({
@@ -253,6 +233,9 @@ export const toSyncError = (err: ApiCallError): ExpenseSyncError => {
 };
 
 export const syncRetrySchedule = Schedule.exponential("250 millis").pipe(Schedule.jittered);
+
+export const withSyncRetry = (client: HttpClient.HttpClient): HttpClient.HttpClient =>
+  HttpClient.retryTransient(client, { schedule: syncRetrySchedule, times: 3 });
 
 interface SyncState {
   readonly activeGroups: readonly GroupConfig[];
@@ -461,14 +444,14 @@ export class ExpenseSync extends Context.Service<
           }
         });
 
-      const authedApi = makeApiClient(http, {
-        transformClient: (client) =>
-          auth.getHeaders.pipe(
-            Effect.map((headers) =>
-              HttpClient.mapRequest(client, (req) => HttpClientRequest.setHeaders(req, headers)),
-            ),
+      const withAuthHeaders = (client: HttpClient.HttpClient) =>
+        auth.getHeaders.pipe(
+          Effect.map((headers) =>
+            HttpClient.mapRequest(client, (req) => HttpClientRequest.setHeaders(req, headers)),
           ),
-      });
+        );
+      const authedApi = makeApiClient(http, { transformClient: withAuthHeaders });
+      const syncApi = makeApiClient(withSyncRetry(http), { transformClient: withAuthHeaders });
 
       const trySync = <A>(fn: () => A): Effect.Effect<A, ExpenseSyncError> =>
         Effect.try({
@@ -512,14 +495,9 @@ export class ExpenseSync extends Context.Service<
           const payload = yield* trySync(() => client.build_sync_request_json()).pipe(
             Effect.flatMap((json) => decodeSyncRequest(json).pipe(Effect.orDie)),
           );
-          const resp = yield* authedApi.syncGroup(groupId, { payload }).pipe(
-            Effect.retry({
-              schedule: syncRetrySchedule,
-              times: 3,
-              while: isRetryableHttpError,
-            }),
-            Effect.mapError(toSyncError),
-          );
+          const resp = yield* syncApi
+            .syncGroup(groupId, { payload })
+            .pipe(Effect.mapError(toSyncError));
           yield* trySync(() => client.apply_sync_response_json(JSON.stringify(resp)));
           const uid = yield* currentUserIdEffect;
           yield* persistGroupClient(uid, groupId);

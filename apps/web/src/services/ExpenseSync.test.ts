@@ -1,15 +1,13 @@
 import { Cause, Effect, Exit, Option, Schema } from "effect";
-import { HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { describe, expect, it } from "vitest";
-import { ApiClientError } from "#/api/generated.ts";
+import { ApiClientError, make as makeApiClient } from "#/api/generated.ts";
 import {
-  type ApiCallError,
   ApiRejectedError,
   ExpenseSyncError,
-  isRetryableHttpError,
-  syncRetrySchedule,
   toSyncError,
   UnauthenticatedError,
+  withSyncRetry,
 } from "#/services/ExpenseSync.ts";
 
 const testReq = HttpClientRequest.get("/v1/groups/g1/sync");
@@ -32,78 +30,46 @@ const makeTransportError = () =>
     }),
   });
 
-const makeDecodeError = () =>
-  new HttpClientError.HttpClientError({
-    reason: new HttpClientError.DecodeError({
-      request: testReq,
-      response: makeResponse(200),
-      cause: new Error("Invalid JSON"),
-    }),
-  });
-
 const makeSchemaError = () =>
   Effect.runSync(Effect.flip(Schema.decodeUnknownEffect(Schema.String)(123)));
 
-describe("ExpenseSync retry policy", () => {
-  it("retries transient transport and 5xx/429 errors, but not 4xx or schema errors", () => {
-    expect(
-      isRetryableHttpError(
-        ApiClientError("SyncGroup400", { error: "bad request" }, makeResponse(400)),
-      ),
-    ).toBe(false);
-    expect(
-      isRetryableHttpError(
-        ApiClientError("SyncGroup401", { error: "unauthorized" }, makeResponse(401)),
-      ),
-    ).toBe(false);
-    expect(
-      isRetryableHttpError(
-        ApiClientError("SyncGroup404", { error: "not found" }, makeResponse(404)),
-      ),
-    ).toBe(false);
-    expect(isRetryableHttpError(makeStatusCodeError(422))).toBe(false);
-    expect(isRetryableHttpError(makeSchemaError())).toBe(false);
-    expect(isRetryableHttpError(makeDecodeError())).toBe(false);
-
-    expect(isRetryableHttpError(makeStatusCodeError(503))).toBe(true);
-    expect(isRetryableHttpError(makeStatusCodeError(429))).toBe(true);
-    expect(isRetryableHttpError(makeTransportError())).toBe(true);
-  });
-
-  it("retries transient failures up to the configured cap and stops immediately on 4xx", async () => {
-    let transientAttempts = 0;
-    const recovered = await Effect.runPromise(
-      Effect.suspend((): Effect.Effect<string, ApiCallError> => {
-        transientAttempts += 1;
-        return transientAttempts < 3 ? Effect.fail(makeTransportError()) : Effect.succeed("synced");
-      }).pipe(
-        Effect.retry({
-          schedule: syncRetrySchedule,
-          times: 3,
-          while: isRetryableHttpError,
+const statusSequenceClient = (statuses: readonly number[]) => {
+  let calls = 0;
+  const client = HttpClient.make((req) => {
+    const status = statuses[Math.min(calls, statuses.length - 1)] ?? 200;
+    calls += 1;
+    const body = status === 200 ? { groups: [] } : { error: `status ${status}` };
+    return Effect.succeed(
+      HttpClientResponse.fromWeb(
+        req,
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "content-type": "application/json" },
         }),
       ),
     );
-    expect(recovered).toBe("synced");
-    expect(transientAttempts).toBe(3);
+  });
+  return {
+    client: HttpClient.mapRequest(client, HttpClientRequest.prependUrl("http://test")),
+    calls: () => calls,
+  };
+};
 
-    let clientErrorAttempts = 0;
+describe("ExpenseSync retry policy", () => {
+  it("retries transient 5xx responses up to the configured cap and stops immediately on 4xx", async () => {
+    const transient = statusSequenceClient([503, 503, 200]);
+    const recovered = await Effect.runPromise(
+      makeApiClient(withSyncRetry(transient.client)).listGroups(undefined),
+    );
+    expect(recovered.groups).toEqual([]);
+    expect(transient.calls()).toBe(3);
+
+    const rejected = statusSequenceClient([400]);
     const clientExit = await Effect.runPromiseExit(
-      Effect.suspend((): Effect.Effect<string, ApiCallError> => {
-        clientErrorAttempts += 1;
-        return Effect.fail(
-          ApiClientError("SyncGroup400", { error: "bad request" }, makeResponse(400)),
-        );
-      }).pipe(
-        Effect.retry({
-          schedule: syncRetrySchedule,
-          times: 3,
-          while: isRetryableHttpError,
-        }),
-      ),
+      makeApiClient(withSyncRetry(rejected.client)).listGroups(undefined),
     );
     expect(clientExit._tag).toBe("Failure");
-    expect(clientErrorAttempts).toBe(1);
+    expect(rejected.calls()).toBe(1);
   });
 });
 
