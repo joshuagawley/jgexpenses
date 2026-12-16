@@ -36,3 +36,8 @@ apps/android/local.properties
 .idea/
 .vscode/
 *.swp
+
+# Serena
+.serena/cache/
+.serena/memories/
+.serena/project.local.yml

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "serena": {
+      "command": "/Users/jg/dev/projects/jgexpenses/scripts/agents/serena-mcp.sh",
+      "args": ["antigravity"]
+    }
+  }
+}
