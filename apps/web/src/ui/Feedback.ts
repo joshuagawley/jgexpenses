@@ -1,0 +1,177 @@
+import type { Component } from "@effect/ui";
+import type { Html } from "@effect/ui/html";
+import type { ToastProvider } from "@effect/ui-kit";
+import {
+  type Tone,
+  toneDotClass,
+  toneSurfaceClass,
+  toneTextClass,
+  type UiChildren,
+} from "./tokens.ts";
+
+export interface BadgeProps<C> {
+  readonly tone?: Tone | undefined;
+  readonly size?: "xs" | "sm" | "md" | undefined;
+  readonly tabular?: boolean | undefined;
+  readonly className?: string | undefined;
+  readonly children: C;
+}
+
+const badgeSizeClass = (size: NonNullable<BadgeProps<unknown>["size"]>): string => {
+  switch (size) {
+    case "xs":
+      return "px-1.5 text-[10px]";
+    case "sm":
+      return "px-2 py-0.5 text-small";
+    case "md":
+      return "px-2.5 py-1 text-small";
+  }
+};
+
+export const Badge = <M, R = never>(h: Html.H<M>, props: BadgeProps<UiChildren<M, R>>) =>
+  h.span
+    .class(
+      "inline-flex items-center rounded-pill border font-semibold",
+      toneSurfaceClass(props.tone ?? "neutral"),
+      badgeSizeClass(props.size ?? "sm"),
+      props.tabular ? "tabular-nums" : "",
+      props.className ?? "",
+    )
+    .children(props.children);
+
+export interface StatusDotProps {
+  readonly tone?: Tone | undefined;
+  readonly label: string;
+  readonly truncate?: boolean | undefined;
+  readonly nowrap?: boolean | undefined;
+  readonly className?: string | undefined;
+}
+
+export const StatusDot = <M>(h: Html.H<M>, props: StatusDotProps) => {
+  const tone = props.tone ?? "warning";
+  return h.span
+    .class(
+      "inline-flex min-w-0 items-center gap-1.5 text-small font-medium",
+      toneTextClass(tone),
+      props.nowrap ? "whitespace-nowrap" : "",
+      props.className ?? "",
+    )
+    .children(
+      h.span.class("h-1.5 w-1.5 shrink-0 rounded-full", toneDotClass(tone)),
+      h.span.class(props.truncate ? "truncate" : "").children(props.label),
+    );
+};
+
+export interface AlertProps<C> {
+  readonly tone?: Tone | undefined;
+  readonly message?: string | null | undefined;
+  readonly children?: C | undefined;
+  readonly role?: "alert" | "status" | "none" | undefined;
+  readonly className?: string | undefined;
+}
+
+export const Alert = <M, R = never>(h: Html.H<M>, props: AlertProps<UiChildren<M, R>>) => {
+  if (props.children === undefined && (props.message === null || props.message === undefined)) {
+    return false;
+  }
+  const tone = props.tone ?? "danger";
+  const role = props.role ?? (tone === "danger" ? "alert" : "none");
+  const base = h.div.class(
+    "rounded-md border px-3 py-2 text-small",
+    toneSurfaceClass(tone),
+    props.className ?? "",
+  );
+  const el = role === "none" ? base : base.attr("role", role);
+  if (props.children !== undefined) {
+    return el.children(props.children);
+  }
+  return el.children(props.message ?? false);
+};
+
+export interface EmptyStateProps<A> {
+  readonly title?: string | undefined;
+  readonly message: string;
+  readonly action?: A | undefined;
+  readonly compact?: boolean | undefined;
+  readonly className?: string | undefined;
+}
+
+export const EmptyState = <M, R = never>(h: Html.H<M>, props: EmptyStateProps<UiChildren<M, R>>) =>
+  h.div
+    .class(
+      "space-y-3 text-center",
+      props.compact ? "px-4 py-8" : "px-6 py-12",
+      props.className ?? "",
+    )
+    .children(
+      props.title !== undefined &&
+        h.div.class("text-body font-semibold text-text-primary").children(props.title),
+      h.p.class("text-body text-text-secondary").children(props.message),
+      props.action ?? false,
+    );
+
+export interface ToastViewportProps {
+  readonly provider: Component.Headless.Parts<typeof ToastProvider>;
+  readonly dismissLabel?: string | undefined;
+  readonly className?: string | undefined;
+}
+
+const toastToneClass = (type: string | undefined): string => {
+  switch (type) {
+    case "success":
+      return toneSurfaceClass("success");
+    case "warning":
+      return toneSurfaceClass("warning");
+    case "info":
+      return toneSurfaceClass("info");
+    default:
+      return toneSurfaceClass("danger");
+  }
+};
+
+export const ToastViewport = <M>(h: Html.H<M>, props: ToastViewportProps) => {
+  const { provider } = props;
+  const dismissLabel = props.dismissLabel ?? "Dismiss";
+  return provider
+    .viewport(
+      h.div.class(
+        "fixed right-4 bottom-20 left-4 z-50 m-0 flex flex-col gap-2 overflow-visible border-0 bg-transparent p-0 sm:left-auto sm:w-[360px] lg:bottom-4",
+        props.className ?? "",
+      ),
+    )
+    .children(
+      ...provider.toasts.map((toast) =>
+        provider
+          .root({
+            element: h.div.class(
+              "flex items-start justify-between gap-3 rounded-lg border px-4 py-3 text-small shadow-lg",
+              toastToneClass(toast.type),
+            ),
+            toast,
+          })
+          .children(
+            provider
+              .content({ element: h.div.class("min-w-0 flex-1"), toast })
+              .children(
+                toast.title !== undefined &&
+                  provider
+                    .title({ element: h.div.class("font-medium"), toast })
+                    .children(toast.title),
+                toast.description !== undefined &&
+                  provider
+                    .description({ element: h.div.class("mt-0.5 text-text-secondary"), toast })
+                    .children(toast.description),
+              ),
+            provider
+              .close({
+                element: h.button
+                  .attr("type", "button")
+                  .attr("aria-label", dismissLabel)
+                  .class("shrink-0 font-semibold hover:underline"),
+                toast,
+              })
+              .children(dismissLabel),
+          ),
+      ),
+    );
+};

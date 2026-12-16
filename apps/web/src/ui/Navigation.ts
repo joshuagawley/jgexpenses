@@ -1,0 +1,133 @@
+import type { Html } from "@effect/ui/html";
+import { NavigationLinks } from "@effect/ui-kit";
+import { FOCUS_RING_CLS, type UiNode } from "./tokens.ts";
+
+const NAV_LINK_BASE_CLS = `flex w-full items-center rounded-md border px-2.5 py-2 text-left text-body transition-colors ${FOCUS_RING_CLS}`;
+
+const navLinkStateClass = (active: boolean): string =>
+  active
+    ? "border-surface-border bg-surface-card font-semibold text-text-primary shadow-xs"
+    : "border-transparent font-medium text-text-secondary hover:bg-surface-subtle hover:text-text-primary";
+
+export interface NavListItem<M> {
+  readonly key?: string | undefined;
+  readonly href: string;
+  readonly label: string;
+  readonly active: boolean;
+  readonly leading?: UiNode<M> | undefined;
+  readonly badge?: UiNode<M> | undefined;
+}
+
+export interface NavListProps<M> {
+  readonly key: string;
+  readonly ariaLabel: string;
+  readonly items: readonly NavListItem<M>[];
+  readonly className?: string | undefined;
+}
+
+export const NavList = <M>(h: Html.H<M>, props: NavListProps<M>) =>
+  NavigationLinks(h, {
+    key: props.key,
+    props: { orientation: "vertical" },
+    view: (navigationLinks) =>
+      navigationLinks
+        .root(h.nav.attr("aria-label", props.ariaLabel).class(props.className ?? ""))
+        .children(
+          navigationLinks.list(h.ul.class("flex flex-col gap-0.5")).children(
+            props.items.map((item) => {
+              const li = item.key !== undefined ? h.li.key(item.key) : h.li;
+              const labelSpan = h.span.class("truncate").children(item.label);
+              const link = navigationLinks.link({
+                element: h.a
+                  .attr("href", item.href)
+                  .class(
+                    NAV_LINK_BASE_CLS,
+                    item.badge !== undefined ? "justify-between" : "gap-2.5",
+                    navLinkStateClass(item.active),
+                  ),
+                active: item.active,
+              });
+              return navigationLinks
+                .item(li)
+                .children(
+                  item.badge !== undefined
+                    ? link.children(
+                        h.span
+                          .class("flex min-w-0 items-center gap-2.5")
+                          .children(item.leading ?? false, labelSpan),
+                        item.badge,
+                      )
+                    : link.children(item.leading ?? false, labelSpan),
+                );
+            }),
+          ),
+        ),
+  });
+
+export interface TabBarItem<M> {
+  readonly href: string;
+  readonly label: string;
+  readonly active: boolean;
+  readonly icon: UiNode<M>;
+  readonly badge?: UiNode<M> | undefined;
+}
+
+export interface TabBarProps<M> {
+  readonly key: string;
+  readonly ariaLabel: string;
+  readonly items: readonly TabBarItem<M>[];
+  readonly className?: string | undefined;
+}
+
+const tabGridClass = (count: number): string => {
+  switch (count) {
+    case 2:
+      return "grid-cols-2";
+    case 3:
+      return "grid-cols-3";
+    case 5:
+      return "grid-cols-5";
+    default:
+      return "grid-cols-4";
+  }
+};
+
+export const TabBar = <M>(h: Html.H<M>, props: TabBarProps<M>) =>
+  NavigationLinks(h, {
+    key: props.key,
+    props: { orientation: "horizontal" },
+    view: (navigationLinks) =>
+      navigationLinks
+        .root(
+          h.nav
+            .attr("aria-label", props.ariaLabel)
+            .class(
+              "fixed right-0 bottom-0 left-0 z-20 h-[64px] border-t border-surface-border bg-surface-card lg:hidden",
+              props.className ?? "",
+            ),
+        )
+        .children(
+          navigationLinks
+            .list(h.ul.class("grid h-full", tabGridClass(props.items.length)))
+            .children(
+              props.items.map((item) =>
+                navigationLinks.item(h.li.class("flex")).children(
+                  navigationLinks
+                    .link({
+                      element: h.a
+                        .attr("href", item.href)
+                        .class(
+                          "flex w-full flex-col items-center justify-center gap-1 text-small",
+                          item.badge !== undefined ? "relative" : "",
+                          item.active
+                            ? "font-semibold text-text-link"
+                            : "font-medium text-text-secondary",
+                        ),
+                      active: item.active,
+                    })
+                    .children(item.icon, h.span.children(item.label), item.badge ?? false),
+                ),
+              ),
+            ),
+        ),
+  });

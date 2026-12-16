@@ -1,0 +1,546 @@
+import type { Component, Validation } from "@effect/ui";
+import type { Html } from "@effect/ui/html";
+import {
+  Checkbox,
+  type Dialog,
+  Field,
+  Form,
+  fieldValidationProps,
+  NumberField,
+  OTPField,
+  Select,
+  Switch,
+} from "@effect/ui-kit";
+import { Redacted } from "effect";
+import { Button } from "./Button.ts";
+import { FOCUS_RING_CLS, FOCUS_RING_TIGHT_CLS, type UiChildren } from "./tokens.ts";
+
+export const INPUT_BASE_CLS = `w-full rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary ${FOCUS_RING_TIGHT_CLS}`;
+export const LABEL_TEXT_CLS = "text-small font-semibold text-text-secondary";
+export const FIELD_ERROR_CLS = "block text-small text-sync-error";
+
+export const SELECT_TRIGGER_CLS = `flex w-full items-center justify-between gap-2 rounded-md border border-action-secondary-border bg-surface-input px-3 py-2 text-left text-body text-text-primary ${FOCUS_RING_TIGHT_CLS}`;
+const SELECT_POSITIONER_CLS = "m-0 overflow-visible border-0 bg-transparent p-0";
+const SELECT_POPUP_CLS =
+  "min-w-[var(--anchor-width)] rounded-md border border-surface-border bg-surface-card p-1 shadow-lg";
+const SELECT_ITEM_CLS =
+  "flex cursor-pointer items-center justify-between gap-2 rounded-sm px-2.5 py-1.5 text-body text-text-primary data-[highlighted]:bg-surface-subtle data-[selected]:font-semibold";
+
+export interface FormSurfaceProps<M, C> {
+  readonly onSubmit: M;
+  readonly className?: string | undefined;
+  readonly children: C;
+}
+
+export const FormSurface = <M, R = never>(
+  h: Html.H<M>,
+  props: FormSurfaceProps<M, UiChildren<M, R>>,
+) =>
+  Form(h, {
+    onEmit: { Submitted: () => props.onSubmit },
+    view: (form) => form.root(h.form.class(props.className ?? "")).children(props.children),
+  });
+
+export interface TextFieldProps<M, T = false> {
+  readonly key: string;
+  readonly label: string;
+  readonly value: string;
+  readonly field?: Validation.Field<unknown> | undefined;
+  readonly error?: string | null | undefined;
+  readonly description?: string | undefined;
+  readonly type?: string | undefined;
+  readonly name?: string | undefined;
+  readonly placeholder?: string | undefined;
+  readonly autoComplete?: string | undefined;
+  readonly readOnly?: boolean | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly tabular?: boolean | undefined;
+  readonly attrs?: Readonly<Record<string, string>> | undefined;
+  readonly inputClassName?: string | undefined;
+  readonly initialFocusDialog?: Component.Headless.Parts<typeof Dialog> | undefined;
+  readonly trailing?: T | undefined;
+  readonly onInput?: ((value: string) => M) | undefined;
+  readonly onBlur?: M | undefined;
+}
+
+const buildTextFieldAttrs = <M, T>(props: TextFieldProps<M, T>): Record<string, string> => {
+  const attrs: Record<string, string> = { ...(props.attrs ?? {}) };
+  if (props.type !== undefined) attrs.type = props.type;
+  if (props.name !== undefined) attrs.name = props.name;
+  if (props.placeholder !== undefined) attrs.placeholder = props.placeholder;
+  if (props.autoComplete !== undefined) attrs.autocomplete = props.autoComplete;
+  if (props.readOnly) attrs.readonly = "";
+  return attrs;
+};
+
+const buildTextFieldControl = <M, T>(
+  h: Html.H<M>,
+  field: Component.Headless.Parts<typeof Field>,
+  props: TextFieldProps<M, T>,
+) => {
+  let builder = field
+    .control(h.input)
+    .attrs(buildTextFieldAttrs(props))
+    .class(
+      props.trailing !== undefined ? "min-w-0 flex-1" : "",
+      INPUT_BASE_CLS,
+      props.tabular ? "tabular-nums" : "",
+      props.inputClassName ?? "",
+      props.error ? "border-sync-error" : "border-action-secondary-border",
+    )
+    .value(props.value);
+
+  if (props.onInput !== undefined) {
+    const onInput = props.onInput;
+    builder = builder.on("input", ({ value }) => onInput(value));
+  }
+  if (props.onBlur !== undefined) {
+    builder = builder.on("blur", props.onBlur);
+  }
+  return props.initialFocusDialog ? props.initialFocusDialog.initialFocus(builder) : builder;
+};
+
+export const TextField = <M, R = never>(
+  h: Html.H<M>,
+  props: TextFieldProps<M, UiChildren<M, R>>,
+) => {
+  const fieldProps = props.field
+    ? fieldValidationProps(props.field)
+    : {
+        invalid: props.error ? true : undefined,
+        filled: props.value.length > 0,
+        disabled: props.disabled,
+      };
+
+  return Field(h, {
+    key: props.key,
+    props: fieldProps,
+    view: (field) => {
+      const control = buildTextFieldControl(h, field, props);
+      return field
+        .root(h.div.class(props.trailing !== undefined ? "space-y-2" : "space-y-1"))
+        .children(
+          field.label(h.label.class("block", LABEL_TEXT_CLS)).children(props.label),
+          props.trailing !== undefined
+            ? h.div.class("flex gap-2").children(control, props.trailing)
+            : control,
+          props.description !== undefined &&
+            field
+              .description(h.p.class("text-small text-text-secondary"))
+              .children(props.description),
+          field.error(h.span.class(FIELD_ERROR_CLS))?.children(props.error ?? false),
+        );
+    },
+  });
+};
+
+export interface CopyableInputProps<M> {
+  readonly label?: string | undefined;
+  readonly value: string;
+  readonly copied: boolean;
+  readonly onCopy: M;
+  readonly copyLabel?: string | undefined;
+  readonly copiedLabel?: string | undefined;
+  readonly description?: string | undefined;
+  readonly className?: string | undefined;
+}
+
+export const CopyableInput = <M>(h: Html.H<M>, props: CopyableInputProps<M>) =>
+  h.div.class("space-y-2", props.className ?? "").children(
+    props.label !== undefined && h.div.class(LABEL_TEXT_CLS).children(props.label),
+    h.div.class("flex gap-2").children(
+      h.input
+        .attrs({ type: "text", readonly: "" })
+        .value(props.value)
+        .class(
+          "min-w-0 flex-1 rounded-md border border-action-secondary-border bg-surface-subtle px-3 py-2 text-small text-text-primary tabular-nums",
+          FOCUS_RING_TIGHT_CLS,
+        ),
+      Button(h, {
+        variant: "primary",
+        size: "sm",
+        className: "shrink-0 px-3 py-2",
+        onPress: props.onCopy,
+        children: props.copied ? (props.copiedLabel ?? "Copied") : (props.copyLabel ?? "Copy"),
+      }),
+    ),
+    props.description !== undefined &&
+      h.p.class("text-small text-text-secondary").children(props.description),
+  );
+
+export interface NumberInputFieldProps<M> {
+  readonly key: string;
+  readonly label: string;
+  readonly name: string;
+  readonly value: number | null;
+  readonly error?: string | null | undefined;
+  readonly placeholder?: string | undefined;
+  readonly min?: number | undefined;
+  readonly max?: number | undefined;
+  readonly step?: number | undefined;
+  readonly format?: Intl.NumberFormatOptions | undefined;
+  readonly allowOutOfRange?: boolean | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly inputClassName?: string | undefined;
+  readonly onChange: (value: number | null) => M;
+  readonly onCommit?: ((value: number | null) => M) | undefined;
+}
+
+export const NumberInputField = <M>(h: Html.H<M>, props: NumberInputFieldProps<M>) =>
+  Field(h, {
+    key: props.key,
+    props: {
+      invalid: props.error ? true : undefined,
+      filled: props.value !== null,
+      disabled: props.disabled,
+    },
+    view: (field) =>
+      NumberField(h, {
+        props: {
+          value: props.value,
+          min: props.min,
+          max: props.max,
+          step: props.step,
+          name: props.name,
+          format: props.format,
+          allowOutOfRange: props.allowOutOfRange,
+          disabled: field.disabled,
+        },
+        onEmit: {
+          Updated: ({ value }) => props.onChange(value),
+          Committed: ({ value }) => (props.onCommit ? props.onCommit(value) : undefined),
+        },
+        view: (numberField) => {
+          let inputEl = field
+            .control(h.input)
+            .class(
+              INPUT_BASE_CLS,
+              "tabular-nums",
+              props.inputClassName ?? "",
+              props.error ? "border-sync-error" : "border-action-secondary-border",
+            );
+          if (props.placeholder !== undefined) {
+            inputEl = inputEl.attr("placeholder", props.placeholder);
+          }
+          return numberField
+            .root(field.root(h.div.class("space-y-1")))
+            .children(
+              field.label(h.label.class("block", LABEL_TEXT_CLS)).children(props.label),
+              numberField.input(inputEl),
+              field.error(h.span.class(FIELD_ERROR_CLS))?.children(props.error ?? false),
+            );
+        },
+      }),
+  });
+
+export interface SelectOption {
+  readonly value: string;
+  readonly label: string;
+}
+
+export interface SelectFieldProps<M> {
+  readonly key: string;
+  readonly label: string;
+  readonly name: string;
+  readonly open: boolean;
+  readonly value: string;
+  readonly items: readonly SelectOption[];
+  readonly disabled?: boolean | undefined;
+  readonly triggerClassName?: string | undefined;
+  readonly onRequestedOpen: M;
+  readonly onRequestedClose: M;
+  readonly onPicked: (value: string) => M;
+}
+
+export const SelectField = <M>(h: Html.H<M>, props: SelectFieldProps<M>) =>
+  Field(h, {
+    key: props.key,
+    props: { filled: props.value.length > 0, disabled: props.disabled },
+    view: (field) =>
+      Select(h, {
+        props: {
+          open: props.open,
+          value: props.value,
+          items: [...props.items],
+          name: props.name,
+          disabled: field.disabled,
+        },
+        onEmit: {
+          RequestedOpen: () => props.onRequestedOpen,
+          RequestedClose: () => props.onRequestedClose,
+          Picked: ({ value }) => props.onPicked(String(value)),
+          Settled: () => undefined,
+        },
+        view: (select) =>
+          field
+            .root(h.div.class("space-y-1"))
+            .children(
+              select.label(h.div.class(LABEL_TEXT_CLS)).children(props.label),
+              field
+                .focusWithin(h.div)
+                .children(
+                  select
+                    .trigger(
+                      field.member(
+                        h.button
+                          .attr("type", "button")
+                          .class(props.triggerClassName ?? SELECT_TRIGGER_CLS),
+                      ),
+                    )
+                    .children(
+                      select.value(h.span.class("truncate")),
+                      select.icon(h.span.class("shrink-0 text-text-secondary")).children("▾"),
+                    ),
+                  select
+                    .positioner(h.div.class(SELECT_POSITIONER_CLS))
+                    .children(
+                      select
+                        .popup(h.div.class(SELECT_POPUP_CLS))
+                        .children(
+                          props.items.map(({ label: itemLabel, value: itemValue }) =>
+                            select
+                              .item({ element: h.div.class(SELECT_ITEM_CLS), value: itemValue })
+                              .children(
+                                select.itemText(h.div).children(itemLabel),
+                                select
+                                  .itemIndicator({ element: h.span, value: itemValue })
+                                  ?.children("✓"),
+                              ),
+                          ),
+                        ),
+                    ),
+                ),
+            ),
+      }),
+  });
+
+export interface NativeSelectProps<M> {
+  readonly ariaLabel: string;
+  readonly name?: string | undefined;
+  readonly value: string;
+  readonly options: readonly SelectOption[];
+  readonly disabled?: boolean | undefined;
+  readonly className?: string | undefined;
+  readonly onChange: (value: string) => M;
+}
+
+export const NativeSelect = <M>(h: Html.H<M>, props: NativeSelectProps<M>) => {
+  let builder = h.select.attr("aria-label", props.ariaLabel);
+  if (props.name !== undefined) {
+    builder = builder.attr("name", props.name);
+  }
+  return builder
+    .disabled(props.disabled === true)
+    .class(
+      "min-h-[36px] rounded-md border border-action-secondary-border bg-surface-input px-3 py-1.5 text-body text-text-primary",
+      FOCUS_RING_TIGHT_CLS,
+      props.className ?? "",
+    )
+    .value(props.value)
+    .on("change", ({ value }) => props.onChange(value))
+    .children(...props.options.map((o) => h.option.attr("value", o.value).children(o.label)));
+};
+
+export interface OtpInputFieldProps<M> {
+  readonly key: string;
+  readonly label: string;
+  readonly name: string;
+  readonly value: Redacted.Redacted<string>;
+  readonly length?: number | undefined;
+  readonly validationType?: "numeric" | "alpha" | "alphanumeric" | "none" | undefined;
+  readonly error?: string | null | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly onChange: (value: Redacted.Redacted<string>) => M;
+  readonly onComplete?: ((value: Redacted.Redacted<string>) => M) | undefined;
+}
+
+export const OtpInputField = <M>(h: Html.H<M>, props: OtpInputFieldProps<M>) => {
+  const length = props.length ?? 6;
+  return Field(h, {
+    key: props.key,
+    props: {
+      invalid: props.error ? true : undefined,
+      filled: Redacted.value(props.value).length > 0,
+      disabled: props.disabled,
+    },
+    view: (field) =>
+      field.root(h.div.class("space-y-1.5")).children(
+        field.legend(h.span.class(LABEL_TEXT_CLS)).children(props.label),
+        OTPField(h, {
+          props: {
+            value: props.value,
+            length,
+            name: props.name,
+            validationType: props.validationType ?? "numeric",
+            disabled: field.disabled,
+          },
+          onEmit: {
+            Updated: ({ value }) => props.onChange(value),
+            Completed: ({ value }) => (props.onComplete ? props.onComplete(value) : undefined),
+            Rejected: () => undefined,
+          },
+          view: (otpField) =>
+            otpField.root(field.group(h.div.class("grid grid-cols-6 gap-2"))).children(
+              ...Array.from({ length: otpField.length }, (_, index) =>
+                otpField.input({
+                  element: field.member(
+                    h.input.class(
+                      "h-11 w-full rounded-md border bg-surface-input text-center text-body font-semibold text-text-primary tabular-nums",
+                      FOCUS_RING_TIGHT_CLS,
+                      props.error ? "border-sync-error" : "border-action-secondary-border",
+                    ),
+                  ),
+                  index,
+                }),
+              ),
+            ),
+        }),
+        field.error(h.span.class(FIELD_ERROR_CLS))?.children(props.error ?? false),
+      ),
+  });
+};
+
+export interface SegmentedOption<V extends string> {
+  readonly value: V;
+  readonly label: string;
+}
+
+export interface SegmentedControlProps<M, V extends string> {
+  readonly ariaLabel: string;
+  readonly options: readonly SegmentedOption<V>[];
+  readonly value: V;
+  readonly onSelect: (value: V) => M;
+  readonly className?: string | undefined;
+}
+
+export const SegmentedControl = <M, V extends string>(
+  h: Html.H<M>,
+  props: SegmentedControlProps<M, V>,
+) =>
+  h.div
+    .attr("role", "group")
+    .attr("aria-label", props.ariaLabel)
+    .class("inline-flex rounded-md bg-surface-subtle p-1", props.className ?? "")
+    .children(
+      ...props.options.map((option) => {
+        const active = props.value === option.value;
+        return h.button
+          .attr("type", "button")
+          .attr("aria-pressed", active ? "true" : "false")
+          .class(
+            "min-h-[36px] rounded-sm px-3 py-1.5 text-small font-semibold transition-colors",
+            FOCUS_RING_CLS,
+            active
+              ? "bg-surface-card text-text-primary shadow-xs"
+              : "text-text-secondary hover:text-text-primary",
+          )
+          .on("click", props.onSelect(option.value))
+          .children(option.label);
+      }),
+    );
+
+export interface CheckboxFieldProps<M> {
+  readonly key?: string | undefined;
+  readonly label: string;
+  readonly checked: boolean;
+  readonly disabled?: boolean | undefined;
+  readonly name?: string | undefined;
+  readonly value?: string | undefined;
+  readonly onToggle: (checked: boolean) => M;
+  readonly className?: string | undefined;
+}
+
+export const CheckboxField = <M>(h: Html.H<M>, props: CheckboxFieldProps<M>) =>
+  Checkbox(h, {
+    key: props.key ?? props.name ?? props.label,
+    props: {
+      checked: props.checked,
+      disabled: props.disabled,
+      name: props.name,
+      value: props.value,
+    },
+    onEmit: {
+      Toggled: ({ checked }) => props.onToggle(checked),
+    },
+    view: (checkbox) =>
+      h.label
+        .class(
+          "inline-flex cursor-pointer items-center gap-2.5 text-body text-text-primary select-none",
+          checkbox.disabled ? "cursor-default opacity-50" : "",
+          props.className ?? "",
+        )
+        .children(
+          checkbox
+            .root(
+              h.button.class(
+                "grid h-4 w-4 shrink-0 place-items-center rounded-sm border transition-colors",
+                FOCUS_RING_CLS,
+                checkbox.checked
+                  ? "border-action-primary bg-action-primary text-text-inverse"
+                  : "border-action-secondary-border bg-surface-input",
+              ),
+            )
+            .children(
+              checkbox.checked
+                ? checkbox
+                    .indicator(h.span.class("text-[11px] leading-none font-bold"))
+                    .children("✓")
+                : checkbox.indicator(h.span),
+            ),
+          h.span.children(props.label),
+        ),
+  });
+
+export interface SwitchFieldProps<M> {
+  readonly label: string;
+  readonly description?: string | undefined;
+  readonly checked: boolean;
+  readonly disabled?: boolean | undefined;
+  readonly name?: string | undefined;
+  readonly onToggle: (checked: boolean) => M;
+  readonly className?: string | undefined;
+}
+
+export const SwitchField = <M>(h: Html.H<M>, props: SwitchFieldProps<M>) =>
+  Switch(h, {
+    props: {
+      checked: props.checked,
+      disabled: props.disabled,
+      name: props.name,
+    },
+    onToggle: ({ checked }) => props.onToggle(checked),
+    view: (parts) =>
+      h.label
+        .class(
+          "inline-flex cursor-pointer items-center justify-between gap-3 select-none",
+          parts.disabled ? "cursor-default opacity-50" : "",
+          props.className ?? "",
+        )
+        .children(
+          h.span
+            .class("min-w-0")
+            .children(
+              h.span.class("block text-body font-medium text-text-primary").children(props.label),
+              props.description !== undefined &&
+                h.span.class("block text-small text-text-secondary").children(props.description),
+            ),
+          parts
+            .root(
+              h.button.class(
+                "relative inline-flex h-6 w-10 shrink-0 items-center rounded-pill border transition-colors",
+                FOCUS_RING_CLS,
+                parts.checked
+                  ? "border-action-primary bg-action-primary"
+                  : "border-action-secondary-border bg-surface-subtle",
+              ),
+            )
+            .children(
+              parts.thumb(
+                h.span.class(
+                  "inline-block h-4 w-4 rounded-full bg-surface-card shadow-xs transition-transform",
+                  parts.checked ? "translate-x-5" : "translate-x-1",
+                ),
+              ),
+            ),
+        ),
+  });
