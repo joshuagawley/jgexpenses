@@ -1,7 +1,8 @@
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 import { describe, expect, it } from "vitest";
-import { ApiClientError, make as makeApiClient } from "#/api/generated.ts";
+import { Api } from "#/api/generated.ts";
 import {
   ApiRejectedError,
   ExpenseSyncError,
@@ -33,12 +34,20 @@ const makeTransportError = () =>
 const makeSchemaError = () =>
   Effect.runSync(Effect.flip(Schema.decodeUnknownEffect(Schema.String)(123)));
 
+const errorBodyByStatus: Record<number, { readonly code: string; readonly error: string }> = {
+  400: { code: "bad_request", error: "bad request: invalid splits" },
+  401: { code: "unauthorized", error: "unauthorized: expired" },
+};
+
 const statusSequenceClient = (statuses: readonly number[]) => {
   let calls = 0;
   const client = HttpClient.make((req) => {
     const status = statuses[Math.min(calls, statuses.length - 1)] ?? 200;
     calls += 1;
-    const body = status === 200 ? { groups: [] } : { error: `status ${status}` };
+    const body =
+      status === 200
+        ? { groups: [] }
+        : (errorBodyByStatus[status] ?? { error: `status ${status}` });
     return Effect.succeed(
       HttpClientResponse.fromWeb(
         req,
@@ -55,40 +64,45 @@ const statusSequenceClient = (statuses: readonly number[]) => {
   };
 };
 
+const listGroups = (httpClient: HttpClient.HttpClient) =>
+  HttpApiClient.makeWith(Api, { httpClient }).pipe(
+    Effect.flatMap((api) => api.Groups.listGroups()),
+  );
+
 describe("ExpenseSync retry policy", () => {
   it("retries transient 5xx responses up to the configured cap and stops immediately on 4xx", async () => {
     const transient = statusSequenceClient([503, 503, 200]);
-    const recovered = await Effect.runPromise(
-      makeApiClient(withSyncRetry(transient.client)).listGroups(undefined),
-    );
+    const recovered = await Effect.runPromise(listGroups(withSyncRetry(transient.client)));
     expect(recovered.groups).toEqual([]);
     expect(transient.calls()).toBe(3);
 
     const rejected = statusSequenceClient([400]);
-    const clientExit = await Effect.runPromiseExit(
-      makeApiClient(withSyncRetry(rejected.client)).listGroups(undefined),
-    );
+    const clientExit = await Effect.runPromiseExit(listGroups(withSyncRetry(rejected.client)));
     expect(clientExit._tag).toBe("Failure");
     expect(rejected.calls()).toBe(1);
   });
 });
 
 describe("ExpenseSync error mapping", () => {
-  it("maps typed API, HTTP, and schema errors into ExpenseSyncError reasons", () => {
-    const unauthorized = toSyncError(
-      ApiClientError("SyncGroup401", { error: "unauthorized: expired" }, makeResponse(401)),
-    );
+  it("maps typed error bodies decoded by the HttpApi client into ExpenseSyncError reasons", async () => {
+    const decodeFailure = async (status: number) => {
+      const exit = await Effect.runPromiseExit(
+        listGroups(statusSequenceClient([status]).client).pipe(Effect.mapError(toSyncError)),
+      );
+      if (!Exit.isFailure(exit)) throw new Error(`expected ${status} to fail`);
+      return Option.getOrThrow(Cause.findErrorOption(exit.cause));
+    };
+
+    const unauthorized = await decodeFailure(401);
     expect(unauthorized.reason._tag).toBe("UnauthenticatedError");
     expect(unauthorized.message).toBe("unauthorized: expired");
 
-    const rejected = toSyncError(
-      ApiClientError("SyncGroup400", { error: "invalid splits" }, makeResponse(400)),
-    );
+    const rejected = toSyncError({ code: "bad_request", error: "bad request: invalid splits" });
     expect(rejected.reason._tag).toBe("ApiRejectedError");
     if (rejected.reason._tag === "ApiRejectedError") {
       expect(rejected.reason.status).toBe(400);
     }
-    expect(rejected.message).toBe("invalid splits");
+    expect(rejected.message).toBe("bad request: invalid splits");
 
     const serviceUnavailable = toSyncError(makeStatusCodeError(503));
     expect(serviceUnavailable.reason._tag).toBe("NetworkError");

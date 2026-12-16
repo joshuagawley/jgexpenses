@@ -2,9 +2,10 @@ import { createAuthClient } from "@neon/auth";
 import { BetterAuthVanillaAdapter } from "@neon/auth/vanilla";
 import { Cache, Clock, Context, Data, Effect, Layer, Option, Ref, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 import { Jwt } from "effect/jose";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { make as makeApiClient } from "#/api/generated.ts";
+import { Api } from "#/api/generated.ts";
 
 export const DEV_DEFAULT_USER_ID = "0193b8a0-0000-7000-8000-000000000010";
 export const DEV_USER_STORAGE_KEY = "jgexpenses:auth:dev-user-id";
@@ -211,33 +212,32 @@ export const clearOidcSession: Effect.Effect<void, never, KeyValueStore.KeyValue
   );
 
 export const fetchAuthConfig = (http: HttpClient.HttpClient): Effect.Effect<AuthConfig> =>
-  makeApiClient(http)
-    .authConfig(undefined)
-    .pipe(
-      Effect.map((api) => ({
-        oidcEnabled: api.oidc_enabled,
-        neonAuthUrl: api.neon_auth_url ?? null,
-        allowDevAuth: api.allow_dev_auth,
-        devUsers: api.dev_users.map((u) => ({
-          userId: u.user_id,
-          displayName: u.display_name,
-          email: u.email,
-        })),
+  HttpApiClient.makeWith(Api, { httpClient: http }).pipe(
+    Effect.flatMap((api) => api.Auth.authConfig()),
+    Effect.map((api) => ({
+      oidcEnabled: api.oidc_enabled,
+      neonAuthUrl: api.neon_auth_url ?? null,
+      allowDevAuth: api.allow_dev_auth,
+      devUsers: api.dev_users.map((u) => ({
+        userId: u.user_id,
+        displayName: u.display_name,
+        email: u.email,
       })),
-      Effect.tapError((err) =>
-        Effect.logWarning(
-          `Failed to fetch auth config, falling back to dev defaults: ${String(err)}`,
-        ),
+    })),
+    Effect.tapError((err) =>
+      Effect.logWarning(
+        `Failed to fetch auth config, falling back to dev defaults: ${String(err)}`,
       ),
-      Effect.orElseSucceed(
-        (): AuthConfig => ({
-          oidcEnabled: false,
-          neonAuthUrl: null,
-          allowDevAuth: true,
-          devUsers: [],
-        }),
-      ),
-    );
+    ),
+    Effect.orElseSucceed(
+      (): AuthConfig => ({
+        oidcEnabled: false,
+        neonAuthUrl: null,
+        allowDevAuth: true,
+        devUsers: [],
+      }),
+    ),
+  );
 
 const isJwt = (token: string | undefined | null): token is string =>
   typeof token === "string" && token.split(".").length === 3;
@@ -537,20 +537,21 @@ export class AuthService extends Context.Service<
         }
 
         const headers = resolved.headers;
-        const meOpt = yield* makeApiClient(
-          HttpClient.mapRequest(http, (req) => HttpClientRequest.setHeaders(req, headers)),
-        )
-          .me(undefined)
-          .pipe(
-            Effect.map(
-              (u): UserProfile => ({
-                userId: u.user_id,
-                displayName: u.display_name,
-                email: u.email,
-              }),
-            ),
-            Effect.option,
-          );
+        const meOpt = yield* HttpApiClient.makeWith(Api, {
+          httpClient: HttpClient.mapRequest(http, (req) =>
+            HttpClientRequest.setHeaders(req, headers),
+          ),
+        }).pipe(
+          Effect.flatMap((api) => api.Auth.me()),
+          Effect.map(
+            (u): UserProfile => ({
+              userId: u.user_id,
+              displayName: u.display_name,
+              email: u.email,
+            }),
+          ),
+          Effect.option,
+        );
 
         let currentUser = emptyUserProfile;
         if (Option.isSome(meOpt)) {

@@ -35,7 +35,7 @@ export-openapi:
 # Export backend OpenAPI spec and regenerate TypeScript Effect API client
 generate-api: export-openapi
     mkdir -p apps/web/src/api
-    pnpm --dir apps/web exec openapigen --spec openapi.json --format httpclient --name ApiClient > apps/web/src/api/generated.ts
+    pnpm --dir apps/web exec openapigen --spec openapi.json --format httpapi --name Api > apps/web/src/api/generated.ts
 
 # Build cross-platform design tokens (Web Tailwind v4, SwiftUI, Jetpack Compose)
 build-tokens:

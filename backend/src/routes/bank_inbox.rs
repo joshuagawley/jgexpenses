@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::AuthenticatedUser,
-    error::{ApiError, ErrorBody},
+    error::{ApiError, NotFoundBody, UnauthorizedBody},
     state::AppState,
     store::BankInboxItem,
 };
@@ -30,7 +30,7 @@ pub struct PromoteBankTxRequest {
     security(("dev_user_id" = []), ("bearer_auth" = [])),
     responses(
         (status = 200, description = "Owner-private unpromoted bank transactions", body = BankInboxResponse),
-        (status = 401, description = "Unauthorized", body = ErrorBody)
+        (status = 401, description = "Unauthorized", body = UnauthorizedBody)
     )
 )]
 pub async fn list_bank_inbox(
@@ -51,8 +51,8 @@ pub async fn list_bank_inbox(
     ),
     responses(
         (status = 204, description = "Bank transaction dismissed"),
-        (status = 401, description = "Unauthorized", body = ErrorBody),
-        (status = 404, description = "Bank transaction not found", body = ErrorBody)
+        (status = 401, description = "Unauthorized", body = UnauthorizedBody),
+        (status = 404, description = "Bank transaction not found", body = NotFoundBody)
     )
 )]
 pub async fn dismiss_bank_transaction(
@@ -78,8 +78,8 @@ pub async fn dismiss_bank_transaction(
     request_body = PromoteBankTxRequest,
     responses(
         (status = 204, description = "Bank transaction marked as promoted to a group expense"),
-        (status = 401, description = "Unauthorized", body = ErrorBody),
-        (status = 404, description = "Bank transaction not found", body = ErrorBody)
+        (status = 401, description = "Unauthorized", body = UnauthorizedBody),
+        (status = 404, description = "Bank transaction not found", body = NotFoundBody)
     )
 )]
 pub async fn promote_bank_transaction(

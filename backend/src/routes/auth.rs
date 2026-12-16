@@ -2,7 +2,7 @@ use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    auth::AuthenticatedUser, error::ApiError, error::ErrorBody, state::AppState,
+    auth::AuthenticatedUser, error::ApiError, error::UnauthorizedBody, state::AppState,
     store::MemberSummary,
 };
 
@@ -50,7 +50,7 @@ pub async fn auth_config(
     security(("dev_user_id" = []), ("bearer_auth" = [])),
     responses(
         (status = 200, description = "Authenticated user profile", body = MemberSummary),
-        (status = 401, description = "Unauthorized", body = ErrorBody)
+        (status = 401, description = "Unauthorized", body = UnauthorizedBody)
     )
 )]
 pub async fn me(user: AuthenticatedUser) -> Json<MemberSummary> {

@@ -72,7 +72,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/UnauthorizedBody"
                 }
               }
             }
@@ -115,7 +115,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/UnauthorizedBody"
                 }
               }
             }
@@ -125,7 +125,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/NotFoundBody"
                 }
               }
             }
@@ -178,7 +178,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/UnauthorizedBody"
                 }
               }
             }
@@ -188,7 +188,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/NotFoundBody"
                 }
               }
             }
@@ -226,7 +226,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/UnauthorizedBody"
                 }
               }
             }
@@ -272,7 +272,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/BadRequestBody"
                 }
               }
             }
@@ -282,7 +282,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/UnauthorizedBody"
                 }
               }
             }
@@ -342,7 +342,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/UnauthorizedBody"
                 }
               }
             }
@@ -352,7 +352,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/ForbiddenBody"
                 }
               }
             }
@@ -362,7 +362,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/NotFoundBody"
                 }
               }
             }
@@ -422,7 +422,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/BadRequestBody"
                 }
               }
             }
@@ -432,7 +432,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/UnauthorizedBody"
                 }
               }
             }
@@ -442,7 +442,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/ForbiddenBody"
                 }
               }
             }
@@ -452,7 +452,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/NotFoundBody"
                 }
               }
             }
@@ -512,7 +512,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/BadRequestBody"
                 }
               }
             }
@@ -522,7 +522,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/UnauthorizedBody"
                 }
               }
             }
@@ -532,7 +532,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/ForbiddenBody"
                 }
               }
             }
@@ -542,7 +542,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/NotFoundBody"
                 }
               }
             }
@@ -591,7 +591,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/BadRequestBody"
                 }
               }
             }
@@ -601,7 +601,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/UnauthorizedBody"
                 }
               }
             }
@@ -611,7 +611,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/NotFoundBody"
                 }
               }
             }
@@ -649,7 +649,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/UnauthorizedBody"
                 }
               }
             }
@@ -718,6 +718,27 @@
             ]
           }
         }
+      },
+      "BadRequestBody": {
+        "type": "object",
+        "required": [
+          "code",
+          "error"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/BadRequestCode"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "BadRequestCode": {
+        "type": "string",
+        "enum": [
+          "bad_request"
+        ]
       },
       "BankInboxItem": {
         "type": "object",
@@ -828,17 +849,6 @@
               "null"
             ],
             "format": "int64"
-          }
-        }
-      },
-      "ErrorBody": {
-        "type": "object",
-        "required": [
-          "error"
-        ],
-        "properties": {
-          "error": {
-            "type": "string"
           }
         }
       },
@@ -1069,6 +1079,27 @@
           }
         }
       },
+      "ForbiddenBody": {
+        "type": "object",
+        "required": [
+          "code",
+          "error"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ForbiddenCode"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "ForbiddenCode": {
+        "type": "string",
+        "enum": [
+          "forbidden"
+        ]
+      },
       "FxRate": {
         "type": "object",
         "required": [
@@ -1243,6 +1274,27 @@
           }
         }
       },
+      "InternalBody": {
+        "type": "object",
+        "required": [
+          "code",
+          "error"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/InternalCode"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "InternalCode": {
+        "type": "string",
+        "enum": [
+          "internal"
+        ]
+      },
       "LineItem": {
         "type": "object",
         "required": [
@@ -1318,6 +1370,27 @@
             "example": "GBP"
           }
         }
+      },
+      "NotFoundBody": {
+        "type": "object",
+        "required": [
+          "code",
+          "error"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/NotFoundCode"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "NotFoundCode": {
+        "type": "string",
+        "enum": [
+          "not_found"
+        ]
       },
       "PromoteBankTxRequest": {
         "type": "object",
@@ -1404,6 +1477,27 @@
             "format": "int64"
           }
         }
+      },
+      "UnauthorizedBody": {
+        "type": "object",
+        "required": [
+          "code",
+          "error"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/UnauthorizedCode"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "UnauthorizedCode": {
+        "type": "string",
+        "enum": [
+          "unauthorized"
+        ]
       }
     },
     "securitySchemes": {

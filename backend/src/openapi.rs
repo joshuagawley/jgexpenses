@@ -5,7 +5,7 @@ use jgexpenses_domain::{
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
-use crate::error::ErrorBody;
+use crate::error::{BadRequestBody, ForbiddenBody, InternalBody, NotFoundBody, UnauthorizedBody};
 use crate::routes::auth::AuthConfigResponse;
 use crate::routes::bank_inbox::{BankInboxResponse, PromoteBankTxRequest};
 use crate::routes::health::HealthResponse;
@@ -49,7 +49,11 @@ impl Modify for SecurityAddon {
     ),
     components(schemas(
         HealthResponse,
-        ErrorBody,
+        BadRequestBody,
+        UnauthorizedBody,
+        ForbiddenBody,
+        NotFoundBody,
+        InternalBody,
         AuthConfigResponse,
         MemberSummary,
         GroupSummary,

@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::AuthenticatedUser,
-    error::{ApiError, ErrorBody},
+    error::{ApiError, BadRequestBody, ForbiddenBody, NotFoundBody, UnauthorizedBody},
     state::AppState,
     store::{GroupInvite, GroupSummary, MemberSummary},
 };
@@ -54,7 +54,7 @@ pub struct ListGroupsResponse {
     security(("dev_user_id" = []), ("bearer_auth" = [])),
     responses(
         (status = 200, description = "Groups the authenticated user belongs to", body = ListGroupsResponse),
-        (status = 401, description = "Unauthorized", body = ErrorBody)
+        (status = 401, description = "Unauthorized", body = UnauthorizedBody)
     )
 )]
 pub async fn list_groups(
@@ -73,8 +73,8 @@ pub async fn list_groups(
     request_body = CreateGroupRequest,
     responses(
         (status = 201, description = "Group created", body = CreateGroupResponse),
-        (status = 400, description = "Invalid group request", body = ErrorBody),
-        (status = 401, description = "Unauthorized", body = ErrorBody)
+        (status = 400, description = "Invalid group request", body = BadRequestBody),
+        (status = 401, description = "Unauthorized", body = UnauthorizedBody)
     )
 )]
 pub async fn create_group(
@@ -120,10 +120,10 @@ pub async fn create_group(
     request_body = SyncRequest,
     responses(
         (status = 200, description = "Events synced idempotently and delta returned", body = SyncResponse),
-        (status = 400, description = "Request body group_id does not match URL path", body = ErrorBody),
-        (status = 401, description = "Unauthorized", body = ErrorBody),
-        (status = 403, description = "Caller is not a member of this group", body = ErrorBody),
-        (status = 404, description = "Group not found", body = ErrorBody)
+        (status = 400, description = "Request body group_id does not match URL path", body = BadRequestBody),
+        (status = 401, description = "Unauthorized", body = UnauthorizedBody),
+        (status = 403, description = "Caller is not a member of this group", body = ForbiddenBody),
+        (status = 404, description = "Group not found", body = NotFoundBody)
     )
 )]
 pub async fn sync_group(
@@ -161,10 +161,10 @@ pub async fn sync_group(
     request_body = AddMemberRequest,
     responses(
         (status = 200, description = "Existing user added to group", body = GroupSummary),
-        (status = 400, description = "Invalid email address", body = ErrorBody),
-        (status = 401, description = "Unauthorized", body = ErrorBody),
-        (status = 403, description = "Caller is not a member of this group", body = ErrorBody),
-        (status = 404, description = "Group or user email not found", body = ErrorBody)
+        (status = 400, description = "Invalid email address", body = BadRequestBody),
+        (status = 401, description = "Unauthorized", body = UnauthorizedBody),
+        (status = 403, description = "Caller is not a member of this group", body = ForbiddenBody),
+        (status = 404, description = "Group or user email not found", body = NotFoundBody)
     )
 )]
 pub async fn add_group_member(
@@ -195,9 +195,9 @@ pub async fn add_group_member(
     request_body = CreateInviteRequest,
     responses(
         (status = 201, description = "Shareable invite link created", body = GroupInvite),
-        (status = 401, description = "Unauthorized", body = ErrorBody),
-        (status = 403, description = "Caller is not a member of this group", body = ErrorBody),
-        (status = 404, description = "Group not found", body = ErrorBody)
+        (status = 401, description = "Unauthorized", body = UnauthorizedBody),
+        (status = 403, description = "Caller is not a member of this group", body = ForbiddenBody),
+        (status = 404, description = "Group not found", body = NotFoundBody)
     )
 )]
 pub async fn create_group_invite(
@@ -224,9 +224,9 @@ pub async fn create_group_invite(
     ),
     responses(
         (status = 200, description = "Joined group via invite code", body = GroupSummary),
-        (status = 400, description = "Invite code has expired", body = ErrorBody),
-        (status = 401, description = "Unauthorized", body = ErrorBody),
-        (status = 404, description = "Invite code not found", body = ErrorBody)
+        (status = 400, description = "Invite code has expired", body = BadRequestBody),
+        (status = 401, description = "Unauthorized", body = UnauthorizedBody),
+        (status = 404, description = "Invite code not found", body = NotFoundBody)
     )
 )]
 pub async fn join_group_invite(

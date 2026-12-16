@@ -29,26 +29,118 @@ impl From<sqlx::Error> for ApiError {
     }
 }
 
-#[derive(Serialize, utoipa::ToSchema)]
-pub struct ErrorBody {
-    pub error: String,
+/// Declares one JSON error body per status. Each has a single-valued `code`
+/// so `OpenAPI` clients can tell error responses apart by schema, not status.
+macro_rules! error_bodies {
+    ($($body:ident($code:ident::$variant:ident)),* $(,)?) => {
+        $(
+            #[derive(Debug, Clone, Copy, Serialize, utoipa::ToSchema)]
+            #[serde(rename_all = "snake_case")]
+            pub enum $code {
+                $variant,
+            }
+
+            #[derive(Debug, Serialize, utoipa::ToSchema)]
+            pub struct $body {
+                pub code: $code,
+                pub error: String,
+            }
+        )*
+    };
+}
+
+error_bodies! {
+    BadRequestBody(BadRequestCode::BadRequest),
+    UnauthorizedBody(UnauthorizedCode::Unauthorized),
+    ForbiddenBody(ForbiddenCode::Forbidden),
+    NotFoundBody(NotFoundCode::NotFound),
+    InternalBody(InternalCode::Internal),
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let status = match &self {
-            Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
-            Self::Forbidden(_) => StatusCode::FORBIDDEN,
-            Self::NotFound(_) => StatusCode::NOT_FOUND,
-            Self::BadRequest(_) => StatusCode::BAD_REQUEST,
-            Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
-        };
-        (
-            status,
-            Json(ErrorBody {
-                error: self.to_string(),
-            }),
-        )
-            .into_response()
+        let error = self.to_string();
+        match self {
+            Self::BadRequest(_) => (
+                StatusCode::BAD_REQUEST,
+                Json(BadRequestBody {
+                    code: BadRequestCode::BadRequest,
+                    error,
+                }),
+            )
+                .into_response(),
+            Self::Unauthorized(_) => (
+                StatusCode::UNAUTHORIZED,
+                Json(UnauthorizedBody {
+                    code: UnauthorizedCode::Unauthorized,
+                    error,
+                }),
+            )
+                .into_response(),
+            Self::Forbidden(_) => (
+                StatusCode::FORBIDDEN,
+                Json(ForbiddenBody {
+                    code: ForbiddenCode::Forbidden,
+                    error,
+                }),
+            )
+                .into_response(),
+            Self::NotFound(_) => (
+                StatusCode::NOT_FOUND,
+                Json(NotFoundBody {
+                    code: NotFoundCode::NotFound,
+                    error,
+                }),
+            )
+                .into_response(),
+            Self::Internal(_) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(InternalBody {
+                    code: InternalCode::Internal,
+                    error,
+                }),
+            )
+                .into_response(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use http_body_util::BodyExt;
+
+    fn assert_schema_matches_wire<T: Serialize + utoipa::PartialSchema>(code: &T) {
+        let wire = serde_json::to_value(code).unwrap();
+        let schema = serde_json::to_value(T::schema()).unwrap();
+        assert_eq!(schema["enum"], serde_json::json!([wire]));
+    }
+
+    #[test]
+    fn error_code_schemas_match_serialized_codes() {
+        assert_schema_matches_wire(&BadRequestCode::BadRequest);
+        assert_schema_matches_wire(&UnauthorizedCode::Unauthorized);
+        assert_schema_matches_wire(&ForbiddenCode::Forbidden);
+        assert_schema_matches_wire(&NotFoundCode::NotFound);
+        assert_schema_matches_wire(&InternalCode::Internal);
+    }
+
+    #[tokio::test]
+    async fn each_error_variant_has_a_status_and_a_distinct_code() {
+        let cases = [
+            (ApiError::BadRequest("x".into()), 400, "bad_request"),
+            (ApiError::Unauthorized("x".into()), 401, "unauthorized"),
+            (ApiError::Forbidden("x".into()), 403, "forbidden"),
+            (ApiError::NotFound("x".into()), 404, "not_found"),
+            (ApiError::Internal("x".into()), 500, "internal"),
+        ];
+        for (err, status, code) in cases {
+            let message = err.to_string();
+            let resp = err.into_response();
+            assert_eq!(resp.status().as_u16(), status);
+            let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+            let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body, serde_json::json!({ "code": code, "error": message }));
+        }
     }
 }

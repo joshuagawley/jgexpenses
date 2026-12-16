@@ -12,12 +12,15 @@ import {
   Semaphore,
 } from "effect";
 import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import {
-  type ApiClientError,
-  type ErrorBody,
-  make as makeApiClient,
+  Api,
+  type BadRequestBody,
+  type ForbiddenBody,
+  type NotFoundBody,
   SyncRequest,
+  type UnauthorizedBody,
 } from "#/api/generated.ts";
 import { AuthService, DEV_DEFAULT_USER_ID } from "#/services/AuthService.ts";
 import {
@@ -80,10 +83,12 @@ export class ExpenseSyncError extends Data.TaggedError("ExpenseSyncError")<{
   }
 }
 
-export type ApiCallError =
-  | HttpClientError.HttpClientError
-  | Schema.SchemaError
-  | ApiClientError<string, ErrorBody>;
+export type ApiCallError = HttpClientError.HttpClientError | Schema.SchemaError | ApiErrorBody;
+
+/** Typed error bodies the backend declares per endpoint, discriminated by `code`. */
+export type ApiErrorBody = BadRequestBody | UnauthorizedBody | ForbiddenBody | NotFoundBody;
+
+const rejectedStatusByCode = { bad_request: 400, forbidden: 403, not_found: 404 } as const;
 
 const decodeWasmGroupSnapshot = Schema.decodeUnknownEffect(
   Schema.fromJsonString(WasmGroupSnapshotSchema),
@@ -220,15 +225,14 @@ export const toSyncError = (err: ApiCallError): ExpenseSyncError => {
       }),
     });
   }
-  const status = err.response.status;
-  const message = err.cause.error.length > 0 ? err.cause.error : `Request failed (${status})`;
-  if (status === 401) {
+  const message = err.error.length > 0 ? err.error : `Request failed (${err.code})`;
+  if (err.code === "unauthorized") {
     return new ExpenseSyncError({
       reason: new UnauthenticatedError({ message, cause: err }),
     });
   }
   return new ExpenseSyncError({
-    reason: new ApiRejectedError({ status, message, cause: err }),
+    reason: new ApiRejectedError({ status: rejectedStatusByCode[err.code], message, cause: err }),
   });
 };
 
@@ -444,14 +448,13 @@ export class ExpenseSync extends Context.Service<
           }
         });
 
-      const withAuthHeaders = (client: HttpClient.HttpClient) =>
-        auth.getHeaders.pipe(
-          Effect.map((headers) =>
-            HttpClient.mapRequest(client, (req) => HttpClientRequest.setHeaders(req, headers)),
-          ),
-        );
-      const authedApi = makeApiClient(http, { transformClient: withAuthHeaders });
-      const syncApi = makeApiClient(withSyncRetry(http), { transformClient: withAuthHeaders });
+      const authedHttp = HttpClient.mapRequestEffect(http, (req) =>
+        auth.getHeaders.pipe(Effect.map((headers) => HttpClientRequest.setHeaders(req, headers))),
+      );
+      const authedApi = yield* HttpApiClient.makeWith(Api, { httpClient: authedHttp });
+      const syncApi = yield* HttpApiClient.makeWith(Api, {
+        httpClient: withSyncRetry(authedHttp),
+      });
 
       const trySync = <A>(fn: () => A): Effect.Effect<A, ExpenseSyncError> =>
         Effect.try({
@@ -495,15 +498,16 @@ export class ExpenseSync extends Context.Service<
           const payload = yield* trySync(() => client.build_sync_request_json()).pipe(
             Effect.flatMap((json) => decodeSyncRequest(json).pipe(Effect.orDie)),
           );
-          const resp = yield* syncApi
-            .syncGroup(groupId, { payload })
-            .pipe(Effect.mapError(toSyncError));
+          const resp = yield* syncApi.Groups.syncGroup({
+            params: { group_id: groupId },
+            payload,
+          }).pipe(Effect.mapError(toSyncError));
           yield* trySync(() => client.apply_sync_response_json(JSON.stringify(resp)));
           const uid = yield* currentUserIdEffect;
           yield* persistGroupClient(uid, groupId);
         });
 
-      const refreshBankInboxFromServer = authedApi.listBankInbox(undefined).pipe(
+      const refreshBankInboxFromServer = authedApi["Bank inbox"].listBankInbox().pipe(
         Effect.mapError(toSyncError),
         Effect.flatMap((payload) =>
           Ref.update(stateRef, (s) => ({
@@ -522,7 +526,7 @@ export class ExpenseSync extends Context.Service<
 
       const fetchServerGroups = currentUserIdEffect.pipe(
         Effect.flatMap((uid) =>
-          authedApi.listGroups(undefined).pipe(
+          authedApi.Groups.listGroups().pipe(
             Effect.mapError(toSyncError),
             Effect.map((payload) => payload.groups.map((g) => toGroupConfig(g, uid))),
           ),
@@ -687,8 +691,11 @@ export class ExpenseSync extends Context.Service<
             yield* persistGroupClient(uid, input.groupId);
             yield* persistBankInbox(uid);
             if (expenseId) {
-              yield* authedApi
-                .promoteBankTransaction(input.bankId, { payload: { expense_id: expenseId } })
+              yield* authedApi["Bank inbox"]
+                .promoteBankTransaction({
+                  params: { tx_id: input.bankId },
+                  payload: { expense_id: expenseId },
+                })
                 .pipe(ignoreWithWarning(`Failed to promote bank transaction ${input.bankId}`));
             }
           }),
@@ -703,8 +710,8 @@ export class ExpenseSync extends Context.Service<
             }));
             const uid = yield* currentUserIdEffect;
             yield* persistBankInbox(uid);
-            yield* authedApi
-              .dismissBankTransaction(input.bankId, undefined)
+            yield* authedApi["Bank inbox"]
+              .dismissBankTransaction({ params: { tx_id: input.bankId } })
               .pipe(ignoreWithWarning(`Failed to dismiss bank transaction ${input.bankId}`));
           }),
         );
@@ -755,9 +762,9 @@ export class ExpenseSync extends Context.Service<
           Effect.andThen(
             Effect.gen(function* () {
               const uid = yield* currentUserIdEffect;
-              const created = yield* authedApi
-                .createGroup({ payload: { name: input.name, base_currency: input.baseCurrency } })
-                .pipe(Effect.mapError(toSyncError));
+              const created = yield* authedApi.Groups.createGroup({
+                payload: { name: input.name, base_currency: input.baseCurrency },
+              }).pipe(Effect.mapError(toSyncError));
               const cfg = toGroupConfig(created, uid);
               yield* upsertGroupLocally(cfg);
               return { workspace: yield* buildSnapshotOnly, groupId: cfg.groupId };
@@ -768,9 +775,10 @@ export class ExpenseSync extends Context.Service<
       const createInvite = (input: { readonly groupId: string }) =>
         ensureInitialized.pipe(
           Effect.andThen(
-            authedApi
-              .createGroupInvite(input.groupId, { payload: { expires_in_hours: 168 } })
-              .pipe(Effect.mapError(toSyncError)),
+            authedApi.Groups.createGroupInvite({
+              params: { group_id: input.groupId },
+              payload: { expires_in_hours: 168 },
+            }).pipe(Effect.mapError(toSyncError)),
           ),
           Effect.map(
             (inv): GroupInviteInfo => ({
@@ -785,9 +793,10 @@ export class ExpenseSync extends Context.Service<
         runAndSnapshot(
           Effect.gen(function* () {
             const uid = yield* currentUserIdEffect;
-            const updated = yield* authedApi
-              .addGroupMember(input.groupId, { payload: { email: input.email } })
-              .pipe(Effect.mapError(toSyncError));
+            const updated = yield* authedApi.Groups.addGroupMember({
+              params: { group_id: input.groupId },
+              payload: { email: input.email },
+            }).pipe(Effect.mapError(toSyncError));
             yield* upsertGroupLocally(toGroupConfig(updated, uid));
           }),
         );
@@ -797,9 +806,9 @@ export class ExpenseSync extends Context.Service<
           Effect.andThen(
             Effect.gen(function* () {
               const uid = yield* currentUserIdEffect;
-              const joined = yield* authedApi
-                .joinGroupInvite(input.code, undefined)
-                .pipe(Effect.mapError(toSyncError));
+              const joined = yield* authedApi.Groups.joinGroupInvite({
+                params: { code: input.code },
+              }).pipe(Effect.mapError(toSyncError));
               const cfg = toGroupConfig(joined, uid);
               yield* upsertGroupLocally(cfg);
               yield* syncOneGroup(cfg.groupId).pipe(
