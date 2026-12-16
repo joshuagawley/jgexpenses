@@ -1,13 +1,13 @@
 use std::str::FromStr;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use jgexpenses_domain::{Currency, Decimal, EventKind, FxRate, GroupEvent, parse_currency};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use crate::{
     error::ApiError,
-    store::{BankInboxItem, GroupSummary, MemberSummary, dev_seed},
+    store::{BankInboxItem, GroupInvite, GroupSummary, MemberSummary, dev_seed},
 };
 
 #[derive(Clone)]
@@ -481,6 +481,292 @@ impl PgLedgerStore {
             )));
         }
         Ok(())
+    }
+
+    pub async fn get_user_by_id(&self, user_id: Uuid) -> Result<Option<MemberSummary>, ApiError> {
+        let row = sqlx::query("SELECT id, display_name, email FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| ApiError::Internal(format!("get user failed: {e}")))?;
+
+        Ok(row.map(|r| MemberSummary {
+            user_id: r.get("id"),
+            display_name: r.get("display_name"),
+            email: r.get("email"),
+        }))
+    }
+
+    pub async fn list_dev_users(&self) -> Result<Vec<MemberSummary>, ApiError> {
+        let rows = sqlx::query(
+            "SELECT id, display_name, email
+             FROM users
+             WHERE oidc_subject LIKE 'dev:%'
+             ORDER BY created_at ASC, id ASC",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| ApiError::Internal(format!("list dev users failed: {e}")))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| MemberSummary {
+                user_id: r.get("id"),
+                display_name: r.get("display_name"),
+                email: r.get("email"),
+            })
+            .collect())
+    }
+
+    pub async fn upsert_oidc_user(
+        &self,
+        oidc_subject: &str,
+        display_name: &str,
+        email: &str,
+    ) -> Result<MemberSummary, ApiError> {
+        let safe_email = if email.trim().is_empty() {
+            format!("{oidc_subject}@oidc.local")
+        } else {
+            email.trim().to_owned()
+        };
+
+        if let Some(existing) =
+            sqlx::query("SELECT id, display_name, email FROM users WHERE oidc_subject = $1")
+                .bind(oidc_subject)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|e| ApiError::Internal(format!("lookup oidc user failed: {e}")))?
+        {
+            let id: Uuid = existing.get("id");
+            sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1")
+                .bind(id)
+                .bind(display_name)
+                .execute(&self.pool)
+                .await
+                .map_err(|e| ApiError::Internal(format!("update oidc user failed: {e}")))?;
+            return Ok(MemberSummary {
+                user_id: id,
+                display_name: display_name.to_owned(),
+                email: existing.get("email"),
+            });
+        }
+
+        let user_id = Uuid::now_v7();
+        let row = sqlx::query(
+            "INSERT INTO users (id, oidc_subject, display_name, email)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (email) DO UPDATE
+             SET oidc_subject = EXCLUDED.oidc_subject,
+                 display_name = EXCLUDED.display_name
+             RETURNING id, display_name, email",
+        )
+        .bind(user_id)
+        .bind(oidc_subject)
+        .bind(display_name)
+        .bind(&safe_email)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| ApiError::Internal(format!("upsert oidc user failed: {e}")))?;
+
+        Ok(MemberSummary {
+            user_id: row.get("id"),
+            display_name: row.get("display_name"),
+            email: row.get("email"),
+        })
+    }
+
+    async fn fetch_group_summary(&self, group_id: Uuid) -> Result<GroupSummary, ApiError> {
+        let row =
+            sqlx::query("SELECT id, name, base_currency, current_seq FROM groups WHERE id = $1")
+                .bind(group_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|e| ApiError::Internal(format!("fetch group failed: {e}")))?
+                .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
+
+        let base_raw: String = row.get("base_currency");
+        let base_currency = parse_currency(base_raw.trim())
+            .map_err(|e| ApiError::Internal(format!("invalid currency in db: {e}")))?;
+        let members = self.fetch_members(group_id).await?;
+        Ok(GroupSummary {
+            group_id,
+            name: row.get("name"),
+            base_currency,
+            current_seq: row.get("current_seq"),
+            members,
+        })
+    }
+
+    async fn ensure_group_member(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        group_id: Uuid,
+        actor_id: Uuid,
+    ) -> Result<(), ApiError> {
+        let exists: Option<(i32,)> = sqlx::query_as("SELECT 1 FROM groups WHERE id = $1")
+            .bind(group_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|e| ApiError::Internal(format!("check group failed: {e}")))?;
+        if exists.is_none() {
+            return Err(ApiError::NotFound(format!("group {group_id} not found")));
+        }
+
+        let is_member: Option<(i32,)> =
+            sqlx::query_as("SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2")
+                .bind(group_id)
+                .bind(actor_id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(|e| ApiError::Internal(format!("check membership failed: {e}")))?;
+        if is_member.is_none() {
+            return Err(ApiError::Forbidden("not a member of this group".into()));
+        }
+        Ok(())
+    }
+
+    pub async fn add_member_by_email(
+        &self,
+        group_id: Uuid,
+        actor_id: Uuid,
+        email: &str,
+    ) -> Result<GroupSummary, ApiError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| ApiError::Internal(format!("begin tx failed: {e}")))?;
+
+        Self::ensure_group_member(&mut tx, group_id, actor_id).await?;
+
+        let user_row: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM users WHERE LOWER(email) = LOWER($1)")
+                .bind(email.trim())
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|e| ApiError::Internal(format!("find user by email failed: {e}")))?;
+
+        let (target_user_id,) = user_row.ok_or_else(|| {
+            ApiError::NotFound(
+                "No user found with that email — share an invite link instead.".into(),
+            )
+        })?;
+
+        sqlx::query(
+            "INSERT INTO group_members (group_id, user_id, role)
+             VALUES ($1, $2, 'member')
+             ON CONFLICT (group_id, user_id) DO NOTHING",
+        )
+        .bind(group_id)
+        .bind(target_user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| ApiError::Internal(format!("add group member failed: {e}")))?;
+
+        tx.commit()
+            .await
+            .map_err(|e| ApiError::Internal(format!("commit add member tx failed: {e}")))?;
+
+        self.fetch_group_summary(group_id).await
+    }
+
+    pub async fn create_invite(
+        &self,
+        group_id: Uuid,
+        actor_id: Uuid,
+        expires_in_hours: i64,
+    ) -> Result<GroupInvite, ApiError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| ApiError::Internal(format!("begin tx failed: {e}")))?;
+
+        Self::ensure_group_member(&mut tx, group_id, actor_id).await?;
+
+        let hours = expires_in_hours.clamp(1, 720);
+        let expires_at = Utc::now() + Duration::hours(hours);
+        let code = format!("jg-{}", &Uuid::new_v4().simple().to_string()[..12]);
+
+        sqlx::query(
+            "INSERT INTO group_invites (code, group_id, created_by, expires_at)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(&code)
+        .bind(group_id)
+        .bind(actor_id)
+        .bind(expires_at)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| ApiError::Internal(format!("create invite failed: {e}")))?;
+
+        tx.commit()
+            .await
+            .map_err(|e| ApiError::Internal(format!("commit invite tx failed: {e}")))?;
+
+        Ok(GroupInvite {
+            code,
+            group_id,
+            expires_at,
+        })
+    }
+
+    pub async fn join_by_invite(
+        &self,
+        code: &str,
+        actor_id: Uuid,
+    ) -> Result<GroupSummary, ApiError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| ApiError::Internal(format!("begin tx failed: {e}")))?;
+
+        let row = sqlx::query(
+            "SELECT group_id, expires_at, max_uses, use_count
+             FROM group_invites
+             WHERE code = $1
+             FOR UPDATE",
+        )
+        .bind(code.trim())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| ApiError::Internal(format!("lookup invite failed: {e}")))?
+        .ok_or_else(|| ApiError::NotFound("Invite link not found.".into()))?;
+
+        let group_id: Uuid = row.get("group_id");
+        let expires_at: DateTime<Utc> = row.get("expires_at");
+        let max_uses: Option<i32> = row.get("max_uses");
+        let use_count: i32 = row.get("use_count");
+
+        if expires_at < Utc::now() || max_uses.is_some_and(|m| use_count >= m) {
+            return Err(ApiError::BadRequest("Invite link has expired.".into()));
+        }
+
+        Self::ensure_user_exists(&mut tx, actor_id).await?;
+        let inserted = sqlx::query(
+            "INSERT INTO group_members (group_id, user_id, role)
+             VALUES ($1, $2, 'member')
+             ON CONFLICT (group_id, user_id) DO NOTHING",
+        )
+        .bind(group_id)
+        .bind(actor_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| ApiError::Internal(format!("join group failed: {e}")))?;
+
+        if inserted.rows_affected() > 0 {
+            sqlx::query("UPDATE group_invites SET use_count = use_count + 1 WHERE code = $1")
+                .bind(code.trim())
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| ApiError::Internal(format!("increment invite use failed: {e}")))?;
+        }
+
+        tx.commit()
+            .await
+            .map_err(|e| ApiError::Internal(format!("commit join tx failed: {e}")))?;
+
+        self.fetch_group_summary(group_id).await
     }
 }
 

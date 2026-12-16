@@ -1,0 +1,19 @@
+output "service_url" {
+  description = "Public HTTPS URL of the Cloud Run service."
+  value       = google_cloud_run_v2_service.app.uri
+}
+
+output "artifact_registry_repo" {
+  description = "Artifact Registry repository path for container pushes."
+  value       = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.containers.repository_id}"
+}
+
+output "database_url_secret_id" {
+  description = "Secret Manager secret ID holding the Neon DATABASE_URL."
+  value       = google_secret_manager_secret.database_url.secret_id
+}
+
+output "service_account_email" {
+  description = "Cloud Run runtime service account email."
+  value       = google_service_account.runner.email
+}

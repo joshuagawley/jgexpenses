@@ -1,0 +1,205 @@
+locals {
+  services = toset([
+    "run.googleapis.com",
+    "artifactregistry.googleapis.com",
+    "secretmanager.googleapis.com",
+    "cloudbuild.googleapis.com",
+  ])
+  service_name = "${var.project_name}-${var.environment}"
+}
+
+resource "google_project_service" "enabled" {
+  for_each           = local.services
+  project            = var.project_id
+  service            = each.value
+  disable_on_destroy = false
+}
+
+resource "google_artifact_registry_repository" "containers" {
+  project       = var.project_id
+  location      = var.region
+  repository_id = var.project_name
+  description   = "Container images for ${var.project_name}"
+  format        = "DOCKER"
+
+  cleanup_policies {
+    id     = "keep-recent"
+    action = "KEEP"
+    most_recent_versions {
+      keep_count = 5
+    }
+  }
+
+  depends_on = [google_project_service.enabled]
+}
+
+resource "google_service_account" "runner" {
+  project      = var.project_id
+  account_id   = "${var.project_name}-runner"
+  display_name = "JGExpenses Cloud Run Runtime"
+}
+
+resource "google_secret_manager_secret" "database_url" {
+  project   = var.project_id
+  secret_id = "${var.project_name}-${var.environment}-database-url"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.enabled]
+}
+
+resource "google_secret_manager_secret_iam_member" "runner_access" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.database_url.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runner.email}"
+}
+
+resource "google_cloud_run_v2_service" "app" {
+  project  = var.project_id
+  name     = local.service_name
+  location = var.region
+  ingress  = "INGRESS_TRAFFIC_ALL"
+
+  template {
+    service_account = google_service_account.runner.email
+
+    scaling {
+      min_instance_count = 0
+      max_instance_count = 3
+    }
+
+    containers {
+      image = var.image_uri
+
+      ports {
+        container_port = 8080
+      }
+
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "512Mi"
+        }
+        cpu_idle          = true
+        startup_cpu_boost = true
+      }
+
+      env {
+        name  = "STATIC_DIR"
+        value = "/app/web"
+      }
+
+      env {
+        name  = "ALLOW_DEV_AUTH"
+        value = "false"
+      }
+
+      dynamic "env" {
+        for_each = var.neon_auth_base_url != "" ? [var.neon_auth_base_url] : []
+        content {
+          name  = "NEON_AUTH_BASE_URL"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.oidc_issuer != "" ? [var.oidc_issuer] : []
+        content {
+          name  = "OIDC_ISSUER"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.oidc_client_id != "" ? [var.oidc_client_id] : []
+        content {
+          name  = "OIDC_CLIENT_ID"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.oidc_audience != "" ? [var.oidc_audience] : []
+        content {
+          name  = "OIDC_AUDIENCE"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.oidc_jwks_uri != "" ? [var.oidc_jwks_uri] : []
+        content {
+          name  = "OIDC_JWKS_URI"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.cors_origins != "" ? [var.cors_origins] : []
+        content {
+          name  = "CORS_ORIGINS"
+          value = env.value
+        }
+      }
+
+      env {
+        name = "DATABASE_URL"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.database_url.secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      startup_probe {
+        http_get {
+          path = "/healthz"
+          port = 8080
+        }
+        initial_delay_seconds = 1
+        period_seconds        = 5
+        failure_threshold     = 12
+      }
+
+      liveness_probe {
+        http_get {
+          path = "/healthz"
+          port = 8080
+        }
+        period_seconds = 30
+      }
+    }
+  }
+
+  depends_on = [
+    google_project_service.enabled,
+    google_secret_manager_secret_iam_member.runner_access,
+  ]
+}
+
+resource "google_cloud_run_v2_service_iam_member" "public_invoker" {
+  project  = google_cloud_run_v2_service.app.project
+  location = google_cloud_run_v2_service.app.location
+  name     = google_cloud_run_v2_service.app.name
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
+
+resource "google_cloud_run_domain_mapping" "custom" {
+  count    = var.custom_domain != null ? 1 : 0
+  project  = var.project_id
+  location = var.region
+  name     = var.custom_domain
+
+  metadata {
+    namespace = var.project_id
+  }
+
+  spec {
+    route_name = google_cloud_run_v2_service.app.name
+  }
+}

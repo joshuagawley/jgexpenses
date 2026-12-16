@@ -45,6 +45,7 @@ const renderPopover = <M>(h: Html.H<M>, member: MemberBalance, groupName: string
 export interface GroupBalanceCardProps<M> {
   readonly group: GroupSnapshot;
   readonly onSettleUp: M;
+  readonly onInvite?: M;
   readonly onSyncNow?: M;
   readonly syncing?: boolean;
   readonly online?: boolean;
@@ -69,7 +70,19 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
         : "text-text-primary";
 
   return h.div.class("rounded-lg border border-surface-border bg-surface-card p-6").children(
-    h.h2.class("mb-3 text-body font-semibold text-text-primary").children("Group balances"),
+    h.div
+      .class("mb-3 flex items-center justify-between gap-2")
+      .children(
+        h.h2.class("text-body font-semibold text-text-primary").children("Group balances"),
+        props.onInvite !== undefined &&
+          h.button
+            .attr("type", "button")
+            .class(
+              "text-small font-semibold text-text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
+            )
+            .on("click", props.onInvite)
+            .children("Invite"),
+      ),
     h.div
       .attr("tabindex", "0")
       .class(

@@ -124,3 +124,7 @@ ci-design: build-tokens
     git diff --exit-code apps/web/src/styles/tokens.css apps/ios/DesignSystem/Generated/DesignTokens.swift apps/android/app/src/main/java/com/jgexpenses/design/generated/DesignTokens.kt
 
 ci-infra: fmt-check-infra lint-infra
+
+# Build and push a production container image with BuildKit layer cache via Cloud Build
+deploy-image tag:
+    gcloud builds submit --project=jgexpenses-prod-jg --region=europe-west2 --config=cloudbuild.yaml --substitutions=_TAG={{tag}} .

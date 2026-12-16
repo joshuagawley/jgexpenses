@@ -16,7 +16,7 @@ export const BankInboxList = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => 
   if (props.transactions.length === 0) {
     return h.div
       .class("px-6 py-12 text-center text-body text-text-secondary")
-      .children("All caught up — no unsplit bank transactions.");
+      .children("Unsplit bank transactions will appear here.");
   }
 
   return h.div.children(

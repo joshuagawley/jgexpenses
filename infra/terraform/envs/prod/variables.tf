@@ -1,3 +1,8 @@
+variable "project_id" {
+  type        = string
+  description = "Google Cloud project ID for production."
+}
+
 variable "project_name" {
   type        = string
   description = "Project identifier used for resource naming and tags."
@@ -12,6 +17,53 @@ variable "environment" {
 
 variable "region" {
   type        = string
-  description = "Primary deployment region (UK/EU preferred for low latency to UK banks)."
-  default     = "eu-west"
+  description = "Primary deployment region (London for low latency to UK users and Neon eu-west-2)."
+  default     = "europe-west2"
+}
+
+variable "image_uri" {
+  type        = string
+  description = "Full Artifact Registry container image URI."
+}
+
+variable "neon_auth_base_url" {
+  type        = string
+  description = "Neon Managed Auth base URL (including /<db>/auth path)."
+  default     = ""
+}
+
+variable "oidc_issuer" {
+  type        = string
+  description = "Optional OIDC issuer URL (when not using Neon Managed Auth)."
+  default     = ""
+}
+
+variable "oidc_audience" {
+  type        = string
+  description = "Optional OIDC JWT audience claim."
+  default     = ""
+}
+
+variable "oidc_jwks_uri" {
+  type        = string
+  description = "Optional explicit JWKS URI."
+  default     = ""
+}
+
+variable "oidc_client_id" {
+  type        = string
+  description = "Optional OIDC PKCE public client ID (unused for Neon Managed Auth)."
+  default     = ""
+}
+
+variable "cors_origins" {
+  type        = string
+  description = "Optional comma-separated allowed CORS origins."
+  default     = ""
+}
+
+variable "custom_domain" {
+  type        = string
+  description = "Optional custom domain mapped to the Cloud Run service."
+  default     = null
 }

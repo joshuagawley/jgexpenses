@@ -1,0 +1,16 @@
+# Fast runtime-only image used by GitHub Actions after parallel CI jobs build & test artifacts.
+
+FROM ubuntu:24.04
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN useradd --system --uid 10001 --create-home appuser
+WORKDIR /app
+COPY jgexpenses-backend /usr/local/bin/jgexpenses-backend
+COPY web /app/web
+RUN chmod +x /usr/local/bin/jgexpenses-backend && chown -R appuser:appuser /app
+
+USER appuser
+ENV PORT=8080 \
+    STATIC_DIR=/app/web \
+    RUST_LOG=info
+EXPOSE 8080
+CMD ["jgexpenses-backend"]

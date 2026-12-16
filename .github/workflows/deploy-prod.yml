@@ -1,0 +1,110 @@
+name: Deploy Production (Cloud Run)
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Optional container image tag (defaults to commit SHA)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-backend:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - run: cargo test --manifest-path backend/Cargo.toml --locked
+      - run: cargo build --manifest-path backend/Cargo.toml --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-binary
+          path: backend/target/release/jgexpenses-backend
+          retention-days: 1
+
+  build-web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - uses: jetli/wasm-pack-action@v0.4.0
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.29.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - run: pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
+      - run: just ci-web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+          retention-days: 1
+
+  deploy:
+    needs: [build-backend, build-web]
+    runs-on: ubuntu-24.04
+    environment: production
+    env:
+      GCP_REGION: europe-west2
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-binary
+          path: .release-context
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: .release-context/web
+
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker auth for Artifact Registry
+        run: gcloud auth configure-docker europe-west2-docker.pkg.dev --quiet
+
+      - name: Package and push thin runtime image
+        run: |
+          TAG="${{ inputs.image_tag || github.sha }}"
+          IMAGE="europe-west2-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/jgexpenses/app:${TAG}"
+          docker build -f Dockerfile.runtime -t "${IMAGE}" .release-context
+          docker push "${IMAGE}"
+          echo "IMAGE=${IMAGE}" >> "$GITHUB_ENV"
+
+      - uses: hashicorp/setup-terraform@v4
+
+      - name: Terraform Init & Apply
+        run: |
+          terraform -chdir=infra/terraform/envs/prod init
+          terraform -chdir=infra/terraform/envs/prod apply -auto-approve \
+            -var="project_id=${{ vars.GCP_PROJECT_ID }}" \
+            -var="region=${{ env.GCP_REGION }}" \
+            -var="image_uri=${{ env.IMAGE }}" \
+            -var="neon_auth_base_url=${{ vars.NEON_AUTH_BASE_URL }}" \
+            -var="oidc_issuer=${{ vars.OIDC_ISSUER }}" \
+            -var="oidc_client_id=${{ vars.OIDC_CLIENT_ID }}" \
+            -var="oidc_audience=${{ vars.OIDC_AUDIENCE }}"

@@ -78,34 +78,45 @@ export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarP
         .class(
           "flex items-center justify-between px-2.5 pt-6 pb-2 text-small font-semibold text-text-secondary",
         )
-        .children("Groups"),
-      h.nav.class("flex flex-col gap-0.5").children(
-        ...props.groups.map((grp) => {
-          const isGroupView =
-            props.route._tag === "Home" ||
-            props.route._tag === "Group" ||
-            props.route._tag === "Groups" ||
-            props.route._tag === "NotFound";
-          const isActive = isGroupView && props.activeGroupId === grp.groupId;
-          return h.a
-            .attr("href", AppRoute.Group.href({ params: { groupId: grp.groupId } }))
-            .attr("aria-current", isActive ? "page" : undefined)
+        .children(
+          h.span.children("Groups"),
+          h.button
+            .attr("type", "button")
             .class(
-              "flex w-full items-center gap-2.5 rounded-md border px-2.5 py-2 text-left text-body transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-              navLinkClasses(isActive),
+              "rounded-sm px-1.5 py-0.5 text-small font-semibold text-text-link hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
             )
-            .children(
-              h.span
-                .class("grid h-4 w-4 shrink-0 place-items-center")
+            .on("click", GroupLedgerMessage.OpenedCreateGroupModal())
+            .children("+ New"),
+        ),
+      h.nav.class("flex flex-col gap-0.5").children(
+        ...(props.groups.length === 0
+          ? [h.div.class("px-2.5 py-2 text-small text-text-secondary").children("No groups yet")]
+          : props.groups.map((grp) => {
+              const isGroupView =
+                props.route._tag === "Home" ||
+                props.route._tag === "Group" ||
+                props.route._tag === "Groups" ||
+                props.route._tag === "NotFound";
+              const isActive = isGroupView && props.activeGroupId === grp.groupId;
+              return h.a
+                .attr("href", AppRoute.Group.href({ params: { groupId: grp.groupId } }))
+                .attr("aria-current", isActive ? "page" : undefined)
+                .class(
+                  "flex w-full items-center gap-2.5 rounded-md border px-2.5 py-2 text-left text-body transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
+                  navLinkClasses(isActive),
+                )
                 .children(
-                  h.span.class(
-                    "h-2 w-2 rounded-full",
-                    isActive ? "bg-action-primary" : "bg-surface-border",
-                  ),
-                ),
-              h.span.class("truncate").children(grp.name),
-            );
-        }),
+                  h.span
+                    .class("grid h-4 w-4 shrink-0 place-items-center")
+                    .children(
+                      h.span.class(
+                        "h-2 w-2 rounded-full",
+                        isActive ? "bg-action-primary" : "bg-surface-border",
+                      ),
+                    ),
+                  h.span.class("truncate").children(grp.name),
+                );
+            })),
       ),
       h.div.class("mt-auto pt-6").children(
         h.a
@@ -127,7 +138,8 @@ export interface MobileTopBarProps {
 }
 
 export const MobileTopBar = (h: Html.H<GroupLedgerMsg>, props: MobileTopBarProps) => {
-  const showLedgerActions = props.route._tag !== "Inbox" && props.route._tag !== "Settings";
+  const showLedgerActions =
+    props.route._tag !== "Inbox" && props.route._tag !== "Settings" && props.route._tag !== "Join";
   const inGroupDetail =
     props.route._tag === "Home" || props.route._tag === "Group" || props.route._tag === "NotFound";
 
@@ -327,40 +339,59 @@ export const MobileGroupsIndex = (h: Html.H<GroupLedgerMsg>, groups: readonly Gr
     .class("overflow-hidden rounded-lg border border-surface-border bg-surface-card")
     .children(
       h.div
-        .class("border-b border-surface-border px-4 py-3 text-title font-bold text-text-primary")
-        .children("Groups"),
-      ...groups.map((grp) => {
-        const tone =
-          grp.yourNetMinor > 0
-            ? "text-money-credit"
-            : grp.yourNetMinor < 0
-              ? "text-money-debt"
-              : "text-text-secondary";
-        const label =
-          grp.yourNetMinor > 0 ? "You are owed" : grp.yourNetMinor < 0 ? "You owe" : "Settled up";
-        return h.a
-          .attr("href", AppRoute.Group.href({ params: { groupId: grp.groupId } }))
-          .class(
-            "flex min-h-[68px] w-full items-center justify-between border-b border-surface-hairline px-4 py-3 text-left last:border-b-0 hover:bg-surface-canvas",
-          )
-          .children(
-            h.div.children(
-              h.div.class("text-body font-semibold text-text-primary").children(grp.name),
-              h.div
-                .class("text-small text-text-secondary")
-                .children(`${grp.members.length} people`),
-            ),
+        .class("flex items-center justify-between border-b border-surface-border px-4 py-3")
+        .children(
+          h.span.class("text-title font-bold text-text-primary").children("Groups"),
+          h.button
+            .attr("type", "button")
+            .class(
+              "min-h-[36px] rounded-md bg-action-primary px-3 py-1.5 text-small font-semibold text-text-inverse hover:bg-action-primary-hover",
+            )
+            .on("click", GroupLedgerMessage.OpenedCreateGroupModal())
+            .children("+ New group"),
+        ),
+      ...(groups.length === 0
+        ? [
             h.div
-              .class("text-right tabular-nums")
+              .class("px-4 py-8 text-center text-body text-text-secondary")
+              .children("Create a group or open an invite link to start sharing expenses."),
+          ]
+        : groups.map((grp) => {
+            const tone =
+              grp.yourNetMinor > 0
+                ? "text-money-credit"
+                : grp.yourNetMinor < 0
+                  ? "text-money-debt"
+                  : "text-text-secondary";
+            const label =
+              grp.yourNetMinor > 0
+                ? "You are owed"
+                : grp.yourNetMinor < 0
+                  ? "You owe"
+                  : "Settled up";
+            return h.a
+              .attr("href", AppRoute.Group.href({ params: { groupId: grp.groupId } }))
+              .class(
+                "flex min-h-[68px] w-full items-center justify-between border-b border-surface-hairline px-4 py-3 text-left last:border-b-0 hover:bg-surface-canvas",
+              )
               .children(
-                h.div.class("text-small font-medium", tone).children(label),
-                grp.yourNetMinor !== 0 &&
+                h.div.children(
+                  h.div.class("text-body font-semibold text-text-primary").children(grp.name),
                   h.div
-                    .class("text-body font-semibold", tone)
-                    .children(formatMinor(grp.yourNetMinor, grp.baseCurrency)),
-              ),
-          );
-      }),
+                    .class("text-small text-text-secondary")
+                    .children(`${grp.members.length} people`),
+                ),
+                h.div
+                  .class("text-right tabular-nums")
+                  .children(
+                    h.div.class("text-small font-medium", tone).children(label),
+                    grp.yourNetMinor !== 0 &&
+                      h.div
+                        .class("text-body font-semibold", tone)
+                        .children(formatMinor(grp.yourNetMinor, grp.baseCurrency)),
+                  ),
+              );
+          })),
     );
 
 export interface MobileDetailSheetProps {

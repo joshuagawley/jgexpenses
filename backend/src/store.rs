@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use jgexpenses_domain::{Currency, Decimal, FxRate, GroupEvent};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -23,6 +23,13 @@ pub struct GroupSummary {
     pub base_currency: Currency,
     pub current_seq: i64,
     pub members: Vec<MemberSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct GroupInvite {
+    pub code: String,
+    pub group_id: Uuid,
+    pub expires_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
@@ -52,6 +59,14 @@ struct MemoryBankTx {
     owner_id: Uuid,
     status: String,
     promoted_expense_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone)]
+struct MemoryInvite {
+    group_id: Uuid,
+    expires_at: DateTime<Utc>,
+    max_uses: Option<i32>,
+    use_count: i32,
 }
 
 /// Unified persistence boundary supporting durable PostgreSQL in production/Docker
@@ -132,6 +147,67 @@ impl LedgerStore {
                 pg.promote_bank_transaction(actor_id, tx_id, expense_id)
                     .await
             }
+        }
+    }
+
+    pub async fn get_user_by_id(&self, user_id: Uuid) -> Result<Option<MemberSummary>, ApiError> {
+        match self {
+            Self::Memory(mem) => mem.get_user_by_id(user_id),
+            Self::Postgres(pg) => pg.get_user_by_id(user_id).await,
+        }
+    }
+
+    pub async fn list_dev_users(&self) -> Result<Vec<MemberSummary>, ApiError> {
+        match self {
+            Self::Memory(mem) => mem.list_dev_users(),
+            Self::Postgres(pg) => pg.list_dev_users().await,
+        }
+    }
+
+    pub async fn upsert_oidc_user(
+        &self,
+        oidc_subject: &str,
+        display_name: &str,
+        email: &str,
+    ) -> Result<MemberSummary, ApiError> {
+        match self {
+            Self::Memory(mem) => mem.upsert_oidc_user(oidc_subject, display_name, email),
+            Self::Postgres(pg) => pg.upsert_oidc_user(oidc_subject, display_name, email).await,
+        }
+    }
+
+    pub async fn add_member_by_email(
+        &self,
+        group_id: Uuid,
+        actor_id: Uuid,
+        email: &str,
+    ) -> Result<GroupSummary, ApiError> {
+        match self {
+            Self::Memory(mem) => mem.add_member_by_email(group_id, actor_id, email),
+            Self::Postgres(pg) => pg.add_member_by_email(group_id, actor_id, email).await,
+        }
+    }
+
+    pub async fn create_invite(
+        &self,
+        group_id: Uuid,
+        actor_id: Uuid,
+        expires_in_hours: i64,
+    ) -> Result<GroupInvite, ApiError> {
+        match self {
+            Self::Memory(mem) => mem.create_invite(group_id, actor_id, expires_in_hours),
+            Self::Postgres(pg) => pg.create_invite(group_id, actor_id, expires_in_hours).await,
+        }
+    }
+
+    pub async fn join_by_invite(
+        &self,
+        code: &str,
+        actor_id: Uuid,
+    ) -> Result<GroupSummary, ApiError> {
+        match self {
+            Self::Memory(mem) => mem.join_by_invite(code, actor_id),
+            Self::Postgres(pg) => pg.join_by_invite(code, actor_id).await,
         }
     }
 }
@@ -270,6 +346,9 @@ pub struct MemoryEventStore {
     groups: RwLock<HashMap<Uuid, GroupRecord>>,
     group_order: RwLock<Vec<Uuid>>,
     users: RwLock<HashMap<Uuid, MemberSummary>>,
+    user_order: RwLock<Vec<Uuid>>,
+    oidc_subjects: RwLock<HashMap<String, Uuid>>,
+    invites: RwLock<HashMap<String, MemoryInvite>>,
     fx_rates: RwLock<Vec<FxRate>>,
     bank_inbox: RwLock<Vec<MemoryBankTx>>,
 }
@@ -295,16 +374,25 @@ impl MemoryEventStore {
 
         let seed_users = dev_seed::users();
         let mut user_map = HashMap::new();
+        let mut user_ids = Vec::new();
         for user in seed_users {
+            user_ids.push(user.user_id);
             user_map.insert(user.user_id, user);
         }
 
-        if let (Ok(mut users_lock), Ok(mut groups_lock), Ok(mut order_lock)) = (
+        if let (
+            Ok(mut users_lock),
+            Ok(mut user_order_lock),
+            Ok(mut groups_lock),
+            Ok(mut order_lock),
+        ) = (
             store.users.write(),
+            store.user_order.write(),
             store.groups.write(),
             store.group_order.write(),
         ) {
             (*users_lock).clone_from(&user_map);
+            *user_order_lock = user_ids;
             for (group_id, name, base_currency, member_raws) in dev_seed::groups() {
                 let mut members = Vec::new();
                 let mut member_ids = HashSet::new();
@@ -529,5 +617,209 @@ impl MemoryEventStore {
         tx.status = "promoted".into();
         tx.promoted_expense_id = Some(expense_id);
         Ok(())
+    }
+
+    pub fn get_user_by_id(&self, user_id: Uuid) -> Result<Option<MemberSummary>, ApiError> {
+        let users = self
+            .users
+            .read()
+            .map_err(|_| ApiError::Internal("user lock poisoned".into()))?;
+        Ok(users.get(&user_id).cloned())
+    }
+
+    pub fn list_dev_users(&self) -> Result<Vec<MemberSummary>, ApiError> {
+        let users = self
+            .users
+            .read()
+            .map_err(|_| ApiError::Internal("user lock poisoned".into()))?;
+        let order = self
+            .user_order
+            .read()
+            .map_err(|_| ApiError::Internal("user lock poisoned".into()))?;
+        Ok(order
+            .iter()
+            .filter_map(|id| users.get(id).cloned())
+            .collect())
+    }
+
+    pub fn upsert_oidc_user(
+        &self,
+        oidc_subject: &str,
+        display_name: &str,
+        email: &str,
+    ) -> Result<MemberSummary, ApiError> {
+        let mut subjects = self
+            .oidc_subjects
+            .write()
+            .map_err(|_| ApiError::Internal("oidc subject lock poisoned".into()))?;
+        let mut users = self
+            .users
+            .write()
+            .map_err(|_| ApiError::Internal("user lock poisoned".into()))?;
+
+        if let Some(existing_id) = subjects.get(oidc_subject).copied() {
+            let summary = MemberSummary {
+                user_id: existing_id,
+                display_name: display_name.to_owned(),
+                email: email.to_owned(),
+            };
+            users.insert(existing_id, summary.clone());
+            return Ok(summary);
+        }
+
+        let user_id = Uuid::now_v7();
+        let summary = MemberSummary {
+            user_id,
+            display_name: display_name.to_owned(),
+            email: email.to_owned(),
+        };
+        subjects.insert(oidc_subject.to_owned(), user_id);
+        users.insert(user_id, summary.clone());
+        Ok(summary)
+    }
+
+    pub fn add_member_by_email(
+        &self,
+        group_id: Uuid,
+        actor_id: Uuid,
+        email: &str,
+    ) -> Result<GroupSummary, ApiError> {
+        let target_user = {
+            let users = self
+                .users
+                .read()
+                .map_err(|_| ApiError::Internal("user lock poisoned".into()))?;
+            let needle = email.trim();
+            users
+                .values()
+                .find(|u| u.email.eq_ignore_ascii_case(needle))
+                .cloned()
+                .ok_or_else(|| {
+                    ApiError::NotFound(
+                        "No user found with that email — share an invite link instead.".into(),
+                    )
+                })?
+        };
+
+        let mut groups = self
+            .groups
+            .write()
+            .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+        let group = groups
+            .get_mut(&group_id)
+            .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
+        if !group.member_ids.contains(&actor_id) {
+            return Err(ApiError::Forbidden("not a member of this group".into()));
+        }
+
+        if group.member_ids.insert(target_user.user_id) {
+            group.members.push(target_user);
+        }
+        let current_seq = i64::try_from(group.events.len())
+            .map_err(|_| ApiError::Internal("sequence overflow".into()))?;
+        Ok(GroupSummary {
+            group_id: group.id,
+            name: group.name.clone(),
+            base_currency: group.base_currency,
+            current_seq,
+            members: group.members.clone(),
+        })
+    }
+
+    pub fn create_invite(
+        &self,
+        group_id: Uuid,
+        actor_id: Uuid,
+        expires_in_hours: i64,
+    ) -> Result<GroupInvite, ApiError> {
+        {
+            let groups = self
+                .groups
+                .read()
+                .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+            let group = groups
+                .get(&group_id)
+                .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
+            if !group.member_ids.contains(&actor_id) {
+                return Err(ApiError::Forbidden("not a member of this group".into()));
+            }
+        }
+
+        let hours = expires_in_hours.clamp(1, 720);
+        let expires_at = Utc::now() + Duration::hours(hours);
+        let code = format!("jg-{}", &Uuid::new_v4().simple().to_string()[..12]);
+
+        let mut invites = self
+            .invites
+            .write()
+            .map_err(|_| ApiError::Internal("invite lock poisoned".into()))?;
+        invites.insert(
+            code.clone(),
+            MemoryInvite {
+                group_id,
+                expires_at,
+                max_uses: None,
+                use_count: 0,
+            },
+        );
+        Ok(GroupInvite {
+            code,
+            group_id,
+            expires_at,
+        })
+    }
+
+    pub fn join_by_invite(&self, code: &str, actor_id: Uuid) -> Result<GroupSummary, ApiError> {
+        let group_id = {
+            let mut invites = self
+                .invites
+                .write()
+                .map_err(|_| ApiError::Internal("invite lock poisoned".into()))?;
+            let invite = invites
+                .get_mut(code.trim())
+                .ok_or_else(|| ApiError::NotFound("Invite link not found.".into()))?;
+            if invite.expires_at < Utc::now()
+                || invite.max_uses.is_some_and(|m| invite.use_count >= m)
+            {
+                return Err(ApiError::BadRequest("Invite link has expired.".into()));
+            }
+            invite.use_count += 1;
+            invite.group_id
+        };
+
+        let actor_profile = {
+            let users = self
+                .users
+                .read()
+                .map_err(|_| ApiError::Internal("user lock poisoned".into()))?;
+            users
+                .get(&actor_id)
+                .cloned()
+                .unwrap_or_else(|| MemberSummary {
+                    user_id: actor_id,
+                    display_name: format!("Member {}", &actor_id.to_string()[..8]),
+                    email: format!("{actor_id}@local.jgexpenses"),
+                })
+        };
+
+        let mut groups = self
+            .groups
+            .write()
+            .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+        let group = groups
+            .get_mut(&group_id)
+            .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
+        if group.member_ids.insert(actor_id) {
+            group.members.push(actor_profile);
+        }
+        let current_seq = i64::try_from(group.events.len())
+            .map_err(|_| ApiError::Internal("sequence overflow".into()))?;
+        Ok(GroupSummary {
+            group_id: group.id,
+            name: group.name.clone(),
+            base_currency: group.base_currency,
+            current_seq,
+            members: group.members.clone(),
+        })
     }
 }

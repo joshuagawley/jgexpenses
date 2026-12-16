@@ -11,8 +11,18 @@ use crate::{
     auth::AuthenticatedUser,
     error::{ApiError, ErrorBody},
     state::AppState,
-    store::{GroupSummary, MemberSummary},
+    store::{GroupInvite, GroupSummary, MemberSummary},
 };
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct AddMemberRequest {
+    pub email: String,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct CreateInviteRequest {
+    pub expires_in_hours: Option<i64>,
+}
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct CreateGroupRequest {
@@ -138,6 +148,94 @@ pub async fn sync_group(
         events,
         fx_rates,
     }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/groups/{group_id}/members",
+    tag = "Groups",
+    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    params(
+        ("group_id" = Uuid, Path, description = "Group identifier")
+    ),
+    request_body = AddMemberRequest,
+    responses(
+        (status = 200, description = "Existing user added to group", body = GroupSummary),
+        (status = 400, description = "Invalid email address", body = ErrorBody),
+        (status = 401, description = "Unauthorized", body = ErrorBody),
+        (status = 403, description = "Caller is not a member of this group", body = ErrorBody),
+        (status = 404, description = "Group or user email not found", body = ErrorBody)
+    )
+)]
+pub async fn add_group_member(
+    State(state): State<AppState>,
+    user: AuthenticatedUser,
+    Path(group_id): Path<Uuid>,
+    Json(req): Json<AddMemberRequest>,
+) -> Result<Json<GroupSummary>, ApiError> {
+    let email = req.email.trim();
+    if email.is_empty() || !email.contains('@') {
+        return Err(ApiError::BadRequest("enter a valid email address".into()));
+    }
+    let summary = state
+        .store
+        .add_member_by_email(group_id, user.user_id, email)
+        .await?;
+    Ok(Json(summary))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/groups/{group_id}/invites",
+    tag = "Groups",
+    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    params(
+        ("group_id" = Uuid, Path, description = "Group identifier")
+    ),
+    request_body = CreateInviteRequest,
+    responses(
+        (status = 201, description = "Shareable invite link created", body = GroupInvite),
+        (status = 401, description = "Unauthorized", body = ErrorBody),
+        (status = 403, description = "Caller is not a member of this group", body = ErrorBody),
+        (status = 404, description = "Group not found", body = ErrorBody)
+    )
+)]
+pub async fn create_group_invite(
+    State(state): State<AppState>,
+    user: AuthenticatedUser,
+    Path(group_id): Path<Uuid>,
+    body: Option<Json<CreateInviteRequest>>,
+) -> Result<(StatusCode, Json<GroupInvite>), ApiError> {
+    let hours = body.and_then(|b| b.0.expires_in_hours).unwrap_or(168);
+    let invite = state
+        .store
+        .create_invite(group_id, user.user_id, hours)
+        .await?;
+    Ok((StatusCode::CREATED, Json(invite)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/invites/{code}/join",
+    tag = "Groups",
+    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    params(
+        ("code" = String, Path, description = "Invite code")
+    ),
+    responses(
+        (status = 200, description = "Joined group via invite code", body = GroupSummary),
+        (status = 400, description = "Invite code has expired", body = ErrorBody),
+        (status = 401, description = "Unauthorized", body = ErrorBody),
+        (status = 404, description = "Invite code not found", body = ErrorBody)
+    )
+)]
+pub async fn join_group_invite(
+    State(state): State<AppState>,
+    user: AuthenticatedUser,
+    Path(code): Path<String>,
+) -> Result<Json<GroupSummary>, ApiError> {
+    let summary = state.store.join_by_invite(&code, user.user_id).await?;
+    Ok(Json(summary))
 }
 
 #[cfg(test)]
@@ -292,5 +390,120 @@ mod tests {
         let nick_listed: ListGroupsResponse = serde_json::from_slice(&nick_bytes).unwrap();
         assert_eq!(nick_listed.groups.len(), 1);
         assert_eq!(nick_listed.groups[0].name, "Twins");
+    }
+
+    #[tokio::test]
+    async fn invites_and_add_by_email_add_members_dynamically() {
+        let app = build_router(AppState::for_tests());
+
+        // Joshua creates a new holiday group.
+        let created_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/groups")
+                    .header("content-type", "application/json")
+                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
+                    .body(Body::from(
+                        r#"{"name":"Lisbon Trip","base_currency":"GBP"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(created_resp.status(), StatusCode::CREATED);
+        let created: CreateGroupResponse =
+            serde_json::from_slice(&created_resp.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+
+        // Add Megan by email.
+        let add_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/v1/groups/{}/members", created.group_id))
+                    .header("content-type", "application/json")
+                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
+                    .body(Body::from(r#"{"email":"megan@example.com"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(add_resp.status(), StatusCode::OK);
+        let updated: GroupSummary =
+            serde_json::from_slice(&add_resp.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(updated.members.len(), 2);
+
+        // Unknown email returns 404.
+        let missing_email = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/v1/groups/{}/members", created.group_id))
+                    .header("content-type", "application/json")
+                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
+                    .body(Body::from(r#"{"email":"stranger@example.com"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(missing_email.status(), StatusCode::NOT_FOUND);
+
+        // Non-member cannot add members.
+        let non_member_add = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/v1/groups/{}/members", created.group_id))
+                    .header("content-type", "application/json")
+                    .header("x-dev-user-id", dev_seed::USER_DOM)
+                    .body(Body::from(r#"{"email":"dom@example.com"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(non_member_add.status(), StatusCode::FORBIDDEN);
+
+        // Joshua generates a shareable invite link; Nicholas joins using it.
+        let inv_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/v1/groups/{}/invites", created.group_id))
+                    .header("content-type", "application/json")
+                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
+                    .body(Body::from(r#"{"expires_in_hours":24}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(inv_resp.status(), StatusCode::CREATED);
+        let invite: GroupInvite =
+            serde_json::from_slice(&inv_resp.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+
+        let join_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/v1/invites/{}/join", invite.code))
+                    .header("x-dev-user-id", dev_seed::USER_NICHOLAS)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(join_resp.status(), StatusCode::OK);
+        let joined: GroupSummary =
+            serde_json::from_slice(&join_resp.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(joined.members.len(), 3);
     }
 }

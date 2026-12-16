@@ -4,25 +4,47 @@ import { Locator, Story } from "@effect/ui/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {
+  CreateGroup,
+  CreateGroupInvite,
   DismissBankTx,
   GroupLedgerMessage,
+  JoinGroupByInvite,
   LoadWorkspace,
   PersistTheme,
   RecordOfflineExpense,
   RecordSettlement,
   SplitBankTx,
+  SwitchDevUser,
   SyncAllGroups,
 } from "../commands/WorkspaceCommands.ts";
 import { AppRoute } from "../routes.ts";
 import { CURRENT_USER_ID, type WorkspaceSnapshot } from "../services/ExpenseSync.ts";
 import { AddExpenseDialog, AddExpenseEvents } from "./AddExpenseDialog.ts";
+import { CreateGroupDialog, CreateGroupEvents } from "./CreateGroupDialog.ts";
 import { GroupLedgerNoDeps } from "./GroupLedger.ts";
+import { SignInEvents, SignInView } from "./SignInView.ts";
 
 const OTHER_USER = "0193b8a0-0000-7000-8000-000000000020";
 const GROUP_TWINS = "0193b8a0-0000-7000-8000-000000000001";
+const GROUP_LISBON = "0193b8a0-0000-7000-8000-000000000099";
 
 const makeWorkspace = (overrides?: Partial<WorkspaceSnapshot>): WorkspaceSnapshot => ({
   currentUserId: CURRENT_USER_ID,
+  currentUser: {
+    userId: CURRENT_USER_ID,
+    displayName: "Joshua Gawley",
+    email: "self@joshuagawley.com",
+  },
+  auth: {
+    mode: "dev",
+    oidcEnabled: false,
+    neonAuthEnabled: false,
+    allowDevAuth: true,
+    devUsers: [
+      { userId: CURRENT_USER_ID, displayName: "Joshua Gawley", email: "self@joshuagawley.com" },
+      { userId: OTHER_USER, displayName: "Nicholas Gawley", email: "nicholas@example.com" },
+    ],
+  },
   groups: [
     {
       groupId: GROUP_TWINS,
@@ -119,17 +141,91 @@ describe("AddExpenseDialog", () => {
   });
 });
 
+describe("CreateGroupDialog", () => {
+  it("validates group name and emits Submitted event", () => {
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(CreateGroupDialog, {});
+
+      scene
+        .click(HtmlLocator.role("button", { name: "Create group" }))
+        .expect(Locator.text("Enter a group name."))
+        .toExist();
+
+      scene
+        .type(HtmlLocator.label("Group name"), "Lisbon trip")
+        .click(HtmlLocator.role("button", { name: "Create group" }))
+        .emitted(
+          CreateGroupEvents.Submitted({
+            name: "Lisbon trip",
+            baseCurrency: "GBP",
+          }),
+        );
+    }).pipe(Effect.scoped, Effect.runSync);
+  });
+});
+
+describe("SignInView", () => {
+  it("validates email and 6-digit OTP code before emitting Neon Auth events", () => {
+    Effect.gen(function* () {
+      const emailScene = yield* HtmlScene.make(SignInView, {
+        neonAuthEnabled: true,
+        oidcEnabled: true,
+        pendingEmail: null,
+        inviteCode: null,
+        busy: false,
+        error: null,
+      });
+
+      emailScene
+        .click(HtmlLocator.role("button", { name: "Send sign-in code" }))
+        .expect(Locator.text("Enter your email address."))
+        .toExist();
+
+      emailScene
+        .type(HtmlLocator.label("Email address"), "joshua@example.com")
+        .click(HtmlLocator.role("button", { name: "Send sign-in code" }))
+        .emitted(SignInEvents.SubmittedEmail({ email: "joshua@example.com" }));
+
+      const otpScene = yield* HtmlScene.make(SignInView, {
+        neonAuthEnabled: true,
+        oidcEnabled: true,
+        pendingEmail: "joshua@example.com",
+        inviteCode: "jg-abc123",
+        busy: false,
+        error: null,
+      });
+
+      otpScene
+        .click(HtmlLocator.role("button", { name: "Verify and sign in" }))
+        .expect(Locator.text("Enter the 6-digit code."))
+        .toExist();
+
+      otpScene
+        .type(HtmlLocator.label("Verification code"), "123456")
+        .click(HtmlLocator.role("button", { name: "Verify and sign in" }))
+        .emitted(
+          SignInEvents.SubmittedOtp({
+            email: "joshua@example.com",
+            otp: "123456",
+          }),
+        );
+    }).pipe(Effect.scoped, Effect.runSync);
+  });
+});
+
 describe("GroupLedger", () => {
   it("records an offline expense emitted by AddExpenseDialog", async () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          expect(s.model.workspaceLoaded).toBe(false);
           s.expectExact(LoadWorkspace);
           s.resolve(
             LoadWorkspace,
             GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
           );
+          expect(s.model.workspaceLoaded).toBe(true);
 
           s.send(GroupLedgerMessage.OpenedAddModal());
           expect(s.model.addModalOpen).toBe(true);
@@ -228,6 +324,100 @@ describe("GroupLedger", () => {
               workspace: makeWorkspace({ bankInbox: [] }),
             }),
           );
+        }),
+      ),
+    );
+  });
+
+  it("creates a group, generates an invite, joins via invite link, and switches dev persona", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          expect(s.model.workspaceLoaded).toBe(false);
+          s.expectExact(LoadWorkspace);
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+          expect(s.model.workspaceLoaded).toBe(true);
+
+          s.send(
+            GroupLedgerMessage.SubmittedCreateGroup({ name: "Lisbon trip", baseCurrency: "GBP" }),
+          ).expectExact(CreateGroup);
+
+          const withLisbon = makeWorkspace({
+            groups: [
+              ...makeWorkspace().groups,
+              {
+                groupId: GROUP_LISBON,
+                name: "Lisbon trip",
+                baseCurrency: "GBP",
+                pendingCount: 0,
+                lastSeq: 0,
+                yourNetMinor: 0,
+                yourSyncedNetMinor: 0,
+                members: [],
+                entries: [],
+              },
+            ],
+          });
+          s.resolve(
+            CreateGroup,
+            GroupLedgerMessage.CreatedGroupSucceeded({
+              workspace: withLisbon,
+              groupId: GROUP_LISBON,
+            }),
+          );
+          s.resolve(Router.Push, "navigated");
+          expect(s.model.lastUsedGroupId).toBe(GROUP_LISBON);
+
+          s.send(GroupLedgerMessage.OpenedInviteModal({ groupId: GROUP_LISBON }));
+          s.send(GroupLedgerMessage.RequestedCreateInvite({ groupId: GROUP_LISBON })).expectExact(
+            CreateGroupInvite,
+          );
+          s.resolve(
+            CreateGroupInvite,
+            GroupLedgerMessage.CreatedInviteSucceeded({
+              invite: {
+                code: "jg-abc123456789",
+                groupId: GROUP_LISBON,
+                expiresAt: "2026-12-22T20:00:00Z",
+              },
+            }),
+          );
+          expect(s.model.activeInviteCode).toBe("jg-abc123456789");
+          s.send(GroupLedgerMessage.ClosedInviteModal());
+
+          s.send(GroupLedgerMessage.SelectedDevUser({ userId: OTHER_USER })).expectExact(
+            SwitchDevUser,
+          );
+          const nickWorkspace = makeWorkspace({
+            currentUserId: OTHER_USER,
+            currentUser: {
+              userId: OTHER_USER,
+              displayName: "Nicholas Gawley",
+              email: "nicholas@example.com",
+            },
+          });
+          s.resolve(
+            SwitchDevUser,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: nickWorkspace }),
+          );
+          expect(s.model.workspace.currentUserId).toBe(OTHER_USER);
+
+          s.send(GroupLedgerMessage.RequestedJoinInvite({ code: "jg-abc123456789" })).expectExact(
+            JoinGroupByInvite,
+          );
+          s.resolve(
+            JoinGroupByInvite,
+            GroupLedgerMessage.JoinedGroupSucceeded({
+              workspace: withLisbon,
+              groupId: GROUP_LISBON,
+            }),
+          );
+          s.resolve(Router.Push, "navigated");
+          expect(s.model.lastUsedGroupId).toBe(GROUP_LISBON);
         }),
       ),
     );

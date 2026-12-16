@@ -1,0 +1,310 @@
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use jsonwebtoken::jwk::{Jwk, JwkSet};
+use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
+use serde::Deserialize;
+use tokio::sync::RwLock;
+
+use crate::error::ApiError;
+
+const JWKS_CACHE_TTL: Duration = Duration::from_secs(600);
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct OidcClaims {
+    pub sub: String,
+    pub email: Option<String>,
+    pub name: Option<String>,
+    pub preferred_username: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DiscoveryDocument {
+    jwks_uri: String,
+}
+
+#[derive(Debug, Clone)]
+struct CachedJwks {
+    fetched_at: Instant,
+    jwks: JwkSet,
+    resolved_jwks_uri: String,
+}
+
+#[derive(Clone)]
+pub struct OidcVerifier {
+    issuer: String,
+    audience: Option<String>,
+    explicit_jwks_uri: Option<String>,
+    http: reqwest::Client,
+    cache: Arc<RwLock<Option<CachedJwks>>>,
+}
+
+impl OidcVerifier {
+    pub fn new(issuer: String, audience: Option<String>, jwks_uri: Option<String>) -> Self {
+        Self {
+            issuer,
+            audience,
+            explicit_jwks_uri: jwks_uri,
+            http: reqwest::Client::new(),
+            cache: Arc::new(RwLock::new(None)),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn from_static_jwks(issuer: String, audience: Option<String>, jwks: JwkSet) -> Self {
+        Self {
+            issuer,
+            audience,
+            explicit_jwks_uri: Some("https://issuer.test/.well-known/jwks.json".into()),
+            http: reqwest::Client::new(),
+            cache: Arc::new(RwLock::new(Some(CachedJwks {
+                fetched_at: Instant::now(),
+                jwks,
+                resolved_jwks_uri: "https://issuer.test/.well-known/jwks.json".into(),
+            }))),
+        }
+    }
+
+    pub async fn verify(&self, token: &str) -> Result<OidcClaims, ApiError> {
+        let header = decode_header(token)
+            .map_err(|_| ApiError::Unauthorized("invalid JWT header".into()))?;
+
+        if !is_allowed_asymmetric_alg(header.alg) {
+            return Err(ApiError::Unauthorized(
+                "unsupported JWT signing algorithm".into(),
+            ));
+        }
+
+        let jwk = self.resolve_jwk(header.kid.as_deref()).await?;
+        let decoding_key = DecodingKey::from_jwk(&jwk)
+            .map_err(|_| ApiError::Unauthorized("invalid JWK key material".into()))?;
+
+        let mut validation = Validation::new(header.alg);
+        validation.set_issuer(&[&self.issuer]);
+        if let Some(aud) = &self.audience {
+            validation.set_audience(&[aud]);
+        } else {
+            validation.validate_aud = false;
+        }
+
+        let data = decode::<OidcClaims>(token, &decoding_key, &validation)
+            .map_err(|e| ApiError::Unauthorized(format!("JWT verification failed: {e}")))?;
+
+        Ok(data.claims)
+    }
+
+    async fn resolve_jwk(&self, kid: Option<&str>) -> Result<Jwk, ApiError> {
+        if let Some(cached) = self.read_fresh_cache().await
+            && let Some(found) = find_jwk(&cached.jwks, kid)
+        {
+            return Ok(found.clone());
+        }
+
+        // Refresh once on cache miss, expiry, or key rotation (unknown kid).
+        let refreshed = self.refresh_jwks().await?;
+        find_jwk(&refreshed.jwks, kid)
+            .cloned()
+            .ok_or_else(|| ApiError::Unauthorized("no matching JWK found for token key id".into()))
+    }
+
+    async fn read_fresh_cache(&self) -> Option<CachedJwks> {
+        let guard = self.cache.read().await;
+        let cached = guard.as_ref()?;
+        if cached.fetched_at.elapsed() < JWKS_CACHE_TTL {
+            Some(cached.clone())
+        } else {
+            None
+        }
+    }
+
+    async fn refresh_jwks(&self) -> Result<CachedJwks, ApiError> {
+        let jwks_uri = self.discover_jwks_uri().await?;
+        let jwks: JwkSet = self
+            .http
+            .get(&jwks_uri)
+            .send()
+            .await
+            .map_err(|e| ApiError::Unauthorized(format!("JWKS fetch failed: {e}")))?
+            .error_for_status()
+            .map_err(|e| ApiError::Unauthorized(format!("JWKS endpoint error: {e}")))?
+            .json()
+            .await
+            .map_err(|e| ApiError::Unauthorized(format!("invalid JWKS payload: {e}")))?;
+
+        let entry = CachedJwks {
+            fetched_at: Instant::now(),
+            jwks,
+            resolved_jwks_uri: jwks_uri,
+        };
+        let mut guard = self.cache.write().await;
+        *guard = Some(entry.clone());
+        Ok(entry)
+    }
+
+    async fn discover_jwks_uri(&self) -> Result<String, ApiError> {
+        if let Some(uri) = &self.explicit_jwks_uri {
+            return Ok(uri.clone());
+        }
+        if let Some(existing) = self.cache.read().await.as_ref() {
+            return Ok(existing.resolved_jwks_uri.clone());
+        }
+
+        let discovery_url = format!(
+            "{}/.well-known/openid-configuration",
+            self.issuer.trim_end_matches('/')
+        );
+        let doc: DiscoveryDocument = self
+            .http
+            .get(&discovery_url)
+            .send()
+            .await
+            .map_err(|e| ApiError::Unauthorized(format!("OIDC discovery failed: {e}")))?
+            .error_for_status()
+            .map_err(|e| ApiError::Unauthorized(format!("OIDC discovery error: {e}")))?
+            .json()
+            .await
+            .map_err(|e| ApiError::Unauthorized(format!("invalid OIDC discovery payload: {e}")))?;
+
+        Ok(doc.jwks_uri)
+    }
+}
+
+fn is_allowed_asymmetric_alg(alg: Algorithm) -> bool {
+    matches!(
+        alg,
+        Algorithm::RS256
+            | Algorithm::RS384
+            | Algorithm::RS512
+            | Algorithm::ES256
+            | Algorithm::ES384
+            | Algorithm::EdDSA
+    )
+}
+
+fn find_jwk<'a>(jwks: &'a JwkSet, kid: Option<&str>) -> Option<&'a Jwk> {
+    if let Some(target) = kid {
+        jwks.find(target)
+    } else if jwks.keys.len() == 1 {
+        jwks.keys.first()
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+    use jsonwebtoken::{EncodingKey, Header};
+    use serde::Serialize;
+    use serde_json::json;
+
+    use super::*;
+
+    // Ephemeral RFC 8037 Ed25519 keypair used strictly in unit tests.
+    // Raw 32-byte test private seed (0x01..0x20) wrapped in PKCS#8 v1 ASN.1 DER, plus matching base64url x.
+    const TEST_ED25519_PKCS8_DER: &[u8] = &[
+        0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04,
+        0x20, 0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec,
+        0x2c, 0xc4, 0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19, 0x70, 0x3b, 0xac, 0x03, 0x1c,
+        0xae, 0x7f, 0x60,
+    ];
+    // RFC 8032 test vector #1 public key corresponding to private seed above:
+    // d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a -> base64url = 11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo
+    const TEST_ED25519_X: &str = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo";
+
+    #[derive(Serialize)]
+    struct TestClaims<'a> {
+        sub: &'a str,
+        iss: &'a str,
+        aud: &'a str,
+        exp: usize,
+        email: &'a str,
+        name: &'a str,
+    }
+
+    fn test_verifier() -> OidcVerifier {
+        let jwks: JwkSet = serde_json::from_value(json!({
+            "keys": [{
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "alg": "EdDSA",
+                "use": "sig",
+                "kid": "test-ed25519",
+                "x": TEST_ED25519_X
+            }]
+        }))
+        .unwrap();
+        OidcVerifier::from_static_jwks(
+            "https://auth.example.com".into(),
+            Some("jgexpenses-web".into()),
+            jwks,
+        )
+    }
+
+    fn sign_test_token(iss: &str, aud: &str, exp_offset_secs: i64) -> String {
+        let mut header = Header::new(Algorithm::EdDSA);
+        header.kid = Some("test-ed25519".into());
+        let exp = usize::try_from(Utc::now().timestamp() + exp_offset_secs).unwrap_or(0);
+        let claims = TestClaims {
+            sub: "oidc|joshua",
+            iss,
+            aud,
+            exp,
+            email: "joshua@example.com",
+            name: "Joshua Gawley",
+        };
+        jsonwebtoken::encode(
+            &header,
+            &claims,
+            &EncodingKey::from_ed_der(TEST_ED25519_PKCS8_DER),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn verifies_valid_eddsa_jwt_and_rejects_invalid_tokens() {
+        let verifier = test_verifier();
+
+        let valid = sign_test_token("https://auth.example.com", "jgexpenses-web", 300);
+        let claims = verifier.verify(&valid).await.unwrap();
+        assert_eq!(claims.sub, "oidc|joshua");
+        assert_eq!(claims.email.as_deref(), Some("joshua@example.com"));
+
+        let expired = sign_test_token("https://auth.example.com", "jgexpenses-web", -300);
+        assert!(matches!(
+            verifier.verify(&expired).await,
+            Err(ApiError::Unauthorized(_))
+        ));
+
+        let wrong_aud = sign_test_token("https://auth.example.com", "other-client", 300);
+        assert!(matches!(
+            verifier.verify(&wrong_aud).await,
+            Err(ApiError::Unauthorized(_))
+        ));
+
+        let wrong_iss = sign_test_token("https://evil.example.com", "jgexpenses-web", 300);
+        assert!(matches!(
+            verifier.verify(&wrong_iss).await,
+            Err(ApiError::Unauthorized(_))
+        ));
+
+        // Reject symmetric HS256 algorithm confusion attempts.
+        let hs_token = jsonwebtoken::encode(
+            &Header::new(Algorithm::HS256),
+            &TestClaims {
+                sub: "oidc|joshua",
+                iss: "https://auth.example.com",
+                aud: "jgexpenses-web",
+                exp: usize::try_from(Utc::now().timestamp() + 300).unwrap_or(0),
+                email: "joshua@example.com",
+                name: "Joshua Gawley",
+            },
+            &EncodingKey::from_secret(b"secret"),
+        )
+        .unwrap();
+        assert!(matches!(
+            verifier.verify(&hs_token).await,
+            Err(ApiError::Unauthorized(_))
+        ));
+    }
+}

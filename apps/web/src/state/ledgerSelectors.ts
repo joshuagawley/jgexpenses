@@ -7,6 +7,18 @@ import {
 
 export const emptyWorkspace: WorkspaceSnapshot = {
   currentUserId: CURRENT_USER_ID,
+  currentUser: {
+    userId: CURRENT_USER_ID,
+    displayName: "Joshua Gawley",
+    email: "self@joshuagawley.com",
+  },
+  auth: {
+    mode: "dev",
+    oidcEnabled: false,
+    neonAuthEnabled: false,
+    allowDevAuth: true,
+    devUsers: [],
+  },
   groups: [],
   bankInbox: [],
   totalPendingCount: 0,
@@ -33,7 +45,7 @@ export const findEntry = (
 export const allEntriesSorted = (workspace: WorkspaceSnapshot): readonly LedgerEntry[] =>
   workspace.groups.flatMap((g) => g.entries).sort((a, b) => b.isoDate.localeCompare(a.isoDate));
 
-export const buildSettlementCommandArgs = (group: GroupSnapshot) => {
+export const buildSettlementCommandArgs = (group: GroupSnapshot, currentUserId: string) => {
   const other = group.members.find((m) => !m.isMe);
   if (!other || group.yourNetMinor === 0) return null;
   const amountMinor = Math.abs(group.yourNetMinor);
@@ -41,12 +53,12 @@ export const buildSettlementCommandArgs = (group: GroupSnapshot) => {
     ? {
         groupId: group.groupId,
         fromUserId: other.userId,
-        toUserId: CURRENT_USER_ID,
+        toUserId: currentUserId,
         amountMinor,
       }
     : {
         groupId: group.groupId,
-        fromUserId: CURRENT_USER_ID,
+        fromUserId: currentUserId,
         toUserId: other.userId,
         amountMinor,
       };

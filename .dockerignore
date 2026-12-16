@@ -1,0 +1,12 @@
+.git
+.github
+.DS_Store
+**/target
+**/node_modules
+apps/web/dist
+apps/web/src/wasm
+apps/ios
+apps/android
+infra
+docs
+*.md

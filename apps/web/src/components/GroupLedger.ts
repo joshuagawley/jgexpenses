@@ -2,17 +2,26 @@ import { Command, Component, Head, Router } from "@effect/ui";
 import { Html, HtmlHead, HtmlSubscription } from "@effect/ui/html";
 import { Schema } from "effect";
 import {
+  AddMemberByEmail,
+  CreateGroup,
+  CreateGroupInvite,
   DismissBankTx,
   GroupLedgerMessage,
+  JoinGroupByInvite,
   LedgerCommandsLayer,
   LoadWorkspace,
   PersistTheme,
   RecordOfflineExpense,
   RecordSettlement,
   readSavedTheme,
+  SendEmailOtp,
+  SignOut,
   SplitBankTx,
+  StartOidcSignIn,
+  SwitchDevUser,
   SyncAllGroups,
   ThemePreference,
+  VerifyEmailOtp,
 } from "../commands/WorkspaceCommands.ts";
 import { BankInboxList } from "../design/BankInboxRow.ts";
 import { ExpenseDetailCard } from "../design/ExpenseDetailCard.ts";
@@ -37,8 +46,12 @@ import {
   MobileTabBar,
   MobileTopBar,
 } from "./AppNavigation.ts";
+import { CreateGroupDialog } from "./CreateGroupDialog.ts";
+import { InviteMembersDialog } from "./InviteMembersDialog.ts";
+import { JoinGroupView } from "./JoinGroupView.ts";
 import { SettingsView } from "./SettingsView.ts";
 import { SettleWarningDialog } from "./SettleWarningDialog.ts";
+import { SignInView } from "./SignInView.ts";
 import { SplitBankDialog } from "./SplitBankDialog.ts";
 
 const activeGroupForRoute = (
@@ -60,6 +73,8 @@ const pageTitleFor = (route: AppRoute, activeGroup: GroupSnapshot | undefined): 
       return "All expenses";
     case "Groups":
       return "Groups";
+    case "Join":
+      return "Join group";
     default:
       return activeGroup?.name ?? "Expenses";
   }
@@ -76,9 +91,14 @@ const GroupLedgerDef = Html.component({
     mobileBalancesOpen: Schema.Boolean,
     selectedEntryId: Schema.NullOr(Schema.String),
     addModalOpen: Schema.Boolean,
+    createGroupModalOpen: Schema.Boolean,
+    inviteGroupId: Schema.NullOr(Schema.String),
+    activeInviteCode: Schema.NullOr(Schema.String),
     splitBankId: Schema.NullOr(Schema.String),
     settleWarnGroupId: Schema.NullOr(Schema.String),
     workspace: WorkspaceSnapshot,
+    workspaceLoaded: Schema.Boolean,
+    pendingSignInEmail: Schema.NullOr(Schema.String),
     error: Schema.NullOr(Schema.String),
   }),
   message: GroupLedgerMessage,
@@ -94,16 +114,25 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       mobileBalancesOpen: false,
       selectedEntryId: null,
       addModalOpen: false,
+      createGroupModalOpen: false,
+      inviteGroupId: null,
+      activeInviteCode: null,
       splitBankId: null,
       settleWarnGroupId: null,
       workspace: emptyWorkspace,
+      workspaceLoaded: false,
+      pendingSignInEmail: null,
       error: null,
     }).run(LoadWorkspace.make()),
   head: ({ model }) => {
     const activeGroup = activeGroupForRoute(model.workspace, model.route, model.lastUsedGroupId);
-    const title = pageTitleFor(model.route, activeGroup);
+    const title = !model.workspaceLoaded
+      ? "JGExpenses"
+      : model.workspace.auth.mode === "unauthenticated"
+        ? "Sign in · JGExpenses"
+        : `${pageTitleFor(model.route, activeGroup)} · JGExpenses`;
     return [
-      Head.title(`${title} · JGExpenses`),
+      Head.title(title),
       ...(model.theme === "system" ? [] : [HtmlHead.htmlData("data-theme", model.theme)]),
     ];
   },
@@ -128,7 +157,11 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       }),
     ChangedConnectivity: ($, { online }) => {
       const reconnected = !$.model.online && online;
-      if (reconnected && $.model.workspace.totalPendingCount > 0) {
+      if (
+        reconnected &&
+        $.model.workspace.auth.mode !== "unauthenticated" &&
+        $.model.workspace.totalPendingCount > 0
+      ) {
         return $.evolve({ online, error: null }).run(SyncAllGroups.make());
       }
       return $.evolve({ online });
@@ -141,7 +174,16 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       }),
     ToggledMobileBalancesSheet: ($, { open }) => $.evolve({ mobileBalancesOpen: open }),
     OpenedAddModal: ($) => {
-      if ($.model.route._tag === "Inbox" || $.model.route._tag === "Settings") return $;
+      if (
+        !$.model.workspaceLoaded ||
+        $.model.workspace.auth.mode === "unauthenticated" ||
+        $.model.workspace.groups.length === 0 ||
+        $.model.route._tag === "Inbox" ||
+        $.model.route._tag === "Settings" ||
+        $.model.route._tag === "Join"
+      ) {
+        return $;
+      }
       return $.evolve({ addModalOpen: true, error: null });
     },
     ClosedAddModal: ($) => $.evolve({ addModalOpen: false, error: null }),
@@ -150,13 +192,84 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         RecordOfflineExpense.make(payload),
         AppNavigation.Group.push({ params: { groupId: payload.groupId } }).pipe(Command.asNoop),
       ),
+    OpenedCreateGroupModal: ($) => $.evolve({ createGroupModalOpen: true, error: null }),
+    ClosedCreateGroupModal: ($) => $.evolve({ createGroupModalOpen: false, error: null }),
+    SubmittedCreateGroup: ($, { name, baseCurrency }) =>
+      $.evolve({ createGroupModalOpen: false, error: null }).run(
+        CreateGroup.make({ name, baseCurrency }),
+      ),
+    CreatedGroupSucceeded: ($, { workspace, groupId }) =>
+      $.evolve({
+        workspace,
+        lastUsedGroupId: groupId,
+        error: null,
+      }).run(AppNavigation.Group.push({ params: { groupId } }).pipe(Command.asNoop)),
+    OpenedInviteModal: ($, { groupId }) =>
+      $.evolve({ inviteGroupId: groupId, activeInviteCode: null, error: null }),
+    ClosedInviteModal: ($) =>
+      $.evolve({ inviteGroupId: null, activeInviteCode: null, error: null }),
+    RequestedCreateInvite: ($, { groupId }) =>
+      $.evolve({ error: null }).run(CreateGroupInvite.make({ groupId })),
+    CreatedInviteSucceeded: ($, { invite }) =>
+      $.evolve({
+        activeInviteCode:
+          $.model.inviteGroupId === invite.groupId ? invite.code : $.model.activeInviteCode,
+        error: null,
+      }),
+    RequestedAddMemberByEmail: ($, { groupId, email }) =>
+      $.evolve({ error: null }).run(AddMemberByEmail.make({ groupId, email })),
+    RequestedJoinInvite: ($, { code }) =>
+      $.evolve({ error: null }).run(JoinGroupByInvite.make({ code })),
+    JoinedGroupSucceeded: ($, { workspace, groupId }) =>
+      $.evolve({
+        workspace,
+        lastUsedGroupId: groupId,
+        error: null,
+      }).run(AppNavigation.Group.push({ params: { groupId } }).pipe(Command.asNoop)),
+    SelectedDevUser: ($, { userId }) =>
+      $.evolve({
+        selectedEntryId: null,
+        mobileBalancesOpen: false,
+        inviteGroupId: null,
+        activeInviteCode: null,
+        lastUsedGroupId: "",
+        error: null,
+      }).run(SwitchDevUser.make({ userId })),
+    ClickedSignIn: ($) => {
+      if ($.model.workspace.auth.neonAuthEnabled) {
+        return $.evolve({
+          selectedEntryId: null,
+          mobileBalancesOpen: false,
+          lastUsedGroupId: "",
+          pendingSignInEmail: null,
+          error: null,
+        }).run(SignOut.make());
+      }
+      const returnHash =
+        typeof globalThis.window !== "undefined" ? globalThis.window.location.hash : "#/";
+      return $.run(StartOidcSignIn.make({ returnHash }).pipe(Command.asNoop));
+    },
+    RequestedSendEmailOtp: ($, { email }) =>
+      $.evolve({ error: null }).run(SendEmailOtp.make({ email })),
+    SentEmailOtpSucceeded: ($, { email }) => $.evolve({ pendingSignInEmail: email, error: null }),
+    RequestedVerifyEmailOtp: ($, { email, otp }) =>
+      $.evolve({ error: null }).run(VerifyEmailOtp.make({ email, otp })),
+    ResetSignInEmail: ($) => $.evolve({ pendingSignInEmail: null, error: null }),
+    ClickedSignOut: ($) =>
+      $.evolve({
+        selectedEntryId: null,
+        mobileBalancesOpen: false,
+        lastUsedGroupId: "",
+        pendingSignInEmail: null,
+        error: null,
+      }).run(SignOut.make()),
     RequestedSettleGroup: ($, { groupId }) => {
       const group = findGroup($.model.workspace, groupId);
       if (!group || group.yourNetMinor === 0) return $;
       if (group.pendingCount > 0) {
         return $.evolve({ settleWarnGroupId: group.groupId, mobileBalancesOpen: false });
       }
-      const args = buildSettlementCommandArgs(group);
+      const args = buildSettlementCommandArgs(group, $.model.workspace.currentUserId);
       if (!args) return $;
       return $.evolve({ mobileBalancesOpen: false, error: null }).run(RecordSettlement.make(args));
     },
@@ -167,7 +280,9 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         activeGroupForRoute($.model.workspace, $.model.route, $.model.lastUsedGroupId)?.groupId ??
         "";
       const group = findGroup($.model.workspace, targetId);
-      const args = group ? buildSettlementCommandArgs(group) : null;
+      const args = group
+        ? buildSettlementCommandArgs(group, $.model.workspace.currentUserId)
+        : null;
       if (!args) return $.evolve({ settleWarnGroupId: null });
       return $.evolve({ settleWarnGroupId: null, error: null }).run(RecordSettlement.make(args));
     },
@@ -192,25 +307,83 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     },
     SucceededWorkspace: ($, { workspace }) => {
       const firstId = workspace.groups[0]?.groupId ?? "";
+      const keepExisting =
+        $.model.lastUsedGroupId &&
+        workspace.groups.some((g) => g.groupId === $.model.lastUsedGroupId);
       return $.evolve({
         workspace,
-        lastUsedGroupId: $.model.lastUsedGroupId || firstId,
+        workspaceLoaded: true,
+        lastUsedGroupId: keepExisting ? $.model.lastUsedGroupId : firstId,
+        pendingSignInEmail: null,
         error: null,
       });
     },
     FailedWorkspace: ($, { reason }) => $.evolve({ error: reason }),
   },
   view: (h, model) => {
+    if (!model.workspaceLoaded) {
+      return h.div
+        .class("grid min-h-screen place-items-center bg-surface-canvas px-4")
+        .children(
+          h.div
+            .class(
+              "w-full max-w-[380px] space-y-3 rounded-lg border border-surface-border bg-surface-card p-6 shadow-sm",
+            )
+            .children(
+              h.h1
+                .class("text-title font-bold tracking-tight text-text-primary")
+                .children("JGExpenses"),
+              model.error !== null
+                ? h.div
+                    .attr("role", "alert")
+                    .class(
+                      "rounded-md border border-sync-error-border bg-sync-error-bg px-3 py-2 text-small text-sync-error",
+                    )
+                    .children(model.error)
+                : h.p.class("text-body text-text-secondary").children("Loading…"),
+            ),
+        );
+    }
+
+    const isUnauthenticated = model.workspace.auth.mode === "unauthenticated";
+    if (isUnauthenticated) {
+      return SignInView(h, {
+        key: "sign-in",
+        props: {
+          neonAuthEnabled: model.workspace.auth.neonAuthEnabled,
+          oidcEnabled: model.workspace.auth.oidcEnabled,
+          pendingEmail: model.pendingSignInEmail,
+          inviteCode: model.route._tag === "Join" ? model.route.params.code : null,
+          busy: h.isRunning(SendEmailOtp) || h.isRunning(VerifyEmailOtp),
+          error: model.error,
+        },
+        onEmit: {
+          SubmittedEmail: ({ email }) => GroupLedgerMessage.RequestedSendEmailOtp({ email }),
+          SubmittedOtp: ({ email, otp }) =>
+            GroupLedgerMessage.RequestedVerifyEmailOtp({ email, otp }),
+          RequestedResend: ({ email }) => GroupLedgerMessage.RequestedSendEmailOtp({ email }),
+          ChangedEmail: () => GroupLedgerMessage.ResetSignInEmail(),
+          RequestedOidcSignIn: () => GroupLedgerMessage.ClickedSignIn(),
+        },
+      });
+    }
+
     const activeGroup = activeGroupForRoute(model.workspace, model.route, model.lastUsedGroupId);
     const selectedEntry = findEntry(model.workspace, model.selectedEntryId);
     const inboxCount = model.workspace.bankInbox.length;
     const settleWarnGroup = model.settleWarnGroupId
       ? findGroup(model.workspace, model.settleWarnGroupId)
       : undefined;
+    const inviteGroup = model.inviteGroupId
+      ? findGroup(model.workspace, model.inviteGroupId)
+      : undefined;
     const splitBankItem = model.splitBankId
       ? model.workspace.bankInbox.find((b) => b.id === model.splitBankId)
       : undefined;
-    const showRightRail = model.route._tag !== "Inbox" && model.route._tag !== "Settings";
+    const showRightRail =
+      model.route._tag !== "Inbox" &&
+      model.route._tag !== "Settings" &&
+      model.route._tag !== "Join";
     const showGroupSummary =
       model.route._tag === "Home" ||
       model.route._tag === "Group" ||
@@ -238,6 +411,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
 
           h.main.class("space-y-4").children(
             model.error !== null &&
+              model.inviteGroupId === null &&
               h.div
                 .attr("role", "alert")
                 .class(
@@ -263,33 +437,76 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
                           .class("text-title font-bold tracking-tight text-text-primary")
                           .children(pageTitleFor(model.route, activeGroup)),
                         showRightRail &&
-                          h.button
-                            .attr("type", "button")
-                            .class(
-                              "hidden rounded-md bg-action-primary px-3.5 py-2 text-body font-semibold text-text-inverse transition-colors hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:inline-flex",
-                            )
-                            .on("click", GroupLedgerMessage.OpenedAddModal())
-                            .children("+ Add expense"),
+                          activeGroup !== undefined &&
+                          h.div.class("flex items-center gap-2").children(
+                            model.route._tag !== "All" &&
+                              h.button
+                                .attr("type", "button")
+                                .class(
+                                  "rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-2 text-body font-medium text-text-primary transition-colors hover:bg-surface-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:hidden",
+                                )
+                                .on(
+                                  "click",
+                                  GroupLedgerMessage.OpenedInviteModal({
+                                    groupId: activeGroup.groupId,
+                                  }),
+                                )
+                                .children("Invite"),
+                            h.button
+                              .attr("type", "button")
+                              .class(
+                                "hidden rounded-md bg-action-primary px-3.5 py-2 text-body font-semibold text-text-inverse transition-colors hover:bg-action-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:inline-flex",
+                              )
+                              .on("click", GroupLedgerMessage.OpenedAddModal())
+                              .children("+ Add expense"),
+                          ),
                       ),
                     model.route._tag === "Settings"
-                      ? SettingsView(h, { theme: model.theme })
-                      : model.route._tag === "Inbox"
-                        ? BankInboxList(h, {
-                            transactions: model.workspace.bankInbox,
-                            onDismiss: (bankId) =>
-                              GroupLedgerMessage.ClickedDismissBank({ bankId }),
-                            onSplit: (bankId) => GroupLedgerMessage.ClickedSplitBank({ bankId }),
+                      ? SettingsView(h, {
+                          theme: model.theme,
+                          currentUser: model.workspace.currentUser,
+                          auth: model.workspace.auth,
+                        })
+                      : model.route._tag === "Join"
+                        ? JoinGroupView(h, {
+                            code: model.route.params.code,
+                            joining: h.isRunning(JoinGroupByInvite),
+                            authenticated: true,
                           })
-                        : ExpenseList(h, {
-                            entries:
-                              model.route._tag === "All"
-                                ? allEntriesSorted(model.workspace)
-                                : (activeGroup?.entries ?? []),
-                            selectedEntryId: model.selectedEntryId,
-                            showGroupName: model.route._tag === "All",
-                            onSelectEntry: (entry) =>
-                              GroupLedgerMessage.SelectedEntry({ entryId: entry.id }),
-                          }),
+                        : model.route._tag === "Inbox"
+                          ? BankInboxList(h, {
+                              transactions: model.workspace.bankInbox,
+                              onDismiss: (bankId) =>
+                                GroupLedgerMessage.ClickedDismissBank({ bankId }),
+                              onSplit: (bankId) => GroupLedgerMessage.ClickedSplitBank({ bankId }),
+                            })
+                          : model.workspace.groups.length === 0
+                            ? h.div
+                                .class("space-y-3 p-6 text-center")
+                                .children(
+                                  h.p
+                                    .class("text-body text-text-secondary")
+                                    .children(
+                                      "No groups yet. Create one to start tracking expenses.",
+                                    ),
+                                  h.button
+                                    .attr("type", "button")
+                                    .class(
+                                      "rounded-md bg-action-primary px-4 py-2 text-body font-semibold text-text-inverse hover:bg-action-primary-hover",
+                                    )
+                                    .on("click", GroupLedgerMessage.OpenedCreateGroupModal())
+                                    .children("+ New group"),
+                                )
+                            : ExpenseList(h, {
+                                entries:
+                                  model.route._tag === "All"
+                                    ? allEntriesSorted(model.workspace)
+                                    : (activeGroup?.entries ?? []),
+                                selectedEntryId: model.selectedEntryId,
+                                showGroupName: model.route._tag === "All",
+                                onSelectEntry: (entry) =>
+                                  GroupLedgerMessage.SelectedEntry({ entryId: entry.id }),
+                              }),
                   ),
           ),
 
@@ -319,6 +536,9 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
                       GroupBalanceCard(h, {
                         group: activeGroup,
                         onSettleUp: GroupLedgerMessage.RequestedSettleGroup({
+                          groupId: activeGroup.groupId,
+                        }),
+                        onInvite: GroupLedgerMessage.OpenedInviteModal({
                           groupId: activeGroup.groupId,
                         }),
                         onSyncNow: GroupLedgerMessage.ClickedSync(),
@@ -354,6 +574,34 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
           onEmit: {
             Submitted: (payload) => GroupLedgerMessage.SubmittedAddExpense(payload),
             Cancelled: () => GroupLedgerMessage.ClosedAddModal(),
+          },
+        }),
+
+      model.createGroupModalOpen &&
+        CreateGroupDialog(h, {
+          key: "create-group",
+          props: {},
+          onEmit: {
+            Submitted: ({ name, baseCurrency }) =>
+              GroupLedgerMessage.SubmittedCreateGroup({ name, baseCurrency }),
+            Cancelled: () => GroupLedgerMessage.ClosedCreateGroupModal(),
+          },
+        }),
+
+      inviteGroup !== undefined &&
+        InviteMembersDialog(h, {
+          key: inviteGroup.groupId,
+          props: {
+            group: inviteGroup,
+            inviteCode: model.activeInviteCode,
+            error: model.error,
+            busy: h.isRunning(CreateGroupInvite) || h.isRunning(AddMemberByEmail),
+          },
+          onEmit: {
+            RequestedInvite: ({ groupId }) => GroupLedgerMessage.RequestedCreateInvite({ groupId }),
+            RequestedAddEmail: ({ groupId, email }) =>
+              GroupLedgerMessage.RequestedAddMemberByEmail({ groupId, email }),
+            Closed: () => GroupLedgerMessage.ClosedInviteModal(),
           },
         }),
 

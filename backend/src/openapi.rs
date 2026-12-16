@@ -6,10 +6,14 @@ use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder
 use utoipa::{Modify, OpenApi};
 
 use crate::error::ErrorBody;
+use crate::routes::auth::AuthConfigResponse;
 use crate::routes::bank_inbox::{BankInboxResponse, PromoteBankTxRequest};
 use crate::routes::health::HealthResponse;
-use crate::routes::sync::{CreateGroupRequest, CreateGroupResponse, ListGroupsResponse};
-use crate::store::{BankInboxItem, GroupSummary, MemberSummary};
+use crate::routes::sync::{
+    AddMemberRequest, CreateGroupRequest, CreateGroupResponse, CreateInviteRequest,
+    ListGroupsResponse,
+};
+use crate::store::{BankInboxItem, GroupInvite, GroupSummary, MemberSummary};
 
 struct SecurityAddon;
 
@@ -45,9 +49,14 @@ impl Modify for SecurityAddon {
     ),
     paths(
         crate::routes::health::healthz,
+        crate::routes::auth::auth_config,
+        crate::routes::auth::me,
         crate::routes::sync::list_groups,
         crate::routes::sync::create_group,
         crate::routes::sync::sync_group,
+        crate::routes::sync::add_group_member,
+        crate::routes::sync::create_group_invite,
+        crate::routes::sync::join_group_invite,
         crate::routes::bank_inbox::list_bank_inbox,
         crate::routes::bank_inbox::dismiss_bank_transaction,
         crate::routes::bank_inbox::promote_bank_transaction,
@@ -55,11 +64,15 @@ impl Modify for SecurityAddon {
     components(schemas(
         HealthResponse,
         ErrorBody,
+        AuthConfigResponse,
         MemberSummary,
         GroupSummary,
+        GroupInvite,
         ListGroupsResponse,
         CreateGroupRequest,
         CreateGroupResponse,
+        AddMemberRequest,
+        CreateInviteRequest,
         BankInboxItem,
         BankInboxResponse,
         PromoteBankTxRequest,
@@ -78,7 +91,8 @@ impl Modify for SecurityAddon {
     modifiers(&SecurityAddon),
     tags(
         (name = "System", description = "Service health endpoints"),
-        (name = "Groups", description = "Group management and idempotent CRDT-style event sync"),
+        (name = "Auth", description = "OIDC client discovery and authenticated identity"),
+        (name = "Groups", description = "Dynamic group management, invites, and idempotent event sync"),
         (name = "Bank inbox", description = "Strictly owner-private UK Open Banking transaction inbox"),
     )
 )]

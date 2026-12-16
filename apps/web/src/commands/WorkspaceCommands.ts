@@ -1,7 +1,7 @@
 import { Command, UiSchema } from "@effect/ui";
 import { Effect, Layer, Schema } from "effect";
 import { AppRoute } from "../routes.ts";
-import { ExpenseSync, WorkspaceSnapshot } from "../services/ExpenseSync.ts";
+import { ExpenseSync, GroupInviteInfo, WorkspaceSnapshot } from "../services/ExpenseSync.ts";
 
 export const ThemePreference = Schema.Literals(["system", "light", "dark"]);
 export type ThemePreference = typeof ThemePreference.Type;
@@ -30,6 +30,24 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
     amountMinor: Schema.Number,
     currency: Schema.String,
   },
+  OpenedCreateGroupModal: {},
+  ClosedCreateGroupModal: {},
+  SubmittedCreateGroup: { name: Schema.String, baseCurrency: Schema.String },
+  CreatedGroupSucceeded: { workspace: WorkspaceSnapshot, groupId: Schema.String },
+  OpenedInviteModal: { groupId: Schema.String },
+  ClosedInviteModal: {},
+  RequestedCreateInvite: { groupId: Schema.String },
+  CreatedInviteSucceeded: { invite: GroupInviteInfo },
+  RequestedAddMemberByEmail: { groupId: Schema.String, email: Schema.String },
+  RequestedJoinInvite: { code: Schema.String },
+  JoinedGroupSucceeded: { workspace: WorkspaceSnapshot, groupId: Schema.String },
+  SelectedDevUser: { userId: Schema.String },
+  ClickedSignIn: {},
+  RequestedSendEmailOtp: { email: Schema.String },
+  SentEmailOtpSucceeded: { email: Schema.String },
+  RequestedVerifyEmailOtp: { email: Schema.String, otp: Schema.String },
+  ResetSignInEmail: {},
+  ClickedSignOut: {},
   RequestedSettleGroup: { groupId: Schema.String },
   DismissedSettleWarning: {},
   ConfirmedSettleAnyway: {},
@@ -198,6 +216,200 @@ export class SyncAllGroups extends Command.Service<SyncAllGroups>()("ledger/Sync
   );
 }
 
+export class CreateGroup extends Command.Service<CreateGroup>()("ledger/CreateGroup", {
+  args: {
+    name: Schema.String,
+    baseCurrency: Schema.String,
+  },
+  success: GroupLedgerMessage,
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const sync = yield* ExpenseSync;
+      return (args) =>
+        sync.createGroup(args).pipe(
+          Effect.match({
+            onSuccess: ({ workspace, groupId }) =>
+              GroupLedgerMessage.CreatedGroupSucceeded({ workspace, groupId }),
+            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
+          }),
+        );
+    }),
+  );
+}
+
+export class CreateGroupInvite extends Command.Service<CreateGroupInvite>()(
+  "ledger/CreateGroupInvite",
+  {
+    args: {
+      groupId: Schema.String,
+    },
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const sync = yield* ExpenseSync;
+      return (args) =>
+        sync.createInvite(args).pipe(
+          Effect.match({
+            onSuccess: (invite) => GroupLedgerMessage.CreatedInviteSucceeded({ invite }),
+            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
+          }),
+        );
+    }),
+  );
+}
+
+export class AddMemberByEmail extends Command.Service<AddMemberByEmail>()(
+  "ledger/AddMemberByEmail",
+  {
+    args: {
+      groupId: Schema.String,
+      email: Schema.String,
+    },
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const sync = yield* ExpenseSync;
+      return (args) =>
+        sync.addMemberByEmail(args).pipe(
+          Effect.match({
+            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
+            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
+          }),
+        );
+    }),
+  );
+}
+
+export class JoinGroupByInvite extends Command.Service<JoinGroupByInvite>()(
+  "ledger/JoinGroupByInvite",
+  {
+    args: {
+      code: Schema.String,
+    },
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const sync = yield* ExpenseSync;
+      return (args) =>
+        sync.joinByInvite(args).pipe(
+          Effect.match({
+            onSuccess: ({ workspace, groupId }) =>
+              GroupLedgerMessage.JoinedGroupSucceeded({ workspace, groupId }),
+            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
+          }),
+        );
+    }),
+  );
+}
+
+export class SwitchDevUser extends Command.Service<SwitchDevUser>()("ledger/SwitchDevUser", {
+  args: {
+    userId: Schema.String,
+  },
+  success: GroupLedgerMessage,
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const sync = yield* ExpenseSync;
+      return (args) =>
+        sync.switchDevUser(args).pipe(
+          Effect.match({
+            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
+            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
+          }),
+        );
+    }),
+  );
+}
+
+export class StartOidcSignIn extends Command.Service<StartOidcSignIn>()("ledger/StartOidcSignIn", {
+  args: {
+    returnHash: Schema.String,
+  },
+  success: Schema.Void,
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const sync = yield* ExpenseSync;
+      return (args) => sync.startSignIn(args).pipe(Effect.ignore);
+    }),
+  );
+}
+
+export class SendEmailOtp extends Command.Service<SendEmailOtp>()("ledger/SendEmailOtp", {
+  args: {
+    email: Schema.String,
+  },
+  success: GroupLedgerMessage,
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const sync = yield* ExpenseSync;
+      return (args) =>
+        sync.sendEmailOtp(args).pipe(
+          Effect.match({
+            onSuccess: () => GroupLedgerMessage.SentEmailOtpSucceeded({ email: args.email.trim() }),
+            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
+          }),
+        );
+    }),
+  );
+}
+
+export class VerifyEmailOtp extends Command.Service<VerifyEmailOtp>()("ledger/VerifyEmailOtp", {
+  args: {
+    email: Schema.String,
+    otp: Schema.String,
+  },
+  success: GroupLedgerMessage,
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const sync = yield* ExpenseSync;
+      return (args) =>
+        sync.verifyEmailOtp(args).pipe(
+          Effect.match({
+            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
+            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
+          }),
+        );
+    }),
+  );
+}
+
+export class SignOut extends Command.Service<SignOut>()("ledger/SignOut", {
+  success: GroupLedgerMessage,
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const sync = yield* ExpenseSync;
+      return () =>
+        sync.signOut.pipe(
+          Effect.match({
+            onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
+            onFailure: (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.reason }),
+          }),
+        );
+    }),
+  );
+}
+
 export class PersistTheme extends Command.Service<PersistTheme>()("ledger/PersistTheme", {
   args: {
     theme: ThemePreference,
@@ -224,5 +436,14 @@ export const LedgerCommandsLayer = Layer.mergeAll(
   DismissBankTx.layer,
   SyncGroup.layer,
   SyncAllGroups.layer,
+  CreateGroup.layer,
+  CreateGroupInvite.layer,
+  AddMemberByEmail.layer,
+  JoinGroupByInvite.layer,
+  SwitchDevUser.layer,
+  StartOidcSignIn.layer,
+  SendEmailOtp.layer,
+  VerifyEmailOtp.layer,
+  SignOut.layer,
   PersistTheme.layer,
 ).pipe(Layer.provide(ExpenseSync.layerWasm));

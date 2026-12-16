@@ -1,0 +1,67 @@
+# Multi-stage production container for Cloud Run (single binary serving API + static Web/WASM SPA).
+
+FROM rust:1.99-slim-bookworm AS wasm-builder
+ARG WASM_PACK_VERSION=0.15.1
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/* \
+    && rustup target add wasm32-unknown-unknown \
+    && curl -fsSL "https://github.com/wasm-bindgen/wasm-pack/releases/download/v${WASM_PACK_VERSION}/wasm-pack-v${WASM_PACK_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+       | tar -xz --strip-components=1 -C /usr/local/bin "wasm-pack-v${WASM_PACK_VERSION}-x86_64-unknown-linux-musl/wasm-pack"
+WORKDIR /app
+
+# Cache WASM dependency compilation separately from workspace source edits.
+COPY shared/domain/Cargo.toml ./shared/domain/Cargo.toml
+COPY core/Cargo.toml core/Cargo.lock ./core/
+COPY core/sync-core/Cargo.toml ./core/sync-core/Cargo.toml
+COPY core/core-wasm/Cargo.toml ./core/core-wasm/Cargo.toml
+COPY core/core-uniffi/Cargo.toml ./core/core-uniffi/Cargo.toml
+RUN mkdir -p shared/domain/src core/sync-core/src core/core-wasm/src core/core-uniffi/src \
+    && touch shared/domain/src/lib.rs core/sync-core/src/lib.rs core/core-wasm/src/lib.rs core/core-uniffi/src/lib.rs \
+    && cargo build --manifest-path core/Cargo.toml --release --locked --target wasm32-unknown-unknown -p jgexpenses-core-wasm
+
+COPY shared/domain/src ./shared/domain/src
+COPY core/sync-core/src ./core/sync-core/src
+COPY core/core-wasm/src ./core/core-wasm/src
+COPY core/core-uniffi/src ./core/core-uniffi/src
+RUN find shared/domain/src core -name "*.rs" -exec touch {} + \
+    && wasm-pack build core/core-wasm --target web --out-dir /out/wasm --no-pack
+
+FROM node:24-slim AS web-builder
+RUN corepack enable && corepack prepare pnpm@12.29.0 --activate
+WORKDIR /app
+COPY apps/web/package.json apps/web/pnpm-lock.yaml ./apps/web/
+RUN pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
+COPY apps/web ./apps/web
+COPY --from=wasm-builder /out/wasm ./apps/web/src/wasm
+RUN pnpm --dir apps/web run build
+
+FROM rust:1.99-slim-bookworm AS backend-builder
+WORKDIR /app
+
+# Cache backend dependency compilation separately from application source edits.
+COPY shared/domain/Cargo.toml ./shared/domain/Cargo.toml
+COPY backend/Cargo.toml backend/Cargo.lock ./backend/
+RUN mkdir -p shared/domain/src backend/src \
+    && touch shared/domain/src/lib.rs backend/src/lib.rs \
+    && printf 'fn main() {}\n' > backend/src/main.rs \
+    && cargo build --manifest-path backend/Cargo.toml --release --locked
+
+COPY shared/domain/src ./shared/domain/src
+COPY backend/src ./backend/src
+COPY backend/migrations ./backend/migrations
+RUN find shared/domain/src backend/src -name "*.rs" -exec touch {} + \
+    && cargo build --manifest-path backend/Cargo.toml --release --locked
+
+FROM ubuntu:24.04 AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN useradd --system --uid 10001 --create-home appuser
+WORKDIR /app
+COPY --from=backend-builder /app/backend/target/release/jgexpenses-backend /usr/local/bin/jgexpenses-backend
+COPY --from=web-builder /app/apps/web/dist /app/web
+RUN chown -R appuser:appuser /app
+
+USER appuser
+ENV PORT=8080 \
+    STATIC_DIR=/app/web \
+    RUST_LOG=info
+EXPOSE 8080
+CMD ["jgexpenses-backend"]

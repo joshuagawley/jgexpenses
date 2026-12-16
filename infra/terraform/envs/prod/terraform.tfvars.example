@@ -1,0 +1,5 @@
+project_id         = "jgexpenses-prod-jg"
+region             = "europe-west2"
+image_uri          = "europe-west2-docker.pkg.dev/jgexpenses-prod-jg/jgexpenses/app:v2"
+neon_auth_base_url = "https://ep-noisy-art-bj3nyb39.neonauth.c-3.eu-west-2.aws.neon.tech/neondb/auth"
+custom_domain      = null

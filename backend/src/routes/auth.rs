@@ -1,0 +1,249 @@
+use axum::{Json, extract::State};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    auth::AuthenticatedUser, error::ApiError, error::ErrorBody, state::AppState,
+    store::MemberSummary,
+};
+
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct AuthConfigResponse {
+    pub oidc_enabled: bool,
+    pub neon_auth_url: Option<String>,
+    pub oidc_issuer: Option<String>,
+    pub oidc_client_id: Option<String>,
+    pub allow_dev_auth: bool,
+    pub dev_users: Vec<MemberSummary>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/auth/config",
+    tag = "Auth",
+    responses(
+        (status = 200, description = "Public client authentication configuration", body = AuthConfigResponse)
+    )
+)]
+pub async fn auth_config(
+    State(state): State<AppState>,
+) -> Result<Json<AuthConfigResponse>, ApiError> {
+    let dev_users = if state.allow_dev_auth {
+        state.store.list_dev_users().await?
+    } else {
+        Vec::new()
+    };
+
+    Ok(Json(AuthConfigResponse {
+        oidc_enabled: state.oidc.is_some(),
+        neon_auth_url: state.neon_auth_url.clone(),
+        oidc_issuer: state.oidc_issuer.clone(),
+        oidc_client_id: state.oidc_client_id.clone(),
+        allow_dev_auth: state.allow_dev_auth,
+        dev_users,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/me",
+    tag = "Auth",
+    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    responses(
+        (status = 200, description = "Authenticated user profile", body = MemberSummary),
+        (status = 401, description = "Unauthorized", body = ErrorBody)
+    )
+)]
+pub async fn me(user: AuthenticatedUser) -> Json<MemberSummary> {
+    Json(MemberSummary {
+        user_id: user.user_id,
+        display_name: user.display_name,
+        email: user.email,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use chrono::Utc;
+    use http_body_util::BodyExt;
+    use jsonwebtoken::jwk::JwkSet;
+    use jsonwebtoken::{Algorithm, EncodingKey, Header};
+    use serde::Serialize;
+    use serde_json::json;
+    use tower::ServiceExt;
+
+    use super::AuthConfigResponse;
+    use crate::{
+        oidc::OidcVerifier,
+        routes::build_router,
+        state::AppState,
+        store::{MemberSummary, dev_seed},
+    };
+
+    const TEST_ED25519_PKCS8_DER: &[u8] = &[
+        0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04,
+        0x20, 0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec,
+        0x2c, 0xc4, 0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19, 0x70, 0x3b, 0xac, 0x03, 0x1c,
+        0xae, 0x7f, 0x60,
+    ];
+    const TEST_ED25519_X: &str = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo";
+
+    #[derive(Serialize)]
+    struct Claims<'a> {
+        sub: &'a str,
+        iss: &'a str,
+        aud: &'a str,
+        exp: usize,
+        email: &'a str,
+        name: &'a str,
+    }
+
+    #[tokio::test]
+    async fn auth_config_exposes_dev_and_neon_auth_settings() {
+        let app = build_router(AppState::for_tests());
+
+        let cfg_resp = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/v1/auth/config")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cfg_resp.status(), StatusCode::OK);
+        let cfg_bytes = cfg_resp.into_body().collect().await.unwrap().to_bytes();
+        let cfg: AuthConfigResponse = serde_json::from_slice(&cfg_bytes).unwrap();
+        assert!(!cfg.oidc_enabled);
+        assert!(cfg.neon_auth_url.is_none());
+        assert!(cfg.allow_dev_auth);
+        assert_eq!(cfg.dev_users.len(), 6);
+
+        let jwks: JwkSet = serde_json::from_value(json!({
+            "keys": [{
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "alg": "EdDSA",
+                "use": "sig",
+                "kid": "k1",
+                "x": TEST_ED25519_X
+            }]
+        }))
+        .unwrap();
+        let mut oidc_state = AppState::for_tests();
+        oidc_state.allow_dev_auth = false;
+        oidc_state.neon_auth_url = Some("https://auth.example.com/neondb/auth".into());
+        oidc_state.oidc_issuer = Some("https://auth.example.com".into());
+        oidc_state.oidc_client_id = Some("jgexpenses-web".into());
+        oidc_state.oidc = Some(OidcVerifier::from_static_jwks(
+            "https://auth.example.com".into(),
+            Some("jgexpenses-web".into()),
+            jwks,
+        ));
+
+        let neon_cfg_resp = build_router(oidc_state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/v1/auth/config")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(neon_cfg_resp.status(), StatusCode::OK);
+        let neon_cfg_bytes = neon_cfg_resp
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes();
+        let neon_cfg: AuthConfigResponse = serde_json::from_slice(&neon_cfg_bytes).unwrap();
+        assert!(neon_cfg.oidc_enabled);
+        assert_eq!(
+            neon_cfg.neon_auth_url.as_deref(),
+            Some("https://auth.example.com/neondb/auth")
+        );
+    }
+
+    #[tokio::test]
+    async fn me_supports_dev_and_oidc_bearer_tokens() {
+        let app = build_router(AppState::for_tests());
+
+        let me_resp = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/v1/me")
+                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(me_resp.status(), StatusCode::OK);
+        let me_bytes = me_resp.into_body().collect().await.unwrap().to_bytes();
+        let me: MemberSummary = serde_json::from_slice(&me_bytes).unwrap();
+        assert_eq!(me.display_name, "Joshua Gawley");
+
+        // OIDC mode provisions user via /v1/me using Bearer JWT.
+        let jwks: JwkSet = serde_json::from_value(json!({
+            "keys": [{
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "alg": "EdDSA",
+                "use": "sig",
+                "kid": "k1",
+                "x": TEST_ED25519_X
+            }]
+        }))
+        .unwrap();
+        let mut oidc_state = AppState::for_tests();
+        oidc_state.allow_dev_auth = false;
+        oidc_state.oidc_issuer = Some("https://auth.example.com".into());
+        oidc_state.oidc_client_id = Some("jgexpenses-web".into());
+        oidc_state.oidc = Some(OidcVerifier::from_static_jwks(
+            "https://auth.example.com".into(),
+            Some("jgexpenses-web".into()),
+            jwks,
+        ));
+        let oidc_app = build_router(oidc_state);
+
+        let mut header = Header::new(Algorithm::EdDSA);
+        header.kid = Some("k1".into());
+        let token = jsonwebtoken::encode(
+            &header,
+            &Claims {
+                sub: "oidc|alice",
+                iss: "https://auth.example.com",
+                aud: "jgexpenses-web",
+                exp: usize::try_from(Utc::now().timestamp() + 300).unwrap_or(0),
+                email: "alice@example.com",
+                name: "Alice Smith",
+            },
+            &EncodingKey::from_ed_der(TEST_ED25519_PKCS8_DER),
+        )
+        .unwrap();
+
+        let oidc_me = oidc_app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/v1/me")
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(oidc_me.status(), StatusCode::OK);
+        let oidc_bytes = oidc_me.into_body().collect().await.unwrap().to_bytes();
+        let alice: MemberSummary = serde_json::from_slice(&oidc_bytes).unwrap();
+        assert_eq!(alice.display_name, "Alice Smith");
+        assert_eq!(alice.email, "alice@example.com");
+    }
+}

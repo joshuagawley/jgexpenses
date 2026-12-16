@@ -1,0 +1,64 @@
+# Deploying JGExpenses to Google Cloud Run (`europe-west2`)
+
+Terraform ([infra/terraform/envs/prod](../infra/terraform/envs/prod/main.tf)) is the single source of truth for the Cloud Run service, Artifact Registry, Secret Manager secret shell, IAM, and enabled GCP APIs, with versioned remote state stored in `gs://jgexpenses-prod-jg-tfstate`.
+
+Both the Rust API and the static Web/WASM bundle are served from the same origin (`STATIC_DIR=/app/web`).
+
+---
+
+## 1. Prerequisites
+
+1. **Neon Postgres & Neon Managed Auth (`aws-eu-west-2` London):**
+   - Project `purple-tooth-21010148` (`production` branch `br-empty-tooth-bjbvy597`) is connected via GCP Secret Manager secret `jgexpenses-prod-database-url` (migrations in `backend/migrations/` run automatically on container boot).
+   - Neon Managed Auth (`better_auth`) is enabled on the branch and provides passwordless Email OTP sign-in and EdDSA JWTs (`NEON_AUTH_BASE_URL`).
+   - Add your Cloud Run origin `https://<service-url>` (no trailing slash) to **Trusted Domains** in Neon Auth (`neon neon-auth domain add <service-url>`). Local `http://localhost:5173` works while `allow_localhost` is enabled.
+2. **GCP Application Default Credentials** (one-time on your laptop so Terraform can authenticate):
+   ```bash
+   gcloud auth application-default login
+   ```
+
+---
+
+## 2. Bootstrap & Apply with Terraform
+
+If the Artifact Registry repository or Secret Manager secret was provisioned beforehand, import them into the GCS state once before applying:
+
+```bash
+cd infra/terraform/envs/prod
+cp terraform.tfvars.example terraform.tfvars
+# Verify project_id, image_uri, and neon_auth_base_url in terraform.tfvars
+
+terraform init
+
+# Import existing resources if they already exist in GCP:
+terraform import module.cloud_run.google_artifact_registry_repository.containers \
+  projects/jgexpenses-prod-jg/locations/europe-west2/repositories/jgexpenses
+terraform import module.cloud_run.google_secret_manager_secret.database_url \
+  projects/jgexpenses-prod-jg/secrets/jgexpenses-prod-database-url
+
+terraform apply
+```
+
+Terraform outputs `service_url` — add `${service_url}` (without a trailing slash) to Neon Managed Auth's **Trusted Domains**.
+
+---
+
+## 3. Pushing New Releases
+
+Build & push a new image via Cloud Build using [cloudbuild.yaml](../cloudbuild.yaml) (uses `E2_HIGHCPU_8` + BuildKit remote layer caching against `:buildcache` in Artifact Registry, plus prebuilt `wasm-pack` and Cargo dependency stub layers):
+
+```bash
+gcloud builds submit \
+  --project=jgexpenses-prod-jg \
+  --region=europe-west2 \
+  --config=cloudbuild.yaml \
+  --substitutions=_TAG=v3 .
+```
+
+Or via `just deploy-image v3`. Update `image_uri` in `terraform.tfvars` and run `terraform -chdir=infra/terraform/envs/prod apply`.
+
+Alternatively, trigger the GitHub Actions workflow ([deploy-prod.yml](../.github/workflows/deploy-prod.yml)): `build-backend` and `build-web` compile & test in parallel using `Swatinem/rust-cache@v2` and `pnpm` cache, upload their artifacts, and `deploy` packages them in [Dockerfile.runtime](../Dockerfile.runtime) (~15s container build) before applying Terraform against `gs://jgexpenses-prod-jg-tfstate` with zero drift.
+
+To configure [deploy-prod.yml](../.github/workflows/deploy-prod.yml) in GitHub:
+- **Secrets:** `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT`
+- **Variables:** `GCP_PROJECT_ID`, `NEON_AUTH_BASE_URL` (and optionally `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_AUDIENCE` as empty strings `""` when using Neon Managed Auth)

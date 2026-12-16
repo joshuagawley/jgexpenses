@@ -18,6 +18,7 @@
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@main",
     "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@main",
     "@fontsource-variable/geist": "^5.3.1",
+    "@neon/auth": "^0.8.2",
     "effect": "latest",
     "tailwind-merge": "^3.0.0"
   },
