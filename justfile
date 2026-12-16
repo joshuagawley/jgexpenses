@@ -118,6 +118,15 @@ test-web:
 
 test: test-domain test-core test-backend test-web
 
+# Playwright flows against the real backend serving the built web app.
+# Needs E2E_DATABASE_URL pointing at a disposable Postgres, e.g.:
+#   docker run -d --rm -p 55432:5432 -e POSTGRES_PASSWORD=pw postgres:17-alpine
+#   E2E_DATABASE_URL=postgres://postgres:pw@127.0.0.1:55432/postgres just e2e
+e2e *args: build-wasm
+    pnpm --dir apps/web run build
+    cargo build -p jgexpenses-backend
+    pnpm --dir apps/web exec playwright test {{args}}
+
 # --- CI Entrypoints (shared between local shells and GitHub Actions) ---
 
 ci-domain: fmt-check-domain lint-domain test-domain

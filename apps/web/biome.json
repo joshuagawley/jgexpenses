@@ -23,6 +23,8 @@
     "includes": [
       "**",
       "!dist",
+      "!test-results",
+      "!playwright-report",
       "!src/wasm",
       "!src/styles/tokens.css",
       "!openapi.json",

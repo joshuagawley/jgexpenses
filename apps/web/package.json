@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p e2e",
     "lint": "biome check .",
     "fmt": "biome check --write .",
     "fmt:check": "biome format .",
@@ -25,7 +25,9 @@
   "devDependencies": {
     "@biomejs/biome": "^2.0.0",
     "@effect/openapi-generator": "4.2.1",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.0.0",
+    "@types/node": "^26.6.12",
     "happy-dom": "^21.0.4",
     "tailwindcss": "^4.0.0",
     "typescript": "^7.0.2",

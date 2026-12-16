@@ -5,6 +5,8 @@
 # Node / Web / WASM
 node_modules/
 apps/web/dist/
+apps/web/test-results/
+apps/web/playwright-report/
 apps/web/src/wasm/
 core/core-wasm/pkg/
 .pnpm-store/
