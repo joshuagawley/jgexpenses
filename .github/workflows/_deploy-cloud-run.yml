@@ -167,11 +167,11 @@ jobs:
           SERVICE_URL="$(terraform -chdir="${TF_DIR}" output -raw service_url)"
           echo "SERVICE_URL=${SERVICE_URL}" >> "$GITHUB_ENV"
 
-      - name: Smoke test /healthz
+      - name: Smoke test /v1/auth/config
         env:
           DISPLAY_NAME: ${{ inputs.display_name }}
         run: |
-          curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors "${SERVICE_URL}/healthz"
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors "${SERVICE_URL}/v1/auth/config" | jq -e '.oidc_enabled != null' > /dev/null
           {
             echo "### ${DISPLAY_NAME} Deployment"
             echo ""
