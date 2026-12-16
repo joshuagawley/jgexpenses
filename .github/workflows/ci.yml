@@ -247,6 +247,64 @@ jobs:
           path: apps/web/dist
           retention-days: 1
 
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+      E2E_DATABASE_URL: postgres://jgexpenses:jgexpenses_dev_password@127.0.0.1:5432/jgexpenses
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: jgexpenses
+          POSTGRES_PASSWORD: jgexpenses_dev_password
+          POSTGRES_DB: jgexpenses
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U jgexpenses -d jgexpenses"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
+      - run: rustup toolchain install
+      - uses: rui314/setup-mold@v1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: v0.15.1 # keep in sync with WASM_PACK_VERSION in Dockerfile
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: apps/web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - run: pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
+      - id: playwright
+        run: echo "version=$(pnpm --dir apps/web exec playwright --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - run: pnpm --dir apps/web exec playwright install --with-deps --only-shell chromium
+      - run: just e2e
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7
+
   design:
     needs: changes
     if: needs.changes.outputs.design == 'true'
@@ -276,7 +334,7 @@ jobs:
       - run: just ci-infra
 
   deploy-dev:
-    needs: [changes, domain, core, backend, backend-release, web, design, infra]
+    needs: [changes, domain, core, backend, backend-release, web, e2e, design, infra]
     if: needs.changes.outputs.deploy_target == 'dev'
     permissions:
       contents: read
@@ -291,7 +349,7 @@ jobs:
     secrets: inherit
 
   deploy-prod:
-    needs: [changes, domain, core, backend, backend-release, web, design, infra]
+    needs: [changes, domain, core, backend, backend-release, web, e2e, design, infra]
     if: needs.changes.outputs.deploy_target == 'production'
     permissions:
       contents: read
