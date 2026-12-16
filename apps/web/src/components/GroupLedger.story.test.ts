@@ -1,6 +1,7 @@
 import { Router } from "@effect/ui";
 import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
 import { Locator, Story, TestHost } from "@effect/ui/testing";
+import { ToastProvider } from "@effect/ui-kit";
 import { Effect } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { describe, expect, it } from "vitest";
@@ -524,6 +525,40 @@ describe("GroupLedger", () => {
         yield* saveTheme("dark");
         expect(yield* readSavedTheme).toBe("dark");
       }).pipe(Effect.provide(KeyValueStore.layerMemory)),
+    );
+  });
+
+  it("emits high-priority error toast on FailedWorkspace and closes it on recovery", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          s.expectExact(LoadWorkspace);
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+
+          s.send(GroupLedgerMessage.FailedWorkspace({ reason: "Sync failed: offline" }));
+          s.sent(ToastProvider, {
+            _tag: "RequestedAdd",
+            toast: {
+              id: "workspace-error",
+              title: "Sync failed: offline",
+              type: "error",
+              priority: "high",
+            },
+          });
+          expect(s.model.error).toBe("Sync failed: offline");
+
+          s.send(GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }));
+          s.sent(ToastProvider, {
+            _tag: "RequestedClose",
+            id: "workspace-error",
+          });
+          expect(s.model.error).toBeNull();
+        }),
+      ),
     );
   });
 });

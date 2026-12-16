@@ -1,6 +1,7 @@
 import { Command, Component, Head, Router } from "@effect/ui";
 import { Html, HtmlHead, HtmlSubscription } from "@effect/ui/html";
-import { Schema } from "effect";
+import { Toaster, ToasterRelay, ToastProvider } from "@effect/ui-kit";
+import { Layer, Schema } from "effect";
 import {
   AddMemberByEmail,
   CreateGroup,
@@ -230,6 +231,13 @@ const renderRouteBody = (
   }
 };
 
+const WORKSPACE_ERROR_TOAST_ID = "workspace-error";
+
+const closeWorkspaceErrorToast = {
+  _tag: "RequestedClose" as const,
+  id: WORKSPACE_ERROR_TOAST_ID,
+};
+
 const renderMainColumn = (
   h: Html.H<GroupLedgerMsg>,
   model: GroupLedgerModel,
@@ -241,8 +249,6 @@ const renderMainColumn = (
   },
 ) =>
   h.main.class("space-y-4").children(
-    model.inviteGroupId === null && AlertBanner(h, model.error, "rounded-lg px-4 py-3 text-body"),
-
     opts.showGroupSummary && activeGroup !== undefined && MobileGroupSummaryCard(h, activeGroup),
 
     model.route._tag === "All" && MobileOverallSummaryCard(h, model.workspace.groups),
@@ -461,14 +467,16 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     ]),
   ],
   update: {
-    ChangedRoute: ($, { route }) =>
-      $.evolve({
+    ChangedRoute: ($, { route }) => {
+      const next = $.evolve({
         route,
         lastUsedGroupId: route._tag === "Group" ? route.params.groupId : $.model.lastUsedGroupId,
         mobileBalancesOpen: false,
         selectedEntryId: null,
         error: null,
-      }),
+      });
+      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+    },
     ChangedConnectivity: ($, { online }) => {
       const reconnected = !$.model.online && online;
       if (
@@ -583,7 +591,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       $.evolve({ error: null }).run(DismissBankTx.make({ bankId })),
     ClickedSync: ($) => {
       if (!$.model.online) return $;
-      return $.evolve({ error: null }).run(SyncAllGroups.make());
+      const next = $.evolve({ error: null }).run(SyncAllGroups.make());
+      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
     },
     PressedEscape: ($) => {
       if ($.model.selectedEntryId !== null || $.model.mobileBalancesOpen) {
@@ -596,15 +605,25 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       const keepExisting =
         $.model.lastUsedGroupId &&
         workspace.groups.some((g) => g.groupId === $.model.lastUsedGroupId);
-      return $.evolve({
+      const next = $.evolve({
         workspace,
         workspaceLoaded: true,
         lastUsedGroupId: keepExisting ? $.model.lastUsedGroupId : firstId,
         pendingSignInEmail: null,
         error: null,
       });
+      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
     },
-    FailedWorkspace: ($, { reason }) => $.evolve({ error: reason }),
+    FailedWorkspace: ($, { reason }) =>
+      $.evolve({ error: reason }).send(ToastProvider, {
+        _tag: "RequestedAdd",
+        toast: {
+          id: WORKSPACE_ERROR_TOAST_ID,
+          title: reason,
+          type: "error",
+          priority: "high",
+        },
+      }),
   },
   view: (h, model) => {
     if (!model.workspaceLoaded) {
@@ -689,4 +708,71 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
   },
 });
 
-export const GroupLedger = GroupLedgerNoDeps.pipe(Component.provide(LedgerCommandsLayer));
+const GroupLedgerShell = Html.component({
+  name: "GroupLedgerShell",
+  props: Schema.Struct({
+    route: AppRoute,
+    initialTheme: Schema.optional(ThemePreference),
+  }),
+  model: Schema.Null,
+  message: Schema.Never,
+}).make({
+  init: () => null,
+  update: ($) => $.model,
+  view: (h) =>
+    ToastProvider(h, {
+      props: { timeout: 6000 },
+      view: (toastProvider) =>
+        h.div.children(
+          ToasterRelay(h, {}),
+          GroupLedgerNoDeps(h, { key: "ledger", props: h.props }),
+          toastProvider
+            .viewport(
+              h.div.class(
+                "fixed right-4 bottom-20 left-4 z-50 m-0 flex flex-col gap-2 border-0 bg-transparent p-0 overflow-visible sm:left-auto sm:w-[360px] lg:bottom-4",
+              ),
+            )
+            .children(
+              ...toastProvider.toasts.map((toast) =>
+                toastProvider
+                  .root({
+                    element: h.div.class(
+                      "flex items-start justify-between gap-3 rounded-lg border border-sync-error-border bg-sync-error-bg px-4 py-3 text-small text-sync-error shadow-lg",
+                    ),
+                    toast,
+                  })
+                  .children(
+                    toastProvider
+                      .content({ element: h.div.class("min-w-0 flex-1"), toast })
+                      .children(
+                        toast.title !== undefined &&
+                          toastProvider
+                            .title({ element: h.div.class("font-medium"), toast })
+                            .children(toast.title),
+                        toast.description !== undefined &&
+                          toastProvider
+                            .description({
+                              element: h.div.class("mt-0.5 text-text-secondary"),
+                              toast,
+                            })
+                            .children(toast.description),
+                      ),
+                    toastProvider
+                      .close({
+                        element: h.button
+                          .attr("type", "button")
+                          .attr("aria-label", "Dismiss")
+                          .class("shrink-0 font-semibold hover:underline"),
+                        toast,
+                      })
+                      .children("Dismiss"),
+                  ),
+              ),
+            ),
+        ),
+    }),
+});
+
+export const GroupLedger = GroupLedgerShell.pipe(
+  Component.provide(Layer.merge(LedgerCommandsLayer, Toaster.layer)),
+);
