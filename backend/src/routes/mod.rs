@@ -9,8 +9,9 @@ use axum::{Json, Router, extract::DefaultBodyLimit, routing::get};
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
     services::{ServeDir, ServeFile},
-    trace::TraceLayer,
+    trace::{DefaultMakeSpan, TraceLayer},
 };
+use tracing::Level;
 use utoipa::OpenApi;
 use utoipa_axum::{router::OpenApiRouter, routes};
 use utoipa_scalar::{Scalar, Servable};
@@ -73,7 +74,8 @@ pub fn build_router(state: AppState) -> Router {
 
     router
         .layer(cors)
-        .layer(TraceLayer::new_for_http())
+        // INFO span so app logs (e.g. `api_error`) carry method and uri in production.
+        .layer(TraceLayer::new_for_http().make_span_with(DefaultMakeSpan::new().level(Level::INFO)))
         .with_state(state)
 }
 

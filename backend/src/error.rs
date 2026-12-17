@@ -60,7 +60,8 @@ error_bodies! {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let error = self.to_string();
-        match self {
+        let message = error.clone();
+        let response = match self {
             Self::BadRequest(_) => (
                 StatusCode::BAD_REQUEST,
                 Json(BadRequestBody {
@@ -101,7 +102,15 @@ impl IntoResponse for ApiError {
                 }),
             )
                 .into_response(),
+        };
+        let status = response.status().as_u16();
+        // 4xx (incl. scanner 401s) is expected traffic; only 5xx is an error.
+        if response.status().is_server_error() {
+            tracing::error!(target: "api_error", status, "{message}");
+        } else {
+            tracing::info!(target: "api_error", status, "{message}");
         }
+        response
     }
 }
 
