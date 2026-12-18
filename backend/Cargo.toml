@@ -14,7 +14,8 @@ jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 serde.workspace = true
 serde_json.workspace = true
-sqlx = { version = "0.9", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "migrate", "rust_decimal"] }
+# No `macros`: the proc-macro would build a second host copy of the whole sqlx/tokio/rustls stack.
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "migrate", "rust_decimal"] }
 thiserror.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
 tower-http = { version = "0.7", features = ["cors", "fs", "trace"] }
@@ -28,6 +29,8 @@ uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 http-body-util = "0.1"
+# `#[sqlx::test]` only; dev-dependency features do not leak into `cargo build`.
+sqlx = { version = "0.9", default-features = false, features = ["macros"] }
 tower = { version = "0.5", features = ["util"] }
 wiremock = "0.6"
 

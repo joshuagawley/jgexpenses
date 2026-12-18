@@ -1,6 +1,33 @@
-use sqlx::PgPool;
+use sqlx::{
+    PgPool, SqlSafeStr,
+    migrate::{Migration, MigrationType, Migrator},
+};
 
 use crate::{config::AppConfig, oidc::OidcVerifier, pg_store::PgLedgerStore};
+
+/// Embedded by hand instead of `sqlx::migrate!`, which needs sqlx's `macros` feature.
+/// Versions and descriptions follow the file names as `migrate!` derived them, and the
+/// checksum covers the SQL alone, so already-applied `_sqlx_migrations` rows still match.
+/// Add new files here too: the test below fails until the list matches `migrations/`.
+fn migrator() -> Migrator {
+    let migration = |version, description: &'static str, sql: &'static str| {
+        Migration::new(
+            version,
+            description.into(),
+            MigrationType::Simple,
+            sql.into_sql_str(),
+            false,
+        )
+    };
+    Migrator::with_migrations(vec![
+        migration(1, "initial", include_str!("../migrations/0001_initial.sql")),
+        migration(
+            2,
+            "group invites",
+            include_str!("../migrations/0002_group_invites.sql"),
+        ),
+    ])
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -20,7 +47,7 @@ impl AppState {
             sqlx::Error::Configuration("DATABASE_URL environment variable is required".into())
         })?;
         let pool = PgPool::connect(url).await?;
-        sqlx::migrate!("./migrations").run(&pool).await?;
+        migrator().run(&pool).await?;
         tracing::info!("connected to PostgreSQL and applied migrations");
 
         let store = PgLedgerStore::new(pool);
@@ -71,5 +98,31 @@ impl AppState {
             .await
             .expect("seed dev fixtures");
         state
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use sqlx::migrate::Migrator;
+
+    #[tokio::test]
+    async fn embedded_migrations_match_the_migrations_directory() {
+        let from_dir = Migrator::new(Path::new("./migrations")).await.unwrap();
+        let summary = |m: &Migrator| {
+            m.iter()
+                .map(|m| {
+                    (
+                        m.version,
+                        m.description.to_string(),
+                        m.migration_type,
+                        m.no_tx,
+                        m.checksum.to_vec(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(summary(&super::migrator()), summary(&from_dir));
     }
 }
