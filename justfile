@@ -1,5 +1,11 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+# Use sccache as RUSTC_WRAPPER when installed (respecting any explicit caller override)
+export RUSTC_WRAPPER := env("RUSTC_WRAPPER", `command -v sccache 2>/dev/null || true`)
+
+# Prefer cargo-nextest when installed, falling back to cargo test
+cargo_test := if `command -v cargo-nextest >/dev/null 2>&1 && echo yes || echo no` == "yes" { "cargo nextest run" } else { "cargo test" }
+
 # List available recipes
 default:
     @just --list
@@ -105,10 +111,10 @@ lint: lint-domain lint-core lint-backend lint-web lint-infra
 # --- Testing ---
 
 test-domain:
-    cargo test -p jgexpenses-domain
+    {{cargo_test}} -p jgexpenses-domain
 
 test-core:
-    cargo test -p jgexpenses-sync-core -p jgexpenses-core-wasm -p jgexpenses-core-uniffi
+    {{cargo_test}} -p jgexpenses-sync-core -p jgexpenses-core-wasm -p jgexpenses-core-uniffi
 
 # sqlx tests create and drop a database per test. Through Neon's pooler, idle
 # pgbouncer sessions keep old test databases open and the drop fails, so prefer
@@ -120,7 +126,7 @@ test-backend:
         unpooled="$(sed -n 's/^DATABASE_URL_UNPOOLED=//p' .env | tr -d '"')"
         if [ -n "$unpooled" ]; then export DATABASE_URL="$unpooled"; fi
     fi
-    cargo test -p jgexpenses-backend
+    {{cargo_test}} -p jgexpenses-backend
 
 test-web:
     pnpm --dir apps/web run test

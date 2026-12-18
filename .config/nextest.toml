@@ -1,0 +1,14 @@
+[test-groups]
+# Each #[sqlx::test] creates its own Postgres database and pool per process;
+# cap concurrency so parallel nextest processes don't saturate Postgres / Neon connections.
+sqlx-postgres = { max-threads = 4 }
+
+[profile.default]
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+[[profile.default.overrides]]
+filter = "package(jgexpenses-backend)"
+test-group = "sqlx-postgres"
+
+[profile.ci]
+fail-fast = false
