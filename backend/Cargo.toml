@@ -31,7 +31,6 @@ http-body-util = "0.1"
 # `#[sqlx::test]` only; dev-dependency features do not leak into `cargo build`.
 sqlx = { version = "0.9", default-features = false, features = ["macros"] }
 tower = { version = "0.5", features = ["util"] }
-wiremock = "0.6"
 
 [lints]
 workspace = true

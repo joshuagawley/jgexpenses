@@ -209,6 +209,9 @@ fn find_jwk<'a>(jwks: &'a JwkSet, kid: Option<&str>) -> Option<&'a Jwk> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+    use axum::{Json, routing::get};
     use chrono::Utc;
     use jsonwebtoken::{EncodingKey, Header};
     use serde::Serialize;
@@ -249,6 +252,49 @@ mod tests {
                 "x": TEST_ED25519_X
             }]
         })
+    }
+
+    /// Serves OIDC discovery and JWKS on an ephemeral port, counting requests per path.
+    /// The n-th JWKS fetch serves `jwks_kids[n]`, repeating the last kid after that.
+    struct FakeIdp {
+        uri: String,
+        discovery_hits: Arc<AtomicUsize>,
+        jwks_hits: Arc<AtomicUsize>,
+    }
+
+    impl FakeIdp {
+        async fn start(jwks_kids: &'static [&'static str]) -> Self {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let uri = format!("http://{}", listener.local_addr().unwrap());
+            let idp = Self {
+                uri,
+                discovery_hits: Arc::default(),
+                jwks_hits: Arc::default(),
+            };
+            let (discovery_hits, jwks_hits) = (idp.discovery_hits.clone(), idp.jwks_hits.clone());
+            let jwks_url = idp.jwks_url();
+            let app = axum::Router::new()
+                .route(
+                    "/.well-known/openid-configuration",
+                    get(move || async move {
+                        discovery_hits.fetch_add(1, SeqCst);
+                        Json(json!({ "jwks_uri": jwks_url }))
+                    }),
+                )
+                .route(
+                    "/.well-known/jwks.json",
+                    get(move || async move {
+                        let n = jwks_hits.fetch_add(1, SeqCst);
+                        Json(jwks_json_for_kid(jwks_kids[n.min(jwks_kids.len() - 1)]))
+                    }),
+                );
+            tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            idp
+        }
+
+        fn jwks_url(&self) -> String {
+            format!("{}/.well-known/jwks.json", self.uri)
+        }
     }
 
     fn test_verifier() -> OidcVerifier {
@@ -333,70 +379,27 @@ mod tests {
 
     #[tokio::test]
     async fn discovers_jwks_via_oidc_metadata_and_caches_jwks() {
-        use wiremock::matchers::{method, path};
-        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let idp = FakeIdp::start(&["test-ed25519"]).await;
 
-        let server = MockServer::start().await;
-        let jwks_url = format!("{}/.well-known/jwks.json", server.uri());
-
-        Mock::given(method("GET"))
-            .and(path("/.well-known/openid-configuration"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "jwks_uri": jwks_url
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        Mock::given(method("GET"))
-            .and(path("/.well-known/jwks.json"))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(jwks_json_for_kid("test-ed25519")),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let verifier = OidcVerifier::new(server.uri(), Some("jgexpenses-web".into()), None);
-        let token = sign_test_token(&server.uri(), "jgexpenses-web", 300);
+        let verifier = OidcVerifier::new(idp.uri.clone(), Some("jgexpenses-web".into()), None);
+        let token = sign_test_token(&idp.uri, "jgexpenses-web", 300);
 
         let first = verifier.verify(&token).await.unwrap();
         let second = verifier.verify(&token).await.unwrap();
         assert_eq!(first.sub, "oidc|joshua");
         assert_eq!(second.sub, "oidc|joshua");
+        assert_eq!(idp.discovery_hits.load(SeqCst), 1);
+        assert_eq!(idp.jwks_hits.load(SeqCst), 1);
     }
 
     #[tokio::test]
     async fn enforces_refresh_cooldown_on_unknown_kid_and_rotates_after_cooldown() {
-        use wiremock::matchers::{method, path};
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let server = MockServer::start().await;
-        let jwks_url = format!("{}/.well-known/jwks.json", server.uri());
-
-        Mock::given(method("GET"))
-            .and(path("/.well-known/jwks.json"))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(jwks_json_for_kid("test-ed25519")),
-            )
-            .up_to_n_times(1)
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        Mock::given(method("GET"))
-            .and(path("/.well-known/jwks.json"))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(jwks_json_for_kid("rotated-ed25519")),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
+        let idp = FakeIdp::start(&["test-ed25519", "rotated-ed25519"]).await;
 
         let verifier = OidcVerifier::new(
             "https://auth.example.com".into(),
             Some("jgexpenses-web".into()),
-            Some(jwks_url),
+            Some(idp.jwks_url()),
         );
 
         let initial_token = sign_test_token_with_kid(
@@ -423,5 +426,6 @@ mod tests {
         let verifier = verifier.with_min_refresh_interval(Duration::ZERO);
         let claims = verifier.verify(&rotated_token).await.unwrap();
         assert_eq!(claims.sub, "oidc|joshua");
+        assert_eq!(idp.jwks_hits.load(SeqCst), 2);
     }
 }
