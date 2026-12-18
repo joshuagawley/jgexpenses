@@ -36,6 +36,11 @@ import {
 import { CreateGroupDialog } from "#/components/CreateGroupDialog.ts";
 import { InviteMembersDialog } from "#/components/InviteMembersDialog.ts";
 import { JoinGroupView } from "#/components/JoinGroupView.ts";
+import {
+  LoadingFrostOverlay,
+  LoadingMainColumn,
+  LoadingRightRail,
+} from "#/components/LoadingWorkspace.ts";
 import { SettingsView } from "#/components/SettingsView.ts";
 import { SettleWarningDialog } from "#/components/SettleWarningDialog.ts";
 import { SignInView } from "#/components/SignInView.ts";
@@ -55,16 +60,13 @@ import {
   type LedgerEntry,
 } from "#/state/ledgerSelectors.ts";
 import {
-  Alert,
   Button,
   Card,
   CardHeader,
-  CenteredPage,
   EmptyState,
   Heading,
   Inline,
   Stack,
-  Text,
   ToastViewport,
 } from "#/ui/index.ts";
 
@@ -133,17 +135,6 @@ const GroupLedgerModel = Schema.Struct({
   error: Schema.NullOr(Schema.String),
 });
 type GroupLedgerModel = typeof GroupLedgerModel.Type;
-
-const renderLoadingScreen = (h: Html.H<GroupLedgerMsg>, error: string | null) =>
-  CenteredPage(h, {
-    gap: "sm-md",
-    children: [
-      Heading(h, { level: 1, children: "JGExpenses" }),
-      error !== null
-        ? Alert(h, { tone: "danger", message: error })
-        : Text(h, { as: "p", tone: "secondary", children: "Loading…" }),
-    ],
-  });
 
 const renderMainHeaderActions = (
   h: Html.H<GroupLedgerMsg>,
@@ -409,6 +400,98 @@ const renderActiveDialogs = (
   ];
 };
 
+const renderSignInView = (h: Html.H<GroupLedgerMsg>, model: GroupLedgerModel) =>
+  SignInView(h, {
+    key: "sign-in",
+    props: {
+      neonAuthEnabled: model.workspace.auth.neonAuthEnabled,
+      pendingEmail: model.pendingSignInEmail,
+      inviteCode: model.route._tag === "Join" ? model.route.params.code : null,
+      busy: h.isRunning(SendEmailOtp) || h.isRunning(VerifyEmailOtp),
+      error: model.error,
+    },
+    onEmit: {
+      SubmittedEmail: ({ email }) => GroupLedgerMessage.RequestedSendEmailOtp({ email }),
+      SubmittedOtp: ({ email, otp }) => GroupLedgerMessage.RequestedVerifyEmailOtp({ email, otp }),
+      RequestedResend: ({ email }) => GroupLedgerMessage.RequestedSendEmailOtp({ email }),
+      ChangedEmail: () => GroupLedgerMessage.ResetSignInEmail(),
+    },
+  });
+
+const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedgerModel) => {
+  const activeGroup = activeGroupForRoute(model.workspace, model.route, model.lastUsedGroupId);
+  const selectedEntry = findEntry(model.workspace, model.selectedEntryId);
+  const inboxCount = model.workspace.bankInbox.length;
+  const showRightRail = !isNonGroupRoute(model.route);
+  const showGroupSummary =
+    model.route._tag === "Home" || model.route._tag === "Group" || model.route._tag === "NotFound";
+
+  return h.div
+    .attrs({
+      "data-workspace-shell": "",
+      ...(model.workspaceLoaded
+        ? { "aria-hidden": undefined, inert: undefined }
+        : { "aria-hidden": "true", inert: "" }),
+    })
+    .class("min-h-screen bg-surface-canvas pb-20 lg:pb-0")
+    .children(
+      MobileTopBar(h, {
+        route: model.route,
+        totalPendingCount: model.workspace.totalPendingCount,
+        online: model.online,
+        hasError: model.error !== null,
+      }),
+
+      h.div
+        .class(
+          "mx-auto max-w-[1160px] px-4 py-3 lg:grid lg:grid-cols-[204px_minmax(0,560px)_264px] lg:justify-center lg:gap-6 lg:px-8 lg:py-8",
+        )
+        .children(
+          DesktopSidebar(h, {
+            route: model.route,
+            activeGroupId: activeGroup?.groupId,
+            groups: model.workspace.groups,
+            inboxCount,
+            loading: !model.workspaceLoaded,
+          }),
+
+          model.workspaceLoaded
+            ? renderMainColumn(h, model, activeGroup, {
+                showRightRail,
+                showGroupSummary,
+                joiningInvite: h.isRunning(JoinGroupByInvite),
+              })
+            : LoadingMainColumn(h, {
+                title: pageTitleFor(model.route, activeGroup),
+                showRightRail,
+              }),
+
+          model.workspaceLoaded
+            ? renderRightRail(h, model, activeGroup, selectedEntry, {
+                showRightRail,
+                syncing: h.isRunning(SyncAllGroups),
+              })
+            : LoadingRightRail(h, { showRightRail }),
+        ),
+
+      MobileTabBar(h, {
+        route: model.route,
+        activeGroupId: activeGroup?.groupId,
+        inboxCount,
+      }),
+
+      ...(model.workspaceLoaded
+        ? renderActiveDialogs(
+            h,
+            model,
+            activeGroup,
+            selectedEntry,
+            h.isRunning(CreateGroupInvite) || h.isRunning(AddMemberByEmail),
+          )
+        : []),
+    );
+};
+
 const documentTitleFor = (
   model: GroupLedgerModel,
   activeGroup: GroupSnapshot | undefined,
@@ -661,84 +744,14 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         }),
   },
   view: (h, model) => {
-    if (!model.workspaceLoaded) {
-      return renderLoadingScreen(h, model.error);
-    }
+    const showSignIn = model.workspaceLoaded && model.workspace.auth.mode === "unauthenticated";
 
-    if (model.workspace.auth.mode === "unauthenticated") {
-      return SignInView(h, {
-        key: "sign-in",
-        props: {
-          neonAuthEnabled: model.workspace.auth.neonAuthEnabled,
-          pendingEmail: model.pendingSignInEmail,
-          inviteCode: model.route._tag === "Join" ? model.route.params.code : null,
-          busy: h.isRunning(SendEmailOtp) || h.isRunning(VerifyEmailOtp),
-          error: model.error,
-        },
-        onEmit: {
-          SubmittedEmail: ({ email }) => GroupLedgerMessage.RequestedSendEmailOtp({ email }),
-          SubmittedOtp: ({ email, otp }) =>
-            GroupLedgerMessage.RequestedVerifyEmailOtp({ email, otp }),
-          RequestedResend: ({ email }) => GroupLedgerMessage.RequestedSendEmailOtp({ email }),
-          ChangedEmail: () => GroupLedgerMessage.ResetSignInEmail(),
-        },
-      });
-    }
-
-    const activeGroup = activeGroupForRoute(model.workspace, model.route, model.lastUsedGroupId);
-    const selectedEntry = findEntry(model.workspace, model.selectedEntryId);
-    const inboxCount = model.workspace.bankInbox.length;
-    const showRightRail = !isNonGroupRoute(model.route);
-    const showGroupSummary =
-      model.route._tag === "Home" ||
-      model.route._tag === "Group" ||
-      model.route._tag === "NotFound";
-
-    return h.div.class("min-h-screen bg-surface-canvas pb-20 lg:pb-0").children(
-      MobileTopBar(h, {
-        route: model.route,
-        totalPendingCount: model.workspace.totalPendingCount,
-        online: model.online,
-        hasError: model.error !== null,
+    return h.div.children(
+      showSignIn ? renderSignInView(h, model) : renderWorkspaceShell(h, model),
+      LoadingFrostOverlay(h, {
+        loaded: model.workspaceLoaded,
+        error: model.error,
       }),
-
-      h.div
-        .class(
-          "mx-auto max-w-[1160px] px-4 py-3 lg:grid lg:grid-cols-[204px_minmax(0,560px)_264px] lg:justify-center lg:gap-6 lg:px-8 lg:py-8",
-        )
-        .children(
-          DesktopSidebar(h, {
-            route: model.route,
-            activeGroupId: activeGroup?.groupId,
-            groups: model.workspace.groups,
-            inboxCount,
-          }),
-
-          renderMainColumn(h, model, activeGroup, {
-            showRightRail,
-            showGroupSummary,
-            joiningInvite: h.isRunning(JoinGroupByInvite),
-          }),
-
-          renderRightRail(h, model, activeGroup, selectedEntry, {
-            showRightRail,
-            syncing: h.isRunning(SyncAllGroups),
-          }),
-        ),
-
-      MobileTabBar(h, {
-        route: model.route,
-        activeGroupId: activeGroup?.groupId,
-        inboxCount,
-      }),
-
-      ...renderActiveDialogs(
-        h,
-        model,
-        activeGroup,
-        selectedEntry,
-        h.isRunning(CreateGroupInvite) || h.isRunning(AddMemberByEmail),
-      ),
     );
   },
 });

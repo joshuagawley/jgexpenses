@@ -4,6 +4,7 @@ import {
   type GroupLedgerMsg,
   SyncAllGroups,
 } from "#/commands/WorkspaceCommands.ts";
+import { LoadingSidebarGroups } from "#/components/LoadingWorkspace.ts";
 import { ExpenseDetailCard } from "#/design/ExpenseDetailCard.ts";
 import {
   balancePresentation,
@@ -45,7 +46,48 @@ export interface DesktopSidebarProps {
   readonly activeGroupId: string | undefined;
   readonly groups: readonly GroupSnapshot[];
   readonly inboxCount: number;
+  readonly loading?: boolean | undefined;
 }
+
+const renderSidebarGroups = (
+  h: Html.H<GroupLedgerMsg>,
+  props: DesktopSidebarProps,
+  isGroupView: boolean,
+) => {
+  if (props.loading) {
+    return LoadingSidebarGroups(h);
+  }
+  if (props.groups.length === 0) {
+    return Text(h, {
+      as: "div",
+      variant: "small",
+      tone: "secondary",
+      className: "px-2.5 py-2",
+      children: "No groups yet",
+    });
+  }
+  return NavList(h, {
+    key: "sidebar-groups",
+    ariaLabel: "Groups",
+    items: props.groups.map((grp) => {
+      const isActive = isGroupView && props.activeGroupId === grp.groupId;
+      return {
+        key: grp.groupId,
+        href: AppRoute.Group.href({ params: { groupId: grp.groupId } }),
+        label: grp.name,
+        active: isActive,
+        leading: h.span
+          .class("grid h-4 w-4 shrink-0 place-items-center")
+          .children(
+            h.span.class(
+              "h-2 w-2 rounded-full",
+              isActive ? "bg-action-primary" : "bg-surface-border",
+            ),
+          ),
+      };
+    }),
+  });
+};
 
 export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarProps) => {
   const isGroupView =
@@ -104,35 +146,7 @@ export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarP
           }),
         ],
       }),
-      props.groups.length === 0
-        ? Text(h, {
-            as: "div",
-            variant: "small",
-            tone: "secondary",
-            className: "px-2.5 py-2",
-            children: "No groups yet",
-          })
-        : NavList(h, {
-            key: "sidebar-groups",
-            ariaLabel: "Groups",
-            items: props.groups.map((grp) => {
-              const isActive = isGroupView && props.activeGroupId === grp.groupId;
-              return {
-                key: grp.groupId,
-                href: AppRoute.Group.href({ params: { groupId: grp.groupId } }),
-                label: grp.name,
-                active: isActive,
-                leading: h.span
-                  .class("grid h-4 w-4 shrink-0 place-items-center")
-                  .children(
-                    h.span.class(
-                      "h-2 w-2 rounded-full",
-                      isActive ? "bg-action-primary" : "bg-surface-border",
-                    ),
-                  ),
-              };
-            }),
-          }),
+      renderSidebarGroups(h, props, isGroupView),
       h.div.class("mt-auto pt-6").children(
         NavList(h, {
           key: "sidebar-settings",

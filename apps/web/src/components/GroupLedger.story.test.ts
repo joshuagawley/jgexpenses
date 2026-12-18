@@ -1,5 +1,5 @@
 import { Router } from "@effect/ui";
-import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay, HtmlScene } from "@effect/ui/html/testing";
 import { Locator, Story, TestHost } from "@effect/ui/testing";
 import { ToastProvider } from "@effect/ui-kit";
 import { Effect } from "effect";
@@ -644,6 +644,120 @@ describe("GroupLedger", () => {
           expect(s.model.workspace.auth.neonAuthEnabled).toBe(true);
           expect(s.model.workspace.groups).toEqual([]);
           expect(s.model.error).toBe(expiredMessage);
+        }),
+      ),
+    );
+  });
+
+  it("renders the main workspace frosted in the background while loading and clears the frost once loaded", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          s.expectExact(LoadWorkspace);
+
+          const shell = Locator.attr("data-workspace-shell");
+          s.expect(shell).toHaveAttributes({
+            "aria-hidden": "true",
+            inert: "",
+          });
+          s.expect(Locator.attr("data-loading-frost", "active")).toHaveAttributes({
+            role: "status",
+            "aria-hidden": false,
+          });
+          s.expect(Locator.text("Loading…")).toExist();
+
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+
+          s.expect(shell).toHaveAttributes({
+            "aria-hidden": false,
+            inert: false,
+          });
+          s.expect(HtmlLocator.role("heading", { level: 1, name: "Twins" })).toExist();
+          s.expect(HtmlLocator.role("button", { name: "+ New" })).toExist();
+
+          const clearedFrost = Locator.attr("data-loading-frost", "cleared");
+          s.expect(clearedFrost).toHaveAttributes({
+            "aria-hidden": "true",
+            inert: "",
+            class: /pointer-events-none/,
+          });
+          s.expect(clearedFrost).toHaveAttribute("class", /opacity-0/);
+        }),
+      ),
+    );
+  });
+
+  it("keeps the frosted overlay active and shows an alert if initial workspace loading fails", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          s.expectExact(LoadWorkspace);
+
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.FailedWorkspace({ reason: "Backend unavailable" }),
+          );
+          s.sent(ToastProvider, {
+            _tag: "RequestedAdd",
+            toast: {
+              id: "workspace-error",
+              title: "Backend unavailable",
+              type: "error",
+              priority: "high",
+            },
+          });
+
+          s.expect(Locator.attr("data-loading-frost", "active")).toHaveAttribute("role", false);
+          s.expect(HtmlLocator.role("alert")).toHaveText("Backend unavailable");
+          s.expect(Locator.attr("data-workspace-shell")).toHaveAttributes({
+            "aria-hidden": "true",
+            inert: "",
+          });
+        }),
+      ),
+    );
+  });
+
+  it("clears the frosted overlay and renders SignInView when unauthenticated", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          s.expectExact(LoadWorkspace);
+
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({
+              workspace: makeWorkspace({
+                auth: {
+                  mode: "unauthenticated",
+                  oidcEnabled: false,
+                  neonAuthEnabled: true,
+                  allowDevAuth: false,
+                  devUsers: [],
+                },
+                groups: [],
+              }),
+            }),
+          );
+
+          s.expect(Locator.attr("data-workspace-shell")).toBeAbsent();
+          expect(s.view).toMatchObject({
+            _tag: "Element",
+            children: [
+              { _tag: "Child", key: "sign-in", component: SignInView },
+              { _tag: "Element", attrs: { "data-loading-frost": "cleared" } },
+            ],
+          });
+          s.expect(Locator.attr("data-loading-frost", "cleared")).toHaveAttributes({
+            "aria-hidden": "true",
+            inert: "",
+          });
         }),
       ),
     );
