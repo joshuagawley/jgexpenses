@@ -119,7 +119,7 @@ pub async fn create_group(
     ),
     request_body = SyncRequest,
     responses(
-        (status = 200, description = "Events synced idempotently and delta returned", body = SyncResponse),
+        (status = 200, description = "Events synced idempotently with per-command outcomes and delta returned", body = SyncResponse),
         (status = 400, description = "Request body group_id does not match URL path", body = BadRequestBody),
         (status = 401, description = "Unauthorized", body = UnauthorizedBody),
         (status = 403, description = "Caller is not a member of this group", body = ForbiddenBody),
@@ -137,17 +137,12 @@ pub async fn sync_group(
             "request body group_id does not match URL path".into(),
         ));
     }
-    let (new_seq, events, fx_rates) = state
+    let response = state
         .store
         .sync_group(group_id, user.user_id, req.last_seq, req.commands)
         .await?;
 
-    Ok(Json(SyncResponse {
-        group_id,
-        new_seq,
-        events,
-        fx_rates,
-    }))
+    Ok(Json(response))
 }
 
 #[utoipa::path(
@@ -252,6 +247,8 @@ mod tests {
     use sqlx::PgPool;
     use tower::ServiceExt;
 
+    use jgexpenses_domain::CommandResult;
+
     use super::*;
     use crate::{routes::build_router, store::dev_seed};
 
@@ -329,6 +326,15 @@ mod tests {
         assert_eq!(synced.new_seq, 1);
         assert_eq!(synced.events.len(), 1);
         assert_eq!(synced.fx_rates.len(), 2);
+        assert_eq!(synced.results.len(), 2);
+        assert!(matches!(
+            synced.results[0],
+            CommandResult::Accepted { seq: 1, .. }
+        ));
+        assert!(matches!(
+            synced.results[1],
+            CommandResult::Accepted { seq: 1, .. }
+        ));
 
         // Non-member cannot sync the group.
         let outsider = Uuid::now_v7();
@@ -509,7 +515,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn sync_rejects_bad_split_sum_with_400(pool: PgPool) {
+    async fn sync_reports_per_command_rejections_without_blocking_valid_events(pool: PgPool) {
         let app = build_router(AppState::for_seeded_tests(pool).await);
         let joshua_id = Uuid::parse_str(dev_seed::USER_JOSHUA).unwrap();
         let twins_id = Uuid::parse_str(dev_seed::GROUP_TWINS).unwrap();
@@ -538,15 +544,40 @@ mod tests {
                 }],
             },
         };
+        let valid_event = GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id: twins_id,
+            seq: None,
+            actor_id: joshua_id,
+            created_at: Utc::now(),
+            kind: EventKind::ExpenseCreated {
+                expense_id: Uuid::now_v7(),
+                description: "Valid coffee".into(),
+                paid_by: joshua_id,
+                original_amount: Money::new(400, Currency::GBP),
+                fx_snapshot: FxSnapshot {
+                    rate_date: NaiveDate::from_ymd_opt(2026, 12, 16).unwrap(),
+                    rate: Decimal::ONE,
+                    source: FxSource::DailyOfficial,
+                    base_currency: Currency::GBP,
+                    base_amount_minor: 400,
+                },
+                splits: vec![SplitShare {
+                    user_id: joshua_id,
+                    amount_minor: 400,
+                }],
+            },
+        };
 
         let payload = serde_json::to_vec(&SyncRequest {
             group_id: twins_id,
             last_seq: 0,
-            commands: vec![bad_event],
+            commands: vec![bad_event.clone(), valid_event.clone()],
         })
         .unwrap();
 
         let resp = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .method("POST")
@@ -558,6 +589,41 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let synced: SyncResponse = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(synced.new_seq, 1);
+        assert_eq!(synced.events.len(), 1);
+        assert_eq!(synced.events[0].event_id, valid_event.event_id);
+        assert_eq!(synced.results.len(), 2);
+        assert!(matches!(
+            &synced.results[0],
+            CommandResult::Rejected { event_id, .. } if *event_id == bad_event.event_id
+        ));
+        assert!(matches!(
+            &synced.results[1],
+            CommandResult::Accepted { event_id, seq: 1 } if *event_id == valid_event.event_id
+        ));
+
+        // Framing mismatch on request body group_id vs path still returns 400.
+        let mismatch_payload = serde_json::to_vec(&SyncRequest {
+            group_id: Uuid::now_v7(),
+            last_seq: 0,
+            commands: vec![],
+        })
+        .unwrap();
+        let bad_resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/v1/groups/{twins_id}/sync"))
+                    .header("content-type", "application/json")
+                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
+                    .body(Body::from(mismatch_payload))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_resp.status(), StatusCode::BAD_REQUEST);
     }
 }

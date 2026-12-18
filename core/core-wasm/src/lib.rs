@@ -1,14 +1,32 @@
 use std::collections::BTreeMap;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use jgexpenses_domain::{
-    DebtTransfer, Expense, FxRate, Money, ReceiptSplitInput, Settlement, parse_currency,
+    DebtTransfer, EventKind, Expense, FxRate, Money, ReceiptSplitInput, Settlement, parse_currency,
     split_receipt,
 };
 use jgexpenses_sync_core::{GroupSyncEngine, SyncResponse};
 use serde::Serialize;
 use uuid::Uuid;
 use wasm_bindgen::prelude::*;
+
+#[derive(Serialize)]
+struct WasmFailedCommand {
+    event_id: Uuid,
+    summary: String,
+    reason: String,
+    created_at: DateTime<Utc>,
+}
+
+fn event_summary(kind: &EventKind) -> String {
+    match kind {
+        EventKind::ExpenseCreated { description, .. } => description.clone(),
+        EventKind::ExpensePatched { .. } => "Expense edit".to_owned(),
+        EventKind::ExpenseDeleted { .. } => "Expense deletion".to_owned(),
+        EventKind::SettlementRecorded { .. } => "Settlement".to_owned(),
+        EventKind::ReceiptParsed { .. } => "Receipt scan".to_owned(),
+    }
+}
 
 #[derive(Serialize)]
 struct WasmGroupSnapshot {
@@ -20,6 +38,7 @@ struct WasmGroupSnapshot {
     debts: Vec<DebtTransfer>,
     pending_ids: Vec<Uuid>,
     pending_count: usize,
+    failed_commands: Vec<WasmFailedCommand>,
 }
 
 /// Thin WASM handle wrapping `GroupSyncEngine` for `apps/web` (`@effect/ui`).
@@ -127,6 +146,17 @@ impl WasmGroupClient {
         let committed_balances = self.engine.committed.net_balances();
         let pending_ids = self.engine.pending_item_ids();
         let pending_count = self.engine.pending_count();
+        let failed_commands = self
+            .engine
+            .failed_commands()
+            .iter()
+            .map(|fc| WasmFailedCommand {
+                event_id: fc.event.event_id,
+                summary: event_summary(&fc.event.kind),
+                reason: fc.reason.clone(),
+                created_at: fc.event.created_at,
+            })
+            .collect();
         let snapshot = WasmGroupSnapshot {
             last_seq: effective.last_seq,
             expenses: effective.expenses,
@@ -136,8 +166,14 @@ impl WasmGroupClient {
             debts,
             pending_ids,
             pending_count,
+            failed_commands,
         };
         serde_json::to_string(&snapshot).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn dismiss_failed(&mut self, event_id: &str) -> Result<bool, JsValue> {
+        let id = Uuid::parse_str(event_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(self.engine.dismiss_failed(id))
     }
 
     pub fn build_sync_request_json(&self) -> Result<String, JsValue> {

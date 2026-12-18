@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Decimal, DomainError, FxSnapshot, LineItem, Money, SplitShare};
+use crate::{Currency, Decimal, DomainError, FxSnapshot, LineItem, Money, SplitShare};
 
 /// Append-only group mutation event shared between offline clients and the server event log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,19 +59,26 @@ pub enum EventKind {
     },
 }
 
+/// Atomic financial update for an expense so amount, FX, and splits can never drift apart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ExpenseAmountPatch {
+    pub original_amount: Money,
+    pub fx_snapshot: FxSnapshot,
+    pub splits: Vec<SplitShare>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
 pub struct ExpensePatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paid_by: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub original_amount: Option<Money>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub fx_snapshot: Option<FxSnapshot>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub splits: Option<Vec<SplitShare>>,
+    pub financial: Option<ExpenseAmountPatch>,
 }
 
 fn validate_splits<S: BuildHasher>(
@@ -81,8 +88,12 @@ fn validate_splits<S: BuildHasher>(
     if splits.is_empty() {
         return Err(DomainError::EmptyParticipants);
     }
+    let mut seen = HashSet::with_capacity(splits.len());
     let mut sum: i64 = 0;
     for share in splits {
+        if !seen.insert(share.user_id) {
+            return Err(DomainError::DuplicateSplitUser(share.user_id));
+        }
         if share.amount_minor < 0 {
             return Err(DomainError::NegativeAmount(share.amount_minor));
         }
@@ -106,23 +117,32 @@ fn validate_fx_snapshot(fx: &FxSnapshot) -> Result<(), DomainError> {
     Ok(())
 }
 
-fn validate_expense_created<S: BuildHasher>(
-    description: &str,
-    paid_by: &Uuid,
+fn validate_expense_financials<S: BuildHasher>(
     original_amount: &Money,
     fx_snapshot: &FxSnapshot,
     splits: &[SplitShare],
+    group_base_currency: Currency,
     members: &HashSet<Uuid, S>,
 ) -> Result<(), DomainError> {
-    if description.trim().is_empty() {
-        return Err(DomainError::EmptyDescription);
-    }
     if original_amount.amount_minor < 0 {
         return Err(DomainError::NegativeAmount(original_amount.amount_minor));
     }
+    if fx_snapshot.base_currency != group_base_currency {
+        return Err(DomainError::CurrencyMismatch {
+            expected: group_base_currency,
+            actual: fx_snapshot.base_currency,
+        });
+    }
     validate_fx_snapshot(fx_snapshot)?;
-    if !members.contains(paid_by) {
-        return Err(DomainError::NonMemberUser(*paid_by));
+    if original_amount.currency == fx_snapshot.base_currency
+        && (fx_snapshot.rate != Decimal::ONE
+            || fx_snapshot.base_amount_minor != original_amount.amount_minor)
+    {
+        return Err(DomainError::InconsistentSameCurrencyFx {
+            original_minor: original_amount.amount_minor,
+            base_minor: fx_snapshot.base_amount_minor,
+            rate: fx_snapshot.rate,
+        });
     }
     let split_sum = validate_splits(splits, members)?;
     if split_sum != fx_snapshot.base_amount_minor {
@@ -134,10 +154,38 @@ fn validate_expense_created<S: BuildHasher>(
     Ok(())
 }
 
-fn validate_expense_patch<S: BuildHasher>(
-    patch: &ExpensePatch,
+fn validate_expense_created<S: BuildHasher>(
+    description: &str,
+    paid_by: &Uuid,
+    original_amount: &Money,
+    fx_snapshot: &FxSnapshot,
+    splits: &[SplitShare],
+    group_base_currency: Currency,
     members: &HashSet<Uuid, S>,
 ) -> Result<(), DomainError> {
+    if description.trim().is_empty() {
+        return Err(DomainError::EmptyDescription);
+    }
+    if !members.contains(paid_by) {
+        return Err(DomainError::NonMemberUser(*paid_by));
+    }
+    validate_expense_financials(
+        original_amount,
+        fx_snapshot,
+        splits,
+        group_base_currency,
+        members,
+    )
+}
+
+fn validate_expense_patch<S: BuildHasher>(
+    patch: &ExpensePatch,
+    group_base_currency: Currency,
+    members: &HashSet<Uuid, S>,
+) -> Result<(), DomainError> {
+    if patch.description.is_none() && patch.paid_by.is_none() && patch.financial.is_none() {
+        return Err(DomainError::EmptyPatch);
+    }
     if let Some(desc) = &patch.description
         && desc.trim().is_empty()
     {
@@ -148,24 +196,14 @@ fn validate_expense_patch<S: BuildHasher>(
     {
         return Err(DomainError::NonMemberUser(*paid_by));
     }
-    if let Some(orig) = &patch.original_amount
-        && orig.amount_minor < 0
-    {
-        return Err(DomainError::NegativeAmount(orig.amount_minor));
-    }
-    if let Some(fx) = &patch.fx_snapshot {
-        validate_fx_snapshot(fx)?;
-    }
-    if let Some(splits) = &patch.splits {
-        let split_sum = validate_splits(splits, members)?;
-        if let Some(fx) = &patch.fx_snapshot
-            && split_sum != fx.base_amount_minor
-        {
-            return Err(DomainError::SplitSumMismatch {
-                expected: fx.base_amount_minor,
-                actual: split_sum,
-            });
-        }
+    if let Some(fin) = &patch.financial {
+        validate_expense_financials(
+            &fin.original_amount,
+            &fin.fx_snapshot,
+            &fin.splits,
+            group_base_currency,
+            members,
+        )?;
     }
     Ok(())
 }
@@ -196,6 +234,7 @@ impl GroupEvent {
     pub fn validate<S: BuildHasher>(
         &self,
         expected_actor: Uuid,
+        group_base_currency: Currency,
         members: &HashSet<Uuid, S>,
     ) -> Result<(), DomainError> {
         if self.actor_id != expected_actor {
@@ -219,9 +258,12 @@ impl GroupEvent {
                 original_amount,
                 fx_snapshot,
                 splits,
+                group_base_currency,
                 members,
             ),
-            EventKind::ExpensePatched { patch, .. } => validate_expense_patch(patch, members),
+            EventKind::ExpensePatched { patch, .. } => {
+                validate_expense_patch(patch, group_base_currency, members)
+            }
             EventKind::SettlementRecorded {
                 from_user,
                 to_user,
@@ -285,11 +327,19 @@ mod tests {
                 },
             ],
         );
-        assert!(valid.validate(alice, &members).is_ok());
+        assert!(valid.validate(alice, Currency::GBP, &members).is_ok());
 
         assert!(matches!(
-            valid.validate(bob, &members),
+            valid.validate(bob, Currency::GBP, &members),
             Err(DomainError::ActorMismatch { .. })
+        ));
+
+        assert!(matches!(
+            valid.validate(alice, Currency::EUR, &members),
+            Err(DomainError::CurrencyMismatch {
+                expected: Currency::EUR,
+                actual: Currency::GBP,
+            })
         ));
 
         let bad_sum = sample_expense_event(
@@ -301,7 +351,7 @@ mod tests {
             }],
         );
         assert!(matches!(
-            bad_sum.validate(alice, &members),
+            bad_sum.validate(alice, Currency::GBP, &members),
             Err(DomainError::SplitSumMismatch {
                 expected: 1000,
                 actual: 400,
@@ -317,7 +367,7 @@ mod tests {
             }],
         );
         assert!(matches!(
-            non_member_split.validate(alice, &members),
+            non_member_split.validate(alice, Currency::GBP, &members),
             Err(DomainError::NonMemberUser(id)) if id == outsider
         ));
     }
@@ -344,16 +394,137 @@ mod tests {
 
         assert!(
             make_settlement(alice, bob, 500)
-                .validate(alice, &members)
+                .validate(alice, Currency::GBP, &members)
                 .is_ok()
         );
         assert!(matches!(
-            make_settlement(alice, bob, 0).validate(alice, &members),
+            make_settlement(alice, bob, 0).validate(alice, Currency::GBP, &members),
             Err(DomainError::InvalidSettlementAmount(0))
         ));
         assert!(matches!(
-            make_settlement(alice, alice, 500).validate(alice, &members),
+            make_settlement(alice, alice, 500).validate(alice, Currency::GBP, &members),
             Err(DomainError::SelfSettlement(id)) if id == alice
+        ));
+    }
+
+    #[test]
+    fn rejects_partial_and_empty_expense_patches() {
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let members = HashSet::from([alice, bob]);
+
+        let partial_json = format!(r#"{{"splits":[{{"user_id":"{alice}","amount_minor":500}}]}}"#);
+        assert!(serde_json::from_str::<ExpensePatch>(&partial_json).is_err());
+
+        let missing_fx_json = format!(
+            r#"{{"financial":{{"original_amount":{{"amount_minor":500,"currency":"GBP"}},"splits":[{{"user_id":"{alice}","amount_minor":500}}]}}}}"#
+        );
+        assert!(serde_json::from_str::<ExpensePatch>(&missing_fx_json).is_err());
+
+        let empty_patch = GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id: Uuid::now_v7(),
+            seq: None,
+            actor_id: alice,
+            created_at: Utc::now(),
+            kind: EventKind::ExpensePatched {
+                expense_id: Uuid::now_v7(),
+                patch: ExpensePatch::default(),
+            },
+        };
+        assert!(matches!(
+            empty_patch.validate(alice, Currency::GBP, &members),
+            Err(DomainError::EmptyPatch)
+        ));
+
+        let bad_patch = GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id: Uuid::now_v7(),
+            seq: None,
+            actor_id: alice,
+            created_at: Utc::now(),
+            kind: EventKind::ExpensePatched {
+                expense_id: Uuid::now_v7(),
+                patch: ExpensePatch {
+                    financial: Some(ExpenseAmountPatch {
+                        original_amount: Money::new(1000, Currency::GBP),
+                        fx_snapshot: FxSnapshot {
+                            rate_date: NaiveDate::from_ymd_opt(2026, 12, 16).unwrap(),
+                            rate: Decimal::ONE,
+                            source: FxSource::DailyOfficial,
+                            base_currency: Currency::GBP,
+                            base_amount_minor: 1000,
+                        },
+                        splits: vec![SplitShare {
+                            user_id: alice,
+                            amount_minor: 900,
+                        }],
+                    }),
+                    ..Default::default()
+                },
+            },
+        };
+        assert!(matches!(
+            bad_patch.validate(alice, Currency::GBP, &members),
+            Err(DomainError::SplitSumMismatch {
+                expected: 1000,
+                actual: 900,
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_duplicate_split_users_and_inconsistent_same_currency_fx() {
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let members = HashSet::from([alice, bob]);
+
+        let dup_split = sample_expense_event(
+            alice,
+            alice,
+            vec![
+                SplitShare {
+                    user_id: alice,
+                    amount_minor: 500,
+                },
+                SplitShare {
+                    user_id: alice,
+                    amount_minor: 500,
+                },
+            ],
+        );
+        assert!(matches!(
+            dup_split.validate(alice, Currency::GBP, &members),
+            Err(DomainError::DuplicateSplitUser(id)) if id == alice
+        ));
+
+        let bad_same_ccy = GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id: Uuid::now_v7(),
+            seq: None,
+            actor_id: alice,
+            created_at: Utc::now(),
+            kind: EventKind::ExpenseCreated {
+                expense_id: Uuid::now_v7(),
+                description: "Lunch".into(),
+                paid_by: alice,
+                original_amount: Money::new(1000, Currency::GBP),
+                fx_snapshot: FxSnapshot {
+                    rate_date: NaiveDate::from_ymd_opt(2026, 12, 16).unwrap(),
+                    rate: Decimal::new(2, 0),
+                    source: FxSource::DailyOfficial,
+                    base_currency: Currency::GBP,
+                    base_amount_minor: 2000,
+                },
+                splits: vec![SplitShare {
+                    user_id: alice,
+                    amount_minor: 2000,
+                }],
+            },
+        };
+        assert!(matches!(
+            bad_same_ccy.validate(alice, Currency::GBP, &members),
+            Err(DomainError::InconsistentSameCurrencyFx { .. })
         ));
     }
 }

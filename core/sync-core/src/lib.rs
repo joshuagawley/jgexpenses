@@ -1,13 +1,21 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use jgexpenses_domain::{
-    Currency, DomainError, EventKind, ExpensePatch, FxRate, FxSource, FxTable, GroupEvent,
-    GroupState, Money, SplitShare, split_equal_for_payer,
+    CommandResult, Currency, DomainError, EventKind, ExpensePatch, FxRate, FxSource, FxTable,
+    GroupEvent, GroupState, Money, SplitShare, split_equal_for_payer,
 };
 pub use jgexpenses_domain::{SyncRequest, SyncResponse};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+/// An offline command rejected by the server during sync and removed from the outbox
+/// so it cannot block subsequent syncs for the group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FailedCommand {
+    pub event: GroupEvent,
+    pub reason: String,
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum SyncError {
@@ -27,6 +35,8 @@ pub struct GroupSyncEngine {
     pub committed: GroupState,
     pub outbox: Vec<GroupEvent>,
     pub fx_table: FxTable,
+    #[serde(default)]
+    pub failed: Vec<FailedCommand>,
 }
 
 impl GroupSyncEngine {
@@ -35,7 +45,26 @@ impl GroupSyncEngine {
             committed: GroupState::new(group_id, base_currency),
             outbox: Vec::new(),
             fx_table: FxTable::default(),
+            failed: Vec::new(),
         }
+    }
+
+    pub fn failed_commands(&self) -> &[FailedCommand] {
+        &self.failed
+    }
+
+    pub fn failed_count(&self) -> usize {
+        self.failed.len()
+    }
+
+    pub fn dismiss_failed(&mut self, event_id: Uuid) -> bool {
+        let before = self.failed.len();
+        self.failed.retain(|fc| fc.event.event_id != event_id);
+        self.failed.len() < before
+    }
+
+    pub fn clear_failed(&mut self) {
+        self.failed.clear();
     }
 
     pub fn upsert_fx_rate(&mut self, rate: FxRate) {
@@ -217,7 +246,7 @@ impl GroupSyncEngine {
     }
 
     /// Applies a server sync response: folds committed events, drops acked outbox entries,
-    /// and updates locally cached daily FX rates.
+    /// moves rejected commands into `failed`, and updates locally cached daily FX rates.
     pub fn apply_sync_response(&mut self, response: SyncResponse) -> Result<(), SyncError> {
         if response.group_id != self.committed.group_id {
             return Err(SyncError::GroupMismatch {
@@ -232,11 +261,40 @@ impl GroupSyncEngine {
             self.committed.apply(event);
         }
 
+        let mut rejected_reasons = HashMap::new();
+        for result in response.results {
+            match result {
+                CommandResult::Accepted { event_id, .. } => {
+                    acked_ids.insert(event_id);
+                }
+                CommandResult::Rejected { event_id, reason } => {
+                    rejected_reasons.insert(event_id, reason);
+                }
+            }
+        }
+
         if response.new_seq > self.committed.last_seq {
             self.committed.last_seq = response.new_seq;
         }
 
-        self.outbox.retain(|cmd| !acked_ids.contains(&cmd.event_id));
+        let mut remaining_outbox = Vec::with_capacity(self.outbox.len());
+        for cmd in std::mem::take(&mut self.outbox) {
+            if acked_ids.contains(&cmd.event_id) {
+                continue;
+            }
+            if let Some(reason) = rejected_reasons.remove(&cmd.event_id) {
+                if !self
+                    .failed
+                    .iter()
+                    .any(|fc| fc.event.event_id == cmd.event_id)
+                {
+                    self.failed.push(FailedCommand { event: cmd, reason });
+                }
+                continue;
+            }
+            remaining_outbox.push(cmd);
+        }
+        self.outbox = remaining_outbox;
 
         for rate in response.fx_rates {
             self.fx_table.upsert(rate);
@@ -252,6 +310,42 @@ mod tests {
 
     use super::*;
     use jgexpenses_domain::Decimal;
+
+    fn sync_against_log(engine: &mut GroupSyncEngine, server_log: &mut Vec<GroupEvent>) {
+        let req = engine.build_sync_request();
+        let mut results = Vec::new();
+        for mut cmd in req.commands {
+            if let Some(existing) = server_log.iter().find(|e| e.event_id == cmd.event_id) {
+                results.push(CommandResult::Accepted {
+                    event_id: cmd.event_id,
+                    seq: existing.seq.unwrap_or(0),
+                });
+            } else {
+                let next_seq = i64::try_from(server_log.len() + 1).unwrap_or(0);
+                cmd.seq = Some(next_seq);
+                results.push(CommandResult::Accepted {
+                    event_id: cmd.event_id,
+                    seq: next_seq,
+                });
+                server_log.push(cmd);
+            }
+        }
+        let delta: Vec<GroupEvent> = server_log
+            .iter()
+            .filter(|e| e.seq.unwrap_or(0) > req.last_seq)
+            .cloned()
+            .collect();
+        let new_seq = i64::try_from(server_log.len()).unwrap_or(0);
+        engine
+            .apply_sync_response(SyncResponse {
+                group_id: req.group_id,
+                new_seq,
+                events: delta,
+                fx_rates: vec![],
+                results,
+            })
+            .ok();
+    }
 
     #[test]
     fn two_offline_clients_converge_via_append_only_sync() {
@@ -299,36 +393,10 @@ mod tests {
             )
             .unwrap();
 
-        // Simulate server assigning monotonic sequence numbers.
         let mut server_log: Vec<GroupEvent> = Vec::new();
-        let mut sync_with_server = |engine: &mut GroupSyncEngine| {
-            let req = engine.build_sync_request();
-            for mut cmd in req.commands {
-                if !server_log.iter().any(|e| e.event_id == cmd.event_id) {
-                    let next_seq = i64::try_from(server_log.len() + 1).unwrap();
-                    cmd.seq = Some(next_seq);
-                    server_log.push(cmd);
-                }
-            }
-            let delta: Vec<GroupEvent> = server_log
-                .iter()
-                .filter(|e| e.seq.unwrap_or(0) > req.last_seq)
-                .cloned()
-                .collect();
-            let new_seq = i64::try_from(server_log.len()).unwrap();
-            engine
-                .apply_sync_response(SyncResponse {
-                    group_id,
-                    new_seq,
-                    events: delta,
-                    fx_rates: vec![],
-                })
-                .unwrap();
-        };
-
-        sync_with_server(&mut phone_a);
-        sync_with_server(&mut phone_b);
-        sync_with_server(&mut phone_a);
+        sync_against_log(&mut phone_a, &mut server_log);
+        sync_against_log(&mut phone_b, &mut server_log);
+        sync_against_log(&mut phone_a, &mut server_log);
 
         assert_eq!(phone_a.pending_count(), 0);
         assert_eq!(phone_b.pending_count(), 0);
@@ -370,5 +438,112 @@ mod tests {
         // Bob paid £1.75, absorbs 88p share -> Bob is owed 87p, Alice owes 87p.
         assert_eq!(balances.get(&bob).copied(), Some(87));
         assert_eq!(balances.get(&alice).copied(), Some(-87));
+    }
+
+    #[test]
+    fn rejected_commands_move_to_failed_without_blocking_subsequent_syncs() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let outsider = Uuid::from_u128(99);
+        let now = Utc::now();
+
+        let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
+        let bad_ev = engine
+            .record_equal_expense(
+                alice,
+                alice,
+                "Ghost expense".into(),
+                Money::new(1000, Currency::GBP),
+                &[alice, outsider],
+                now,
+            )
+            .unwrap();
+        let good_ev = engine
+            .record_equal_expense(
+                alice,
+                alice,
+                "Coffee".into(),
+                Money::new(400, Currency::GBP),
+                &[alice, bob],
+                now,
+            )
+            .unwrap();
+        assert_eq!(engine.pending_count(), 2);
+
+        let mut committed_good = good_ev.clone();
+        committed_good.seq = Some(1);
+        engine
+            .apply_sync_response(SyncResponse {
+                group_id,
+                new_seq: 1,
+                events: vec![committed_good],
+                fx_rates: vec![],
+                results: vec![
+                    CommandResult::Rejected {
+                        event_id: bad_ev.event_id,
+                        reason: format!("user {outsider} is not a member of this group"),
+                    },
+                    CommandResult::Accepted {
+                        event_id: good_ev.event_id,
+                        seq: 1,
+                    },
+                ],
+            })
+            .unwrap();
+
+        assert_eq!(engine.pending_count(), 0);
+        assert_eq!(engine.failed_count(), 1);
+        assert_eq!(engine.failed_commands()[0].event.event_id, bad_ev.event_id);
+        assert_eq!(engine.effective_state().expenses.len(), 1);
+        assert_eq!(engine.build_sync_request().commands.len(), 0);
+
+        // Dismiss removes the failed entry cleanly.
+        assert!(engine.dismiss_failed(bad_ev.event_id));
+        assert!(!engine.dismiss_failed(bad_ev.event_id));
+        assert_eq!(engine.failed_count(), 0);
+    }
+
+    #[test]
+    fn idempotent_accepted_result_clears_outbox_and_legacy_snapshot_deserializes() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let now = Utc::now();
+
+        let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
+        let ev = engine
+            .record_equal_expense(
+                alice,
+                alice,
+                "Tea".into(),
+                Money::new(300, Currency::GBP),
+                &[alice, bob],
+                now,
+            )
+            .unwrap();
+
+        // Simulate retry where delta events is empty because server already committed seq=1 <= last_seq.
+        engine.committed.last_seq = 1;
+        engine
+            .apply_sync_response(SyncResponse {
+                group_id,
+                new_seq: 1,
+                events: vec![],
+                fx_rates: vec![],
+                results: vec![CommandResult::Accepted {
+                    event_id: ev.event_id,
+                    seq: 1,
+                }],
+            })
+            .unwrap();
+        assert_eq!(engine.pending_count(), 0);
+
+        // Legacy snapshot JSON without `"failed"` field must deserialize with empty failed list.
+        let mut raw_val = serde_json::to_value(&engine).unwrap();
+        raw_val.as_object_mut().unwrap().remove("failed");
+        let legacy_json = serde_json::to_string(&raw_val).unwrap();
+        let restored: GroupSyncEngine = serde_json::from_str(&legacy_json).unwrap();
+        assert_eq!(restored.failed_count(), 0);
     }
 }

@@ -31,14 +31,10 @@ impl Expense {
         if let Some(paid_by) = patch.paid_by {
             self.paid_by = paid_by;
         }
-        if let Some(orig) = patch.original_amount {
-            self.original_amount = orig;
-        }
-        if let Some(fx) = patch.fx_snapshot {
-            self.fx_snapshot = fx;
-        }
-        if let Some(splits) = &patch.splits {
-            self.splits.clone_from(splits);
+        if let Some(fin) = &patch.financial {
+            self.original_amount = fin.original_amount;
+            self.fx_snapshot = fin.fx_snapshot;
+            self.splits.clone_from(&fin.splits);
         }
         if created_at > self.updated_at {
             self.updated_at = created_at;
@@ -221,7 +217,17 @@ mod tests {
     use chrono::NaiveDate;
 
     use super::*;
-    use crate::{Decimal, ExpensePatch, FxSource, split_equal};
+    use crate::{Decimal, ExpenseAmountPatch, ExpensePatch, FxSource, split_equal};
+
+    fn gbp_snapshot(amount_minor: i64) -> FxSnapshot {
+        FxSnapshot {
+            rate_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            rate: Decimal::ONE,
+            source: FxSource::DailyOfficial,
+            base_currency: Currency::GBP,
+            base_amount_minor: amount_minor,
+        }
+    }
 
     #[test]
     fn merges_non_overlapping_offline_patches_and_simplifies_debts() {
@@ -230,7 +236,6 @@ mod tests {
         let bob = Uuid::from_u128(2);
         let expense_id = Uuid::now_v7();
         let now = Utc::now();
-        let date = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
 
         let mut state = GroupState::new(group_id, Currency::GBP);
         state.apply(&GroupEvent {
@@ -244,18 +249,12 @@ mod tests {
                 description: "Tesco".into(),
                 paid_by: alice,
                 original_amount: Money::new(4000, Currency::GBP),
-                fx_snapshot: FxSnapshot {
-                    rate_date: date,
-                    rate: Decimal::ONE,
-                    source: FxSource::DailyOfficial,
-                    base_currency: Currency::GBP,
-                    base_amount_minor: 4000,
-                },
+                fx_snapshot: gbp_snapshot(4000),
                 splits: split_equal(4000, &[alice, bob]).unwrap(),
             },
         });
 
-        // Alice patches description; Bob patches splits independently.
+        // Alice patches description; Bob patches financial bundle independently.
         state.apply(&GroupEvent {
             event_id: Uuid::now_v7(),
             group_id,
@@ -279,16 +278,20 @@ mod tests {
             kind: EventKind::ExpensePatched {
                 expense_id,
                 patch: ExpensePatch {
-                    splits: Some(vec![
-                        SplitShare {
-                            user_id: alice,
-                            amount_minor: 1500,
-                        },
-                        SplitShare {
-                            user_id: bob,
-                            amount_minor: 2500,
-                        },
-                    ]),
+                    financial: Some(ExpenseAmountPatch {
+                        original_amount: Money::new(4000, Currency::GBP),
+                        fx_snapshot: gbp_snapshot(4000),
+                        splits: vec![
+                            SplitShare {
+                                user_id: alice,
+                                amount_minor: 1500,
+                            },
+                            SplitShare {
+                                user_id: bob,
+                                amount_minor: 2500,
+                            },
+                        ],
+                    }),
                     ..Default::default()
                 },
             },
@@ -305,6 +308,92 @@ mod tests {
                 amount_minor: 2500
             }]
         );
+    }
+
+    #[test]
+    fn concurrent_financial_patches_converge_to_balanced_expense() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let expense_id = Uuid::now_v7();
+        let now = Utc::now();
+        let date = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        let gbp = |amount| FxSnapshot {
+            rate_date: date,
+            rate: Decimal::ONE,
+            source: FxSource::DailyOfficial,
+            base_currency: Currency::GBP,
+            base_amount_minor: amount,
+        };
+
+        let mut state = GroupState::new(group_id, Currency::GBP);
+        state.apply(&GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: Some(1),
+            actor_id: alice,
+            created_at: now,
+            kind: EventKind::ExpenseCreated {
+                expense_id,
+                description: "Dinner".into(),
+                paid_by: alice,
+                original_amount: Money::new(2000, Currency::GBP),
+                fx_snapshot: gbp(2000),
+                splits: split_equal(2000, &[alice, bob]).unwrap(),
+            },
+        });
+
+        // Device A changes amount to 3000 with matching splits; Device B edits splits for old 2000.
+        state.apply(&GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: Some(2),
+            actor_id: alice,
+            created_at: now,
+            kind: EventKind::ExpensePatched {
+                expense_id,
+                patch: ExpensePatch {
+                    financial: Some(ExpenseAmountPatch {
+                        original_amount: Money::new(3000, Currency::GBP),
+                        fx_snapshot: gbp(3000),
+                        splits: split_equal(3000, &[alice, bob]).unwrap(),
+                    }),
+                    ..Default::default()
+                },
+            },
+        });
+        state.apply(&GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: Some(3),
+            actor_id: bob,
+            created_at: now,
+            kind: EventKind::ExpensePatched {
+                expense_id,
+                patch: ExpensePatch {
+                    financial: Some(ExpenseAmountPatch {
+                        original_amount: Money::new(2000, Currency::GBP),
+                        fx_snapshot: gbp(2000),
+                        splits: vec![
+                            SplitShare {
+                                user_id: alice,
+                                amount_minor: 500,
+                            },
+                            SplitShare {
+                                user_id: bob,
+                                amount_minor: 1500,
+                            },
+                        ],
+                    }),
+                    ..Default::default()
+                },
+            },
+        });
+
+        let exp = state.expenses.get(&expense_id).unwrap();
+        let split_sum: i64 = exp.splits.iter().map(|s| s.amount_minor).sum();
+        assert_eq!(split_sum, exp.fx_snapshot.base_amount_minor);
+        assert_eq!(state.net_balances().values().sum::<i64>(), 0);
     }
 
     #[test]

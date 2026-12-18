@@ -1,7 +1,8 @@
 use chrono::{NaiveDate, Utc};
 use jgexpenses_backend::{error::ApiError, pg_store::PgLedgerStore};
 use jgexpenses_domain::{
-    Currency, Decimal, EventKind, FxSnapshot, FxSource, GroupEvent, Money, SplitShare,
+    CommandResult, Currency, Decimal, EventKind, ExpensePatch, FxSnapshot, FxSource, GroupEvent,
+    Money, SplitShare,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -139,23 +140,31 @@ async fn sync_group_is_idempotent_and_decodes_fx_decimal(pool: PgPool) {
         },
     };
 
-    let (seq1, delta1, fx_rates) = store
+    let resp1 = store
         .sync_group(group_id, alice.user_id, 0, vec![event.clone()])
         .await
         .unwrap();
-    assert_eq!(seq1, 1);
-    assert_eq!(delta1.len(), 1);
-    assert_eq!(delta1[0].seq, Some(1));
-    assert_eq!(fx_rates.len(), 1);
-    assert_eq!(fx_rates[0].rate, Decimal::new(855, 3));
+    assert_eq!(resp1.new_seq, 1);
+    assert_eq!(resp1.events.len(), 1);
+    assert_eq!(resp1.events[0].seq, Some(1));
+    assert_eq!(resp1.fx_rates.len(), 1);
+    assert_eq!(resp1.fx_rates[0].rate, Decimal::new(855, 3));
+    assert_eq!(
+        resp1.results,
+        vec![CommandResult::Accepted { event_id, seq: 1 }]
+    );
 
     // Replaying the same client event_id is idempotent and does not advance seq.
-    let (seq2, delta2, _) = store
-        .sync_group(group_id, alice.user_id, 0, vec![event])
+    let resp2 = store
+        .sync_group(group_id, alice.user_id, 1, vec![event])
         .await
         .unwrap();
-    assert_eq!(seq2, 1);
-    assert_eq!(delta2.len(), 1);
+    assert_eq!(resp2.new_seq, 1);
+    assert_eq!(resp2.events.len(), 0);
+    assert_eq!(
+        resp2.results,
+        vec![CommandResult::Accepted { event_id, seq: 1 }]
+    );
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -240,6 +249,37 @@ async fn upsert_oidc_user_skips_unchanged_name_and_updates_on_change(pool: PgPoo
     assert_eq!(fetched.display_name, "Alice Updated");
 }
 
+fn test_expense(
+    group_id: Uuid,
+    actor_id: Uuid,
+    paid_by: Uuid,
+    base_currency: Currency,
+    rate: Decimal,
+    splits: Vec<SplitShare>,
+) -> GroupEvent {
+    GroupEvent {
+        event_id: Uuid::now_v7(),
+        group_id,
+        seq: None,
+        actor_id,
+        created_at: Utc::now(),
+        kind: EventKind::ExpenseCreated {
+            expense_id: Uuid::now_v7(),
+            description: "Dinner".into(),
+            paid_by,
+            original_amount: Money::new(1000, Currency::GBP),
+            fx_snapshot: FxSnapshot {
+                rate_date: NaiveDate::from_ymd_opt(2026, 12, 16).unwrap_or_default(),
+                rate,
+                source: FxSource::DailyOfficial,
+                base_currency,
+                base_amount_minor: 1000,
+            },
+            splits,
+        },
+    }
+}
+
 #[sqlx::test(migrations = "./migrations")]
 async fn sync_group_rejects_invalid_domain_events(pool: PgPool) {
     let store = PgLedgerStore::new(pool);
@@ -252,7 +292,6 @@ async fn sync_group_rejects_invalid_domain_events(pool: PgPool) {
         .await
         .unwrap();
     let outsider = Uuid::now_v7();
-
     let group_id = Uuid::now_v7();
     store
         .create_group(
@@ -265,94 +304,206 @@ async fn sync_group_rejects_invalid_domain_events(pool: PgPool) {
         .await
         .unwrap();
 
-    let make_expense = |actor_id: Uuid, paid_by: Uuid, splits: Vec<SplitShare>| GroupEvent {
-        event_id: Uuid::now_v7(),
-        group_id,
-        seq: None,
-        actor_id,
-        created_at: Utc::now(),
-        kind: EventKind::ExpenseCreated {
-            expense_id: Uuid::now_v7(),
-            description: "Dinner".into(),
-            paid_by,
-            original_amount: Money::new(1000, Currency::GBP),
-            fx_snapshot: FxSnapshot {
-                rate_date: NaiveDate::from_ymd_opt(2026, 12, 16).unwrap(),
-                rate: Decimal::ONE,
-                source: FxSource::DailyOfficial,
-                base_currency: Currency::GBP,
-                base_amount_minor: 1000,
+    let alice_split = vec![SplitShare {
+        user_id: alice.user_id,
+        amount_minor: 1000,
+    }];
+    let invalid_commands = vec![
+        test_expense(
+            group_id,
+            alice.user_id,
+            alice.user_id,
+            Currency::GBP,
+            Decimal::ONE,
+            vec![SplitShare {
+                user_id: alice.user_id,
+                amount_minor: 900,
+            }],
+        ),
+        test_expense(
+            group_id,
+            bob.user_id,
+            alice.user_id,
+            Currency::GBP,
+            Decimal::ONE,
+            alice_split.clone(),
+        ),
+        test_expense(
+            group_id,
+            alice.user_id,
+            outsider,
+            Currency::GBP,
+            Decimal::ONE,
+            alice_split.clone(),
+        ),
+        test_expense(
+            group_id,
+            alice.user_id,
+            alice.user_id,
+            Currency::EUR,
+            Decimal::ONE,
+            alice_split.clone(),
+        ),
+        test_expense(
+            group_id,
+            alice.user_id,
+            alice.user_id,
+            Currency::GBP,
+            Decimal::new(2, 0),
+            alice_split,
+        ),
+        GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: None,
+            actor_id: alice.user_id,
+            created_at: Utc::now(),
+            kind: EventKind::SettlementRecorded {
+                settlement_id: Uuid::now_v7(),
+                from_user: alice.user_id,
+                to_user: bob.user_id,
+                base_amount_minor: 0,
             },
-            splits,
         },
-    };
+        GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: None,
+            actor_id: alice.user_id,
+            created_at: Utc::now(),
+            kind: EventKind::ExpensePatched {
+                expense_id: Uuid::now_v7(),
+                patch: ExpensePatch::default(),
+            },
+        },
+    ];
 
-    // Splits do not sum to base_amount_minor.
-    let bad_sum = make_expense(
+    let resp = store
+        .sync_group(group_id, alice.user_id, 0, invalid_commands.clone())
+        .await
+        .unwrap();
+    assert_eq!(resp.new_seq, 0);
+    assert_eq!(resp.events.len(), 0);
+    assert_eq!(resp.results.len(), invalid_commands.len());
+    for (cmd, result) in invalid_commands.iter().zip(resp.results.iter()) {
+        assert!(matches!(
+            result,
+            CommandResult::Rejected { event_id, reason } if *event_id == cmd.event_id && !reason.is_empty()
+        ));
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn sync_group_accepts_valid_commands_even_when_batch_contains_invalid_command(pool: PgPool) {
+    let store = PgLedgerStore::new(pool);
+    let alice = store
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .await
+        .unwrap();
+    let bob = store
+        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com")
+        .await
+        .unwrap();
+    let outsider = Uuid::now_v7();
+
+    let group_a = Uuid::now_v7();
+    let group_b = Uuid::now_v7();
+    store
+        .create_group(
+            group_a,
+            "Trip A".into(),
+            Currency::GBP,
+            alice.user_id,
+            vec![bob.user_id],
+        )
+        .await
+        .unwrap();
+    store
+        .create_group(
+            group_b,
+            "Trip B".into(),
+            Currency::GBP,
+            alice.user_id,
+            vec![bob.user_id],
+        )
+        .await
+        .unwrap();
+
+    let valid_event = test_expense(
+        group_a,
         alice.user_id,
         alice.user_id,
-        vec![SplitShare {
-            user_id: alice.user_id,
-            amount_minor: 900,
-        }],
+        Currency::GBP,
+        Decimal::ONE,
+        vec![
+            SplitShare {
+                user_id: alice.user_id,
+                amount_minor: 500,
+            },
+            SplitShare {
+                user_id: bob.user_id,
+                amount_minor: 500,
+            },
+        ],
     );
-    assert!(matches!(
-        store
-            .sync_group(group_id, alice.user_id, 0, vec![bad_sum])
-            .await,
-        Err(ApiError::BadRequest(_))
-    ));
-
-    // Actor mismatch.
-    let wrong_actor = make_expense(
-        bob.user_id,
+    let invalid_event = test_expense(
+        group_a,
         alice.user_id,
+        alice.user_id,
+        Currency::GBP,
+        Decimal::ONE,
         vec![SplitShare {
-            user_id: alice.user_id,
+            user_id: outsider,
             amount_minor: 1000,
         }],
     );
-    assert!(matches!(
-        store
-            .sync_group(group_id, alice.user_id, 0, vec![wrong_actor])
-            .await,
-        Err(ApiError::BadRequest(_))
-    ));
 
-    // Non-member payer or split participant.
-    let non_member = make_expense(
-        alice.user_id,
-        outsider,
-        vec![SplitShare {
-            user_id: alice.user_id,
-            amount_minor: 1000,
-        }],
+    // Mixed batch + in-batch duplicate event_id: commits valid once, rejects invalid.
+    let resp = store
+        .sync_group(
+            group_a,
+            alice.user_id,
+            0,
+            vec![
+                valid_event.clone(),
+                invalid_event.clone(),
+                valid_event.clone(),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.new_seq, 1);
+    assert_eq!(resp.events.len(), 1);
+    assert_eq!(
+        resp.results[0],
+        CommandResult::Accepted {
+            event_id: valid_event.event_id,
+            seq: 1,
+        }
     );
     assert!(matches!(
-        store
-            .sync_group(group_id, alice.user_id, 0, vec![non_member])
-            .await,
-        Err(ApiError::BadRequest(_))
+        &resp.results[1],
+        CommandResult::Rejected { event_id, .. } if *event_id == invalid_event.event_id
     ));
+    assert_eq!(
+        resp.results[2],
+        CommandResult::Accepted {
+            event_id: valid_event.event_id,
+            seq: 1,
+        }
+    );
 
-    // Non-positive or self settlement.
-    let zero_settlement = GroupEvent {
-        event_id: Uuid::now_v7(),
-        group_id,
-        seq: None,
-        actor_id: alice.user_id,
-        created_at: Utc::now(),
-        kind: EventKind::SettlementRecorded {
-            settlement_id: Uuid::now_v7(),
-            from_user: alice.user_id,
-            to_user: bob.user_id,
-            base_amount_minor: 0,
-        },
-    };
+    // Cross-group event_id reuse must be rejected, not silently accepted.
+    let mut cross_group = valid_event.clone();
+    cross_group.group_id = group_b;
+    let cross_resp = store
+        .sync_group(group_b, alice.user_id, 0, vec![cross_group])
+        .await
+        .unwrap();
+    assert_eq!(cross_resp.new_seq, 0);
     assert!(matches!(
-        store
-            .sync_group(group_id, alice.user_id, 0, vec![zero_settlement])
-            .await,
-        Err(ApiError::BadRequest(_))
+        &cross_resp.results[0],
+        CommandResult::Rejected { event_id, reason }
+            if *event_id == valid_event.event_id && reason.contains("another group")
     ));
 }

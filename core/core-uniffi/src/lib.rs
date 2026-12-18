@@ -100,4 +100,12 @@ impl MobileGroupClient {
             .map_err(|e| MobileCoreError::Message(e.to_string()))?;
         u64::try_from(engine.pending_count()).map_err(|e| MobileCoreError::Message(e.to_string()))
     }
+
+    pub fn failed_count(&self) -> Result<u64, MobileCoreError> {
+        let engine = self
+            .engine
+            .lock()
+            .map_err(|e| MobileCoreError::Message(e.to_string()))?;
+        u64::try_from(engine.failed_count()).map_err(|e| MobileCoreError::Message(e.to_string()))
+    }
 }

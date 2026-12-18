@@ -105,9 +105,13 @@ export type SplitShare = { readonly "amount_minor": number, readonly "user_id": 
 
 export const SplitShare = Schema.StructWithRest(Schema.Struct({ "amount_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "user_id": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "SplitShare" })
 
-export type ExpensePatch = { readonly "description"?: string | null, readonly "fx_snapshot"?: FxSnapshot | null, readonly "original_amount"?: Money | null, readonly "paid_by"?: string | null, readonly "splits"?: globalThis.ReadonlyArray<SplitShare> | null } & { readonly [x: string]: Schema.Json }
+export type ExpenseAmountPatch = { readonly "fx_snapshot": FxSnapshot, readonly "original_amount": Money, readonly "splits": globalThis.ReadonlyArray<SplitShare> }
 
-export const ExpensePatch = Schema.StructWithRest(Schema.Struct({ "description": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "fx_snapshot": Schema.optionalKey(Schema.Union([FxSnapshot, Schema.Null], { mode: "oneOf" })), "original_amount": Schema.optionalKey(Schema.Union([Money, Schema.Null], { mode: "oneOf" })), "paid_by": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "uuid" })), "splits": Schema.optionalKey(Schema.Union([Schema.Array(SplitShare), Schema.Null])) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ExpensePatch" })
+export const ExpenseAmountPatch = Schema.Struct({ "fx_snapshot": FxSnapshot, "original_amount": Money, "splits": Schema.Array(SplitShare) }).annotate({ "description": "Atomic financial update for an expense so amount, FX, and splits can never drift apart.", "identifier": "ExpenseAmountPatch" })
+
+export type ExpensePatch = { readonly "description"?: string | null, readonly "financial"?: ExpenseAmountPatch | null, readonly "paid_by"?: string | null }
+
+export const ExpensePatch = Schema.Struct({ "description": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "financial": Schema.optionalKey(Schema.Union([ExpenseAmountPatch, Schema.Null], { mode: "oneOf" })), "paid_by": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "uuid" })) }).annotate({ "identifier": "ExpensePatch" })
 
 export type LineItem = { readonly "assigned_to": globalThis.ReadonlyArray<string>, readonly "name": string, readonly "total_minor": number } & { readonly [x: string]: Schema.Json }
 
@@ -129,9 +133,13 @@ export type FxRate = { readonly "from": string, readonly "rate": string, readonl
 
 export const FxRate = Schema.StructWithRest(Schema.Struct({ "from": Schema.String.annotate({ "examples": ["EUR"] }), "rate": Schema.String.annotate({ "description": "Exact decimal exchange rate: `1 major unit of from = rate major units of to`.", "examples": ["0.855"] }), "rate_date": Schema.String.annotate({ "format": "date" }), "to": Schema.String.annotate({ "examples": ["GBP"] }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "FxRate" })
 
-export type SyncResponse = { readonly "events": globalThis.ReadonlyArray<GroupEvent>, readonly "fx_rates": globalThis.ReadonlyArray<FxRate>, readonly "group_id": string, readonly "new_seq": number } & { readonly [x: string]: Schema.Json }
+export type CommandResult = { readonly "event_id": string, readonly "seq": number, readonly "status": "accepted" } & { readonly [x: string]: Schema.Json } | { readonly "event_id": string, readonly "reason": string, readonly "status": "rejected" } & { readonly [x: string]: Schema.Json }
 
-export const SyncResponse = Schema.StructWithRest(Schema.Struct({ "events": Schema.Array(GroupEvent), "fx_rates": Schema.Array(FxRate), "group_id": Schema.String.annotate({ "format": "uuid" }), "new_seq": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Wire payload returned by `POST /v1/groups/{group_id}/sync`.", "identifier": "SyncResponse" })
+export const CommandResult = Schema.Union([Schema.StructWithRest(Schema.Struct({ "event_id": Schema.String.annotate({ "format": "uuid" }), "seq": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "status": Schema.Literal("accepted") }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]), Schema.StructWithRest(Schema.Struct({ "event_id": Schema.String.annotate({ "format": "uuid" }), "reason": Schema.String, "status": Schema.Literal("rejected") }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))])], { mode: "oneOf" }).annotate({ "description": "Outcome for a single pushed command in `SyncResponse.results`.", "identifier": "CommandResult" })
+
+export type SyncResponse = { readonly "events": globalThis.ReadonlyArray<GroupEvent>, readonly "fx_rates": globalThis.ReadonlyArray<FxRate>, readonly "group_id": string, readonly "new_seq": number, readonly "results": globalThis.ReadonlyArray<CommandResult> } & { readonly [x: string]: Schema.Json }
+
+export const SyncResponse = Schema.StructWithRest(Schema.Struct({ "events": Schema.Array(GroupEvent), "fx_rates": Schema.Array(FxRate), "group_id": Schema.String.annotate({ "format": "uuid" }), "new_seq": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "results": Schema.Array(CommandResult) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Wire payload returned by `POST /v1/groups/{group_id}/sync`.", "identifier": "SyncResponse" })
 
 export type Healthz200 = HealthResponse
 

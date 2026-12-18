@@ -1,6 +1,6 @@
 use jgexpenses_domain::{
-    EventKind, ExpensePatch, FxRate, FxSnapshot, FxSource, GroupEvent, LineItem, Money, SplitShare,
-    SyncRequest, SyncResponse,
+    CommandResult, EventKind, ExpenseAmountPatch, ExpensePatch, FxRate, FxSnapshot, FxSource,
+    GroupEvent, LineItem, Money, SplitShare, SyncRequest, SyncResponse,
 };
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
@@ -68,9 +68,11 @@ impl Modify for SecurityAddon {
         PromoteBankTxRequest,
         SyncRequest,
         SyncResponse,
+        CommandResult,
         GroupEvent,
         EventKind,
         ExpensePatch,
+        ExpenseAmountPatch,
         Money,
         FxRate,
         FxSnapshot,

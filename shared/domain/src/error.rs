@@ -50,4 +50,19 @@ pub enum DomainError {
 
     #[error("settlement from_user and to_user must differ ({0})")]
     SelfSettlement(Uuid),
+
+    #[error("expense patch must modify at least one field")]
+    EmptyPatch,
+
+    #[error("duplicate split entry for user {0}")]
+    DuplicateSplitUser(Uuid),
+
+    #[error(
+        "same-currency FX snapshot must have rate 1 and matching amount (original={original_minor}, base={base_minor}, rate={rate})"
+    )]
+    InconsistentSameCurrencyFx {
+        original_minor: i64,
+        base_minor: i64,
+        rate: rust_decimal::Decimal,
+    },
 }

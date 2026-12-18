@@ -539,7 +539,7 @@
         },
         "responses": {
           "200": {
-            "description": "Events synced idempotently and delta returned",
+            "description": "Events synced idempotently with per-command outcomes and delta returned",
             "content": {
               "application/json": {
                 "schema": {
@@ -860,6 +860,58 @@
           }
         }
       },
+      "CommandResult": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "event_id",
+              "seq",
+              "status"
+            ],
+            "properties": {
+              "event_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "seq": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "accepted"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "event_id",
+              "reason",
+              "status"
+            ],
+            "properties": {
+              "event_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "rejected"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Outcome for a single pushed command in `SyncResponse.results`."
+      },
       "CreateGroupRequest": {
         "type": "object",
         "required": [
@@ -1103,6 +1155,30 @@
           }
         ]
       },
+      "ExpenseAmountPatch": {
+        "type": "object",
+        "description": "Atomic financial update for an expense so amount, FX, and splits can never drift apart.",
+        "required": [
+          "original_amount",
+          "fx_snapshot",
+          "splits"
+        ],
+        "properties": {
+          "fx_snapshot": {
+            "$ref": "#/components/schemas/FxSnapshot"
+          },
+          "original_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "splits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SplitShare"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "ExpensePatch": {
         "type": "object",
         "properties": {
@@ -1112,20 +1188,10 @@
               "null"
             ]
           },
-          "fx_snapshot": {
+          "financial": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/FxSnapshot"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "original_amount": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Money"
+                "$ref": "#/components/schemas/ExpenseAmountPatch"
               },
               {
                 "type": "null"
@@ -1138,17 +1204,9 @@
               "null"
             ],
             "format": "uuid"
-          },
-          "splits": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/SplitShare"
-            }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ForbiddenBody": {
         "type": "object",
@@ -1524,7 +1582,8 @@
           "group_id",
           "new_seq",
           "events",
-          "fx_rates"
+          "fx_rates",
+          "results"
         ],
         "properties": {
           "events": {
@@ -1546,6 +1605,12 @@
           "new_seq": {
             "type": "integer",
             "format": "int64"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommandResult"
+            }
           }
         }
       },
