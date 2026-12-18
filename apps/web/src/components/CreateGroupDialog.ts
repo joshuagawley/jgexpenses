@@ -2,6 +2,7 @@ import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
 import {
+  Alert,
   DialogFooter,
   FormSurface,
   ModalDialog,
@@ -51,7 +52,10 @@ const parseBaseCurrency = (value: string): "GBP" | "EUR" | "USD" => {
 
 export const CreateGroupDialog = Html.component({
   name: "CreateGroupDialog",
-  props: Schema.Struct({}),
+  props: Schema.Struct({
+    busy: Schema.Boolean,
+    error: Schema.NullOr(Schema.String),
+  }),
   model: Schema.Struct({
     form: GroupForm.State,
     currencySelectOpen: Schema.Boolean,
@@ -70,15 +74,16 @@ export const CreateGroupDialog = Html.component({
     ChangedName: ($, { value }) =>
       $.evolve({ form: GroupForm.change($.model.form, "name", value) }),
     BlurredName: ($) => $.evolve({ form: GroupForm.blur($.model.form, "name") }),
-    RequestedOpenCurrency: ($) => $.evolve({ currencySelectOpen: true }),
+    RequestedOpenCurrency: ($) => ($.props.busy ? $ : $.evolve({ currencySelectOpen: true })),
     RequestedCloseCurrency: ($) => $.evolve({ currencySelectOpen: false }),
     SelectedCurrency: ($, { value }) =>
       $.evolve({
         form: GroupForm.change($.model.form, "baseCurrency", value),
         currencySelectOpen: false,
       }),
-    Cancelled: ($) => $.emit(CreateGroupEvents.Cancelled()),
+    Cancelled: ($) => ($.props.busy ? $ : $.emit(CreateGroupEvents.Cancelled())),
     Submitted: ($) => {
+      if ($.props.busy) return $;
       const submittedForm = GroupForm.submit($.model.form);
       const validated = GroupForm.validate(submittedForm);
       if (Option.isNone(validated.value)) {
@@ -96,6 +101,7 @@ export const CreateGroupDialog = Html.component({
     const validated = GroupForm.validate(model.form);
     const nameField = validated.fields.name;
     const nameError = nameField._tag === "Invalid" ? nameField.errors[0] : null;
+    const busy = h.props.busy;
 
     return ModalDialog(h, {
       title: "New group",
@@ -104,6 +110,7 @@ export const CreateGroupDialog = Html.component({
         FormSurface(h, {
           onSubmit: CreateGroupMessage.Submitted(),
           children: [
+            Alert(h, { tone: "danger", message: h.props.error, className: "mb-4" }),
             Stack(h, {
               gap: "sm-md",
               children: [
@@ -113,6 +120,7 @@ export const CreateGroupDialog = Html.component({
                   value: model.form.values.name,
                   field: nameField,
                   error: nameError,
+                  disabled: busy,
                   type: "text",
                   name: "groupName",
                   placeholder: "Lisbon trip, Flat 4B…",
@@ -127,6 +135,7 @@ export const CreateGroupDialog = Html.component({
                   open: model.currencySelectOpen,
                   value: model.form.values.baseCurrency,
                   items: BASE_CURRENCY_OPTIONS,
+                  disabled: busy,
                   onRequestedOpen: CreateGroupMessage.RequestedOpenCurrency(),
                   onRequestedClose: CreateGroupMessage.RequestedCloseCurrency(),
                   onPicked: (value) =>
@@ -139,7 +148,8 @@ export const CreateGroupDialog = Html.component({
             DialogFooter(h, {
               cancelLabel: "Cancel",
               onCancel: CreateGroupMessage.Cancelled(),
-              submitLabel: "Create group",
+              submitLabel: busy ? "Creating…" : "Create group",
+              submitDisabled: busy,
             }),
           ],
         }),

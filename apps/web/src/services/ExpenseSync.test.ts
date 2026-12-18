@@ -5,12 +5,14 @@ import { describe, expect, it } from "vitest";
 import { Api } from "#/api/generated.ts";
 import {
   ApiRejectedError,
+  decodeLocalSyncRequest,
   ExpenseSyncError,
   LocalStateError,
   makeErrorReporter,
   NetworkError,
   toSyncError,
   UnauthenticatedError,
+  validatePositiveMinorAmount,
   withSyncRetry,
 } from "#/services/ExpenseSync.ts";
 
@@ -201,5 +203,72 @@ describe("ExpenseSync client error reporting", () => {
         body: { operation: "createGroup", kind: "ApiRejectedError", message: "bad", status: 400 },
       },
     ]);
+  });
+});
+
+describe("ExpenseSync amount and payload guards", () => {
+  it("validates positive safe minor amounts and rejects unsafe or non-positive amounts", async () => {
+    const valid = await Effect.runPromise(validatePositiveMinorAmount(1640));
+    expect(valid).toBe(1640n);
+
+    for (const invalid of [0, -100, 12.5, 50_000_000_000_000_000]) {
+      const exit = await Effect.runPromiseExit(validatePositiveMinorAmount(invalid));
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        const errOpt = Cause.findErrorOption(exit.cause);
+        expect(Option.isSome(errOpt)).toBe(true);
+        if (Option.isSome(errOpt)) {
+          expect(errOpt.value.reason._tag).toBe("LocalStateError");
+        }
+      }
+    }
+  });
+
+  it("maps out-of-range sync request payloads to a typed LocalStateError instead of dying", async () => {
+    const hugePayload = JSON.stringify({
+      group_id: "0193b8a0-0000-7000-8000-000000000001",
+      last_seq: 0,
+      commands: [
+        {
+          event_id: "0193b8a0-0000-7000-8000-000000000002",
+          group_id: "0193b8a0-0000-7000-8000-000000000001",
+          seq: null,
+          actor_id: "0193b8a0-0000-7000-8000-000000000010",
+          created_at: "2026-12-18T16:00:00Z",
+          kind: {
+            type: "expense_created",
+            expense_id: "0193b8a0-0000-7000-8000-000000000003",
+            description: "Huge expense",
+            paid_by: "0193b8a0-0000-7000-8000-000000000010",
+            original_amount: { amount_minor: 50_000_000_000_000_000, currency: "GBP" },
+            fx_snapshot: {
+              rate_date: "2026-12-18",
+              rate: "1",
+              source: "manual",
+              base_currency: "GBP",
+              base_amount_minor: 50_000_000_000_000_000,
+            },
+            splits: [
+              {
+                user_id: "0193b8a0-0000-7000-8000-000000000010",
+                amount_minor: 50_000_000_000_000_000,
+              },
+            ],
+          },
+        },
+      ],
+    });
+
+    const exit = await Effect.runPromiseExit(decodeLocalSyncRequest(hugePayload));
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit)) {
+      expect(Cause.hasDies(exit.cause)).toBe(false);
+      const errOpt = Cause.findErrorOption(exit.cause);
+      expect(Option.isSome(errOpt)).toBe(true);
+      if (Option.isSome(errOpt)) {
+        expect(errOpt.value.reason._tag).toBe("LocalStateError");
+        expect(errOpt.value.message).toContain("out-of-range amount");
+      }
+    }
   });
 });

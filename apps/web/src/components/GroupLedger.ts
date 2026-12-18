@@ -1,7 +1,7 @@
-import { Command, Component, Head, Router } from "@effect/ui";
+import { Command, Component, Head, Router, UiSchema } from "@effect/ui";
 import { Html, HtmlHead, HtmlSubscription } from "@effect/ui/html";
 import { Toaster, ToasterRelay, ToastProvider } from "@effect/ui-kit";
-import { Layer, Schema } from "effect";
+import { Cause, Layer, Schema } from "effect";
 import {
   AddMemberByEmail,
   CreateGroup,
@@ -60,9 +60,11 @@ import {
   type LedgerEntry,
 } from "#/state/ledgerSelectors.ts";
 import {
+  Alert,
   Button,
   Card,
   CardHeader,
+  CenteredPage,
   EmptyState,
   Heading,
   Inline,
@@ -348,7 +350,10 @@ const renderActiveDialogs = (
     model.createGroupModalOpen &&
       CreateGroupDialog(h, {
         key: "create-group",
-        props: {},
+        props: {
+          busy: h.isRunning(CreateGroup),
+          error: model.error,
+        },
         onEmit: {
           Submitted: ({ name, baseCurrency }) =>
             GroupLedgerMessage.SubmittedCreateGroup({ name, baseCurrency }),
@@ -609,11 +614,14 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     OpenedCreateGroupModal: ($) => $.evolve({ createGroupModalOpen: true, error: null }),
     ClosedCreateGroupModal: ($) => $.evolve({ createGroupModalOpen: false, error: null }),
     SubmittedCreateGroup: ($, { name, baseCurrency }) =>
-      $.evolve({ createGroupModalOpen: false, error: null }).run(
-        CreateGroup.make({ name, baseCurrency }),
-      ),
-    CreatedGroupSucceeded: ($, { workspace, groupId }) =>
-      $.evolve(groupTransition(workspace, groupId)).run(pushGroupCommand(groupId)),
+      $.evolve({ error: null }).run(CreateGroup.make({ name, baseCurrency })),
+    CreatedGroupSucceeded: ($, { workspace, groupId }) => {
+      const next = $.evolve({
+        ...groupTransition(workspace, groupId),
+        createGroupModalOpen: false,
+      }).run(pushGroupCommand(groupId));
+      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+    },
     OpenedInviteModal: ($, { groupId }) =>
       $.evolve({ inviteGroupId: groupId, activeInviteCode: null, error: null }),
     ClosedInviteModal: ($) =>
@@ -630,8 +638,10 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       $.evolve({ error: null }).run(AddMemberByEmail.make({ groupId, email })),
     RequestedJoinInvite: ($, { code }) =>
       $.evolve({ error: null }).run(JoinGroupByInvite.make({ code })),
-    JoinedGroupSucceeded: ($, { workspace, groupId }) =>
-      $.evolve(groupTransition(workspace, groupId)).run(pushGroupCommand(groupId)),
+    JoinedGroupSucceeded: ($, { workspace, groupId }) => {
+      const next = $.evolve(groupTransition(workspace, groupId)).run(pushGroupCommand(groupId));
+      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+    },
     SelectedDevUser: ($, { userId }) =>
       $.evolve({
         ...SESSION_RESET_STATE,
@@ -756,6 +766,28 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
   },
 });
 
+const ShellMessage = UiSchema.TaggedEnum({
+  Reloaded: {},
+});
+
+const renderCrashFallback = (h: Html.H<typeof ShellMessage.Type>, cause: Cause.Cause<unknown>) =>
+  CenteredPage(h, {
+    gap: "md",
+    children: [
+      Heading(h, { level: 1, children: "Something went wrong" }),
+      Alert(h, {
+        tone: "danger",
+        message: Cause.pretty(cause),
+      }),
+      Button(h, {
+        variant: "primary",
+        fullWidth: true,
+        onPress: ShellMessage.Reloaded(),
+        children: "Reload page",
+      }),
+    ],
+  });
+
 const GroupLedgerShell = Html.component({
   name: "GroupLedgerShell",
   props: Schema.Struct({
@@ -763,17 +795,28 @@ const GroupLedgerShell = Html.component({
     initialTheme: Schema.optional(ThemePreference),
   }),
   model: Schema.Null,
-  message: Schema.Never,
+  message: ShellMessage,
 }).make({
   init: () => null,
-  update: ($) => $.model,
+  update: {
+    Reloaded: ($) => {
+      if (typeof globalThis.window !== "undefined") {
+        globalThis.window.location.reload();
+      }
+      return $.model;
+    },
+  },
   view: (h) =>
     ToastProvider(h, {
       props: { timeout: 6000 },
       view: (toastProvider) =>
         h.div.children(
           ToasterRelay(h, {}),
-          GroupLedgerNoDeps(h, { key: "ledger", props: h.props }),
+          GroupLedgerNoDeps(h, {
+            key: "ledger",
+            props: h.props,
+            fallback: (failure) => renderCrashFallback(h, failure.cause),
+          }),
           ToastViewport(h, { provider: toastProvider }),
         ),
     }),

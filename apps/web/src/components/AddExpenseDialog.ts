@@ -34,11 +34,23 @@ const ExpenseForm = Validation.make(
   { mode: "onBlur" },
 );
 
+export const MAX_EXPENSE_AMOUNT = 1_000_000_000;
+
+const isSupportedAmount = (amount: number | null): amount is number =>
+  amount !== null &&
+  Number.isFinite(amount) &&
+  amount > 0 &&
+  amount <= MAX_EXPENSE_AMOUNT &&
+  Number.isSafeInteger(Math.round(amount * 100));
+
 const validateAmount = (amount: number | null, showError: boolean): string | null => {
   if (!showError) return null;
   if (amount === null) return "Enter an amount.";
   if (!Number.isFinite(amount) || amount <= 0) {
     return "Enter a positive amount (e.g. 16.40).";
+  }
+  if (!isSupportedAmount(amount)) {
+    return "Enter an amount up to 1,000,000,000.";
   }
   return null;
 };
@@ -123,8 +135,7 @@ export const AddExpenseDialog = Html.component({
       const submittedForm = ExpenseForm.submit($.model.form);
       const validated = ExpenseForm.validate(submittedForm);
       const amount = $.model.amount;
-      const amountValid = amount !== null && Number.isFinite(amount) && amount > 0;
-      if (Option.isNone(validated.value) || !amountValid) {
+      if (Option.isNone(validated.value) || !isSupportedAmount(amount)) {
         return $.evolve({ form: submittedForm, submitted: true });
       }
       const { description, currency, payerId } = validated.value.value;
@@ -177,6 +188,7 @@ export const AddExpenseDialog = Html.component({
                     error: amountError,
                     placeholder: "16.40",
                     min: 0,
+                    max: MAX_EXPENSE_AMOUNT,
                     step: 0.01,
                     format: { minimumFractionDigits: 0, maximumFractionDigits: 2 },
                     allowOutOfRange: true,

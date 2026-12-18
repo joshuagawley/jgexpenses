@@ -1,8 +1,10 @@
 import { Router } from "@effect/ui";
+import { Html } from "@effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "@effect/ui/html/testing";
 import { Locator, Story, TestHost } from "@effect/ui/testing";
 import { ToastProvider } from "@effect/ui-kit";
-import { Effect } from "effect";
+import { Deferred, Effect, Layer, Schema } from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { describe, expect, it } from "vitest";
 import {
@@ -11,6 +13,7 @@ import {
   DismissBankTx,
   GroupLedgerMessage,
   JoinGroupByInvite,
+  LedgerCommandsLayer,
   LoadWorkspace,
   PersistTheme,
   RecordOfflineExpense,
@@ -134,6 +137,11 @@ describe("AddExpenseDialog", () => {
         yield* play.expect(Locator.text("Enter an amount.")).toExist();
 
         yield* play.type(HtmlLocator.label("Description"), "Milk");
+        yield* play.type(HtmlLocator.label("Amount"), "500000000000000");
+        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        yield* play.expect(Locator.text("Enter an amount up to 1,000,000,000.")).toExist();
+        expect(play.root.emitted).toEqual([]);
+
         yield* play.type(HtmlLocator.label("Amount"), "1.75");
         yield* play.click(HtmlLocator.role("combobox", { name: "Currency" }));
         yield* play.click(HtmlLocator.role("option", { name: "EUR" }));
@@ -153,10 +161,10 @@ describe("AddExpenseDialog", () => {
 });
 
 describe("CreateGroupDialog", () => {
-  it("validates group name and emits Submitted event", async () => {
+  it("validates group name, reflects busy and error props, and emits Submitted event", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(CreateGroupDialog, {});
+        const play = yield* HtmlPlay.make(CreateGroupDialog, { busy: false, error: null });
 
         yield* play.expect(HtmlLocator.role("dialog", { name: "New group" })).toExist();
         yield* play
@@ -173,6 +181,19 @@ describe("CreateGroupDialog", () => {
             baseCurrency: "GBP",
           }),
         ]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const busyPlay = yield* HtmlPlay.make(CreateGroupDialog, {
+          busy: true,
+          error: "Network request failed.",
+        });
+        yield* busyPlay.expect(HtmlLocator.role("alert")).toHaveText("Network request failed.");
+        yield* busyPlay
+          .expect(HtmlLocator.role("button", { name: "Creating…" }))
+          .toHaveAttribute("disabled");
       }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
     );
   });
@@ -417,9 +438,13 @@ describe("GroupLedger", () => {
           );
           expect(s.model.workspaceLoaded).toBe(true);
 
+          s.send(GroupLedgerMessage.OpenedCreateGroupModal());
+          expect(s.model.createGroupModalOpen).toBe(true);
+
           s.send(
             GroupLedgerMessage.SubmittedCreateGroup({ name: "Lisbon trip", baseCurrency: "GBP" }),
           ).expectExact(CreateGroup);
+          expect(s.model.createGroupModalOpen).toBe(true);
 
           const withLisbon = makeWorkspace({
             groups: [
@@ -445,6 +470,7 @@ describe("GroupLedger", () => {
             }),
           );
           s.resolve(Router.Push, "navigated");
+          expect(s.model.createGroupModalOpen).toBe(false);
           expect(s.model.lastUsedGroupId).toBe(GROUP_LISBON);
 
           s.send(GroupLedgerMessage.OpenedInviteModal({ groupId: GROUP_LISBON }));
@@ -759,6 +785,111 @@ describe("GroupLedger", () => {
             inert: "",
           });
         }),
+      ),
+    );
+  });
+
+  it("shows creating state and immediately displays a newly created group without reloading", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const loadDeferred = yield* Deferred.make<typeof GroupLedgerMessage.Type>();
+        const createDeferred = yield* Deferred.make<typeof GroupLedgerMessage.Type>();
+
+        const dummyHttp = HttpClient.make((req) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              req,
+              new Response(JSON.stringify({}), {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              }),
+            ),
+          ),
+        );
+        const baseCommands = LedgerCommandsLayer.pipe(
+          Layer.provide(
+            Layer.merge(Layer.succeed(HttpClient.HttpClient, dummyHttp), KeyValueStore.layerMemory),
+          ),
+        );
+        const testCommands = Layer.merge(
+          baseCommands,
+          Layer.merge(
+            LoadWorkspace.toLayer(() => Deferred.await(loadDeferred)),
+            CreateGroup.toLayer(() => Deferred.await(createDeferred)),
+          ),
+        );
+
+        const TestShell = Html.component({
+          name: "TestGroupLedgerShell",
+          props: Schema.Struct({ route: AppRoute }),
+          model: Schema.Null,
+          message: Schema.Never,
+        }).make({
+          init: () => null,
+          update: ($) => $.model,
+          view: (h) =>
+            ToastProvider(h, {
+              props: { timeout: 6000 },
+              view: () => GroupLedgerNoDeps(h, { key: "ledger", props: h.props }),
+            }),
+        });
+
+        const play = yield* HtmlPlay.make(TestShell, { route: AppRoute.Home() }).pipe(
+          Effect.provide(testCommands),
+        );
+
+        yield* Deferred.succeed(
+          loadDeferred,
+          GroupLedgerMessage.SucceededWorkspace({
+            workspace: makeWorkspace({ groups: [], bankInbox: [], totalPendingCount: 0 }),
+          }),
+        );
+
+        yield* play
+          .expect(Locator.text("No groups yet. Create one to start tracking expenses."))
+          .toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "+ New group" }));
+        yield* play.expect(HtmlLocator.role("dialog", { name: "New group" })).toExist();
+
+        yield* play.type(HtmlLocator.label("Group name"), "Flat 4B");
+        yield* play.click(HtmlLocator.role("button", { name: "Create group" }));
+        yield* play
+          .expect(HtmlLocator.role("button", { name: "Creating…" }))
+          .toHaveAttribute("disabled");
+
+        const withFlat4B = makeWorkspace({
+          groups: [
+            {
+              groupId: GROUP_LISBON,
+              name: "Flat 4B",
+              baseCurrency: "GBP",
+              pendingCount: 0,
+              lastSeq: 0,
+              yourNetMinor: 0,
+              yourSyncedNetMinor: 0,
+              members: [],
+              entries: [],
+            },
+          ],
+          bankInbox: [],
+          totalPendingCount: 0,
+        });
+
+        yield* Deferred.succeed(
+          createDeferred,
+          GroupLedgerMessage.CreatedGroupSucceeded({
+            workspace: withFlat4B,
+            groupId: GROUP_LISBON,
+          }),
+        );
+
+        yield* play.expect(HtmlLocator.role("dialog", { name: "New group" })).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("heading", { level: 1, name: "Flat 4B" })).toExist();
+        yield* play.expect(HtmlLocator.role("link", { name: "Flat 4B" })).toExist();
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(TestHost.layer()),
+        Effect.provide(Router.memory({ routes: AppRoute, url: "/" })),
       ),
     );
   });

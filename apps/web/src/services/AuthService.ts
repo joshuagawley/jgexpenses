@@ -1,6 +1,6 @@
 import { createAuthClient } from "@neon/auth";
 import { BetterAuthVanillaAdapter } from "@neon/auth/vanilla";
-import { Cache, Clock, Context, Data, Effect, Layer, Option, Ref, Schema } from "effect";
+import { Cache, Clock, Context, Data, Effect, Layer, Option, Ref, Schedule, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { Jwt } from "effect/jose";
@@ -534,10 +534,15 @@ export class AuthService extends Context.Service<
         }
 
         const headers = resolved.headers;
+        const meHttpClient = HttpClient.retryTransient(
+          HttpClient.mapRequest(http, (req) => HttpClientRequest.setHeaders(req, headers)),
+          {
+            schedule: Schedule.exponential("250 millis").pipe(Schedule.jittered),
+            times: 2,
+          },
+        );
         const meOpt = yield* HttpApiClient.makeWith(Api, {
-          httpClient: HttpClient.mapRequest(http, (req) =>
-            HttpClientRequest.setHeaders(req, headers),
-          ),
+          httpClient: meHttpClient,
         }).pipe(
           Effect.flatMap((api) => api.Auth.me()),
           Effect.map(

@@ -92,6 +92,34 @@ const decodeWasmGroupSnapshot = Schema.decodeUnknownEffect(
   Schema.fromJsonString(WasmGroupSnapshotSchema),
 );
 const decodeSyncRequest = Schema.decodeUnknownEffect(Schema.fromJsonString(SyncRequest));
+
+export const validatePositiveMinorAmount = (
+  amountMinor: number,
+): Effect.Effect<bigint, ExpenseSyncError> =>
+  !Number.isSafeInteger(amountMinor) || amountMinor <= 0
+    ? Effect.fail(
+        new ExpenseSyncError({
+          reason: new LocalStateError({
+            message: "Amount must be a positive whole number within the supported limit.",
+          }),
+        }),
+      )
+    : Effect.succeed(BigInt(amountMinor));
+
+export const decodeLocalSyncRequest = (
+  json: string,
+): Effect.Effect<SyncRequest, ExpenseSyncError> =>
+  decodeSyncRequest(json).pipe(
+    Effect.mapError(
+      (err) =>
+        new ExpenseSyncError({
+          reason: new LocalStateError({
+            message: `Could not prepare sync payload (an offline entry may have an out-of-range amount): ${err.message}`,
+            cause: err,
+          }),
+        }),
+    ),
+  );
 const WasmRecordedEventSchema = Schema.Struct({
   kind: Schema.optional(
     Schema.Struct({
@@ -179,7 +207,15 @@ const extractGroupSnapshot = (
   }).pipe(
     Effect.flatMap((snapshotJson) =>
       decodeWasmGroupSnapshot(snapshotJson).pipe(
-        Effect.orDie,
+        Effect.mapError(
+          (err) =>
+            new ExpenseSyncError({
+              reason: new LocalStateError({
+                message: `Invalid local group snapshot: ${err.message}`,
+                cause: err,
+              }),
+            }),
+        ),
         Effect.map((snap) => projectGroupSnapshot(cfg, snap, currentUserId)),
       ),
     ),
@@ -523,7 +559,7 @@ export class ExpenseSync extends Context.Service<
             });
           }
           const payload = yield* trySync(() => client.build_sync_request_json()).pipe(
-            Effect.flatMap((json) => decodeSyncRequest(json).pipe(Effect.orDie)),
+            Effect.flatMap(decodeLocalSyncRequest),
           );
           const resp = yield* syncApi.Groups.syncGroup({
             params: { group_id: groupId },
@@ -605,8 +641,12 @@ export class ExpenseSync extends Context.Service<
             activeGroups.map((cfg) => {
               const client = clients.get(cfg.groupId);
               if (!client) {
-                return Effect.die(
-                  new Error(`Invariant violation: missing WASM client for group ${cfg.groupId}`),
+                return Effect.fail(
+                  new ExpenseSyncError({
+                    reason: new LocalStateError({
+                      message: `Missing local state for group ${cfg.groupId}`,
+                    }),
+                  }),
                 );
               }
               return extractGroupSnapshot(cfg, client, currentUser.userId);
@@ -644,6 +684,7 @@ export class ExpenseSync extends Context.Service<
       }) =>
         runAndSnapshot(
           Effect.gen(function* () {
+            const amountMinor = yield* validatePositiveMinorAmount(input.amountMinor);
             const uid = yield* currentUserIdEffect;
             const { cfg, client } = yield* getGroupAndClient(input.groupId);
             yield* trySync(() => {
@@ -651,7 +692,7 @@ export class ExpenseSync extends Context.Service<
                 uid,
                 input.paidBy,
                 input.description,
-                BigInt(input.amountMinor),
+                amountMinor,
                 input.currency,
                 JSON.stringify(cfg.members.map((m) => m.userId)),
               );
@@ -668,15 +709,11 @@ export class ExpenseSync extends Context.Service<
       }) =>
         runAndSnapshot(
           Effect.gen(function* () {
+            const amountMinor = yield* validatePositiveMinorAmount(input.amountMinor);
             const uid = yield* currentUserIdEffect;
             const { client } = yield* getGroupAndClient(input.groupId);
             yield* trySync(() => {
-              client.record_settlement(
-                uid,
-                input.fromUserId,
-                input.toUserId,
-                BigInt(input.amountMinor),
-              );
+              client.record_settlement(uid, input.fromUserId, input.toUserId, amountMinor);
             });
             yield* persistGroupClient(uid, input.groupId);
           }),
@@ -763,26 +800,29 @@ export class ExpenseSync extends Context.Service<
         }),
       );
 
-      const upsertGroupLocally = (cfg: GroupConfig): Effect.Effect<void> =>
-        Ref.update(stateRef, (s) => {
-          const idx = s.activeGroups.findIndex((g) => g.groupId === cfg.groupId);
-          const activeGroups =
-            idx >= 0
-              ? s.activeGroups.map((g, i) => (i === idx ? cfg : g))
-              : [...s.activeGroups, cfg];
-          const clients = new Map(s.clients);
-          if (!clients.has(cfg.groupId)) {
-            clients.set(cfg.groupId, new WasmGroupClient(cfg.groupId, cfg.baseCurrency));
-          }
-          return { ...s, activeGroups, clients };
-        }).pipe(
-          Effect.andThen(currentUserIdEffect),
-          Effect.flatMap((uid) =>
-            Effect.all([persistGroupList(uid), persistGroupClient(uid, cfg.groupId)], {
-              discard: true,
-            }),
-          ),
-        );
+      const upsertGroupLocally = (cfg: GroupConfig): Effect.Effect<void, ExpenseSyncError> =>
+        Effect.gen(function* () {
+          const current = yield* Ref.get(stateRef);
+          const newClient = current.clients.has(cfg.groupId)
+            ? null
+            : yield* trySync(() => new WasmGroupClient(cfg.groupId, cfg.baseCurrency));
+          yield* Ref.update(stateRef, (s) => {
+            const idx = s.activeGroups.findIndex((g) => g.groupId === cfg.groupId);
+            const activeGroups =
+              idx >= 0
+                ? s.activeGroups.map((g, i) => (i === idx ? cfg : g))
+                : [...s.activeGroups, cfg];
+            const clients = new Map(s.clients);
+            if (!clients.has(cfg.groupId) && newClient !== null) {
+              clients.set(cfg.groupId, newClient);
+            }
+            return { ...s, activeGroups, clients };
+          });
+          const uid = yield* currentUserIdEffect;
+          yield* Effect.all([persistGroupList(uid), persistGroupClient(uid, cfg.groupId)], {
+            discard: true,
+          });
+        });
 
       const createGroup = (input: { readonly name: string; readonly baseCurrency: string }) =>
         ensureInitialized.pipe(
