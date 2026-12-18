@@ -40,6 +40,7 @@ import initWasm, { WasmGroupClient } from "#/wasm/jgexpenses_core_wasm.js";
 export {
   BankTransaction,
   BreakdownLine,
+  FailedSyncItem,
   GroupInviteInfo,
   GroupSnapshot,
   LedgerEntry,
@@ -345,6 +346,10 @@ export class ExpenseSync extends Context.Service<
       readonly groupId: string;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
     readonly syncAllGroups: Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    dismissFailedSync(input: {
+      readonly groupId: string;
+      readonly eventId: string;
+    }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
     createGroup(input: {
       readonly name: string;
       readonly baseCurrency: string;
@@ -659,6 +664,7 @@ export class ExpenseSync extends Context.Service<
             groups,
             bankInbox: [...bankInbox],
             totalPendingCount: groups.reduce((acc, g) => acc + g.pendingCount, 0),
+            totalFailedCount: groups.reduce((acc, g) => acc + g.failedItems.length, 0),
           };
         },
       );
@@ -782,6 +788,16 @@ export class ExpenseSync extends Context.Service<
 
       const syncGroup = (input: { readonly groupId: string }) =>
         runAndSnapshot(syncOneGroup(input.groupId));
+
+      const dismissFailedSync = (input: { readonly groupId: string; readonly eventId: string }) =>
+        runAndSnapshot(
+          Effect.gen(function* () {
+            const { client } = yield* getGroupAndClient(input.groupId);
+            yield* trySync(() => client.dismiss_failed(input.eventId));
+            const uid = yield* currentUserIdEffect;
+            yield* persistGroupClient(uid, input.groupId);
+          }),
+        );
 
       const syncAllGroups = runAndSnapshot(
         Effect.gen(function* () {
@@ -911,6 +927,7 @@ export class ExpenseSync extends Context.Service<
           guarded("dismissBankTransaction")(dismissBankTransaction(input)),
         syncGroup: (input) => guarded("syncGroup")(syncGroup(input)),
         syncAllGroups: guarded("syncAllGroups")(syncAllGroups),
+        dismissFailedSync: (input) => guarded("dismissFailedSync")(dismissFailedSync(input)),
         createGroup: (input) => guarded("createGroup")(createGroup(input)),
         createInvite: (input) => guarded("createInvite")(createInvite(input)),
         addMemberByEmail: (input) => guarded("addMemberByEmail")(addMemberByEmail(input)),

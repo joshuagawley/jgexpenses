@@ -11,6 +11,7 @@ import {
   CreateGroup,
   CreateGroupInvite,
   DismissBankTx,
+  DismissFailedSync,
   GroupLedgerMessage,
   JoinGroupByInvite,
   LedgerCommandsLayer,
@@ -101,6 +102,7 @@ const makeWorkspace = (overrides?: Partial<WorkspaceSnapshot>): WorkspaceSnapsho
         },
       ],
       entries: [],
+      failedItems: [],
     },
   ],
   bankInbox: [
@@ -113,6 +115,7 @@ const makeWorkspace = (overrides?: Partial<WorkspaceSnapshot>): WorkspaceSnapsho
     },
   ],
   totalPendingCount: 0,
+  totalFailedCount: 0,
   ...overrides,
 });
 
@@ -459,6 +462,7 @@ describe("GroupLedger", () => {
                 yourSyncedNetMinor: 0,
                 members: [],
                 entries: [],
+                failedItems: [],
               },
             ],
           });
@@ -869,10 +873,12 @@ describe("GroupLedger", () => {
               yourSyncedNetMinor: 0,
               members: [],
               entries: [],
+              failedItems: [],
             },
           ],
           bankInbox: [],
           totalPendingCount: 0,
+          totalFailedCount: 0,
         });
 
         yield* Deferred.succeed(
@@ -890,6 +896,55 @@ describe("GroupLedger", () => {
         Effect.scoped,
         Effect.provide(TestHost.layer()),
         Effect.provide(Router.memory({ routes: AppRoute, url: "/" })),
+      ),
+    );
+  });
+
+  it("displays rejected sync items with reason and allows dismissing them", async () => {
+    const base = makeWorkspace();
+    const firstGroup = base.groups[0];
+    if (!firstGroup) throw new Error("Expected group fixture");
+
+    const withFailure = makeWorkspace({
+      groups: [
+        {
+          ...firstGroup,
+          failedItems: [
+            {
+              eventId: "ev-failed-1",
+              groupId: GROUP_TWINS,
+              groupName: "Twins",
+              summary: "Rejected lunch",
+              reason: "user is not a member of this group",
+              isoDate: "2026-12-16T12:00:00Z",
+            },
+          ],
+        },
+      ],
+      totalFailedCount: 1,
+    });
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(GroupLedgerNoDeps, {
+            route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
+          });
+          s.expectExact(LoadWorkspace);
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: withFailure }),
+          );
+
+          s.expect(Locator.text("Could not sync 1 change")).toExist();
+          s.expect(Locator.text("Rejected lunch")).toExist();
+          s.expect(Locator.text("user is not a member of this group")).toExist();
+
+          s.click(HtmlLocator.role("button", { name: "Dismiss" })).expectExact(DismissFailedSync);
+          s.resolve(DismissFailedSync, GroupLedgerMessage.SucceededWorkspace({ workspace: base }));
+
+          s.expect(Locator.text("Could not sync 1 change")).toBeAbsent();
+        }),
       ),
     );
   });

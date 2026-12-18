@@ -7,6 +7,7 @@ import {
   CreateGroup,
   CreateGroupInvite,
   DismissBankTx,
+  DismissFailedSync,
   GroupLedgerMessage,
   type GroupLedgerMsg,
   JoinGroupByInvite,
@@ -55,6 +56,7 @@ import {
   allEntriesSorted,
   buildSettlementCommandArgs,
   emptyWorkspace,
+  type FailedSyncItem,
   findEntry,
   findGroup,
   type LedgerEntry,
@@ -226,6 +228,62 @@ const closeWorkspaceErrorToast = {
   id: WORKSPACE_ERROR_TOAST_ID,
 };
 
+const failedItemsForRoute = (
+  model: GroupLedgerModel,
+  activeGroup: GroupSnapshot | undefined,
+): readonly FailedSyncItem[] => {
+  if (isNonGroupRoute(model.route) || model.route._tag === "Groups") return [];
+  if (model.route._tag === "All") {
+    return model.workspace.groups.flatMap((g) => g.failedItems);
+  }
+  return activeGroup?.failedItems ?? [];
+};
+
+const renderFailedSyncBanner = (
+  h: Html.H<GroupLedgerMsg>,
+  items: readonly FailedSyncItem[],
+  showGroupName: boolean,
+) => {
+  if (items.length === 0) return false;
+  return Alert(h, {
+    tone: "danger",
+    children: Stack(h, {
+      gap: "sm",
+      children: [
+        h.div
+          .class("font-semibold")
+          .children(`Could not sync ${items.length} ${items.length === 1 ? "change" : "changes"}`),
+        ...items.map((item) =>
+          Inline(h, {
+            align: "center",
+            justify: "between",
+            gap: "sm",
+            children: [
+              h.div
+                .class("min-w-0 flex-1")
+                .children(
+                  h.div
+                    .class("font-medium")
+                    .children(showGroupName ? `${item.groupName}: ${item.summary}` : item.summary),
+                  h.div.class("text-xs opacity-90").children(item.reason),
+                ),
+              Button(h, {
+                variant: "secondary",
+                size: "sm",
+                onPress: GroupLedgerMessage.ClickedDismissFailedSync({
+                  groupId: item.groupId,
+                  eventId: item.eventId,
+                }),
+                children: "Dismiss",
+              }),
+            ],
+          }),
+        ),
+      ],
+    }),
+  });
+};
+
 const renderMainColumn = (
   h: Html.H<GroupLedgerMsg>,
   model: GroupLedgerModel,
@@ -243,6 +301,12 @@ const renderMainColumn = (
       opts.showGroupSummary && activeGroup !== undefined && MobileGroupSummaryCard(h, activeGroup),
 
       model.route._tag === "All" && MobileOverallSummaryCard(h, model.workspace.groups),
+
+      renderFailedSyncBanner(
+        h,
+        failedItemsForRoute(model, activeGroup),
+        model.route._tag === "All",
+      ),
 
       model.route._tag === "Groups"
         ? MobileGroupsIndex(h, model.workspace.groups)
@@ -444,7 +508,7 @@ const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedgerModel
         route: model.route,
         totalPendingCount: model.workspace.totalPendingCount,
         online: model.online,
-        hasError: model.error !== null,
+        hasError: model.error !== null || model.workspace.totalFailedCount > 0,
       }),
 
       h.div
@@ -693,6 +757,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       ),
     ClickedDismissBank: ($, { bankId }) =>
       $.evolve({ error: null }).run(DismissBankTx.make({ bankId })),
+    ClickedDismissFailedSync: ($, { groupId, eventId }) =>
+      $.evolve({ error: null }).run(DismissFailedSync.make({ groupId, eventId })),
     ClickedSync: ($) => {
       if (!$.model.online) return $;
       const next = $.evolve({ error: null }).run(SyncAllGroups.make());

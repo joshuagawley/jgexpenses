@@ -50,6 +50,16 @@ export const LedgerEntry = Schema.Struct({
 });
 export type LedgerEntry = typeof LedgerEntry.Type;
 
+export const FailedSyncItem = Schema.Struct({
+  eventId: Schema.String,
+  groupId: Schema.String,
+  groupName: Schema.String,
+  summary: Schema.String,
+  reason: Schema.String,
+  isoDate: Schema.String,
+});
+export type FailedSyncItem = typeof FailedSyncItem.Type;
+
 export const GroupSnapshot = Schema.Struct({
   groupId: Schema.String,
   name: Schema.String,
@@ -60,6 +70,7 @@ export const GroupSnapshot = Schema.Struct({
   yourSyncedNetMinor: Schema.Number,
   members: Schema.Array(MemberBalance),
   entries: Schema.Array(LedgerEntry),
+  failedItems: Schema.Array(FailedSyncItem),
 });
 export type GroupSnapshot = typeof GroupSnapshot.Type;
 
@@ -79,6 +90,7 @@ export const WorkspaceSnapshot = Schema.Struct({
   groups: Schema.Array(GroupSnapshot),
   bankInbox: Schema.Array(BankTransaction),
   totalPendingCount: Schema.Number,
+  totalFailedCount: Schema.Number,
 });
 export type WorkspaceSnapshot = typeof WorkspaceSnapshot.Type;
 
@@ -145,6 +157,13 @@ const WasmDebtSchema = Schema.Struct({
   amount_minor: Schema.Number,
 });
 
+const WasmFailedCommandSchema = Schema.Struct({
+  event_id: Schema.String,
+  summary: Schema.String,
+  reason: Schema.String,
+  created_at: Schema.String,
+});
+
 export const WasmGroupSnapshotSchema = Schema.Struct({
   last_seq: Schema.Number,
   expenses: Schema.Record(Schema.String, WasmExpenseSchema),
@@ -154,6 +173,7 @@ export const WasmGroupSnapshotSchema = Schema.Struct({
   debts: Schema.Array(WasmDebtSchema),
   pending_ids: Schema.Array(Schema.String),
   pending_count: Schema.Number,
+  failed_commands: Schema.Array(WasmFailedCommandSchema),
 });
 export type WasmGroupSnapshot = typeof WasmGroupSnapshotSchema.Type;
 
@@ -282,6 +302,15 @@ export const projectGroupSnapshot = (
     b.isoDate.localeCompare(a.isoDate),
   );
 
+  const failedItems: FailedSyncItem[] = snap.failed_commands.map((fc) => ({
+    eventId: fc.event_id,
+    groupId: cfg.groupId,
+    groupName: cfg.name,
+    summary: fc.summary,
+    reason: fc.reason,
+    isoDate: fc.created_at,
+  }));
+
   return {
     groupId: cfg.groupId,
     name: cfg.name,
@@ -292,6 +321,7 @@ export const projectGroupSnapshot = (
     yourSyncedNetMinor: snap.committed_balances[currentUserId] ?? 0,
     members,
     entries,
+    failedItems,
   };
 };
 
@@ -312,6 +342,7 @@ export const emptyWorkspace: WorkspaceSnapshot = {
   groups: [],
   bankInbox: [],
   totalPendingCount: 0,
+  totalFailedCount: 0,
 };
 
 export const findGroup = (

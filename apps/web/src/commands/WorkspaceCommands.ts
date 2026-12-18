@@ -69,6 +69,7 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   ClosedSplitModal: {},
   SubmittedSplitBank: { bankId: Schema.String, groupId: Schema.String },
   ClickedDismissBank: { bankId: Schema.String },
+  ClickedDismissFailedSync: { groupId: Schema.String, eventId: Schema.String },
   ClickedSync: {},
   PressedEscape: {},
   SucceededWorkspace: { workspace: WorkspaceSnapshot },
@@ -201,6 +202,22 @@ export class SyncAllGroups extends Command.Service<SyncAllGroups>()("ledger/Sync
   mode: "queue",
 }) {
   static readonly layer = this.toLayer(syncCmd((sync) => () => matchSnapshot(sync.syncAllGroups)));
+}
+
+export class DismissFailedSync extends Command.Service<DismissFailedSync>()(
+  "ledger/DismissFailedSync",
+  {
+    args: {
+      groupId: Schema.String,
+      eventId: Schema.String,
+    },
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    syncCmd((sync) => (args) => matchSnapshot(sync.dismissFailedSync(args))),
+  );
 }
 
 export class CreateGroup extends Command.Service<CreateGroup>()("ledger/CreateGroup", {
@@ -369,6 +386,7 @@ export const LedgerCommandsLayer = Layer.mergeAll(
   DismissBankTx.layer,
   SyncGroup.layer,
   SyncAllGroups.layer,
+  DismissFailedSync.layer,
   CreateGroup.layer,
   CreateGroupInvite.layer,
   AddMemberByEmail.layer,

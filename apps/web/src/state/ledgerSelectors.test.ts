@@ -92,6 +92,7 @@ describe("projectGroupSnapshot", () => {
       debts: [{ from: USER_OTHER, to: USER_ME, amount_minor: 260 }],
       pending_ids: ["settle-1"],
       pending_count: 1,
+      failed_commands: [],
     };
 
     const snapshot = projectGroupSnapshot(groupConfig, raw, USER_ME);
@@ -99,6 +100,7 @@ describe("projectGroupSnapshot", () => {
     expect(snapshot.yourNetMinor).toBe(260);
     expect(snapshot.yourSyncedNetMinor).toBe(460);
     expect(snapshot.pendingCount).toBe(1);
+    expect(snapshot.failedItems).toEqual([]);
     expect(snapshot.members[0]?.breakdown).toEqual([
       {
         otherUserId: USER_OTHER,
@@ -128,5 +130,38 @@ describe("projectGroupSnapshot", () => {
       impactMinor: 460,
       unsynced: false,
     });
+  });
+
+  it("projects failed sync commands into failedItems", () => {
+    const raw: WasmGroupSnapshot = {
+      last_seq: 2,
+      expenses: {},
+      settlements: {},
+      net_balances: {},
+      committed_balances: {},
+      debts: [],
+      pending_ids: [],
+      pending_count: 0,
+      failed_commands: [
+        {
+          event_id: "ev-bad-1",
+          summary: "Ghost Dinner",
+          reason: "user is not a member of this group",
+          created_at: "2026-12-16T12:00:00Z",
+        },
+      ],
+    };
+
+    const snapshot = projectGroupSnapshot(groupConfig, raw, USER_ME);
+    expect(snapshot.failedItems).toEqual([
+      {
+        eventId: "ev-bad-1",
+        groupId: GROUP_EUR,
+        groupName: "Lisbon Trip",
+        summary: "Ghost Dinner",
+        reason: "user is not a member of this group",
+        isoDate: "2026-12-16T12:00:00Z",
+      },
+    ]);
   });
 });
