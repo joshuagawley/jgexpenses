@@ -18,7 +18,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         logs.with(tracing_subscriber::fmt::layer()).init();
     }
 
-    let config = AppConfig::from_env();
+    let config = AppConfig::from_env()?;
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     let state = AppState::from_config(&config).await?;
 

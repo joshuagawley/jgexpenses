@@ -41,8 +41,24 @@ pub(crate) fn derive_neon_auth_oidc_settings(
     (issuer, audience, jwks_uri)
 }
 
+/// Dev auth trusts a bare `x-dev-user-id` header, so Cloud Run never defaults to it and
+/// refuses to start if it is opted into explicitly.
+pub(crate) fn resolve_allow_dev_auth(
+    explicit: Option<&str>,
+    oidc_configured: bool,
+    on_cloud_run: bool,
+) -> Result<bool, String> {
+    let allow = explicit.map_or(!oidc_configured && !on_cloud_run, |v| {
+        v == "1" || v.eq_ignore_ascii_case("true")
+    });
+    if allow && on_cloud_run {
+        return Err("ALLOW_DEV_AUTH must not be enabled on Cloud Run".into());
+    }
+    Ok(allow)
+}
+
 impl AppConfig {
-    pub fn from_env() -> Self {
+    pub fn from_env() -> Result<Self, String> {
         let port = std::env::var("PORT")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -75,12 +91,13 @@ impl AppConfig {
                 .collect()
         });
         let static_dir = std::env::var("STATIC_DIR").ok().filter(|v| !v.is_empty());
-        let allow_dev_auth = std::env::var("ALLOW_DEV_AUTH")
-            .map_or(oidc_issuer.is_none() && neon_auth_base_url.is_none(), |v| {
-                v == "1" || v.eq_ignore_ascii_case("true")
-            });
+        let allow_dev_auth = resolve_allow_dev_auth(
+            std::env::var("ALLOW_DEV_AUTH").ok().as_deref(),
+            oidc_issuer.is_some() || neon_auth_base_url.is_some(),
+            std::env::var_os("K_SERVICE").is_some(),
+        )?;
 
-        Self {
+        Ok(Self {
             port,
             database_url,
             neon_auth_base_url,
@@ -91,13 +108,29 @@ impl AppConfig {
             cors_origins,
             static_dir,
             allow_dev_auth,
-        }
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dev_auth_is_never_enabled_on_cloud_run() {
+        // Locally, dev auth defaults on only when no OIDC is configured.
+        assert_eq!(resolve_allow_dev_auth(None, false, false), Ok(true));
+        assert_eq!(resolve_allow_dev_auth(None, true, false), Ok(false));
+        assert_eq!(resolve_allow_dev_auth(Some("true"), true, false), Ok(true));
+        // On Cloud Run a missing OIDC config fails closed, and an explicit opt-in refuses to boot.
+        assert_eq!(resolve_allow_dev_auth(None, false, true), Ok(false));
+        assert_eq!(
+            resolve_allow_dev_auth(Some("false"), false, true),
+            Ok(false)
+        );
+        assert!(resolve_allow_dev_auth(Some("1"), false, true).is_err());
+        assert!(resolve_allow_dev_auth(Some("TRUE"), true, true).is_err());
+    }
 
     #[test]
     fn derives_origin_issuer_audience_and_full_path_jwks_from_neon_auth_url() {
