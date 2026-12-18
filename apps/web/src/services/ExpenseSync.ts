@@ -71,10 +71,7 @@ export class LocalStateError extends Data.TaggedError("LocalStateError")<{
 }> {}
 
 export type ExpenseSyncErrorReason =
-  | UnauthenticatedError
-  | NetworkError
-  | ApiRejectedError
-  | LocalStateError;
+  UnauthenticatedError | NetworkError | ApiRejectedError | LocalStateError;
 
 export class ExpenseSyncError extends Data.TaggedError("ExpenseSyncError")<{
   readonly reason: ExpenseSyncErrorReason;

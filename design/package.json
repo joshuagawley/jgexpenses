@@ -2,12 +2,12 @@
   "name": "@jgexpenses/design",
   "private": true,
   "version": "0.1.0",
-  "packageManager": "pnpm@12.29.0",
+  "packageManager": "pnpm@12.30.1",
   "type": "module",
   "scripts": {
     "build": "style-dictionary build --config style-dictionary.config.mjs"
   },
   "devDependencies": {
-    "style-dictionary": "^5.0.0"
+    "style-dictionary": "^5.8.1"
   }
 }

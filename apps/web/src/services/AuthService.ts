@@ -56,10 +56,7 @@ export class AuthRequestError extends Data.TaggedError("AuthRequestError")<{
 }> {}
 
 export type AuthErrorReason =
-  | AuthNotConfiguredError
-  | OtpRejectedError
-  | TokenUnavailableError
-  | AuthRequestError;
+  AuthNotConfiguredError | OtpRejectedError | TokenUnavailableError | AuthRequestError;
 
 export class AuthError extends Data.TaggedError("AuthError")<{
   readonly reason: AuthErrorReason;
