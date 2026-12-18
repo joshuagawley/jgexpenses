@@ -136,6 +136,27 @@ e2e *args: build-wasm
     cargo build -p jgexpenses-backend
     pnpm --dir apps/web exec playwright test {{args}}
 
+# --- Dependencies ---
+
+# Update Rust workspace dependencies in Cargo.lock to latest SemVer-compatible versions
+upgrade-rust:
+    cargo update
+
+# Upgrade web app packages in apps/web to latest versions
+upgrade-web:
+    pnpm --dir apps/web update --latest
+
+# Upgrade design token packages in design to latest versions
+upgrade-design:
+    pnpm --dir design update --latest
+
+# Upgrade Terraform providers in dev and prod within configured constraints
+upgrade-infra:
+    @if command -v terraform >/dev/null 2>&1; then terraform -chdir=infra/terraform/envs/prod init -backend=false -upgrade && terraform -chdir=infra/terraform/envs/dev init -backend=false -upgrade; else echo "terraform not installed; skipping upgrade-infra"; fi
+
+# Upgrade all packages across Rust, web, design, and Terraform components
+upgrade: upgrade-rust upgrade-web upgrade-design upgrade-infra
+
 # --- CI Entrypoints (shared between local shells and GitHub Actions) ---
 
 ci-domain: fmt-check-domain lint-domain test-domain
