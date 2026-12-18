@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::hash::BuildHasher;
 
 use chrono::{DateTime, Utc};
@@ -57,6 +57,30 @@ pub enum EventKind {
         discount_minor: i64,
         needs_review: bool,
     },
+    /// Server-authored event recording that a user joined the group.
+    MemberJoined {
+        user_id: Uuid,
+    },
+    /// Server-authored event recording that a user left or was removed from the group.
+    MemberLeft {
+        user_id: Uuid,
+    },
+}
+
+trait MemberLookup {
+    fn has_member(&self, id: &Uuid) -> bool;
+}
+
+impl<S: BuildHasher> MemberLookup for HashSet<Uuid, S> {
+    fn has_member(&self, id: &Uuid) -> bool {
+        self.contains(id)
+    }
+}
+
+impl MemberLookup for BTreeSet<Uuid> {
+    fn has_member(&self, id: &Uuid) -> bool {
+        self.contains(id)
+    }
 }
 
 /// Atomic financial update for an expense so amount, FX, and splits can never drift apart.
@@ -81,9 +105,9 @@ pub struct ExpensePatch {
     pub financial: Option<ExpenseAmountPatch>,
 }
 
-fn validate_splits<S: BuildHasher>(
+fn validate_splits<M: MemberLookup>(
     splits: &[SplitShare],
-    members: &HashSet<Uuid, S>,
+    members: &M,
 ) -> Result<i64, DomainError> {
     if splits.is_empty() {
         return Err(DomainError::EmptyParticipants);
@@ -97,7 +121,7 @@ fn validate_splits<S: BuildHasher>(
         if share.amount_minor < 0 {
             return Err(DomainError::NegativeAmount(share.amount_minor));
         }
-        if !members.contains(&share.user_id) {
+        if !members.has_member(&share.user_id) {
             return Err(DomainError::NonMemberUser(share.user_id));
         }
         sum = sum
@@ -117,12 +141,12 @@ fn validate_fx_snapshot(fx: &FxSnapshot) -> Result<(), DomainError> {
     Ok(())
 }
 
-fn validate_expense_financials<S: BuildHasher>(
+fn validate_expense_financials<M: MemberLookup>(
     original_amount: &Money,
     fx_snapshot: &FxSnapshot,
     splits: &[SplitShare],
     group_base_currency: Currency,
-    members: &HashSet<Uuid, S>,
+    members: &M,
 ) -> Result<(), DomainError> {
     if original_amount.amount_minor < 0 {
         return Err(DomainError::NegativeAmount(original_amount.amount_minor));
@@ -154,19 +178,19 @@ fn validate_expense_financials<S: BuildHasher>(
     Ok(())
 }
 
-fn validate_expense_created<S: BuildHasher>(
+fn validate_expense_created<M: MemberLookup>(
     description: &str,
     paid_by: &Uuid,
     original_amount: &Money,
     fx_snapshot: &FxSnapshot,
     splits: &[SplitShare],
     group_base_currency: Currency,
-    members: &HashSet<Uuid, S>,
+    members: &M,
 ) -> Result<(), DomainError> {
     if description.trim().is_empty() {
         return Err(DomainError::EmptyDescription);
     }
-    if !members.contains(paid_by) {
+    if !members.has_member(paid_by) {
         return Err(DomainError::NonMemberUser(*paid_by));
     }
     validate_expense_financials(
@@ -178,10 +202,10 @@ fn validate_expense_created<S: BuildHasher>(
     )
 }
 
-fn validate_expense_patch<S: BuildHasher>(
+fn validate_expense_patch<M: MemberLookup>(
     patch: &ExpensePatch,
     group_base_currency: Currency,
-    members: &HashSet<Uuid, S>,
+    members: &M,
 ) -> Result<(), DomainError> {
     if patch.description.is_none() && patch.paid_by.is_none() && patch.financial.is_none() {
         return Err(DomainError::EmptyPatch);
@@ -192,7 +216,7 @@ fn validate_expense_patch<S: BuildHasher>(
         return Err(DomainError::EmptyDescription);
     }
     if let Some(paid_by) = &patch.paid_by
-        && !members.contains(paid_by)
+        && !members.has_member(paid_by)
     {
         return Err(DomainError::NonMemberUser(*paid_by));
     }
@@ -208,11 +232,11 @@ fn validate_expense_patch<S: BuildHasher>(
     Ok(())
 }
 
-fn validate_settlement<S: BuildHasher>(
+fn validate_settlement<M: MemberLookup>(
     from_user: &Uuid,
     to_user: &Uuid,
     base_amount_minor: i64,
-    members: &HashSet<Uuid, S>,
+    members: &M,
 ) -> Result<(), DomainError> {
     if base_amount_minor <= 0 {
         return Err(DomainError::InvalidSettlementAmount(base_amount_minor));
@@ -220,17 +244,55 @@ fn validate_settlement<S: BuildHasher>(
     if from_user == to_user {
         return Err(DomainError::SelfSettlement(*from_user));
     }
-    if !members.contains(from_user) {
+    if !members.has_member(from_user) {
         return Err(DomainError::NonMemberUser(*from_user));
     }
-    if !members.contains(to_user) {
+    if !members.has_member(to_user) {
         return Err(DomainError::NonMemberUser(*to_user));
     }
     Ok(())
 }
 
+fn validate_ledger_kind<M: MemberLookup>(
+    kind: &EventKind,
+    group_base_currency: Currency,
+    members: &M,
+) -> Result<(), DomainError> {
+    match kind {
+        EventKind::ExpenseCreated {
+            description,
+            paid_by,
+            original_amount,
+            fx_snapshot,
+            splits,
+            ..
+        } => validate_expense_created(
+            description,
+            paid_by,
+            original_amount,
+            fx_snapshot,
+            splits,
+            group_base_currency,
+            members,
+        ),
+        EventKind::ExpensePatched { patch, .. } => {
+            validate_expense_patch(patch, group_base_currency, members)
+        }
+        EventKind::SettlementRecorded {
+            from_user,
+            to_user,
+            base_amount_minor,
+            ..
+        } => validate_settlement(from_user, to_user, *base_amount_minor, members),
+        EventKind::ExpenseDeleted { .. } | EventKind::ReceiptParsed { .. } => Ok(()),
+        EventKind::MemberJoined { .. } | EventKind::MemberLeft { .. } => {
+            Err(DomainError::ServerOnlyEvent)
+        }
+    }
+}
+
 impl GroupEvent {
-    /// Validates domain invariants for an incoming or locally created group event.
+    /// Validates domain invariants for an incoming or locally created client command.
     pub fn validate<S: BuildHasher>(
         &self,
         expected_actor: Uuid,
@@ -243,34 +305,29 @@ impl GroupEvent {
                 actual: self.actor_id,
             });
         }
+        validate_ledger_kind(&self.kind, group_base_currency, members)
+    }
 
+    /// Validates an event at its position in the authoritative group log during replay.
+    pub fn validate_in_log(
+        &self,
+        group_base_currency: Currency,
+        members: &BTreeSet<Uuid>,
+    ) -> Result<(), DomainError> {
         match &self.kind {
-            EventKind::ExpenseCreated {
-                description,
-                paid_by,
-                original_amount,
-                fx_snapshot,
-                splits,
-                ..
-            } => validate_expense_created(
-                description,
-                paid_by,
-                original_amount,
-                fx_snapshot,
-                splits,
-                group_base_currency,
-                members,
-            ),
-            EventKind::ExpensePatched { patch, .. } => {
-                validate_expense_patch(patch, group_base_currency, members)
+            EventKind::MemberJoined { .. } => Ok(()),
+            EventKind::MemberLeft { user_id } => {
+                if !members.contains(user_id) {
+                    return Err(DomainError::NonMemberUser(*user_id));
+                }
+                Ok(())
             }
-            EventKind::SettlementRecorded {
-                from_user,
-                to_user,
-                base_amount_minor,
-                ..
-            } => validate_settlement(from_user, to_user, *base_amount_minor, members),
-            EventKind::ExpenseDeleted { .. } | EventKind::ReceiptParsed { .. } => Ok(()),
+            _ => {
+                if !members.contains(&self.actor_id) {
+                    return Err(DomainError::NonMemberUser(self.actor_id));
+                }
+                validate_ledger_kind(&self.kind, group_base_currency, members)
+            }
         }
     }
 }
@@ -526,5 +583,30 @@ mod tests {
             bad_same_ccy.validate(alice, Currency::GBP, &members),
             Err(DomainError::InconsistentSameCurrencyFx { .. })
         ));
+    }
+
+    #[test]
+    fn rejects_client_pushed_membership_events() {
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let members = HashSet::from([alice]);
+
+        for kind in [
+            EventKind::MemberJoined { user_id: bob },
+            EventKind::MemberLeft { user_id: alice },
+        ] {
+            let ev = GroupEvent {
+                event_id: Uuid::now_v7(),
+                group_id: Uuid::now_v7(),
+                seq: None,
+                actor_id: alice,
+                created_at: Utc::now(),
+                kind,
+            };
+            assert!(matches!(
+                ev.validate(alice, Currency::GBP, &members),
+                Err(DomainError::ServerOnlyEvent)
+            ));
+        }
     }
 }

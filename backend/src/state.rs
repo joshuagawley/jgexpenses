@@ -26,6 +26,11 @@ fn migrator() -> Migrator {
             "group invites",
             include_str!("../migrations/0002_group_invites.sql"),
         ),
+        migration(
+            3,
+            "backfill member joined",
+            include_str!("../migrations/0003_backfill_member_joined.sql"),
+        ),
     ])
 }
 

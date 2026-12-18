@@ -25,6 +25,8 @@ fn event_summary(kind: &EventKind) -> String {
         EventKind::ExpenseDeleted { .. } => "Expense deletion".to_owned(),
         EventKind::SettlementRecorded { .. } => "Settlement".to_owned(),
         EventKind::ReceiptParsed { .. } => "Receipt scan".to_owned(),
+        EventKind::MemberJoined { .. } => "Member joined".to_owned(),
+        EventKind::MemberLeft { .. } => "Member left".to_owned(),
     }
 }
 

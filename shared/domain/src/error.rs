@@ -65,4 +65,7 @@ pub enum DomainError {
         base_minor: i64,
         rate: rust_decimal::Decimal,
     },
+
+    #[error("membership events are server-authored and cannot be pushed by clients")]
+    ServerOnlyEvent,
 }

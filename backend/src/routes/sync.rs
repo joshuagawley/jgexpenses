@@ -323,17 +323,17 @@ mod tests {
         assert_eq!(sync_resp.status(), StatusCode::OK);
         let sync_bytes = sync_resp.into_body().collect().await.unwrap().to_bytes();
         let synced: SyncResponse = serde_json::from_slice(&sync_bytes).unwrap();
-        assert_eq!(synced.new_seq, 1);
-        assert_eq!(synced.events.len(), 1);
+        assert_eq!(synced.new_seq, 2);
+        assert_eq!(synced.events.len(), 2);
         assert_eq!(synced.fx_rates.len(), 2);
         assert_eq!(synced.results.len(), 2);
         assert!(matches!(
             synced.results[0],
-            CommandResult::Accepted { seq: 1, .. }
+            CommandResult::Accepted { seq: 2, .. }
         ));
         assert!(matches!(
             synced.results[1],
-            CommandResult::Accepted { seq: 1, .. }
+            CommandResult::Accepted { seq: 2, .. }
         ));
 
         // Non-member cannot sync the group.
@@ -571,7 +571,7 @@ mod tests {
 
         let payload = serde_json::to_vec(&SyncRequest {
             group_id: twins_id,
-            last_seq: 0,
+            last_seq: 2,
             commands: vec![bad_event.clone(), valid_event.clone()],
         })
         .unwrap();
@@ -592,7 +592,7 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::OK);
         let bytes = resp.into_body().collect().await.unwrap().to_bytes();
         let synced: SyncResponse = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(synced.new_seq, 1);
+        assert_eq!(synced.new_seq, 3);
         assert_eq!(synced.events.len(), 1);
         assert_eq!(synced.events[0].event_id, valid_event.event_id);
         assert_eq!(synced.results.len(), 2);
@@ -602,7 +602,7 @@ mod tests {
         ));
         assert!(matches!(
             &synced.results[1],
-            CommandResult::Accepted { event_id, seq: 1 } if *event_id == valid_event.event_id
+            CommandResult::Accepted { event_id, seq: 3 } if *event_id == valid_event.event_id
         ));
 
         // Framing mismatch on request body group_id vs path still returns 400.

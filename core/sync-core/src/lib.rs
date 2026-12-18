@@ -211,7 +211,9 @@ impl GroupSyncEngine {
                         ids.push(*settlement_id);
                     }
                 }
-                EventKind::ReceiptParsed { .. } => {}
+                EventKind::ReceiptParsed { .. }
+                | EventKind::MemberJoined { .. }
+                | EventKind::MemberLeft { .. } => {}
             }
         }
         ids
@@ -545,5 +547,54 @@ mod tests {
         let legacy_json = serde_json::to_string(&raw_val).unwrap();
         let restored: GroupSyncEngine = serde_json::from_str(&legacy_json).unwrap();
         assert_eq!(restored.failed_count(), 0);
+    }
+
+    #[test]
+    fn sync_response_folds_membership_events_into_committed_and_effective_state() {
+        use std::collections::BTreeSet;
+
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let now = Utc::now();
+
+        let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
+        engine
+            .apply_sync_response(SyncResponse {
+                group_id,
+                new_seq: 3,
+                events: vec![
+                    GroupEvent {
+                        event_id: Uuid::now_v7(),
+                        group_id,
+                        seq: Some(1),
+                        actor_id: alice,
+                        created_at: now,
+                        kind: EventKind::MemberJoined { user_id: alice },
+                    },
+                    GroupEvent {
+                        event_id: Uuid::now_v7(),
+                        group_id,
+                        seq: Some(2),
+                        actor_id: alice,
+                        created_at: now,
+                        kind: EventKind::MemberJoined { user_id: bob },
+                    },
+                    GroupEvent {
+                        event_id: Uuid::now_v7(),
+                        group_id,
+                        seq: Some(3),
+                        actor_id: alice,
+                        created_at: now,
+                        kind: EventKind::MemberLeft { user_id: bob },
+                    },
+                ],
+                fx_rates: vec![],
+                results: vec![],
+            })
+            .unwrap();
+
+        assert_eq!(engine.committed.members, BTreeSet::from([alice]));
+        assert_eq!(engine.effective_state().members, BTreeSet::from([alice]));
     }
 }

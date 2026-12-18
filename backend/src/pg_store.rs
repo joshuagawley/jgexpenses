@@ -118,10 +118,37 @@ impl PgLedgerStore {
             .execute(&mut **tx)
             .await?;
 
+            let initial_seq: i64 =
+                sqlx::query_scalar("SELECT current_seq FROM groups WHERE id = $1 FOR UPDATE")
+                    .bind(group_id)
+                    .fetch_one(&mut **tx)
+                    .await?;
+            let mut current_seq = initial_seq;
             for raw in member_raws {
-                if let Ok(uid) = Uuid::parse_str(raw) {
-                    insert_group_member(tx, group_id, uid, "member").await?;
+                if let Ok(uid) = Uuid::parse_str(raw)
+                    && insert_group_member(tx, group_id, uid, "member").await? > 0
+                {
+                    current_seq += 1;
+                    let payload = serde_json::json!({ "type": "member_joined", "user_id": uid });
+                    Self::insert_event_row(
+                        tx,
+                        group_id,
+                        current_seq,
+                        Uuid::now_v7(),
+                        uid,
+                        "member_joined",
+                        payload,
+                        Utc::now(),
+                    )
+                    .await?;
                 }
+            }
+            if current_seq != initial_seq {
+                sqlx::query("UPDATE groups SET current_seq = $1 WHERE id = $2")
+                    .bind(current_seq)
+                    .bind(group_id)
+                    .execute(&mut **tx)
+                    .await?;
             }
         }
         Ok(())
@@ -253,13 +280,27 @@ impl PgLedgerStore {
         .execute(&mut *tx)
         .await?;
 
+        let mut current_seq: i64 = 0;
         for (idx, uid) in std::iter::once(creator_id)
             .chain(additional_members)
             .enumerate()
         {
             Self::ensure_user_exists(&mut tx, uid).await?;
             let role = if idx == 0 { "owner" } else { "member" };
-            insert_group_member(&mut tx, group_id, uid, role).await?;
+            if insert_group_member(&mut tx, group_id, uid, role).await? > 0 {
+                let kind = EventKind::MemberJoined { user_id: uid };
+                Self::append_membership_event(
+                    &mut tx,
+                    group_id,
+                    &mut current_seq,
+                    creator_id,
+                    &kind,
+                )
+                .await?;
+            }
+        }
+        if current_seq > 0 {
+            Self::update_group_seq(&mut tx, group_id, current_seq).await?;
         }
 
         tx.commit().await?;
@@ -269,7 +310,7 @@ impl PgLedgerStore {
             group_id,
             name,
             base_currency,
-            current_seq: 0,
+            current_seq,
             members,
         })
     }
@@ -404,22 +445,15 @@ impl PgLedgerStore {
             current_seq = current_seq
                 .checked_add(1)
                 .ok_or_else(|| ApiError::Internal("sequence overflow".into()))?;
-            let kind_tag = event_kind_tag(&cmd.kind);
-            let payload = serde_json::to_value(&cmd.kind)
-                .map_err(|e| ApiError::Internal(format!("serialize event kind failed: {e}")))?;
-
-            sqlx::query(
-                "INSERT INTO group_events (group_id, seq, event_id, actor_id, kind, payload, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            Self::append_group_event(
+                tx,
+                group_id,
+                current_seq,
+                cmd.event_id,
+                actor_id,
+                &cmd.kind,
+                cmd.created_at,
             )
-            .bind(group_id)
-            .bind(current_seq)
-            .bind(cmd.event_id)
-            .bind(actor_id)
-            .bind(kind_tag)
-            .bind(payload)
-            .bind(cmd.created_at)
-            .execute(&mut **tx)
             .await?;
 
             known_events.insert(cmd.event_id, (group_id, current_seq));
@@ -430,6 +464,100 @@ impl PgLedgerStore {
         }
 
         Ok((current_seq, results))
+    }
+
+    async fn lock_group_seq(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        group_id: Uuid,
+    ) -> Result<i64, ApiError> {
+        let row = sqlx::query("SELECT current_seq FROM groups WHERE id = $1 FOR UPDATE")
+            .bind(group_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
+        Ok(row.get("current_seq"))
+    }
+
+    async fn update_group_seq(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        group_id: Uuid,
+        current_seq: i64,
+    ) -> Result<(), ApiError> {
+        sqlx::query("UPDATE groups SET current_seq = $1 WHERE id = $2")
+            .bind(current_seq)
+            .bind(group_id)
+            .execute(&mut **tx)
+            .await?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn insert_event_row(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        group_id: Uuid,
+        seq: i64,
+        event_id: Uuid,
+        actor_id: Uuid,
+        kind_tag: &str,
+        payload: serde_json::Value,
+        created_at: DateTime<Utc>,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO group_events (group_id, seq, event_id, actor_id, kind, payload, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(group_id)
+        .bind(seq)
+        .bind(event_id)
+        .bind(actor_id)
+        .bind(kind_tag)
+        .bind(payload)
+        .bind(created_at)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
+
+    async fn append_group_event(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        group_id: Uuid,
+        seq: i64,
+        event_id: Uuid,
+        actor_id: Uuid,
+        kind: &EventKind,
+        created_at: DateTime<Utc>,
+    ) -> Result<(), ApiError> {
+        let kind_tag = event_kind_tag(kind);
+        let payload = serde_json::to_value(kind)
+            .map_err(|e| ApiError::Internal(format!("serialize event kind failed: {e}")))?;
+
+        Self::insert_event_row(
+            tx, group_id, seq, event_id, actor_id, kind_tag, payload, created_at,
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn append_membership_event(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        group_id: Uuid,
+        current_seq: &mut i64,
+        actor_id: Uuid,
+        kind: &EventKind,
+    ) -> Result<(), ApiError> {
+        *current_seq = current_seq
+            .checked_add(1)
+            .ok_or_else(|| ApiError::Internal("sequence overflow".into()))?;
+        Self::append_group_event(
+            tx,
+            group_id,
+            *current_seq,
+            Uuid::now_v7(),
+            actor_id,
+            kind,
+            Utc::now(),
+        )
+        .await
     }
 
     async fn fetch_delta_events(
@@ -692,6 +820,7 @@ impl PgLedgerStore {
     ) -> Result<GroupSummary, ApiError> {
         let mut tx = self.pool.begin().await?;
 
+        let mut current_seq = Self::lock_group_seq(&mut tx, group_id).await?;
         Self::ensure_group_member(&mut tx, group_id, actor_id).await?;
 
         let user_row: Option<(Uuid,)> =
@@ -706,7 +835,45 @@ impl PgLedgerStore {
             )
         })?;
 
-        insert_group_member(&mut tx, group_id, target_user_id, "member").await?;
+        if insert_group_member(&mut tx, group_id, target_user_id, "member").await? > 0 {
+            let kind = EventKind::MemberJoined {
+                user_id: target_user_id,
+            };
+            Self::append_membership_event(&mut tx, group_id, &mut current_seq, actor_id, &kind)
+                .await?;
+            Self::update_group_seq(&mut tx, group_id, current_seq).await?;
+        }
+
+        tx.commit().await?;
+
+        self.fetch_group_summary(group_id).await
+    }
+
+    pub async fn remove_member(
+        &self,
+        group_id: Uuid,
+        actor_id: Uuid,
+        target_user_id: Uuid,
+    ) -> Result<GroupSummary, ApiError> {
+        let mut tx = self.pool.begin().await?;
+
+        let mut current_seq = Self::lock_group_seq(&mut tx, group_id).await?;
+        Self::ensure_group_member(&mut tx, group_id, actor_id).await?;
+
+        let res = sqlx::query("DELETE FROM group_members WHERE group_id = $1 AND user_id = $2")
+            .bind(group_id)
+            .bind(target_user_id)
+            .execute(&mut *tx)
+            .await?;
+
+        if res.rows_affected() > 0 {
+            let kind = EventKind::MemberLeft {
+                user_id: target_user_id,
+            };
+            Self::append_membership_event(&mut tx, group_id, &mut current_seq, actor_id, &kind)
+                .await?;
+            Self::update_group_seq(&mut tx, group_id, current_seq).await?;
+        }
 
         tx.commit().await?;
 
@@ -770,6 +937,8 @@ impl PgLedgerStore {
         let max_uses: Option<i32> = row.get("max_uses");
         let use_count: i32 = row.get("use_count");
 
+        let mut current_seq = Self::lock_group_seq(&mut tx, group_id).await?;
+
         if expires_at < Utc::now() || max_uses.is_some_and(|m| use_count >= m) {
             return Err(ApiError::BadRequest("Invite link has expired.".into()));
         }
@@ -782,6 +951,10 @@ impl PgLedgerStore {
                 .bind(code.trim())
                 .execute(&mut *tx)
                 .await?;
+            let kind = EventKind::MemberJoined { user_id: actor_id };
+            Self::append_membership_event(&mut tx, group_id, &mut current_seq, actor_id, &kind)
+                .await?;
+            Self::update_group_seq(&mut tx, group_id, current_seq).await?;
         }
 
         tx.commit().await?;
@@ -797,5 +970,7 @@ fn event_kind_tag(kind: &EventKind) -> &'static str {
         EventKind::ExpenseDeleted { .. } => "expense_deleted",
         EventKind::SettlementRecorded { .. } => "settlement_recorded",
         EventKind::ReceiptParsed { .. } => "receipt_parsed",
+        EventKind::MemberJoined { .. } => "member_joined",
+        EventKind::MemberLeft { .. } => "member_left",
     }
 }

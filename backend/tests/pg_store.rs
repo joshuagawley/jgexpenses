@@ -1,8 +1,10 @@
 use chrono::{NaiveDate, Utc};
 use jgexpenses_backend::{error::ApiError, pg_store::PgLedgerStore};
+use std::collections::BTreeSet;
+
 use jgexpenses_domain::{
     CommandResult, Currency, Decimal, EventKind, ExpensePatch, FxSnapshot, FxSource, GroupEvent,
-    Money, SplitShare,
+    GroupState, Money, SplitShare,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -51,6 +53,7 @@ async fn group_lifecycle_members_and_invites(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(created.members.len(), 1);
+    assert_eq!(created.current_seq, 1);
     assert_eq!(store.list_groups(bob.user_id).await.unwrap().len(), 0);
 
     let invite = store
@@ -65,20 +68,41 @@ async fn group_lifecycle_members_and_invites(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(joined.members.len(), 2);
+    assert_eq!(joined.current_seq, 2);
 
-    // Joining a second time is idempotent on membership.
+    // Joining a second time is idempotent on membership and does not emit a duplicate event.
     let rejoined = store
         .join_by_invite(&invite.code, bob.user_id)
         .await
         .unwrap();
     assert_eq!(rejoined.members.len(), 2);
+    assert_eq!(rejoined.current_seq, 2);
 
     let with_charlie = store
         .add_member_by_email(group_id, alice.user_id, "CHARLIE@EXAMPLE.COM")
         .await
         .unwrap();
     assert_eq!(with_charlie.members.len(), 3);
+    assert_eq!(with_charlie.current_seq, 3);
     assert_eq!(store.list_groups(charlie.user_id).await.unwrap().len(), 1);
+
+    let log = store
+        .sync_group(group_id, alice.user_id, 0, Vec::new())
+        .await
+        .unwrap();
+    assert_eq!(log.events.len(), 3);
+    assert!(matches!(
+        log.events[0].kind,
+        EventKind::MemberJoined { user_id } if user_id == alice.user_id
+    ));
+    assert!(matches!(
+        log.events[1].kind,
+        EventKind::MemberJoined { user_id } if user_id == bob.user_id
+    ));
+    assert!(matches!(
+        log.events[2].kind,
+        EventKind::MemberJoined { user_id } if user_id == charlie.user_id
+    ));
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -141,29 +165,29 @@ async fn sync_group_is_idempotent_and_decodes_fx_decimal(pool: PgPool) {
     };
 
     let resp1 = store
-        .sync_group(group_id, alice.user_id, 0, vec![event.clone()])
+        .sync_group(group_id, alice.user_id, 1, vec![event.clone()])
         .await
         .unwrap();
-    assert_eq!(resp1.new_seq, 1);
+    assert_eq!(resp1.new_seq, 2);
     assert_eq!(resp1.events.len(), 1);
-    assert_eq!(resp1.events[0].seq, Some(1));
+    assert_eq!(resp1.events[0].seq, Some(2));
     assert_eq!(resp1.fx_rates.len(), 1);
     assert_eq!(resp1.fx_rates[0].rate, Decimal::new(855, 3));
     assert_eq!(
         resp1.results,
-        vec![CommandResult::Accepted { event_id, seq: 1 }]
+        vec![CommandResult::Accepted { event_id, seq: 2 }]
     );
 
     // Replaying the same client event_id is idempotent and does not advance seq.
     let resp2 = store
-        .sync_group(group_id, alice.user_id, 1, vec![event])
+        .sync_group(group_id, alice.user_id, 2, vec![event])
         .await
         .unwrap();
-    assert_eq!(resp2.new_seq, 1);
+    assert_eq!(resp2.new_seq, 2);
     assert_eq!(resp2.events.len(), 0);
     assert_eq!(
         resp2.results,
-        vec![CommandResult::Accepted { event_id, seq: 1 }]
+        vec![CommandResult::Accepted { event_id, seq: 2 }]
     );
 }
 
@@ -379,10 +403,10 @@ async fn sync_group_rejects_invalid_domain_events(pool: PgPool) {
     ];
 
     let resp = store
-        .sync_group(group_id, alice.user_id, 0, invalid_commands.clone())
+        .sync_group(group_id, alice.user_id, 2, invalid_commands.clone())
         .await
         .unwrap();
-    assert_eq!(resp.new_seq, 0);
+    assert_eq!(resp.new_seq, 2);
     assert_eq!(resp.events.len(), 0);
     assert_eq!(resp.results.len(), invalid_commands.len());
     for (cmd, result) in invalid_commands.iter().zip(resp.results.iter()) {
@@ -463,7 +487,7 @@ async fn sync_group_accepts_valid_commands_even_when_batch_contains_invalid_comm
         .sync_group(
             group_a,
             alice.user_id,
-            0,
+            2,
             vec![
                 valid_event.clone(),
                 invalid_event.clone(),
@@ -472,13 +496,13 @@ async fn sync_group_accepts_valid_commands_even_when_batch_contains_invalid_comm
         )
         .await
         .unwrap();
-    assert_eq!(resp.new_seq, 1);
+    assert_eq!(resp.new_seq, 3);
     assert_eq!(resp.events.len(), 1);
     assert_eq!(
         resp.results[0],
         CommandResult::Accepted {
             event_id: valid_event.event_id,
-            seq: 1,
+            seq: 3,
         }
     );
     assert!(matches!(
@@ -489,7 +513,7 @@ async fn sync_group_accepts_valid_commands_even_when_batch_contains_invalid_comm
         resp.results[2],
         CommandResult::Accepted {
             event_id: valid_event.event_id,
-            seq: 1,
+            seq: 3,
         }
     );
 
@@ -497,13 +521,130 @@ async fn sync_group_accepts_valid_commands_even_when_batch_contains_invalid_comm
     let mut cross_group = valid_event.clone();
     cross_group.group_id = group_b;
     let cross_resp = store
-        .sync_group(group_b, alice.user_id, 0, vec![cross_group])
+        .sync_group(group_b, alice.user_id, 2, vec![cross_group])
         .await
         .unwrap();
-    assert_eq!(cross_resp.new_seq, 0);
+    assert_eq!(cross_resp.new_seq, 2);
     assert!(matches!(
         &cross_resp.results[0],
         CommandResult::Rejected { event_id, reason }
             if *event_id == valid_event.event_id && reason.contains("another group")
     ));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn membership_events_enable_historical_replay_after_member_leaves_and_reject_client_forgery(
+    pool: PgPool,
+) {
+    let store = PgLedgerStore::new(pool);
+    let alice = store
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .await
+        .unwrap();
+    let bob = store
+        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com")
+        .await
+        .unwrap();
+    let outsider = Uuid::now_v7();
+    let group_id = Uuid::now_v7();
+    store
+        .create_group(
+            group_id,
+            "Trip".into(),
+            Currency::GBP,
+            alice.user_id,
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+    store
+        .add_member_by_email(group_id, alice.user_id, "bob@example.com")
+        .await
+        .unwrap();
+
+    let shared_exp = test_expense(
+        group_id,
+        alice.user_id,
+        alice.user_id,
+        Currency::GBP,
+        Decimal::ONE,
+        vec![
+            SplitShare {
+                user_id: alice.user_id,
+                amount_minor: 500,
+            },
+            SplitShare {
+                user_id: bob.user_id,
+                amount_minor: 500,
+            },
+        ],
+    );
+    let r1 = store
+        .sync_group(group_id, alice.user_id, 2, vec![shared_exp])
+        .await
+        .unwrap();
+    assert_eq!(r1.new_seq, 3);
+
+    let after_leave = store
+        .remove_member(group_id, alice.user_id, bob.user_id)
+        .await
+        .unwrap();
+    assert_eq!(after_leave.current_seq, 4);
+    assert_eq!(after_leave.members.len(), 1);
+
+    let forged_join = GroupEvent {
+        event_id: Uuid::now_v7(),
+        group_id,
+        seq: None,
+        actor_id: alice.user_id,
+        created_at: Utc::now(),
+        kind: EventKind::MemberJoined { user_id: outsider },
+    };
+    let stale_bob_exp = test_expense(
+        group_id,
+        alice.user_id,
+        alice.user_id,
+        Currency::GBP,
+        Decimal::ONE,
+        vec![SplitShare {
+            user_id: bob.user_id,
+            amount_minor: 1000,
+        }],
+    );
+    let alice_only_exp = test_expense(
+        group_id,
+        alice.user_id,
+        alice.user_id,
+        Currency::GBP,
+        Decimal::ONE,
+        vec![SplitShare {
+            user_id: alice.user_id,
+            amount_minor: 1000,
+        }],
+    );
+    let r2 = store
+        .sync_group(
+            group_id,
+            alice.user_id,
+            4,
+            vec![forged_join, stale_bob_exp, alice_only_exp],
+        )
+        .await
+        .unwrap();
+    assert_eq!(r2.new_seq, 5);
+    assert!(matches!(&r2.results[0], CommandResult::Rejected { .. }));
+    assert!(matches!(&r2.results[1], CommandResult::Rejected { .. }));
+    assert!(matches!(
+        &r2.results[2],
+        CommandResult::Accepted { seq: 5, .. }
+    ));
+
+    let full = store
+        .sync_group(group_id, alice.user_id, 0, Vec::new())
+        .await
+        .unwrap();
+    let replayed = GroupState::replay_validated(group_id, Currency::GBP, &full.events).unwrap();
+    assert_eq!(replayed.members, BTreeSet::from([alice.user_id]));
+    assert_eq!(replayed.expenses.len(), 2);
+    assert_eq!(replayed.net_balances().values().sum::<i64>(), 0);
 }

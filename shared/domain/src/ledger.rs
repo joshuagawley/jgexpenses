@@ -1,10 +1,12 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Currency, EventKind, ExpensePatch, FxSnapshot, GroupEvent, Money, SplitShare};
+use crate::{
+    Currency, DomainError, EventKind, ExpensePatch, FxSnapshot, GroupEvent, Money, SplitShare,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Expense {
@@ -64,6 +66,8 @@ pub struct GroupState {
     pub group_id: Uuid,
     pub base_currency: Currency,
     pub last_seq: i64,
+    #[serde(default)]
+    pub members: BTreeSet<Uuid>,
     pub expenses: BTreeMap<Uuid, Expense>,
     /// Recorded settlements affecting net balances.
     pub settlements: BTreeMap<Uuid, Settlement>,
@@ -75,6 +79,7 @@ impl GroupState {
             group_id,
             base_currency,
             last_seq: 0,
+            members: BTreeSet::new(),
             expenses: BTreeMap::new(),
             settlements: BTreeMap::new(),
         }
@@ -143,7 +148,37 @@ impl GroupState {
             EventKind::ReceiptParsed { .. } => {
                 // Parsed items are displayed for user confirmation before patching splits.
             }
+            EventKind::MemberJoined { user_id } => {
+                self.members.insert(*user_id);
+            }
+            EventKind::MemberLeft { user_id } => {
+                self.members.remove(user_id);
+            }
         }
+    }
+
+    /// Validates an event against membership and ledger rules as of `self.last_seq`, then applies it.
+    pub fn apply_validated(&mut self, event: &GroupEvent) -> Result<(), DomainError> {
+        if event.seq.is_some_and(|seq| seq <= self.last_seq) {
+            return Ok(());
+        }
+        event.validate_in_log(self.base_currency, &self.members)?;
+        self.apply(event);
+        Ok(())
+    }
+
+    /// Replays a sequence-ordered event log from scratch, validating each event against
+    /// membership as of its position in the log.
+    pub fn replay_validated(
+        group_id: Uuid,
+        base_currency: Currency,
+        events: &[GroupEvent],
+    ) -> Result<Self, DomainError> {
+        let mut state = Self::new(group_id, base_currency);
+        for event in events {
+            state.apply_validated(event)?;
+        }
+        Ok(state)
     }
 
     /// Computes net balance per member in `base_currency` minor units.
@@ -394,6 +429,62 @@ mod tests {
         let split_sum: i64 = exp.splits.iter().map(|s| s.amount_minor).sum();
         assert_eq!(split_sum, exp.fx_snapshot.base_amount_minor);
         assert_eq!(state.net_balances().values().sum::<i64>(), 0);
+    }
+
+    #[test]
+    fn replay_validated_checks_membership_at_event_position() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let now = Utc::now();
+        let ev = |seq, actor_id, kind| GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: Some(seq),
+            actor_id,
+            created_at: now,
+            kind,
+        };
+        let expense_for = |seq, splits| {
+            ev(
+                seq,
+                alice,
+                EventKind::ExpenseCreated {
+                    expense_id: Uuid::now_v7(),
+                    description: "Dinner".into(),
+                    paid_by: alice,
+                    original_amount: Money::new(1000, Currency::GBP),
+                    fx_snapshot: gbp_snapshot(1000),
+                    splits,
+                },
+            )
+        };
+
+        let history = vec![
+            ev(1, alice, EventKind::MemberJoined { user_id: alice }),
+            ev(2, alice, EventKind::MemberJoined { user_id: bob }),
+            expense_for(3, split_equal(1000, &[alice, bob]).unwrap()),
+            ev(4, alice, EventKind::MemberLeft { user_id: bob }),
+        ];
+
+        let state = GroupState::replay_validated(group_id, Currency::GBP, &history).unwrap();
+        assert_eq!(state.members, BTreeSet::from([alice]));
+        assert_eq!(state.expenses.len(), 1);
+        assert_eq!(state.net_balances().get(&bob).copied(), Some(-500));
+
+        // Referencing Bob after MemberLeft(bob) fails replay validation.
+        let mut with_late_expense = history;
+        with_late_expense.push(expense_for(5, split_equal(1000, &[alice, bob]).unwrap()));
+        assert!(matches!(
+            GroupState::replay_validated(group_id, Currency::GBP, &with_late_expense),
+            Err(DomainError::NonMemberUser(id)) if id == bob
+        ));
+
+        // Legacy GroupState JSON without `"members"` deserializes cleanly.
+        let mut val = serde_json::to_value(&state).unwrap();
+        val.as_object_mut().unwrap().remove("members");
+        let restored: GroupState = serde_json::from_value(val).unwrap();
+        assert!(restored.members.is_empty());
     }
 
     #[test]
