@@ -122,8 +122,7 @@ mod tests {
     async fn report_is_logged_as_a_cloud_logging_warning(pool: PgPool) {
         let logs = CapturedLogs::default();
         let _guard = tracing::subscriber::set_default(
-            tracing_subscriber::registry()
-                .with(tracing_stackdriver::layer().with_writer(logs.clone())),
+            tracing_subscriber::registry().with(crate::cloud_logging::layer(logs.clone())),
         );
         let app = build_router(AppState::for_seeded_tests(pool).await);
 

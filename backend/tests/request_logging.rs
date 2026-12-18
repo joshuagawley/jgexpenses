@@ -8,7 +8,9 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use jgexpenses_backend::{pg_store::PgLedgerStore, routes::build_router, state::AppState};
+use jgexpenses_backend::{
+    cloud_logging, pg_store::PgLedgerStore, routes::build_router, state::AppState,
+};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use tracing_subscriber::{fmt::MakeWriter, layer::SubscriberExt};
@@ -40,7 +42,7 @@ impl<'a> MakeWriter<'a> for CapturedLogs {
 async fn rejected_request_logs_its_reason_and_route() {
     let logs = CapturedLogs::default();
     let _guard = tracing::subscriber::set_default(
-        tracing_subscriber::registry().with(tracing_stackdriver::layer().with_writer(logs.clone())),
+        tracing_subscriber::registry().with(cloud_logging::layer(logs.clone())),
     );
     let state = AppState {
         store: PgLedgerStore::new(PgPool::connect_lazy("postgres://localhost/unused").unwrap()),

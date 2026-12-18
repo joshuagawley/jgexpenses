@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
-use jgexpenses_backend::{config::AppConfig, routes::build_router, state::AppState};
+use jgexpenses_backend::{cloud_logging, config::AppConfig, routes::build_router, state::AppState};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -13,7 +13,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Cloud Run always sets K_SERVICE; there, emit JSON that Cloud Logging parses
     // (severity, message, fields). Elsewhere keep human-readable output.
     if std::env::var_os("K_SERVICE").is_some() {
-        logs.with(tracing_stackdriver::layer()).init();
+        logs.with(cloud_logging::layer(std::io::stdout)).init();
     } else {
         logs.with(tracing_subscriber::fmt::layer()).init();
     }
