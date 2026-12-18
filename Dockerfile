@@ -61,7 +61,7 @@ COPY shared/domain/src ./shared/domain/src
 COPY backend/src ./backend/src
 COPY backend/migrations ./backend/migrations
 RUN find shared/domain/src backend/src -name "*.rs" -exec touch {} + \
-    && cargo build -p jgexpenses-backend --release --locked
+    && cargo build -p jgexpenses-backend --bin jgexpenses-backend --release --locked
 
 FROM ubuntu:26.04 AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*

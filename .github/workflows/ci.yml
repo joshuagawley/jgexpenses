@@ -240,7 +240,7 @@ jobs:
       - run: rustup toolchain install
       - uses: rui314/setup-mold@v1
       - uses: mozilla-actions/sccache-action@v0.0.11
-      - run: cargo build -p jgexpenses-backend --release --locked
+      - run: cargo build -p jgexpenses-backend --bin jgexpenses-backend --release --locked
       - uses: actions/upload-artifact@v7
         with:
           name: backend-binary

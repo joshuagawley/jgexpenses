@@ -139,7 +139,7 @@ test: test-domain test-core test-backend test-web
 #   E2E_DATABASE_URL=postgres://postgres:pw@127.0.0.1:55432/postgres just e2e
 e2e *args: build-wasm
     pnpm --dir apps/web run build
-    cargo build -p jgexpenses-backend
+    cargo build -p jgexpenses-backend --bin jgexpenses-backend
     pnpm --dir apps/web exec playwright test {{args}}
 
 # --- Dependencies ---
