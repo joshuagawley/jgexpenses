@@ -1,3 +1,4 @@
+use axum::body::Bytes;
 use chrono::NaiveDate;
 use jgexpenses_domain::{Currency, FxRate, LineItem};
 use serde::{Deserialize, Serialize};
@@ -10,11 +11,11 @@ pub trait ObjectStore: Send + Sync {
     fn put_object(
         &self,
         key: &str,
-        bytes: Vec<u8>,
+        bytes: Bytes,
         content_type: &str,
     ) -> impl Future<Output = Result<(), ApiError>> + Send;
 
-    fn get_object(&self, key: &str) -> impl Future<Output = Result<Vec<u8>, ApiError>> + Send;
+    fn get_object(&self, key: &str) -> impl Future<Output = Result<Bytes, ApiError>> + Send;
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

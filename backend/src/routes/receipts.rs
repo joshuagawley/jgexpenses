@@ -1,5 +1,6 @@
 use axum::{
     Json,
+    body::Bytes,
     extract::{Path, State},
     http::StatusCode,
 };
@@ -98,7 +99,7 @@ fn receipt_response_from_record(rec: ReceiptRecord) -> ReceiptResponse {
     }
 }
 
-fn decode_receipt_payload(req: &UploadReceiptRequest) -> Result<(&'static str, Vec<u8>), ApiError> {
+fn decode_receipt_payload(req: &UploadReceiptRequest) -> Result<(&'static str, Bytes), ApiError> {
     let ext = extension_for_content_type(req.content_type.trim())?;
     let bytes = BASE64
         .decode(req.data_base64.trim())
@@ -113,7 +114,7 @@ fn decode_receipt_payload(req: &UploadReceiptRequest) -> Result<(&'static str, V
             "receipt exceeds {MAX_RECEIPT_BYTES} byte limit"
         )));
     }
-    Ok((ext, bytes))
+    Ok((ext, Bytes::from(bytes)))
 }
 
 #[utoipa::path(
@@ -140,7 +141,7 @@ pub async fn upload_receipt(
     Path((group_id, expense_id)): Path<(Uuid, Uuid)>,
     Json(req): Json<UploadReceiptRequest>,
 ) -> Result<(StatusCode, Json<ReceiptResponse>), ApiError> {
-    let content_type = req.content_type.trim().to_owned();
+    let content_type = req.content_type.trim();
     let (ext, bytes) = decode_receipt_payload(&req)?;
     state
         .store
@@ -151,12 +152,12 @@ pub async fn upload_receipt(
     let object_key = format!("groups/{group_id}/receipts/{receipt_id}.{ext}");
     state
         .object_store
-        .put_object(&object_key, bytes.clone(), &content_type)
+        .put_object(&object_key, bytes.clone(), content_type)
         .await?;
 
     let (parse_status, parsed) = match state
         .receipt_parser
-        .parse_receipt(&bytes, &content_type)
+        .parse_receipt(&bytes, content_type)
         .await
     {
         Ok(parsed) => {
@@ -191,9 +192,9 @@ pub async fn upload_receipt(
             group_id,
             expense_id,
             user.user_id,
-            &object_key,
+            object_key,
             parse_status,
-            &parsed,
+            parsed,
         )
         .await?;
 
@@ -259,7 +260,7 @@ pub async fn get_receipt_image(
     let bytes = state.object_store.get_object(&record.object_key).await?;
     Ok(Json(ReceiptImageResponse {
         content_type: content_type_for_key(&record.object_key).to_owned(),
-        data_base64: BASE64.encode(bytes),
+        data_base64: BASE64.encode(&bytes),
     }))
 }
 

@@ -8,7 +8,8 @@ use jgexpenses_domain::{
     CommandResult, Currency, DEFAULT_SYNC_PAGE_LIMIT, Decimal, EventKind, FxRate, GroupEvent,
     MAX_SYNC_PAGE_LIMIT, SyncRequest, SyncResponse, parse_currency,
 };
-use sqlx::{PgPool, Row, postgres::PgRow};
+use serde::Serialize;
+use sqlx::{PgPool, Row, postgres::PgRow, types::Json};
 use uuid::Uuid;
 
 use crate::{
@@ -31,12 +32,26 @@ pub struct ReceiptRecord {
     pub created_at: DateTime<Utc>,
 }
 
-fn member_from_row(row: &PgRow) -> MemberSummary {
-    MemberSummary {
-        user_id: row.get("id"),
-        display_name: row.get("display_name"),
-        email: row.get("email"),
-    }
+fn member_from_row(row: &PgRow) -> Result<MemberSummary, sqlx::Error> {
+    Ok(MemberSummary {
+        user_id: row.try_get("id")?,
+        display_name: row.try_get("display_name")?,
+        email: row.try_get("email")?,
+    })
+}
+
+#[derive(Serialize)]
+struct ReceiptParsedEventRef<'a> {
+    #[serde(rename = "type")]
+    kind_type: &'static str,
+    expense_id: Uuid,
+    receipt_id: Uuid,
+    merchant: &'a Option<String>,
+    items: &'a [jgexpenses_domain::LineItem],
+    tax_minor: i64,
+    tip_minor: i64,
+    discount_minor: i64,
+    needs_review: bool,
 }
 
 fn parse_db_currency(raw: &str, context: &str) -> Result<Currency, ApiError> {
@@ -146,7 +161,7 @@ impl PgLedgerStore {
                     && insert_group_member(tx, group_id, uid, "member").await? > 0
                 {
                     current_seq += 1;
-                    let payload = serde_json::json!({ "type": "member_joined", "user_id": uid });
+                    let kind = EventKind::MemberJoined { user_id: uid };
                     Self::insert_event_row(
                         tx,
                         group_id,
@@ -154,7 +169,7 @@ impl PgLedgerStore {
                         Uuid::now_v7(),
                         uid,
                         "member_joined",
-                        payload,
+                        Json(&kind),
                         Utc::now(),
                     )
                     .await?;
@@ -246,11 +261,11 @@ impl PgLedgerStore {
 
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            let group_id: Uuid = row.get("id");
-            let name: String = row.get("name");
-            let base_raw: String = row.get("base_currency");
+            let group_id: Uuid = row.try_get("id")?;
+            let name: String = row.try_get("name")?;
+            let base_raw: String = row.try_get("base_currency")?;
             let base_currency = parse_db_currency(&base_raw, "invalid currency in db")?;
-            let current_seq: i64 = row.get("current_seq");
+            let current_seq: i64 = row.try_get("current_seq")?;
             let members = self.fetch_members(group_id).await?;
             out.push(GroupSummary {
                 group_id,
@@ -275,7 +290,10 @@ impl PgLedgerStore {
         .fetch_all(&self.pool)
         .await?;
 
-        Ok(rows.iter().map(member_from_row).collect())
+        rows.iter()
+            .map(member_from_row)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(ApiError::from)
     }
 
     pub async fn create_group(
@@ -396,9 +414,9 @@ impl PgLedgerStore {
             return Err(ApiError::Forbidden("not a member of this group".into()));
         }
 
-        let base_raw: String = group_row.get("base_currency");
+        let base_raw: String = group_row.try_get("base_currency")?;
         let base_currency = parse_db_currency(&base_raw, "invalid currency in db")?;
-        Ok((group_row.get("current_seq"), base_currency))
+        Ok((group_row.try_get("current_seq")?, base_currency))
     }
 
     async fn push_sync_commands(
@@ -417,7 +435,7 @@ impl PgLedgerStore {
                 .await?
                 .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
 
-        let base_raw: String = group_row.get("base_currency");
+        let base_raw: String = group_row.try_get("base_currency")?;
         let base_currency = parse_db_currency(&base_raw, "invalid currency in db")?;
 
         let member_rows: Vec<(Uuid,)> =
@@ -431,7 +449,7 @@ impl PgLedgerStore {
             return Err(ApiError::Forbidden("not a member of this group".into()));
         }
 
-        let initial_seq: i64 = group_row.get("current_seq");
+        let initial_seq: i64 = group_row.try_get("current_seq")?;
         let (current_seq, results) = Self::apply_sync_commands(
             &mut tx,
             group_id,
@@ -547,7 +565,7 @@ impl PgLedgerStore {
             .fetch_optional(&mut **tx)
             .await?
             .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
-        Ok(row.get("current_seq"))
+        Ok(row.try_get("current_seq")?)
     }
 
     async fn update_group_seq(
@@ -564,14 +582,14 @@ impl PgLedgerStore {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn insert_event_row(
+    async fn insert_event_row<P: Serialize + Sync>(
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         group_id: Uuid,
         seq: i64,
         event_id: Uuid,
         actor_id: Uuid,
         kind_tag: &str,
-        payload: serde_json::Value,
+        payload: Json<P>,
         created_at: DateTime<Utc>,
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
@@ -600,11 +618,15 @@ impl PgLedgerStore {
         created_at: DateTime<Utc>,
     ) -> Result<(), ApiError> {
         let kind_tag = event_kind_tag(kind);
-        let payload = serde_json::to_value(kind)
-            .map_err(|e| ApiError::Internal(format!("serialize event kind failed: {e}")))?;
-
         Self::insert_event_row(
-            tx, group_id, seq, event_id, actor_id, kind_tag, payload, created_at,
+            tx,
+            group_id,
+            seq,
+            event_id,
+            actor_id,
+            kind_tag,
+            Json(kind),
+            created_at,
         )
         .await?;
         Ok(())
@@ -658,13 +680,11 @@ impl PgLedgerStore {
 
         let mut delta = Vec::with_capacity(event_rows.len());
         for row in event_rows {
-            let seq: i64 = row.get("seq");
-            let event_id: Uuid = row.get("event_id");
-            let ev_actor_id: Uuid = row.get("actor_id");
-            let payload: serde_json::Value = row.get("payload");
-            let created_at: DateTime<Utc> = row.get("created_at");
-            let kind: EventKind = serde_json::from_value(payload)
-                .map_err(|e| ApiError::Internal(format!("deserialize event kind failed: {e}")))?;
+            let seq: i64 = row.try_get("seq")?;
+            let event_id: Uuid = row.try_get("event_id")?;
+            let ev_actor_id: Uuid = row.try_get("actor_id")?;
+            let Json(kind): Json<EventKind> = row.try_get("payload")?;
+            let created_at: DateTime<Utc> = row.try_get("created_at")?;
             delta.push(GroupEvent {
                 event_id,
                 group_id,
@@ -697,10 +717,10 @@ impl PgLedgerStore {
 
         let mut fx_rates = Vec::with_capacity(fx_rows.len());
         for row in fx_rows {
-            let rate_date: NaiveDate = row.get("rate_date");
-            let from_raw: String = row.get("from_currency");
-            let to_raw: String = row.get("to_currency");
-            let rate: Decimal = row.get("rate");
+            let rate_date: NaiveDate = row.try_get("rate_date")?;
+            let from_raw: String = row.try_get("from_currency")?;
+            let to_raw: String = row.try_get("to_currency")?;
+            let rate: Decimal = row.try_get("rate")?;
             let from = parse_db_currency(&from_raw, "invalid fx from currency")?;
             let to = parse_db_currency(&to_raw, "invalid fx to currency")?;
             fx_rates.push(FxRate {
@@ -726,14 +746,14 @@ impl PgLedgerStore {
 
         let mut items = Vec::with_capacity(rows.len());
         for row in rows {
-            let currency_raw: String = row.get("currency");
+            let currency_raw: String = row.try_get("currency")?;
             let currency = parse_db_currency(&currency_raw, "invalid bank tx currency")?;
             items.push(BankInboxItem {
-                id: row.get("id"),
-                iso_date: row.get("booked_at"),
-                merchant: row.get("merchant"),
+                id: row.try_get("id")?,
+                iso_date: row.try_get("booked_at")?,
+                merchant: row.try_get("merchant")?,
                 bank: "Monzo".into(),
-                amount_minor: row.get("amount_minor"),
+                amount_minor: row.try_get("amount_minor")?,
                 currency,
             });
         }
@@ -784,7 +804,7 @@ impl PgLedgerStore {
             .fetch_optional(&self.pool)
             .await?;
 
-        Ok(row.as_ref().map(member_from_row))
+        Ok(row.as_ref().map(member_from_row).transpose()?)
     }
 
     pub async fn list_dev_users(&self) -> Result<Vec<MemberSummary>, ApiError> {
@@ -797,7 +817,10 @@ impl PgLedgerStore {
         .fetch_all(&self.pool)
         .await?;
 
-        Ok(rows.iter().map(member_from_row).collect())
+        rows.iter()
+            .map(member_from_row)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(ApiError::from)
     }
 
     pub async fn upsert_oidc_user(
@@ -812,9 +835,9 @@ impl PgLedgerStore {
                 .fetch_optional(&self.pool)
                 .await?
         {
-            let id: Uuid = existing.get("id");
-            let existing_name: String = existing.get("display_name");
-            let existing_email: String = existing.get("email");
+            let id: Uuid = existing.try_get("id")?;
+            let existing_name: String = existing.try_get("display_name")?;
+            let existing_email: String = existing.try_get("email")?;
             let resolved_name = if existing_name == display_name {
                 existing_name
             } else {
@@ -855,7 +878,7 @@ impl PgLedgerStore {
         .fetch_one(&self.pool)
         .await?;
 
-        Ok(member_from_row(&row))
+        Ok(member_from_row(&row)?)
     }
 
     async fn fetch_group_summary(&self, group_id: Uuid) -> Result<GroupSummary, ApiError> {
@@ -866,14 +889,14 @@ impl PgLedgerStore {
                 .await?
                 .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
 
-        let base_raw: String = row.get("base_currency");
+        let base_raw: String = row.try_get("base_currency")?;
         let base_currency = parse_db_currency(&base_raw, "invalid currency in db")?;
         let members = self.fetch_members(group_id).await?;
         Ok(GroupSummary {
             group_id,
-            name: row.get("name"),
+            name: row.try_get("name")?,
             base_currency,
-            current_seq: row.get("current_seq"),
+            current_seq: row.try_get("current_seq")?,
             members,
         })
     }
@@ -1023,10 +1046,10 @@ impl PgLedgerStore {
         .await?
         .ok_or_else(|| ApiError::NotFound("Invite link not found.".into()))?;
 
-        let group_id: Uuid = row.get("group_id");
-        let expires_at: DateTime<Utc> = row.get("expires_at");
-        let max_uses: Option<i32> = row.get("max_uses");
-        let use_count: i32 = row.get("use_count");
+        let group_id: Uuid = row.try_get("group_id")?;
+        let expires_at: DateTime<Utc> = row.try_get("expires_at")?;
+        let max_uses: Option<i32> = row.try_get("max_uses")?;
+        let use_count: i32 = row.try_get("use_count")?;
 
         let mut current_seq = Self::lock_group_seq(&mut tx, group_id).await?;
 
@@ -1060,16 +1083,14 @@ impl PgLedgerStore {
         group_id: Uuid,
         expense_id: Uuid,
         uploaded_by: Uuid,
-        object_key: &str,
+        object_key: String,
         parse_status: &str,
-        parsed: &ParsedReceipt,
+        parsed: ParsedReceipt,
     ) -> Result<ReceiptRecord, ApiError> {
         let mut tx = self.pool.begin().await?;
         let mut current_seq = Self::lock_group_seq(&mut tx, group_id).await?;
         Self::ensure_group_member(&mut tx, group_id, uploaded_by).await?;
 
-        let parsed_json = serde_json::to_value(parsed)
-            .map_err(|e| ApiError::Internal(format!("serialize parsed receipt failed: {e}")))?;
         let now = Utc::now();
 
         sqlx::query(
@@ -1081,9 +1102,9 @@ impl PgLedgerStore {
         .bind(group_id)
         .bind(expense_id)
         .bind(uploaded_by)
-        .bind(object_key)
+        .bind(&object_key)
         .bind(parse_status)
-        .bind(&parsed_json)
+        .bind(Json(&parsed))
         .bind(now)
         .execute(&mut *tx)
         .await?;
@@ -1092,23 +1113,25 @@ impl PgLedgerStore {
             .checked_add(1)
             .ok_or_else(|| ApiError::Internal("sequence overflow".into()))?;
 
-        let kind = EventKind::ReceiptParsed {
+        let payload_ref = ReceiptParsedEventRef {
+            kind_type: "receipt_parsed",
             expense_id,
             receipt_id,
-            merchant: parsed.merchant.clone(),
-            items: parsed.items.clone(),
+            merchant: &parsed.merchant,
+            items: &parsed.items,
             tax_minor: parsed.tax_minor,
             tip_minor: parsed.tip_minor,
             discount_minor: parsed.discount_minor,
             needs_review: true,
         };
-        Self::append_group_event(
+        Self::insert_event_row(
             &mut tx,
             group_id,
             current_seq,
             Uuid::now_v7(),
             uploaded_by,
-            &kind,
+            "receipt_parsed",
+            Json(&payload_ref),
             now,
         )
         .await?;
@@ -1120,9 +1143,9 @@ impl PgLedgerStore {
             group_id,
             expense_id: Some(expense_id),
             uploaded_by,
-            object_key: object_key.to_owned(),
+            object_key,
             parse_status: parse_status.to_owned(),
-            parsed_payload: Some(parsed.clone()),
+            parsed_payload: Some(parsed),
             created_at: now,
         })
     }
@@ -1156,21 +1179,17 @@ impl PgLedgerStore {
 
         tx.commit().await?;
 
-        let raw_payload: Option<serde_json::Value> = row.get("parsed_payload");
-        let parsed_payload = raw_payload
-            .map(serde_json::from_value::<ParsedReceipt>)
-            .transpose()
-            .map_err(|e| ApiError::Internal(format!("invalid stored receipt payload: {e}")))?;
+        let parsed_payload: Option<Json<ParsedReceipt>> = row.try_get("parsed_payload")?;
 
         Ok(ReceiptRecord {
-            id: row.get("id"),
-            group_id: row.get("group_id"),
-            expense_id: row.get("expense_id"),
-            uploaded_by: row.get("uploaded_by"),
-            object_key: row.get("object_key"),
-            parse_status: row.get("parse_status"),
-            parsed_payload,
-            created_at: row.get("created_at"),
+            id: row.try_get("id")?,
+            group_id: row.try_get("group_id")?,
+            expense_id: row.try_get("expense_id")?,
+            uploaded_by: row.try_get("uploaded_by")?,
+            object_key: row.try_get("object_key")?,
+            parse_status: row.try_get("parse_status")?,
+            parsed_payload: parsed_payload.map(|j| j.0),
+            created_at: row.try_get("created_at")?,
         })
     }
 }
@@ -1184,5 +1203,52 @@ fn event_kind_tag(kind: &EventKind) -> &'static str {
         EventKind::ReceiptParsed { .. } => "receipt_parsed",
         EventKind::MemberJoined { .. } => "member_joined",
         EventKind::MemberLeft { .. } => "member_left",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jgexpenses_domain::{EventKind, LineItem};
+    use uuid::Uuid;
+
+    use super::ReceiptParsedEventRef;
+
+    #[test]
+    fn receipt_parsed_event_ref_matches_event_kind_json() {
+        let expense_id = Uuid::now_v7();
+        let receipt_id = Uuid::now_v7();
+        let merchant = Some("Tesco".to_owned());
+        let items = vec![LineItem {
+            name: "Milk".into(),
+            total_minor: 150,
+            assigned_to: vec![],
+        }];
+
+        let ref_val = serde_json::to_value(&ReceiptParsedEventRef {
+            kind_type: "receipt_parsed",
+            expense_id,
+            receipt_id,
+            merchant: &merchant,
+            items: &items,
+            tax_minor: 10,
+            tip_minor: 20,
+            discount_minor: 5,
+            needs_review: true,
+        })
+        .unwrap();
+
+        let owned_val = serde_json::to_value(&EventKind::ReceiptParsed {
+            expense_id,
+            receipt_id,
+            merchant,
+            items,
+            tax_minor: 10,
+            tip_minor: 20,
+            discount_minor: 5,
+            needs_review: true,
+        })
+        .unwrap();
+
+        assert_eq!(ref_val, owned_val);
     }
 }

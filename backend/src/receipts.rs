@@ -4,6 +4,7 @@ use std::{
     sync::{Arc, RwLock},
 };
 
+use axum::body::Bytes;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use jgexpenses_domain::{Currency, LineItem, parse_currency};
 use serde::Deserialize;
@@ -16,7 +17,7 @@ use crate::{
 #[derive(Clone)]
 pub enum ReceiptObjectStore {
     Local { root: PathBuf },
-    Memory(Arc<RwLock<HashMap<String, Vec<u8>>>>),
+    Memory(Arc<RwLock<HashMap<String, Bytes>>>),
 }
 
 impl ReceiptObjectStore {
@@ -47,7 +48,7 @@ impl ObjectStore for ReceiptObjectStore {
     async fn put_object(
         &self,
         key: &str,
-        bytes: Vec<u8>,
+        bytes: Bytes,
         _content_type: &str,
     ) -> Result<(), ApiError> {
         match self {
@@ -58,7 +59,7 @@ impl ObjectStore for ReceiptObjectStore {
                         .await
                         .map_err(|e| ApiError::Internal(format!("create receipt dir: {e}")))?;
                 }
-                tokio::fs::write(&path, bytes)
+                tokio::fs::write(&path, &bytes)
                     .await
                     .map_err(|e| ApiError::Internal(format!("write receipt object: {e}")))
             }
@@ -73,11 +74,11 @@ impl ObjectStore for ReceiptObjectStore {
         }
     }
 
-    async fn get_object(&self, key: &str) -> Result<Vec<u8>, ApiError> {
+    async fn get_object(&self, key: &str) -> Result<Bytes, ApiError> {
         match self {
             Self::Local { root } => {
                 let path = Self::resolve_safe_path(root, key)?;
-                tokio::fs::read(&path).await.map_err(|e| {
+                tokio::fs::read(&path).await.map(Bytes::from).map_err(|e| {
                     if e.kind() == std::io::ErrorKind::NotFound {
                         ApiError::NotFound("receipt object not found".into())
                     } else {
@@ -188,7 +189,7 @@ fn parse_minor_token(token: &str) -> Option<(Option<Currency>, i64)> {
     Some((currency, total))
 }
 
-fn split_line_item(line: &str) -> Option<(String, Option<Currency>, i64)> {
+fn split_line_item(line: &str) -> Option<(&str, Option<Currency>, i64)> {
     let trimmed = line.trim();
     let idx = trimmed.rfind(char::is_whitespace)?;
     let label = trimmed[..idx].trim();
@@ -197,7 +198,7 @@ fn split_line_item(line: &str) -> Option<(String, Option<Currency>, i64)> {
         return None;
     }
     let (ccy, amount) = parse_minor_token(price_token)?;
-    Some((label.to_owned(), ccy, amount))
+    Some((label, ccy, amount))
 }
 
 pub fn parse_text_receipt(text: &str) -> ParsedReceipt {
@@ -237,7 +238,7 @@ pub fn parse_text_receipt(text: &str) -> ParsedReceipt {
             discount_minor = discount_minor.saturating_add(amount);
         } else {
             items.push(LineItem {
-                name: label,
+                name: label.to_owned(),
                 total_minor: amount,
                 assigned_to: Vec::new(),
             });
@@ -386,18 +387,24 @@ mod tests {
         let store = ReceiptObjectStore::local(&dir);
 
         store
-            .put_object("groups/g1/receipts/r1.txt", b"hello".to_vec(), "text/plain")
+            .put_object(
+                "groups/g1/receipts/r1.txt",
+                Bytes::from_static(b"hello"),
+                "text/plain",
+            )
             .await
             .unwrap();
         let bytes = store.get_object("groups/g1/receipts/r1.txt").await.unwrap();
-        assert_eq!(bytes, b"hello");
+        assert_eq!(bytes.as_ref(), b"hello");
 
         assert!(matches!(
             store.get_object("../etc/passwd").await,
             Err(ApiError::BadRequest(_))
         ));
         assert!(matches!(
-            store.put_object("/abs/path", vec![1], "image/jpeg").await,
+            store
+                .put_object("/abs/path", Bytes::from_static(&[1]), "image/jpeg")
+                .await,
             Err(ApiError::BadRequest(_))
         ));
         let _ = tokio::fs::remove_dir_all(&dir).await;
