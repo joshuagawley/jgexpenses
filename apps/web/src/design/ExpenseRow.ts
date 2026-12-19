@@ -102,8 +102,8 @@ const renderSettlementRow = <M>(h: Html.H<M>, entry: LedgerEntry, props: Expense
 
 const renderExpenseRow = <M>(h: Html.H<M>, entry: LedgerEntry, props: ExpenseListProps<M>) => {
   const paidFormatted =
-    entry.currency !== "GBP"
-      ? `${formatMinor(entry.amountMinor, entry.currency)} (${formatMinor(entry.baseAmountMinor, "GBP")})`
+    entry.currency !== entry.baseCurrency
+      ? `${formatMinor(entry.amountMinor, entry.currency)} (${formatMinor(entry.baseAmountMinor, entry.baseCurrency)})`
       : formatMinor(entry.amountMinor, entry.currency);
 
   const metaParts: string[] = [];
@@ -142,7 +142,7 @@ const renderExpenseRow = <M>(h: Html.H<M>, entry: LedgerEntry, props: ExpenseLis
         weight: "semibold",
         tone: impactTone,
         nowrap: true,
-        children: formatMinor(entry.impactMinor, "GBP"),
+        children: formatMinor(entry.impactMinor, entry.baseCurrency),
       }),
     ),
   });

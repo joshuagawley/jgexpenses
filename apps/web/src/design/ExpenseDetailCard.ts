@@ -1,24 +1,41 @@
 import type { Html } from "@effect/ui/html";
 import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
 import type { LedgerEntry } from "#/services/ExpenseSync.ts";
-import { Button, Card, Divider, Heading, Inline, KeyValueRow, Stack, Text } from "#/ui/index.ts";
+import {
+  Alert,
+  Button,
+  Card,
+  Divider,
+  Heading,
+  Inline,
+  KeyValueRow,
+  Stack,
+  Text,
+  type UiChildren,
+} from "#/ui/index.ts";
 
-export interface ExpenseDetailCardProps<M> {
+export interface ExpenseDetailCardProps<M, R = never> {
   readonly entry: LedgerEntry;
   readonly closeLabel: string;
   readonly onClose: M;
+  readonly onEdit?: M | undefined;
+  readonly onDelete?: M | undefined;
+  readonly receiptSlot?: UiChildren<M, R> | undefined;
 }
 
 /**
  * Right-rail / mobile sheet expense detail panel showing explicit per-member shares
  * so odd-penny splits visibly sum to the total, plus FX rate details when foreign.
  */
-export const ExpenseDetailCard = <M>(h: Html.H<M>, props: ExpenseDetailCardProps<M>) => {
+export const ExpenseDetailCard = <M, R = never>(
+  h: Html.H<M>,
+  props: ExpenseDetailCardProps<M, R>,
+) => {
   const { entry } = props;
   const { day, monthShort } = formatDateParts(entry.isoDate);
   const paidDisplay =
-    entry.currency !== "GBP"
-      ? `${formatMinor(entry.amountMinor, entry.currency)} (${formatMinor(entry.baseAmountMinor, "GBP")})`
+    entry.currency !== entry.baseCurrency
+      ? `${formatMinor(entry.amountMinor, entry.currency)} (${formatMinor(entry.baseAmountMinor, entry.baseCurrency)})`
       : formatMinor(entry.amountMinor, entry.currency);
 
   const impactTone = entry.impactType === "credit" ? "credit" : "debt";
@@ -59,6 +76,37 @@ export const ExpenseDetailCard = <M>(h: Html.H<M>, props: ExpenseDetailCardProps
             ? `Settled · ${formatMinor(entry.amountMinor, entry.currency)}`
             : `${entry.payerName} paid ${paidDisplay}`,
       }),
+      entry.concurrentEditFlagged &&
+        Alert(h, {
+          tone: "warning",
+          role: "status",
+          className: "mt-3",
+          message: "Concurrent offline edits were merged on this expense. Review shares.",
+        }),
+      entry.kind === "expense" &&
+        (props.onEdit !== undefined || props.onDelete !== undefined) &&
+        Inline(h, {
+          gap: "sm",
+          className: "mt-3",
+          children: [
+            props.onEdit !== undefined &&
+              Button(h, {
+                variant: "secondary",
+                size: "sm",
+                touchTarget: true,
+                onPress: props.onEdit,
+                children: "Edit",
+              }),
+            props.onDelete !== undefined &&
+              Button(h, {
+                variant: "danger",
+                size: "sm",
+                touchTarget: true,
+                onPress: props.onDelete,
+                children: "Delete",
+              }),
+          ],
+        }),
       entry.kind === "expense" &&
         h.div.class("mt-4 border-t border-surface-hairline pt-3").children(
           Stack(h, {
@@ -67,14 +115,14 @@ export const ExpenseDetailCard = <M>(h: Html.H<M>, props: ExpenseDetailCardProps
             children: entry.shares.map((share) =>
               KeyValueRow(h, {
                 label: share.name,
-                value: formatMinor(share.amountMinor, "GBP"),
+                value: formatMinor(share.amountMinor, entry.baseCurrency),
               }),
             ),
           }),
           Divider(h, { spacing: "md" }),
           KeyValueRow(h, {
             label: impactLabel,
-            value: formatMinor(entry.impactMinor, "GBP"),
+            value: formatMinor(entry.impactMinor, entry.baseCurrency),
             tone: impactTone,
           }),
         ),
@@ -107,15 +155,16 @@ export const ExpenseDetailCard = <M>(h: Html.H<M>, props: ExpenseDetailCardProps
             KeyValueRow(h, {
               size: "sm",
               boldValue: false,
-              label: "Group base (GBP)",
+              label: `Group base (${entry.baseCurrency})`,
               value: Text(h, {
                 as: "strong",
                 variant: "small",
                 weight: "bold",
-                children: formatMinor(entry.baseAmountMinor, "GBP"),
+                children: formatMinor(entry.baseAmountMinor, entry.baseCurrency),
               }),
             }),
           ),
+      props.receiptSlot !== undefined && h.div.children(props.receiptSlot),
     ],
   });
 };

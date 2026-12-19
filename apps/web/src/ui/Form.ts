@@ -181,6 +181,7 @@ export interface NumberInputFieldProps<M> {
   readonly format?: Intl.NumberFormatOptions | undefined;
   readonly allowOutOfRange?: boolean | undefined;
   readonly disabled?: boolean | undefined;
+  readonly hideLabel?: boolean | undefined;
   readonly inputClassName?: string | undefined;
   readonly onChange: (value: number | null) => M;
   readonly onCommit?: ((value: number | null) => M) | undefined;
@@ -225,7 +226,9 @@ export const NumberInputField = <M>(h: Html.H<M>, props: NumberInputFieldProps<M
           return numberField
             .root(field.root(h.div.class("space-y-1")))
             .children(
-              field.label(h.label.class("block", LABEL_TEXT_CLS)).children(props.label),
+              field
+                .label(h.label.class(props.hideLabel ? "sr-only" : `block ${LABEL_TEXT_CLS}`))
+                .children(props.label),
               numberField.input(inputEl),
               field.error(h.span.class(FIELD_ERROR_CLS))?.children(props.error ?? false),
             );

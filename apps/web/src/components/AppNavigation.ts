@@ -452,6 +452,14 @@ const renderMobileDetailContent = (h: Html.H<GroupLedgerMsg>, props: MobileDetai
       entry: props.selectedEntry,
       closeLabel: "Close",
       onClose: GroupLedgerMessage.SelectedEntry({ entryId: null }),
+      onEdit:
+        props.selectedEntry.kind === "expense"
+          ? GroupLedgerMessage.OpenedEditModal({ entryId: props.selectedEntry.id })
+          : undefined,
+      onDelete:
+        props.selectedEntry.kind === "expense"
+          ? GroupLedgerMessage.RequestedDeleteExpense({ entryId: props.selectedEntry.id })
+          : undefined,
     });
   }
   if (props.route._tag === "All") {

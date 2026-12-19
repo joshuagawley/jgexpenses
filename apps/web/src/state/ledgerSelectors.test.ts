@@ -164,4 +164,64 @@ describe("projectGroupSnapshot", () => {
       },
     ]);
   });
+
+  it("projects receipt details, concurrent edit flag, and cached fx_rates", () => {
+    const raw: WasmGroupSnapshot = {
+      last_seq: 3,
+      expenses: {
+        "exp-rec": {
+          expense_id: "exp-rec",
+          description: "Supermarket",
+          paid_by: USER_ME,
+          original_amount: { amount_minor: 1000, currency: "EUR" },
+          fx_snapshot: {
+            base_amount_minor: 1000,
+            base_currency: "EUR",
+            rate: "1",
+            source: "daily_official",
+          },
+          splits: [
+            { user_id: USER_ME, amount_minor: 600 },
+            { user_id: USER_OTHER, amount_minor: 400 },
+          ],
+          deleted: false,
+          updated_at: "2026-12-17T10:00:00Z",
+          concurrent_edit_flagged: true,
+        },
+      },
+      settlements: {},
+      receipts: {
+        "exp-rec": {
+          receipt_id: "rec-1",
+          merchant: "Pingo Doce",
+          items: [{ name: "Wine", total_minor: 600, assigned_to: [USER_ME] }],
+          tax_minor: 0,
+          tip_minor: 0,
+          discount_minor: 0,
+          needs_review: true,
+        },
+      },
+      fx_rates: { USD: "0.92" },
+      net_balances: { [USER_ME]: 400, [USER_OTHER]: -400 },
+      committed_balances: { [USER_ME]: 400, [USER_OTHER]: -400 },
+      debts: [{ from: USER_OTHER, to: USER_ME, amount_minor: 400 }],
+      pending_ids: [],
+      pending_count: 0,
+      failed_commands: [],
+    };
+
+    const snapshot = projectGroupSnapshot(groupConfig, raw, USER_ME);
+    expect(snapshot.fxRates).toEqual({ USD: "0.92" });
+    expect(snapshot.entries[0]).toMatchObject({
+      id: "exp-rec",
+      baseCurrency: "EUR",
+      concurrentEditFlagged: true,
+      receipt: {
+        receiptId: "rec-1",
+        merchant: "Pingo Doce",
+        needsReview: true,
+        items: [{ name: "Wine", totalMinor: 600, assignedTo: [USER_ME] }],
+      },
+    });
+  });
 });

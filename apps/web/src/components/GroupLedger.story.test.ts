@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import {
   CreateGroup,
   CreateGroupInvite,
+  DeleteOfflineExpense,
   DismissBankTx,
   DismissFailedSync,
   GroupLedgerMessage,
@@ -25,6 +26,7 @@ import {
   SwitchDevUser,
   SyncAllGroups,
   saveTheme,
+  UpdateOfflineExpense,
 } from "#/commands/WorkspaceCommands.ts";
 import { AddExpenseDialog, AddExpenseEvents } from "#/components/AddExpenseDialog.ts";
 import { CreateGroupDialog, CreateGroupEvents } from "#/components/CreateGroupDialog.ts";
@@ -61,6 +63,7 @@ const makeWorkspace = (overrides?: Partial<WorkspaceSnapshot>): WorkspaceSnapsho
       groupId: GROUP_TWINS,
       name: "Twins",
       baseCurrency: "GBP",
+      fxRates: { EUR: "0.855" },
       pendingCount: 0,
       lastSeq: 1,
       yourNetMinor: 87,
@@ -152,10 +155,12 @@ describe("AddExpenseDialog", () => {
         expect(play.root.emitted).toEqual([
           AddExpenseEvents.Submitted({
             groupId: GROUP_TWINS,
+            expenseId: null,
             paidBy: CURRENT_USER_ID,
             description: "Milk",
             amountMinor: 175,
             currency: "EUR",
+            split: { mode: "equal", participants: [CURRENT_USER_ID, OTHER_USER] },
           }),
         ]);
       }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
@@ -456,6 +461,7 @@ describe("GroupLedger", () => {
                 groupId: GROUP_LISBON,
                 name: "Lisbon trip",
                 baseCurrency: "GBP",
+                fxRates: {},
                 pendingCount: 0,
                 lastSeq: 0,
                 yourNetMinor: 0,
@@ -867,6 +873,7 @@ describe("GroupLedger", () => {
               groupId: GROUP_LISBON,
               name: "Flat 4B",
               baseCurrency: "GBP",
+              fxRates: {},
               pendingCount: 0,
               lastSeq: 0,
               yourNetMinor: 0,
@@ -945,6 +952,184 @@ describe("GroupLedger", () => {
 
           s.expect(Locator.text("Could not sync 1 change")).toBeAbsent();
         }),
+      ),
+    );
+  });
+
+  it("supports custom exact and weighted splits in AddExpenseDialog", async () => {
+    const group = makeWorkspace().groups[0];
+    if (!group) throw new Error("Expected group fixture");
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group,
+          defaultPayerId: CURRENT_USER_ID,
+        });
+
+        yield* play.type(HtmlLocator.label("Description"), "Hotel");
+        yield* play.type(HtmlLocator.label("Amount"), "30.00");
+
+        // Switch to Exact mode and validate mismatch before fixing
+        yield* play.click(HtmlLocator.role("button", { name: "Exact" }));
+        yield* play.type(HtmlLocator.label("You (GBP)"), "20");
+        yield* play.type(HtmlLocator.label("Nicholas Gawley (GBP)"), "5");
+        yield* play.expect(Locator.text("£5.00 left to assign.")).toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        expect(play.root.emitted).toEqual([]);
+
+        yield* play.type(HtmlLocator.label("Nicholas Gawley (GBP)"), "10");
+        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.Submitted({
+            groupId: GROUP_TWINS,
+            expenseId: null,
+            paidBy: CURRENT_USER_ID,
+            description: "Hotel",
+            amountMinor: 3000,
+            currency: "GBP",
+            split: {
+              mode: "exact",
+              splits: [
+                { user_id: CURRENT_USER_ID, amount_minor: 2000 },
+                { user_id: OTHER_USER, amount_minor: 1000 },
+              ],
+            },
+          }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+
+  it("edits and deletes an expense from the detail card", async () => {
+    const base = makeWorkspace();
+    const firstGroup = base.groups[0];
+    if (!firstGroup) throw new Error("Expected group fixture");
+
+    const withExpense = makeWorkspace({
+      groups: [
+        {
+          ...firstGroup,
+          entries: [
+            {
+              id: "exp-100",
+              groupId: GROUP_TWINS,
+              groupName: "Twins",
+              kind: "expense",
+              isoDate: "2026-12-17T10:00:00Z",
+              title: "Dinner",
+              payerId: CURRENT_USER_ID,
+              payerName: "You",
+              amountMinor: 2000,
+              currency: "GBP",
+              baseCurrency: "GBP",
+              baseAmountMinor: 2000,
+              fxRate: null,
+              fxIsEstimate: false,
+              impactType: "credit",
+              impactMinor: 1000,
+              unsynced: false,
+              concurrentEditFlagged: false,
+              shares: [
+                { userId: CURRENT_USER_ID, name: "You", amountMinor: 1000 },
+                { userId: OTHER_USER, name: "Nicholas Gawley", amountMinor: 1000 },
+              ],
+              receipt: null,
+            },
+          ],
+        },
+      ],
+    });
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        let updatedPayload: unknown = null;
+        let deletedPayload: unknown = null;
+
+        const dummyHttp = HttpClient.make((req) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              req,
+              new Response(JSON.stringify({}), {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              }),
+            ),
+          ),
+        );
+        const baseCommands = LedgerCommandsLayer.pipe(
+          Layer.provide(
+            Layer.merge(Layer.succeed(HttpClient.HttpClient, dummyHttp), KeyValueStore.layerMemory),
+          ),
+        );
+        const testCommands = Layer.mergeAll(
+          baseCommands,
+          LoadWorkspace.toLayer(() =>
+            Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: withExpense })),
+          ),
+          UpdateOfflineExpense.toLayer((args) => {
+            updatedPayload = args;
+            return Effect.succeed(
+              GroupLedgerMessage.SucceededWorkspace({ workspace: withExpense }),
+            );
+          }),
+          DeleteOfflineExpense.toLayer((args) => {
+            deletedPayload = args;
+            return Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: base }));
+          }),
+        );
+
+        const TestShell = Html.component({
+          name: "TestEditDeleteShell",
+          props: Schema.Struct({ route: AppRoute }),
+          model: Schema.Null,
+          message: Schema.Never,
+        }).make({
+          init: () => null,
+          update: ($) => $.model,
+          view: (h) =>
+            ToastProvider(h, {
+              props: { timeout: 6000 },
+              view: () => GroupLedgerNoDeps(h, { key: "ledger", props: h.props }),
+            }),
+        });
+
+        const play = yield* HtmlPlay.make(TestShell, {
+          route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
+        }).pipe(Effect.provide(testCommands));
+
+        const rightRail = Locator.attr("aria-label", "Balances and details");
+        const editButton = Locator.inside(rightRail, HtmlLocator.role("button", { name: "Edit" }));
+        const deleteButton = Locator.inside(
+          rightRail,
+          HtmlLocator.role("button", { name: "Delete" }),
+        );
+
+        yield* play.click(HtmlLocator.role("button", { name: /Dinner/ }));
+        yield* play.expect(editButton).toExist();
+        yield* play.expect(deleteButton).toExist();
+
+        yield* play.click(editButton);
+        yield* play.expect(HtmlLocator.role("dialog", { name: "Edit expense" })).toExist();
+        yield* play.type(HtmlLocator.label("Description"), "Dinner updated");
+        yield* play.click(HtmlLocator.role("button", { name: "Save changes" }));
+        expect(updatedPayload).toMatchObject({
+          groupId: GROUP_TWINS,
+          expenseId: "exp-100",
+          description: "Dinner updated",
+          amountMinor: 2000,
+          currency: "GBP",
+        });
+
+        yield* play.click(deleteButton);
+        yield* play.expect(HtmlLocator.role("alertdialog", { name: "Delete expense?" })).toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Delete expense" }));
+        expect(deletedPayload).toEqual({ groupId: GROUP_TWINS, expenseId: "exp-100" });
+        yield* play.expect(deleteButton).toBeAbsent();
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(TestHost.layer()),
+        Effect.provide(Router.memory({ routes: AppRoute, url: `/groups/${GROUP_TWINS}` })),
       ),
     );
   });

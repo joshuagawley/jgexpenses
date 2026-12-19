@@ -6,6 +6,7 @@ import {
   AddMemberByEmail,
   CreateGroup,
   CreateGroupInvite,
+  DeleteOfflineExpense,
   DismissBankTx,
   DismissFailedSync,
   GroupLedgerMessage,
@@ -22,6 +23,7 @@ import {
   SwitchDevUser,
   SyncAllGroups,
   ThemePreference,
+  UpdateOfflineExpense,
   VerifyEmailOtp,
 } from "#/commands/WorkspaceCommands.ts";
 import { AddExpenseDialog } from "#/components/AddExpenseDialog.ts";
@@ -67,6 +69,7 @@ import {
   Card,
   CardHeader,
   CenteredPage,
+  ConfirmDialog,
   EmptyState,
   Heading,
   Inline,
@@ -88,6 +91,8 @@ const isNonGroupRoute = (route: AppRoute): boolean =>
 
 const SESSION_RESET_STATE = {
   selectedEntryId: null,
+  editingEntryId: null,
+  deletingEntryId: null,
   mobileBalancesOpen: false,
   lastUsedGroupId: "",
   pendingSignInEmail: null,
@@ -127,6 +132,8 @@ const GroupLedgerModel = Schema.Struct({
   lastUsedGroupId: Schema.String,
   mobileBalancesOpen: Schema.Boolean,
   selectedEntryId: Schema.NullOr(Schema.String),
+  editingEntryId: Schema.NullOr(Schema.String),
+  deletingEntryId: Schema.NullOr(Schema.String),
   addModalOpen: Schema.Boolean,
   createGroupModalOpen: Schema.Boolean,
   inviteGroupId: Schema.NullOr(Schema.String),
@@ -342,6 +349,14 @@ const renderRightRail = (
         entry: selectedEntry,
         closeLabel: "Balances",
         onClose: GroupLedgerMessage.SelectedEntry({ entryId: null }),
+        onEdit:
+          selectedEntry.kind === "expense"
+            ? GroupLedgerMessage.OpenedEditModal({ entryId: selectedEntry.id })
+            : undefined,
+        onDelete:
+          selectedEntry.kind === "expense"
+            ? GroupLedgerMessage.RequestedDeleteExpense({ entryId: selectedEntry.id })
+            : undefined,
       });
     } else if (model.route._tag === "All") {
       content = OverallBalancesCard(h, {
@@ -386,6 +401,9 @@ const renderActiveDialogs = (
   const splitBankItem = model.splitBankId
     ? model.workspace.bankInbox.find((b) => b.id === model.splitBankId)
     : undefined;
+  const editingEntry = findEntry(model.workspace, model.editingEntryId);
+  const editingGroup = editingEntry ? findGroup(model.workspace, editingEntry.groupId) : undefined;
+  const deletingEntry = findEntry(model.workspace, model.deletingEntryId);
 
   return [
     (selectedEntry !== undefined || model.mobileBalancesOpen) &&
@@ -406,9 +424,52 @@ const renderActiveDialogs = (
           defaultPayerId: model.workspace.currentUserId,
         },
         onEmit: {
-          Submitted: (payload) => GroupLedgerMessage.SubmittedAddExpense(payload),
+          Submitted: (payload) =>
+            GroupLedgerMessage.SubmittedAddExpense({
+              groupId: payload.groupId,
+              paidBy: payload.paidBy,
+              description: payload.description,
+              amountMinor: payload.amountMinor,
+              currency: payload.currency,
+              split: payload.split,
+            }),
           Cancelled: () => GroupLedgerMessage.ClosedAddModal(),
         },
+      }),
+
+    editingEntry !== undefined &&
+      editingGroup !== undefined &&
+      AddExpenseDialog(h, {
+        key: `edit:${editingEntry.id}`,
+        props: {
+          group: editingGroup,
+          defaultPayerId: model.workspace.currentUserId,
+          initialEntry: editingEntry,
+        },
+        onEmit: {
+          Submitted: (payload) =>
+            GroupLedgerMessage.SubmittedEditExpense({
+              groupId: payload.groupId,
+              expenseId: payload.expenseId ?? editingEntry.id,
+              paidBy: payload.paidBy,
+              description: payload.description,
+              amountMinor: payload.amountMinor,
+              currency: payload.currency,
+              split: payload.split,
+            }),
+          Cancelled: () => GroupLedgerMessage.ClosedEditModal(),
+        },
+      }),
+
+    deletingEntry !== undefined &&
+      ConfirmDialog(h, {
+        title: "Delete expense?",
+        description: `Remove "${deletingEntry.title}" from the group ledger? This queues an offline deletion that syncs to all members.`,
+        cancelLabel: "Cancel",
+        confirmLabel: "Delete expense",
+        confirmVariant: "danger",
+        onCancel: GroupLedgerMessage.CancelledDeleteExpense(),
+        onConfirm: GroupLedgerMessage.ConfirmedDeleteExpense(),
       }),
 
     model.createGroupModalOpen &&
@@ -589,6 +650,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       lastUsedGroupId: $.props.route._tag === "Group" ? $.props.route.params.groupId : "",
       mobileBalancesOpen: false,
       selectedEntryId: null,
+      editingEntryId: null,
+      deletingEntryId: null,
       addModalOpen: false,
       createGroupModalOpen: false,
       inviteGroupId: null,
@@ -675,6 +738,21 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         RecordOfflineExpense.make(payload),
         AppNavigation.Group.push({ params: { groupId: payload.groupId } }).pipe(Command.asNoop),
       ),
+    OpenedEditModal: ($, { entryId }) => $.evolve({ editingEntryId: entryId, error: null }),
+    ClosedEditModal: ($) => $.evolve({ editingEntryId: null, error: null }),
+    SubmittedEditExpense: ($, payload) =>
+      $.evolve({ editingEntryId: null, error: null }).run(UpdateOfflineExpense.make(payload)),
+    RequestedDeleteExpense: ($, { entryId }) => $.evolve({ deletingEntryId: entryId, error: null }),
+    CancelledDeleteExpense: ($) => $.evolve({ deletingEntryId: null }),
+    ConfirmedDeleteExpense: ($) => {
+      const target = findEntry($.model.workspace, $.model.deletingEntryId);
+      if (!target) return $.evolve({ deletingEntryId: null });
+      return $.evolve({
+        deletingEntryId: null,
+        selectedEntryId: $.model.selectedEntryId === target.id ? null : $.model.selectedEntryId,
+        error: null,
+      }).run(DeleteOfflineExpense.make({ groupId: target.groupId, expenseId: target.id }));
+    },
     OpenedCreateGroupModal: ($) => $.evolve({ createGroupModalOpen: true, error: null }),
     ClosedCreateGroupModal: ($) => $.evolve({ createGroupModalOpen: false, error: null }),
     SubmittedCreateGroup: ($, { name, baseCurrency }) =>

@@ -29,6 +29,50 @@ export const ShareSummary = Schema.Struct({
 });
 export type ShareSummary = typeof ShareSummary.Type;
 
+export const ReceiptLineItem = Schema.Struct({
+  name: Schema.String,
+  totalMinor: Schema.Number,
+  assignedTo: Schema.Array(Schema.String),
+});
+export type ReceiptLineItem = typeof ReceiptLineItem.Type;
+
+export const ReceiptDetails = Schema.Struct({
+  receiptId: Schema.String,
+  merchant: Schema.NullOr(Schema.String),
+  items: Schema.Array(ReceiptLineItem),
+  taxMinor: Schema.Number,
+  tipMinor: Schema.Number,
+  discountMinor: Schema.Number,
+  needsReview: Schema.Boolean,
+});
+export type ReceiptDetails = typeof ReceiptDetails.Type;
+
+export const SplitSpec = Schema.Union([
+  Schema.Struct({
+    mode: Schema.Literal("equal"),
+    participants: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({
+    mode: Schema.Literal("weighted"),
+    weights: Schema.Array(
+      Schema.Struct({
+        user_id: Schema.String,
+        weight: Schema.Number,
+      }),
+    ),
+  }),
+  Schema.Struct({
+    mode: Schema.Literal("exact"),
+    splits: Schema.Array(
+      Schema.Struct({
+        user_id: Schema.String,
+        amount_minor: Schema.Number,
+      }),
+    ),
+  }),
+]);
+export type SplitSpec = typeof SplitSpec.Type;
+
 export const LedgerEntry = Schema.Struct({
   id: Schema.String,
   groupId: Schema.String,
@@ -40,13 +84,16 @@ export const LedgerEntry = Schema.Struct({
   payerName: Schema.String,
   amountMinor: Schema.Number,
   currency: Schema.String,
+  baseCurrency: Schema.String,
   baseAmountMinor: Schema.Number,
   fxRate: Schema.NullOr(Schema.String),
   fxIsEstimate: Schema.Boolean,
   impactType: Schema.Literals(["credit", "debt", "settled"]),
   impactMinor: Schema.Number,
   unsynced: Schema.Boolean,
+  concurrentEditFlagged: Schema.Boolean,
   shares: Schema.Array(ShareSummary),
+  receipt: Schema.NullOr(ReceiptDetails),
 });
 export type LedgerEntry = typeof LedgerEntry.Type;
 
@@ -64,6 +111,7 @@ export const GroupSnapshot = Schema.Struct({
   groupId: Schema.String,
   name: Schema.String,
   baseCurrency: Schema.String,
+  fxRates: Schema.Record(Schema.String, Schema.String),
   pendingCount: Schema.Number,
   lastSeq: Schema.Number,
   yourNetMinor: Schema.Number,
@@ -125,6 +173,22 @@ const WasmSplitSchema = Schema.Struct({
   amount_minor: Schema.Number,
 });
 
+const WasmReceiptLineItemSchema = Schema.Struct({
+  name: Schema.String,
+  total_minor: Schema.Number,
+  assigned_to: Schema.Array(Schema.String),
+});
+
+const WasmReceiptDetailsSchema = Schema.Struct({
+  receipt_id: Schema.String,
+  merchant: Schema.NullOr(Schema.String),
+  items: Schema.Array(WasmReceiptLineItemSchema),
+  tax_minor: Schema.Number,
+  tip_minor: Schema.Number,
+  discount_minor: Schema.Number,
+  needs_review: Schema.Boolean,
+});
+
 const WasmExpenseSchema = Schema.Struct({
   expense_id: Schema.String,
   description: Schema.String,
@@ -142,6 +206,7 @@ const WasmExpenseSchema = Schema.Struct({
   splits: Schema.Array(WasmSplitSchema),
   deleted: Schema.Boolean,
   updated_at: Schema.String,
+  concurrent_edit_flagged: Schema.optional(Schema.Boolean),
 });
 
 const WasmSettlementSchema = Schema.Struct({
@@ -168,6 +233,8 @@ export const WasmGroupSnapshotSchema = Schema.Struct({
   last_seq: Schema.Number,
   expenses: Schema.Record(Schema.String, WasmExpenseSchema),
   settlements: Schema.Record(Schema.String, WasmSettlementSchema),
+  receipts: Schema.optional(Schema.Record(Schema.String, WasmReceiptDetailsSchema)),
+  fx_rates: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   net_balances: Schema.Record(Schema.String, Schema.Number),
   committed_balances: Schema.Record(Schema.String, Schema.Number),
   debts: Schema.Array(WasmDebtSchema),
@@ -185,6 +252,24 @@ export const shortName = (profile: MemberProfile | undefined): string => {
 
 type WasmExpense = typeof WasmExpenseSchema.Type;
 type WasmDebt = typeof WasmDebtSchema.Type;
+type WasmReceiptDetails = typeof WasmReceiptDetailsSchema.Type;
+
+const toReceiptDetails = (r: WasmReceiptDetails | undefined): ReceiptDetails | null =>
+  r
+    ? {
+        receiptId: r.receipt_id,
+        merchant: r.merchant,
+        items: r.items.map((item) => ({
+          name: item.name,
+          totalMinor: item.total_minor,
+          assignedTo: [...item.assigned_to],
+        })),
+        taxMinor: r.tax_minor,
+        tipMinor: r.tip_minor,
+        discountMinor: r.discount_minor,
+        needsReview: r.needs_review,
+      }
+    : null;
 
 const buildMemberBreakdown = (
   memberId: string,
@@ -218,6 +303,7 @@ const projectExpenseEntry = (
   currentUserId: string,
   profileById: ReadonlyMap<string, MemberProfile>,
   pendingSet: ReadonlySet<string>,
+  receipt: WasmReceiptDetails | undefined,
 ): LedgerEntry => {
   const payerProfile = profileById.get(e.paid_by);
   const myShare = e.splits.find((s) => s.user_id === currentUserId)?.amount_minor ?? 0;
@@ -236,6 +322,7 @@ const projectExpenseEntry = (
     payerName: shortName(payerProfile),
     amountMinor: e.original_amount.amount_minor,
     currency: e.original_amount.currency,
+    baseCurrency: cfg.baseCurrency,
     baseAmountMinor: e.fx_snapshot.base_amount_minor,
     fxRate: isForeign
       ? `1 ${e.original_amount.currency} = ${currencySymbol(e.fx_snapshot.base_currency)}${e.fx_snapshot.rate}`
@@ -244,11 +331,13 @@ const projectExpenseEntry = (
     impactType: yourNet >= 0 ? "credit" : "debt",
     impactMinor: Math.abs(yourNet),
     unsynced: pendingSet.has(e.expense_id),
+    concurrentEditFlagged: e.concurrent_edit_flagged ?? false,
     shares: e.splits.map((s) => ({
       userId: s.user_id,
       name: profileById.get(s.user_id)?.name ?? "Member",
       amountMinor: s.amount_minor,
     })),
+    receipt: toReceiptDetails(receipt),
   };
 };
 
@@ -259,6 +348,7 @@ export const projectGroupSnapshot = (
 ): GroupSnapshot => {
   const pendingSet = new Set(snap.pending_ids);
   const profileById = new Map(cfg.members.map((m) => [m.userId, m]));
+  const receipts = snap.receipts ?? {};
 
   const members: MemberBalance[] = cfg.members.map((m) => ({
     ...m,
@@ -268,7 +358,9 @@ export const projectGroupSnapshot = (
 
   const expenseEntries: LedgerEntry[] = Object.values(snap.expenses)
     .filter((e) => !e.deleted)
-    .map((e) => projectExpenseEntry(e, cfg, currentUserId, profileById, pendingSet));
+    .map((e) =>
+      projectExpenseEntry(e, cfg, currentUserId, profileById, pendingSet, receipts[e.expense_id]),
+    );
 
   const settlementEntries: LedgerEntry[] = Object.entries(snap.settlements).map(
     ([settlementId, s]) => {
@@ -287,13 +379,16 @@ export const projectGroupSnapshot = (
         payerName: fromLabel,
         amountMinor: s.amount_minor,
         currency: cfg.baseCurrency,
+        baseCurrency: cfg.baseCurrency,
         baseAmountMinor: s.amount_minor,
         fxRate: null,
         fxIsEstimate: false,
         impactType: "settled" as const,
         impactMinor: s.amount_minor,
         unsynced: pendingSet.has(settlementId),
+        concurrentEditFlagged: false,
         shares: [],
+        receipt: null,
       };
     },
   );
@@ -315,6 +410,7 @@ export const projectGroupSnapshot = (
     groupId: cfg.groupId,
     name: cfg.name,
     baseCurrency: cfg.baseCurrency,
+    fxRates: snap.fx_rates ?? {},
     pendingCount: snap.pending_count,
     lastSeq: snap.last_seq,
     yourNetMinor: snap.net_balances[currentUserId] ?? 0,

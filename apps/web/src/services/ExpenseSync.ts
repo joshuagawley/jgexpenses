@@ -32,6 +32,7 @@ import {
   type GroupSnapshot,
   type MemberProfile,
   projectGroupSnapshot,
+  type SplitSpec,
   WasmGroupSnapshotSchema,
   type WorkspaceSnapshot,
 } from "#/state/ledgerSelectors.ts";
@@ -45,7 +46,10 @@ export {
   GroupSnapshot,
   LedgerEntry,
   MemberBalance,
+  ReceiptDetails,
+  ReceiptLineItem,
   ShareSummary,
+  SplitSpec,
   WorkspaceSnapshot,
 } from "#/state/ledgerSelectors.ts";
 
@@ -342,6 +346,20 @@ export class ExpenseSync extends Context.Service<
       readonly description: string;
       readonly amountMinor: number;
       readonly currency: string;
+      readonly split?: SplitSpec | undefined;
+    }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    updateExpense(input: {
+      readonly groupId: string;
+      readonly expenseId: string;
+      readonly paidBy: string;
+      readonly description: string;
+      readonly amountMinor: number;
+      readonly currency: string;
+      readonly split: SplitSpec;
+    }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    deleteExpense(input: {
+      readonly groupId: string;
+      readonly expenseId: string;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
     recordSettlement(input: {
       readonly groupId: string;
@@ -710,21 +728,71 @@ export class ExpenseSync extends Context.Service<
         readonly description: string;
         readonly amountMinor: number;
         readonly currency: string;
+        readonly split?: SplitSpec | undefined;
       }) =>
         runAndSnapshot(
           Effect.gen(function* () {
             const amountMinor = yield* validatePositiveMinorAmount(input.amountMinor);
             const uid = yield* currentUserIdEffect;
             const { cfg, client } = yield* getGroupAndClient(input.groupId);
+            const split: SplitSpec = input.split ?? {
+              mode: "equal",
+              participants: cfg.members.map((m) => m.userId),
+            };
             yield* trySync(() => {
-              client.record_equal_expense(
+              client.record_expense_json(
                 uid,
-                input.paidBy,
-                input.description,
-                amountMinor,
-                input.currency,
-                JSON.stringify(cfg.members.map((m) => m.userId)),
+                JSON.stringify({
+                  paid_by: input.paidBy,
+                  description: input.description,
+                  amount_minor: Number(amountMinor),
+                  currency_code: input.currency,
+                  split,
+                }),
               );
+            });
+            yield* persistGroupClient(uid, input.groupId);
+          }),
+        );
+
+      const updateExpense = (input: {
+        readonly groupId: string;
+        readonly expenseId: string;
+        readonly paidBy: string;
+        readonly description: string;
+        readonly amountMinor: number;
+        readonly currency: string;
+        readonly split: SplitSpec;
+      }) =>
+        runAndSnapshot(
+          Effect.gen(function* () {
+            const amountMinor = yield* validatePositiveMinorAmount(input.amountMinor);
+            const uid = yield* currentUserIdEffect;
+            const { client } = yield* getGroupAndClient(input.groupId);
+            yield* trySync(() => {
+              client.update_expense_json(
+                uid,
+                JSON.stringify({
+                  expense_id: input.expenseId,
+                  description: input.description,
+                  paid_by: input.paidBy,
+                  amount_minor: Number(amountMinor),
+                  currency_code: input.currency,
+                  split: input.split,
+                }),
+              );
+            });
+            yield* persistGroupClient(uid, input.groupId);
+          }),
+        );
+
+      const deleteExpense = (input: { readonly groupId: string; readonly expenseId: string }) =>
+        runAndSnapshot(
+          Effect.gen(function* () {
+            const uid = yield* currentUserIdEffect;
+            const { client } = yield* getGroupAndClient(input.groupId);
+            yield* trySync(() => {
+              client.delete_expense(uid, input.expenseId);
             });
             yield* persistGroupClient(uid, input.groupId);
           }),
@@ -943,6 +1011,8 @@ export class ExpenseSync extends Context.Service<
           resetAndReloadWorkspaceUnlocked,
         ),
         recordExpense: (input) => guarded("recordExpense")(recordExpense(input)),
+        updateExpense: (input) => guarded("updateExpense")(updateExpense(input)),
+        deleteExpense: (input) => guarded("deleteExpense")(deleteExpense(input)),
         recordSettlement: (input) => guarded("recordSettlement")(recordSettlement(input)),
         splitBankTransaction: (input) =>
           guarded("splitBankTransaction")(splitBankTransaction(input)),

@@ -7,6 +7,7 @@ import {
   ExpenseSync,
   type ExpenseSyncError,
   GroupInviteInfo,
+  SplitSpec,
   WorkspaceSnapshot,
 } from "#/services/ExpenseSync.ts";
 
@@ -43,7 +44,22 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
     description: Schema.String,
     amountMinor: Schema.Number,
     currency: Schema.String,
+    split: Schema.optional(SplitSpec),
   },
+  OpenedEditModal: { entryId: Schema.String },
+  ClosedEditModal: {},
+  SubmittedEditExpense: {
+    groupId: Schema.String,
+    expenseId: Schema.String,
+    paidBy: Schema.String,
+    description: Schema.String,
+    amountMinor: Schema.Number,
+    currency: Schema.String,
+    split: SplitSpec,
+  },
+  RequestedDeleteExpense: { entryId: Schema.String },
+  CancelledDeleteExpense: {},
+  ConfirmedDeleteExpense: {},
   OpenedCreateGroupModal: {},
   ClosedCreateGroupModal: {},
   SubmittedCreateGroup: { name: Schema.String, baseCurrency: Schema.String },
@@ -132,6 +148,7 @@ export class RecordOfflineExpense extends Command.Service<RecordOfflineExpense>(
       description: Schema.String,
       amountMinor: Schema.Number,
       currency: Schema.String,
+      split: Schema.optional(SplitSpec),
     },
     success: GroupLedgerMessage,
     mode: "queue",
@@ -139,6 +156,43 @@ export class RecordOfflineExpense extends Command.Service<RecordOfflineExpense>(
 ) {
   static readonly layer = this.toLayer(
     syncCmd((sync) => (args) => matchSnapshot(sync.recordExpense(args))),
+  );
+}
+
+export class UpdateOfflineExpense extends Command.Service<UpdateOfflineExpense>()(
+  "ledger/UpdateOfflineExpense",
+  {
+    args: {
+      groupId: Schema.String,
+      expenseId: Schema.String,
+      paidBy: Schema.String,
+      description: Schema.String,
+      amountMinor: Schema.Number,
+      currency: Schema.String,
+      split: SplitSpec,
+    },
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    syncCmd((sync) => (args) => matchSnapshot(sync.updateExpense(args))),
+  );
+}
+
+export class DeleteOfflineExpense extends Command.Service<DeleteOfflineExpense>()(
+  "ledger/DeleteOfflineExpense",
+  {
+    args: {
+      groupId: Schema.String,
+      expenseId: Schema.String,
+    },
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    syncCmd((sync) => (args) => matchSnapshot(sync.deleteExpense(args))),
   );
 }
 
@@ -381,6 +435,8 @@ const ServicesLayer = ExpenseSync.layerWasm.pipe(Layer.provideMerge(AuthService.
 export const LedgerCommandsLayer = Layer.mergeAll(
   LoadWorkspace.layer,
   RecordOfflineExpense.layer,
+  UpdateOfflineExpense.layer,
+  DeleteOfflineExpense.layer,
   RecordSettlement.layer,
   SplitBankTx.layer,
   DismissBankTx.layer,

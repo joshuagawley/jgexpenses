@@ -35,7 +35,7 @@ export const addExpense = async (
   await dialog.getByRole("textbox", { name: "Amount" }).fill(expense.amount);
   if (expense.paidBy) {
     await dialog.getByRole("combobox", { name: "Paid by" }).click();
-    await page.getByRole("option", { name: `${expense.paidBy} (split equally)` }).click();
+    await page.getByRole("option", { name: expense.paidBy, exact: true }).click();
   }
   await dialog.getByRole("button", { name: "Save offline" }).click();
   await expect(dialog).toBeHidden();
