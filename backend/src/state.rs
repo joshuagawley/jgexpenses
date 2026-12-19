@@ -38,6 +38,11 @@ fn migrator() -> Migrator {
             "backfill member joined",
             include_str!("../migrations/0003_backfill_member_joined.sql"),
         ),
+        migration(
+            4,
+            "perf indexes",
+            include_str!("../migrations/0004_perf_indexes.sql"),
+        ),
     ])
 }
 
