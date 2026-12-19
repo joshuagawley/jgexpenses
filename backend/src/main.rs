@@ -20,7 +20,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = AppConfig::from_env()?;
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
-    let state = AppState::from_config(&config).await?;
+    let state = AppState::from_config(config).await?;
 
     let app = build_router(state);
     let listener = tokio::net::TcpListener::bind(addr).await?;

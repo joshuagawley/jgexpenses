@@ -13,7 +13,7 @@ use jgexpenses_backend::{
     pg_store::PgLedgerStore,
     receipts::{ConfiguredReceiptParser, ReceiptObjectStore},
     routes::build_router,
-    state::AppState,
+    state::{AppState, AppStateInner},
 };
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -48,7 +48,7 @@ async fn rejected_request_logs_its_reason_and_route() {
     let _guard = tracing::subscriber::set_default(
         tracing_subscriber::registry().with(cloud_logging::layer(logs.clone())),
     );
-    let state = AppState {
+    let state = AppState::new(AppStateInner {
         store: PgLedgerStore::new(PgPool::connect_lazy("postgres://localhost/unused").unwrap()),
         object_store: ReceiptObjectStore::memory(),
         receipt_parser: ConfiguredReceiptParser::Fallback,
@@ -59,7 +59,7 @@ async fn rejected_request_logs_its_reason_and_route() {
         cors_origins: Vec::new(),
         static_dir: None,
         allow_dev_auth: false,
-    };
+    });
 
     let resp = build_router(state)
         .oneshot(

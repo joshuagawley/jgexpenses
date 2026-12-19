@@ -178,7 +178,7 @@ mod tests {
 
         let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
         let mut state = AppState::for_tests_with_pool(pool);
-        state.static_dir = Some(dir.to_string_lossy().into_owned());
+        state.inner_mut().static_dir = Some(dir.to_string_lossy().into_owned());
         let app = build_router(state);
 
         let root_resp = app

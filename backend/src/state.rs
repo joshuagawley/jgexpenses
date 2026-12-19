@@ -1,3 +1,5 @@
+use std::{ops::Deref, sync::Arc};
+
 use sqlx::{
     PgPool, SqlSafeStr,
     migrate::{Migration, MigrationType, Migrator},
@@ -39,8 +41,8 @@ fn migrator() -> Migrator {
     ])
 }
 
-#[derive(Clone)]
-pub struct AppState {
+#[cfg_attr(test, derive(Clone))]
+pub struct AppStateInner {
     pub store: PgLedgerStore,
     pub object_store: ReceiptObjectStore,
     pub receipt_parser: ConfiguredReceiptParser,
@@ -53,8 +55,28 @@ pub struct AppState {
     pub allow_dev_auth: bool,
 }
 
+#[derive(Clone)]
+pub struct AppState(Arc<AppStateInner>);
+
+impl Deref for AppState {
+    type Target = AppStateInner;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
 impl AppState {
-    pub async fn from_config(config: &AppConfig) -> Result<Self, sqlx::Error> {
+    pub fn new(inner: AppStateInner) -> Self {
+        Self(Arc::new(inner))
+    }
+
+    #[cfg(test)]
+    pub fn inner_mut(&mut self) -> &mut AppStateInner {
+        Arc::make_mut(&mut self.0)
+    }
+
+    pub async fn from_config(config: AppConfig) -> Result<Self, sqlx::Error> {
         let url = config.database_url.as_deref().ok_or_else(|| {
             sqlx::Error::Configuration("DATABASE_URL environment variable is required".into())
         })?;
@@ -68,37 +90,33 @@ impl AppState {
         }
 
         let oidc = config.oidc_issuer.as_ref().map(|issuer| {
-            OidcVerifier::new(
-                issuer.clone(),
-                config.oidc_audience.clone(),
-                config.oidc_jwks_uri.clone(),
-            )
+            OidcVerifier::new(issuer.clone(), config.oidc_audience, config.oidc_jwks_uri)
         });
 
-        let object_store = ReceiptObjectStore::local(&config.receipt_storage_dir);
+        let object_store = ReceiptObjectStore::local(config.receipt_storage_dir);
         let receipt_parser = ConfiguredReceiptParser::from_optional_config(
-            config.receipt_parser_api_key.clone(),
-            config.receipt_parser_api_url.clone(),
-            config.receipt_parser_model.clone(),
+            config.receipt_parser_api_key,
+            config.receipt_parser_api_url,
+            config.receipt_parser_model,
         );
 
-        Ok(Self {
+        Ok(Self::new(AppStateInner {
             store,
             object_store,
             receipt_parser,
             oidc,
-            neon_auth_url: config.neon_auth_base_url.clone(),
-            oidc_issuer: config.oidc_issuer.clone(),
-            oidc_client_id: config.oidc_client_id.clone(),
-            cors_origins: config.cors_origins.clone(),
-            static_dir: config.static_dir.clone(),
+            neon_auth_url: config.neon_auth_base_url,
+            oidc_issuer: config.oidc_issuer,
+            oidc_client_id: config.oidc_client_id,
+            cors_origins: config.cors_origins,
+            static_dir: config.static_dir,
             allow_dev_auth: config.allow_dev_auth,
-        })
+        }))
     }
 
     #[cfg(test)]
     pub fn for_tests_with_pool(pool: PgPool) -> Self {
-        Self {
+        Self::new(AppStateInner {
             store: PgLedgerStore::new(pool),
             object_store: ReceiptObjectStore::memory(),
             receipt_parser: ConfiguredReceiptParser::Fallback,
@@ -109,7 +127,7 @@ impl AppState {
             cors_origins: Vec::new(),
             static_dir: None,
             allow_dev_auth: true,
-        }
+        })
     }
 
     #[cfg(test)]

@@ -1,4 +1,7 @@
-use std::collections::{HashMap, HashSet};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+};
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use jgexpenses_domain::{
@@ -213,6 +216,8 @@ impl PgLedgerStore {
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         user_id: Uuid,
     ) -> Result<(), ApiError> {
+        let mut buf = Uuid::encode_buffer();
+        let prefix = &user_id.hyphenated().encode_lower(&mut buf)[..8];
         sqlx::query(
             "INSERT INTO users (id, oidc_subject, display_name, email)
              VALUES ($1, $2, $3, $4)
@@ -220,7 +225,7 @@ impl PgLedgerStore {
         )
         .bind(user_id)
         .bind(format!("auto:{user_id}"))
-        .bind(format!("Member {}", &user_id.to_string()[..8]))
+        .bind(format!("Member {prefix}"))
         .bind(format!("{user_id}@local.jgexpenses"))
         .execute(&mut **tx)
         .await?;
@@ -801,12 +806,6 @@ impl PgLedgerStore {
         display_name: &str,
         email: &str,
     ) -> Result<MemberSummary, ApiError> {
-        let safe_email = if email.trim().is_empty() {
-            format!("{oidc_subject}@oidc.local")
-        } else {
-            email.trim().to_owned()
-        };
-
         if let Some(existing) =
             sqlx::query("SELECT id, display_name, email FROM users WHERE oidc_subject = $1")
                 .bind(oidc_subject)
@@ -816,19 +815,29 @@ impl PgLedgerStore {
             let id: Uuid = existing.get("id");
             let existing_name: String = existing.get("display_name");
             let existing_email: String = existing.get("email");
-            if existing_name != display_name {
+            let resolved_name = if existing_name == display_name {
+                existing_name
+            } else {
                 sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1")
                     .bind(id)
                     .bind(display_name)
                     .execute(&self.pool)
                     .await?;
-            }
+                display_name.to_owned()
+            };
             return Ok(MemberSummary {
                 user_id: id,
-                display_name: display_name.to_owned(),
+                display_name: resolved_name,
                 email: existing_email,
             });
         }
+
+        let trimmed_email = email.trim();
+        let safe_email: Cow<'_, str> = if trimmed_email.is_empty() {
+            Cow::Owned(format!("{oidc_subject}@oidc.local"))
+        } else {
+            Cow::Borrowed(trimmed_email)
+        };
 
         let user_id = Uuid::now_v7();
         let row = sqlx::query(
@@ -842,7 +851,7 @@ impl PgLedgerStore {
         .bind(user_id)
         .bind(oidc_subject)
         .bind(display_name)
-        .bind(&safe_email)
+        .bind(safe_email.as_ref())
         .fetch_one(&self.pool)
         .await?;
 

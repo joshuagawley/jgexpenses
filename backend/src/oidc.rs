@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use jsonwebtoken::jwk::{Jwk, JwkSet};
+use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use serde::Deserialize;
 use tokio::sync::RwLock;
@@ -24,11 +24,61 @@ struct DiscoveryDocument {
     jwks_uri: String,
 }
 
-#[derive(Debug, Clone)]
+struct CachedKey {
+    kid: Option<String>,
+    key: Result<Arc<DecodingKey>, ()>,
+}
+
 struct CachedJwks {
     fetched_at: Instant,
-    jwks: JwkSet,
+    keys: Vec<CachedKey>,
     resolved_jwks_uri: String,
+}
+
+impl CachedJwks {
+    fn from_jwks(jwks: JwkSet, resolved_jwks_uri: String) -> Self {
+        let keys = jwks
+            .keys
+            .into_iter()
+            .map(|jwk| {
+                let key = DecodingKey::from_jwk(&jwk).map(Arc::new).map_err(|_| ());
+                CachedKey {
+                    kid: jwk.common.key_id,
+                    key,
+                }
+            })
+            .collect();
+        Self {
+            fetched_at: Instant::now(),
+            keys,
+            resolved_jwks_uri,
+        }
+    }
+
+    fn find_key(&self, kid: Option<&str>) -> Option<&Result<Arc<DecodingKey>, ()>> {
+        if let Some(target) = kid {
+            self.keys
+                .iter()
+                .find(|k| k.kid.as_deref() == Some(target))
+                .map(|k| &k.key)
+        } else if self.keys.len() == 1 {
+            self.keys.first().map(|k| &k.key)
+        } else {
+            None
+        }
+    }
+}
+
+fn unwrap_cached_key(
+    found: Option<&Result<Arc<DecodingKey>, ()>>,
+) -> Result<Arc<DecodingKey>, ApiError> {
+    match found {
+        Some(Ok(key)) => Ok(Arc::clone(key)),
+        Some(Err(())) => Err(ApiError::Unauthorized("invalid JWK key material".into())),
+        None => Err(ApiError::Unauthorized(
+            "no matching JWK found for token key id".into(),
+        )),
+    }
 }
 
 #[derive(Clone)]
@@ -38,7 +88,7 @@ pub struct OidcVerifier {
     explicit_jwks_uri: Option<String>,
     min_refresh_interval: Duration,
     http: reqwest::Client,
-    cache: Arc<RwLock<Option<CachedJwks>>>,
+    cache: Arc<RwLock<Option<Arc<CachedJwks>>>>,
 }
 
 impl OidcVerifier {
@@ -62,17 +112,14 @@ impl OidcVerifier {
 
     #[cfg(test)]
     pub fn from_static_jwks(issuer: String, audience: Option<String>, jwks: JwkSet) -> Self {
+        let entry = CachedJwks::from_jwks(jwks, "https://issuer.test/.well-known/jwks.json".into());
         Self {
             issuer,
             audience,
             explicit_jwks_uri: Some("https://issuer.test/.well-known/jwks.json".into()),
             min_refresh_interval: MIN_JWKS_REFRESH_INTERVAL,
             http: reqwest::Client::new(),
-            cache: Arc::new(RwLock::new(Some(CachedJwks {
-                fetched_at: Instant::now(),
-                jwks,
-                resolved_jwks_uri: "https://issuer.test/.well-known/jwks.json".into(),
-            }))),
+            cache: Arc::new(RwLock::new(Some(Arc::new(entry)))),
         }
     }
 
@@ -86,9 +133,7 @@ impl OidcVerifier {
             ));
         }
 
-        let jwk = self.resolve_jwk(header.kid.as_deref()).await?;
-        let decoding_key = DecodingKey::from_jwk(&jwk)
-            .map_err(|_| ApiError::Unauthorized("invalid JWK key material".into()))?;
+        let decoding_key = self.resolve_decoding_key(header.kid.as_deref()).await?;
 
         let mut validation = Validation::new(header.alg);
         validation.set_issuer(&[&self.issuer]);
@@ -104,36 +149,37 @@ impl OidcVerifier {
         Ok(data.claims)
     }
 
-    async fn resolve_jwk(&self, kid: Option<&str>) -> Result<Jwk, ApiError> {
-        if let Some(cached) = self.read_fresh_cache().await {
-            if let Some(found) = find_jwk(&cached.jwks, kid) {
-                return Ok(found.clone());
-            }
-            if cached.fetched_at.elapsed() < self.min_refresh_interval {
-                return Err(ApiError::Unauthorized(
-                    "no matching JWK found for token key id".into(),
-                ));
-            }
+    async fn lookup_cached_key(
+        &self,
+        kid: Option<&str>,
+    ) -> Option<Result<Arc<DecodingKey>, ApiError>> {
+        let guard = self.cache.read().await;
+        let cached = guard.as_ref()?;
+        if cached.fetched_at.elapsed() >= JWKS_CACHE_TTL {
+            return None;
+        }
+        if let Some(found) = cached.find_key(kid) {
+            return Some(unwrap_cached_key(Some(found)));
+        }
+        if cached.fetched_at.elapsed() < self.min_refresh_interval {
+            return Some(Err(ApiError::Unauthorized(
+                "no matching JWK found for token key id".into(),
+            )));
+        }
+        None
+    }
+
+    async fn resolve_decoding_key(&self, kid: Option<&str>) -> Result<Arc<DecodingKey>, ApiError> {
+        if let Some(res) = self.lookup_cached_key(kid).await {
+            return res;
         }
 
         // Refresh once on cache miss, expiry, or key rotation (unknown kid after cooldown).
         let refreshed = self.refresh_jwks().await?;
-        find_jwk(&refreshed.jwks, kid)
-            .cloned()
-            .ok_or_else(|| ApiError::Unauthorized("no matching JWK found for token key id".into()))
+        unwrap_cached_key(refreshed.find_key(kid))
     }
 
-    async fn read_fresh_cache(&self) -> Option<CachedJwks> {
-        let guard = self.cache.read().await;
-        let cached = guard.as_ref()?;
-        if cached.fetched_at.elapsed() < JWKS_CACHE_TTL {
-            Some(cached.clone())
-        } else {
-            None
-        }
-    }
-
-    async fn refresh_jwks(&self) -> Result<CachedJwks, ApiError> {
+    async fn refresh_jwks(&self) -> Result<Arc<CachedJwks>, ApiError> {
         let jwks_uri = self.discover_jwks_uri().await?;
         let jwks: JwkSet = self
             .http
@@ -147,13 +193,9 @@ impl OidcVerifier {
             .await
             .map_err(|e| ApiError::Unauthorized(format!("invalid JWKS payload: {e}")))?;
 
-        let entry = CachedJwks {
-            fetched_at: Instant::now(),
-            jwks,
-            resolved_jwks_uri: jwks_uri,
-        };
+        let entry = Arc::new(CachedJwks::from_jwks(jwks, jwks_uri));
         let mut guard = self.cache.write().await;
-        *guard = Some(entry.clone());
+        *guard = Some(Arc::clone(&entry));
         Ok(entry)
     }
 
@@ -195,16 +237,6 @@ fn is_allowed_asymmetric_alg(alg: Algorithm) -> bool {
             | Algorithm::ES384
             | Algorithm::EdDSA
     )
-}
-
-fn find_jwk<'a>(jwks: &'a JwkSet, kid: Option<&str>) -> Option<&'a Jwk> {
-    if let Some(target) = kid {
-        jwks.find(target)
-    } else if jwks.keys.len() == 1 {
-        jwks.keys.first()
-    } else {
-        None
-    }
 }
 
 #[cfg(test)]

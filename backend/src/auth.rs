@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use uuid::Uuid;
@@ -26,13 +28,13 @@ async fn authenticate_bearer(
     let claims = verifier.verify(token).await?;
     let email = claims
         .email
-        .clone()
         .unwrap_or_else(|| format!("{}@oidc.local", claims.sub));
-    let display_name = claims
+    let display_name: Cow<'_, str> = claims
         .name
         .or(claims.preferred_username)
-        .or_else(|| email.split('@').next().map(ToOwned::to_owned))
-        .unwrap_or_else(|| "User".into());
+        .map(Cow::Owned)
+        .or_else(|| email.split('@').next().map(Cow::Borrowed))
+        .unwrap_or(Cow::Borrowed("User"));
     let member = state
         .store
         .upsert_oidc_user(&claims.sub, &display_name, &email)
@@ -60,9 +62,11 @@ async fn authenticate_dev(
             email: member.email,
         });
     }
+    let mut buf = Uuid::encode_buffer();
+    let prefix = &user_id.hyphenated().encode_lower(&mut buf)[..8];
     Ok(AuthenticatedUser {
         user_id,
-        display_name: format!("Member {}", &user_id.to_string()[..8]),
+        display_name: format!("Member {prefix}"),
         email: format!("{user_id}@local.jgexpenses"),
     })
 }

@@ -136,15 +136,18 @@ mod tests {
         }))
         .unwrap();
         let mut oidc_state = AppState::for_tests_with_pool(pool);
-        oidc_state.allow_dev_auth = false;
-        oidc_state.neon_auth_url = Some("https://auth.example.com/neondb/auth".into());
-        oidc_state.oidc_issuer = Some("https://auth.example.com".into());
-        oidc_state.oidc_client_id = Some("jgexpenses-web".into());
-        oidc_state.oidc = Some(OidcVerifier::from_static_jwks(
-            "https://auth.example.com".into(),
-            Some("jgexpenses-web".into()),
-            jwks,
-        ));
+        {
+            let inner = oidc_state.inner_mut();
+            inner.allow_dev_auth = false;
+            inner.neon_auth_url = Some("https://auth.example.com/neondb/auth".into());
+            inner.oidc_issuer = Some("https://auth.example.com".into());
+            inner.oidc_client_id = Some("jgexpenses-web".into());
+            inner.oidc = Some(OidcVerifier::from_static_jwks(
+                "https://auth.example.com".into(),
+                Some("jgexpenses-web".into()),
+                jwks,
+            ));
+        }
 
         let neon_cfg_resp = build_router(oidc_state)
             .oneshot(
@@ -204,14 +207,17 @@ mod tests {
         }))
         .unwrap();
         let mut oidc_state = AppState::for_tests_with_pool(pool);
-        oidc_state.allow_dev_auth = false;
-        oidc_state.oidc_issuer = Some("https://auth.example.com".into());
-        oidc_state.oidc_client_id = Some("jgexpenses-web".into());
-        oidc_state.oidc = Some(OidcVerifier::from_static_jwks(
-            "https://auth.example.com".into(),
-            Some("jgexpenses-web".into()),
-            jwks,
-        ));
+        {
+            let inner = oidc_state.inner_mut();
+            inner.allow_dev_auth = false;
+            inner.oidc_issuer = Some("https://auth.example.com".into());
+            inner.oidc_client_id = Some("jgexpenses-web".into());
+            inner.oidc = Some(OidcVerifier::from_static_jwks(
+                "https://auth.example.com".into(),
+                Some("jgexpenses-web".into()),
+                jwks,
+            ));
+        }
         let oidc_app = build_router(oidc_state);
 
         let mut header = Header::new(Algorithm::EdDSA);
