@@ -111,7 +111,22 @@ impl<'de> Deserialize<'de> for FxTable {
 
 impl FxTable {
     pub fn upsert(&mut self, rate: FxRate) {
+        if let Some(existing) = self.rates.get(&(rate.from, rate.to))
+            && existing.rate_date > rate.rate_date
+        {
+            return;
+        }
         self.rates.insert((rate.from, rate.to), rate);
+    }
+
+    /// Returns the newest cached rate date for the given target currency.
+    #[must_use]
+    pub fn latest_rate_date(&self, to: Currency) -> Option<NaiveDate> {
+        self.rates
+            .values()
+            .filter(|r| r.to == to)
+            .map(|r| r.rate_date)
+            .max()
     }
 
     pub fn get(&self, from: Currency, to: Currency) -> Option<FxRate> {
@@ -214,6 +229,53 @@ mod tests {
         let json = serde_json::to_string(&table).unwrap();
         let decoded: FxTable = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded, table);
+    }
+
+    #[test]
+    fn fx_table_upsert_preserves_newest_date_and_tracks_latest_rate_date() {
+        let mut table = FxTable::default();
+        let dec10 = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        let dec12 = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        let dec15 = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
+
+        table.upsert(FxRate {
+            rate_date: dec12,
+            from: Currency::EUR,
+            to: Currency::GBP,
+            rate: Decimal::new(855, 3),
+        });
+        // Older rate must not overwrite newer rate.
+        table.upsert(FxRate {
+            rate_date: dec10,
+            from: Currency::EUR,
+            to: Currency::GBP,
+            rate: Decimal::new(800, 3),
+        });
+        assert_eq!(
+            table.get(Currency::EUR, Currency::GBP).unwrap().rate,
+            Decimal::new(855, 3)
+        );
+        // Same-date correction and newer date both update.
+        table.upsert(FxRate {
+            rate_date: dec12,
+            from: Currency::EUR,
+            to: Currency::GBP,
+            rate: Decimal::new(860, 3),
+        });
+        assert_eq!(
+            table.get(Currency::EUR, Currency::GBP).unwrap().rate,
+            Decimal::new(860, 3)
+        );
+        // Rate for another target currency does not affect GBP's watermark.
+        table.upsert(FxRate {
+            rate_date: dec15,
+            from: Currency::USD,
+            to: Currency::EUR,
+            rate: Decimal::new(920, 3),
+        });
+        assert_eq!(table.latest_rate_date(Currency::GBP), Some(dec12));
+        assert_eq!(table.latest_rate_date(Currency::EUR), Some(dec15));
+        assert_eq!(table.latest_rate_date(Currency::USD), None);
     }
 
     mod property_tests {

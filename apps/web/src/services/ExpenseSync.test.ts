@@ -6,6 +6,7 @@ import { Api } from "#/api/generated.ts";
 import {
   ApiRejectedError,
   decodeLocalSyncRequest,
+  drainSyncPages,
   ExpenseSyncError,
   LocalStateError,
   makeErrorReporter,
@@ -270,5 +271,32 @@ describe("ExpenseSync amount and payload guards", () => {
         expect(errOpt.value.message).toContain("out-of-range amount");
       }
     }
+  });
+
+  it("drains multi-page sync responses until hasMore is false and stops if seq stalls", async () => {
+    let idx = 0;
+    const multiPage = [
+      { hasMore: true, advanced: true },
+      { hasMore: true, advanced: true },
+      { hasMore: false, advanced: true },
+    ];
+    const pages = await Effect.runPromise(
+      drainSyncPages(() =>
+        Effect.sync(() => multiPage[idx++] ?? { hasMore: false, advanced: false }),
+      ),
+    );
+    expect(pages).toBe(3);
+
+    let stalledCalls = 0;
+    const stalledPages = await Effect.runPromise(
+      drainSyncPages(() =>
+        Effect.sync(() => {
+          stalledCalls += 1;
+          return { hasMore: true, advanced: false };
+        }),
+      ),
+    );
+    expect(stalledPages).toBe(1);
+    expect(stalledCalls).toBe(1);
   });
 });

@@ -1605,6 +1605,14 @@
               "$ref": "#/components/schemas/GroupEvent"
             }
           },
+          "fx_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Optional FX watermark: only return rates strictly newer than this date."
+          },
           "group_id": {
             "type": "string",
             "format": "uuid"
@@ -1612,6 +1620,15 @@
           "last_seq": {
             "type": "integer",
             "format": "int64"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Optional maximum number of delta events to return per page (clamped to `1..=MAX_SYNC_PAGE_LIMIT`).",
+            "minimum": 0
           }
         }
       },
@@ -1623,7 +1640,8 @@
           "new_seq",
           "events",
           "fx_rates",
-          "results"
+          "results",
+          "has_more"
         ],
         "properties": {
           "events": {
@@ -1641,6 +1659,9 @@
           "group_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "has_more": {
+            "type": "boolean"
           },
           "new_seq": {
             "type": "integer",

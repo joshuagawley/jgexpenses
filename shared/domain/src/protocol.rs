@@ -1,7 +1,11 @@
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{FxRate, GroupEvent};
+
+pub const DEFAULT_SYNC_PAGE_LIMIT: u32 = 200;
+pub const MAX_SYNC_PAGE_LIMIT: u32 = 500;
 
 /// Wire payload pushed by offline clients to `POST /v1/groups/{group_id}/sync`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -10,6 +14,25 @@ pub struct SyncRequest {
     pub group_id: Uuid,
     pub last_seq: i64,
     pub commands: Vec<GroupEvent>,
+    /// Optional FX watermark: only return rates strictly newer than this date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fx_since: Option<NaiveDate>,
+    /// Optional maximum number of delta events to return per page (clamped to `1..=MAX_SYNC_PAGE_LIMIT`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+impl SyncRequest {
+    #[must_use]
+    pub const fn new(group_id: Uuid, last_seq: i64, commands: Vec<GroupEvent>) -> Self {
+        Self {
+            group_id,
+            last_seq,
+            commands,
+            fx_since: None,
+            limit: None,
+        }
+    }
 }
 
 /// Outcome for a single pushed command in `SyncResponse.results`.
@@ -40,4 +63,5 @@ pub struct SyncResponse {
     pub events: Vec<GroupEvent>,
     pub fx_rates: Vec<FxRate>,
     pub results: Vec<CommandResult>,
+    pub has_more: bool,
 }

@@ -305,6 +305,20 @@ export const syncRetrySchedule = Schedule.exponential("250 millis").pipe(Schedul
 export const withSyncRetry = (client: HttpClient.HttpClient): HttpClient.HttpClient =>
   HttpClient.retryTransient(client, { schedule: syncRetrySchedule, times: 3 });
 
+export const drainSyncPages = <E>(
+  step: () => Effect.Effect<{ readonly hasMore: boolean; readonly advanced: boolean }, E>,
+): Effect.Effect<number, E> =>
+  Effect.gen(function* () {
+    let pages = 0;
+    while (true) {
+      const { hasMore, advanced } = yield* step();
+      pages += 1;
+      if (!hasMore || !advanced) {
+        return pages;
+      }
+    }
+  });
+
 interface SyncState {
   readonly activeGroups: readonly GroupConfig[];
   readonly bankInbox: readonly BankTransaction[];
@@ -563,16 +577,25 @@ export class ExpenseSync extends Context.Service<
               reason: new LocalStateError({ message: `Unknown group ${groupId}` }),
             });
           }
-          const payload = yield* trySync(() => client.build_sync_request_json()).pipe(
-            Effect.flatMap(decodeLocalSyncRequest),
-          );
-          const resp = yield* syncApi.Groups.syncGroup({
-            params: { group_id: groupId },
-            payload,
-          }).pipe(Effect.mapError(toSyncError));
-          yield* trySync(() => client.apply_sync_response_json(JSON.stringify(resp)));
           const uid = yield* currentUserIdEffect;
-          yield* persistGroupClient(uid, groupId);
+          yield* drainSyncPages(() =>
+            Effect.gen(function* () {
+              const prevSeq = Number(client.last_seq());
+              const payload = yield* trySync(() => client.build_sync_request_json()).pipe(
+                Effect.flatMap(decodeLocalSyncRequest),
+              );
+              const resp = yield* syncApi.Groups.syncGroup({
+                params: { group_id: groupId },
+                payload,
+              }).pipe(Effect.mapError(toSyncError));
+              yield* trySync(() => client.apply_sync_response_json(JSON.stringify(resp)));
+              yield* persistGroupClient(uid, groupId);
+              return {
+                hasMore: resp.has_more,
+                advanced: Number(client.last_seq()) > prevSeq,
+              };
+            }),
+          );
         });
 
       const refreshBankInboxFromServer = authedApi["Bank inbox"].listBankInbox().pipe(

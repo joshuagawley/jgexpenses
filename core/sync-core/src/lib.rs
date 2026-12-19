@@ -244,6 +244,8 @@ impl GroupSyncEngine {
             group_id: self.committed.group_id,
             last_seq: self.committed.last_seq,
             commands: self.outbox.clone(),
+            fx_since: self.fx_table.latest_rate_date(self.committed.base_currency),
+            limit: None,
         }
     }
 
@@ -311,7 +313,7 @@ mod tests {
     use chrono::NaiveDate;
 
     use super::*;
-    use jgexpenses_domain::Decimal;
+    use jgexpenses_domain::{Decimal, FxSnapshot};
 
     fn sync_against_log(engine: &mut GroupSyncEngine, server_log: &mut Vec<GroupEvent>) {
         let req = engine.build_sync_request();
@@ -345,6 +347,7 @@ mod tests {
                 events: delta,
                 fx_rates: vec![],
                 results,
+                has_more: false,
             })
             .ok();
     }
@@ -491,6 +494,7 @@ mod tests {
                         seq: 1,
                     },
                 ],
+                has_more: false,
             })
             .unwrap();
 
@@ -537,6 +541,7 @@ mod tests {
                     event_id: ev.event_id,
                     seq: 1,
                 }],
+                has_more: false,
             })
             .unwrap();
         assert_eq!(engine.pending_count(), 0);
@@ -591,10 +596,114 @@ mod tests {
                 ],
                 fx_rates: vec![],
                 results: vec![],
+                has_more: false,
             })
             .unwrap();
 
         assert_eq!(engine.committed.members, BTreeSet::from([alice]));
         assert_eq!(engine.effective_state().members, BTreeSet::from([alice]));
+    }
+
+    #[test]
+    fn build_sync_request_sets_fx_watermark_for_group_base_currency() {
+        let group_id = Uuid::now_v7();
+        let dec10 = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        let dec15 = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
+
+        let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
+        assert_eq!(engine.build_sync_request().fx_since, None);
+
+        engine.upsert_fx_rate(FxRate {
+            rate_date: dec10,
+            from: Currency::EUR,
+            to: Currency::GBP,
+            rate: Decimal::new(855, 3),
+        });
+        engine.upsert_fx_rate(FxRate {
+            rate_date: dec15,
+            from: Currency::USD,
+            to: Currency::EUR,
+            rate: Decimal::new(920, 3),
+        });
+        assert_eq!(engine.build_sync_request().fx_since, Some(dec10));
+    }
+
+    #[test]
+    fn paginated_sync_advances_last_seq_per_page_without_skipping_events() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let now = Utc::now();
+        let dec10 = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+
+        let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
+        let local_ev = engine
+            .record_equal_expense(
+                alice,
+                alice,
+                "Local coffee".into(),
+                Money::new(400, Currency::GBP),
+                &[alice, bob],
+                now,
+            )
+            .unwrap();
+
+        let make_remote = |seq, desc: &str| GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: Some(seq),
+            actor_id: bob,
+            created_at: now,
+            kind: EventKind::ExpenseCreated {
+                expense_id: Uuid::now_v7(),
+                description: desc.into(),
+                paid_by: bob,
+                original_amount: Money::new(500, Currency::GBP),
+                fx_snapshot: FxSnapshot {
+                    rate_date: dec10,
+                    rate: Decimal::ONE,
+                    source: FxSource::DailyOfficial,
+                    base_currency: Currency::GBP,
+                    base_amount_minor: 500,
+                },
+                splits: vec![SplitShare {
+                    user_id: bob,
+                    amount_minor: 500,
+                }],
+            },
+        };
+
+        // Page 1 returns seq 1..=2 while local_ev landed at seq 4.
+        let mut committed_local = local_ev.clone();
+        committed_local.seq = Some(4);
+        engine
+            .apply_sync_response(SyncResponse {
+                group_id,
+                new_seq: 2,
+                events: vec![make_remote(1, "E1"), make_remote(2, "E2")],
+                fx_rates: vec![],
+                results: vec![CommandResult::Accepted {
+                    event_id: local_ev.event_id,
+                    seq: 4,
+                }],
+                has_more: true,
+            })
+            .unwrap();
+        assert_eq!(engine.pending_count(), 0);
+        assert_eq!(engine.committed.last_seq, 2);
+
+        // Page 2 delivers seq 3..=4 and completes sync.
+        engine
+            .apply_sync_response(SyncResponse {
+                group_id,
+                new_seq: 4,
+                events: vec![make_remote(3, "E3"), committed_local],
+                fx_rates: vec![],
+                results: vec![],
+                has_more: false,
+            })
+            .unwrap();
+        assert_eq!(engine.committed.last_seq, 4);
+        assert_eq!(engine.committed.expenses.len(), 4);
     }
 }

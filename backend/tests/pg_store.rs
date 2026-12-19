@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use jgexpenses_domain::{
     CommandResult, Currency, Decimal, EventKind, ExpensePatch, FxSnapshot, FxSource, GroupEvent,
-    GroupState, Money, SplitShare,
+    GroupState, Money, SplitShare, SyncRequest,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -87,7 +87,7 @@ async fn group_lifecycle_members_and_invites(pool: PgPool) {
     assert_eq!(store.list_groups(charlie.user_id).await.unwrap().len(), 1);
 
     let log = store
-        .sync_group(group_id, alice.user_id, 0, Vec::new())
+        .sync_group(alice.user_id, SyncRequest::new(group_id, 0, Vec::new()))
         .await
         .unwrap();
     assert_eq!(log.events.len(), 3);
@@ -165,7 +165,10 @@ async fn sync_group_is_idempotent_and_decodes_fx_decimal(pool: PgPool) {
     };
 
     let resp1 = store
-        .sync_group(group_id, alice.user_id, 1, vec![event.clone()])
+        .sync_group(
+            alice.user_id,
+            SyncRequest::new(group_id, 1, vec![event.clone()]),
+        )
         .await
         .unwrap();
     assert_eq!(resp1.new_seq, 2);
@@ -180,7 +183,7 @@ async fn sync_group_is_idempotent_and_decodes_fx_decimal(pool: PgPool) {
 
     // Replaying the same client event_id is idempotent and does not advance seq.
     let resp2 = store
-        .sync_group(group_id, alice.user_id, 2, vec![event])
+        .sync_group(alice.user_id, SyncRequest::new(group_id, 2, vec![event]))
         .await
         .unwrap();
     assert_eq!(resp2.new_seq, 2);
@@ -403,7 +406,10 @@ async fn sync_group_rejects_invalid_domain_events(pool: PgPool) {
     ];
 
     let resp = store
-        .sync_group(group_id, alice.user_id, 2, invalid_commands.clone())
+        .sync_group(
+            alice.user_id,
+            SyncRequest::new(group_id, 2, invalid_commands.clone()),
+        )
         .await
         .unwrap();
     assert_eq!(resp.new_seq, 2);
@@ -485,14 +491,16 @@ async fn sync_group_accepts_valid_commands_even_when_batch_contains_invalid_comm
     // Mixed batch + in-batch duplicate event_id: commits valid once, rejects invalid.
     let resp = store
         .sync_group(
-            group_a,
             alice.user_id,
-            2,
-            vec![
-                valid_event.clone(),
-                invalid_event.clone(),
-                valid_event.clone(),
-            ],
+            SyncRequest::new(
+                group_a,
+                2,
+                vec![
+                    valid_event.clone(),
+                    invalid_event.clone(),
+                    valid_event.clone(),
+                ],
+            ),
         )
         .await
         .unwrap();
@@ -521,7 +529,10 @@ async fn sync_group_accepts_valid_commands_even_when_batch_contains_invalid_comm
     let mut cross_group = valid_event.clone();
     cross_group.group_id = group_b;
     let cross_resp = store
-        .sync_group(group_b, alice.user_id, 2, vec![cross_group])
+        .sync_group(
+            alice.user_id,
+            SyncRequest::new(group_b, 2, vec![cross_group]),
+        )
         .await
         .unwrap();
     assert_eq!(cross_resp.new_seq, 2);
@@ -580,7 +591,10 @@ async fn membership_events_enable_historical_replay_after_member_leaves_and_reje
         ],
     );
     let r1 = store
-        .sync_group(group_id, alice.user_id, 2, vec![shared_exp])
+        .sync_group(
+            alice.user_id,
+            SyncRequest::new(group_id, 2, vec![shared_exp]),
+        )
         .await
         .unwrap();
     assert_eq!(r1.new_seq, 3);
@@ -624,10 +638,12 @@ async fn membership_events_enable_historical_replay_after_member_leaves_and_reje
     );
     let r2 = store
         .sync_group(
-            group_id,
             alice.user_id,
-            4,
-            vec![forged_join, stale_bob_exp, alice_only_exp],
+            SyncRequest::new(
+                group_id,
+                4,
+                vec![forged_join, stale_bob_exp, alice_only_exp],
+            ),
         )
         .await
         .unwrap();
@@ -640,11 +656,139 @@ async fn membership_events_enable_historical_replay_after_member_leaves_and_reje
     ));
 
     let full = store
-        .sync_group(group_id, alice.user_id, 0, Vec::new())
+        .sync_group(alice.user_id, SyncRequest::new(group_id, 0, Vec::new()))
         .await
         .unwrap();
     let replayed = GroupState::replay_validated(group_id, Currency::GBP, &full.events).unwrap();
     assert_eq!(replayed.members, BTreeSet::from([alice.user_id]));
     assert_eq!(replayed.expenses.len(), 2);
     assert_eq!(replayed.net_balances().values().sum::<i64>(), 0);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn sync_group_paginates_delta_events_without_skipping_history(pool: PgPool) {
+    let store = PgLedgerStore::new(pool);
+    let alice = store
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .await
+        .unwrap();
+    let group_id = Uuid::now_v7();
+    store
+        .create_group(
+            group_id,
+            "Paginated".into(),
+            Currency::GBP,
+            alice.user_id,
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+
+    let mut commands = Vec::new();
+    for _ in 0..4 {
+        commands.push(test_expense(
+            group_id,
+            alice.user_id,
+            alice.user_id,
+            Currency::GBP,
+            Decimal::ONE,
+            vec![SplitShare {
+                user_id: alice.user_id,
+                amount_minor: 1000,
+            }],
+        ));
+    }
+    store
+        .sync_group(alice.user_id, SyncRequest::new(group_id, 1, commands))
+        .await
+        .unwrap();
+
+    let mut collected = Vec::new();
+    let mut cursor = 0;
+    let mut page_seqs = Vec::new();
+    loop {
+        let mut req = SyncRequest::new(group_id, cursor, Vec::new());
+        req.limit = Some(2);
+        let page = store.sync_group(alice.user_id, req).await.unwrap();
+        page_seqs.push((page.new_seq, page.events.len(), page.has_more));
+        collected.extend(page.events);
+        cursor = page.new_seq;
+        if !page.has_more {
+            break;
+        }
+    }
+
+    assert_eq!(page_seqs, vec![(2, 2, true), (4, 2, true), (5, 1, false)]);
+    let replayed = GroupState::replay_validated(group_id, Currency::GBP, &collected).unwrap();
+    assert_eq!(replayed.expenses.len(), 4);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn sync_group_filters_fx_rates_by_base_currency_latest_date_and_watermark(pool: PgPool) {
+    let dec10 = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+    let dec12 = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+    let dec15 = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
+    for (date, from, to, rate) in [
+        (dec10, "EUR", "GBP", Decimal::new(850, 3)),
+        (dec12, "EUR", "GBP", Decimal::new(855, 3)),
+        (dec15, "USD", "EUR", Decimal::new(920, 3)),
+    ] {
+        sqlx::query(
+            "INSERT INTO fx_rates (rate_date, from_currency, to_currency, rate) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(date)
+        .bind(from)
+        .bind(to)
+        .bind(rate)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let store = PgLedgerStore::new(pool.clone());
+    let alice = store
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .await
+        .unwrap();
+    let group_id = Uuid::now_v7();
+    store
+        .create_group(
+            group_id,
+            "FX".into(),
+            Currency::GBP,
+            alice.user_id,
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+
+    // Only the latest EUR->GBP rate is returned (no older date, no USD->EUR).
+    let resp1 = store
+        .sync_group(alice.user_id, SyncRequest::new(group_id, 1, Vec::new()))
+        .await
+        .unwrap();
+    assert_eq!(resp1.fx_rates.len(), 1);
+    assert_eq!(resp1.fx_rates[0].rate_date, dec12);
+    assert_eq!(resp1.fx_rates[0].rate, Decimal::new(855, 3));
+
+    // At watermark dec12, no FX rates are returned.
+    let mut req2 = SyncRequest::new(group_id, 1, Vec::new());
+    req2.fx_since = Some(dec12);
+    let resp2 = store.sync_group(alice.user_id, req2).await.unwrap();
+    assert_eq!(resp2.fx_rates.len(), 0);
+
+    // After inserting a newer rate, watermark dec12 returns only dec15 EUR->GBP.
+    sqlx::query(
+        "INSERT INTO fx_rates (rate_date, from_currency, to_currency, rate) VALUES ($1, 'EUR', 'GBP', $2)",
+    )
+    .bind(dec15)
+    .bind(Decimal::new(860, 3))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut req3 = SyncRequest::new(group_id, 1, Vec::new());
+    req3.fx_since = Some(dec12);
+    let resp3 = store.sync_group(alice.user_id, req3).await.unwrap();
+    assert_eq!(resp3.fx_rates.len(), 1);
+    assert_eq!(resp3.fx_rates[0].rate_date, dec15);
 }

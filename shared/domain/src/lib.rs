@@ -11,7 +11,9 @@ pub use events::{EventKind, ExpenseAmountPatch, ExpensePatch, GroupEvent};
 pub use fx::{Decimal, FxRate, FxSnapshot, FxSource, FxTable};
 pub use ledger::{DebtTransfer, Expense, GroupState, Settlement, simplify_debts};
 pub use money::{Currency, Money, parse_currency};
-pub use protocol::{CommandResult, SyncRequest, SyncResponse};
+pub use protocol::{
+    CommandResult, DEFAULT_SYNC_PAGE_LIMIT, MAX_SYNC_PAGE_LIMIT, SyncRequest, SyncResponse,
+};
 pub use splits::{
     LineItem, ReceiptSplitInput, SplitShare, split_equal, split_equal_for_payer, split_receipt,
     split_weighted, split_weighted_with_payer,

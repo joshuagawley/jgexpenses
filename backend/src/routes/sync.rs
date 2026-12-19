@@ -137,10 +137,7 @@ pub async fn sync_group(
             "request body group_id does not match URL path".into(),
         ));
     }
-    let response = state
-        .store
-        .sync_group(group_id, user.user_id, req.last_seq, req.commands)
-        .await?;
+    let response = state.store.sync_group(user.user_id, req).await?;
 
     Ok(Json(response))
 }
@@ -299,11 +296,11 @@ mod tests {
             },
         };
 
-        let sync_payload = serde_json::to_vec(&SyncRequest {
-            group_id: created.group_id,
-            last_seq: 0,
-            commands: vec![event.clone(), event], // duplicate tests idempotency
-        })
+        let sync_payload = serde_json::to_vec(&SyncRequest::new(
+            created.group_id,
+            0,
+            vec![event.clone(), event], // duplicate tests idempotency
+        ))
         .unwrap();
 
         let sync_resp = app
@@ -338,12 +335,8 @@ mod tests {
 
         // Non-member cannot sync the group.
         let outsider = Uuid::now_v7();
-        let forbidden_payload = serde_json::to_vec(&SyncRequest {
-            group_id: created.group_id,
-            last_seq: 0,
-            commands: vec![],
-        })
-        .unwrap();
+        let forbidden_payload =
+            serde_json::to_vec(&SyncRequest::new(created.group_id, 0, vec![])).unwrap();
         let forbidden_resp = app
             .oneshot(
                 Request::builder()
@@ -569,11 +562,11 @@ mod tests {
             },
         };
 
-        let payload = serde_json::to_vec(&SyncRequest {
-            group_id: twins_id,
-            last_seq: 2,
-            commands: vec![bad_event.clone(), valid_event.clone()],
-        })
+        let payload = serde_json::to_vec(&SyncRequest::new(
+            twins_id,
+            2,
+            vec![bad_event.clone(), valid_event.clone()],
+        ))
         .unwrap();
 
         let resp = app
@@ -606,12 +599,8 @@ mod tests {
         ));
 
         // Framing mismatch on request body group_id vs path still returns 400.
-        let mismatch_payload = serde_json::to_vec(&SyncRequest {
-            group_id: Uuid::now_v7(),
-            last_seq: 0,
-            commands: vec![],
-        })
-        .unwrap();
+        let mismatch_payload =
+            serde_json::to_vec(&SyncRequest::new(Uuid::now_v7(), 0, vec![])).unwrap();
         let bad_resp = app
             .oneshot(
                 Request::builder()
