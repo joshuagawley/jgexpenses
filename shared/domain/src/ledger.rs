@@ -23,7 +23,7 @@ pub struct Expense {
 }
 
 impl Expense {
-    fn apply_patch(&mut self, patch: &ExpensePatch, created_at: DateTime<Utc>) {
+    pub fn apply_patch(&mut self, patch: &ExpensePatch, created_at: DateTime<Utc>) {
         // Flag if an out-of-order offline edit arrived after a newer timestamp.
         if created_at < self.updated_at {
             self.concurrent_edit_flagged = true;
@@ -38,6 +38,27 @@ impl Expense {
             self.original_amount = fin.original_amount;
             self.fx_snapshot = fin.fx_snapshot;
             self.splits.clone_from(&fin.splits);
+        }
+        if created_at > self.updated_at {
+            self.updated_at = created_at;
+        }
+    }
+
+    pub fn apply_patch_owned(&mut self, patch: ExpensePatch, created_at: DateTime<Utc>) {
+        // Flag if an out-of-order offline edit arrived after a newer timestamp.
+        if created_at < self.updated_at {
+            self.concurrent_edit_flagged = true;
+        }
+        if let Some(desc) = patch.description {
+            self.description = desc;
+        }
+        if let Some(paid_by) = patch.paid_by {
+            self.paid_by = paid_by;
+        }
+        if let Some(fin) = patch.financial {
+            self.original_amount = fin.original_amount;
+            self.fx_snapshot = fin.fx_snapshot;
+            self.splits = fin.splits;
         }
         if created_at > self.updated_at {
             self.updated_at = created_at;
@@ -94,22 +115,22 @@ impl GroupState {
     fn insert_created_expense(
         &mut self,
         expense_id: Uuid,
-        description: &str,
+        description: String,
         paid_by: Uuid,
         original_amount: Money,
         fx_snapshot: FxSnapshot,
-        splits: &[SplitShare],
+        splits: Vec<SplitShare>,
         created_at: DateTime<Utc>,
     ) {
         self.expenses.insert(
             expense_id,
             Expense {
                 expense_id,
-                description: description.to_owned(),
+                description,
                 paid_by,
                 original_amount,
                 fx_snapshot,
-                splits: splits.to_vec(),
+                splits,
                 deleted: false,
                 updated_at: created_at,
                 concurrent_edit_flagged: false,
@@ -129,13 +150,20 @@ impl GroupState {
         }
     }
 
+    fn advance_seq(&mut self, seq: Option<i64>) -> bool {
+        if let Some(s) = seq {
+            if s <= self.last_seq {
+                return false;
+            }
+            self.last_seq = s;
+        }
+        true
+    }
+
     /// Folds a single event into the materialized group projection.
     pub fn apply(&mut self, event: &GroupEvent) {
-        if let Some(seq) = event.seq {
-            if seq <= self.last_seq {
-                return;
-            }
-            self.last_seq = seq;
+        if !self.advance_seq(event.seq) {
+            return;
         }
 
         match &event.kind {
@@ -148,11 +176,11 @@ impl GroupState {
                 splits,
             } => self.insert_created_expense(
                 *expense_id,
-                description,
+                description.clone(),
                 *paid_by,
                 *original_amount,
                 *fx_snapshot,
-                splits,
+                splits.clone(),
                 event.created_at,
             ),
             EventKind::ExpensePatched { expense_id, patch } => {
@@ -210,6 +238,88 @@ impl GroupState {
             }
             EventKind::MemberLeft { user_id } => {
                 self.members.remove(user_id);
+            }
+        }
+    }
+
+    /// Folds an owned event into the materialized group projection without cloning fields.
+    pub fn apply_owned(&mut self, event: GroupEvent) {
+        if !self.advance_seq(event.seq) {
+            return;
+        }
+
+        match event.kind {
+            EventKind::ExpenseCreated {
+                expense_id,
+                description,
+                paid_by,
+                original_amount,
+                fx_snapshot,
+                splits,
+            } => self.insert_created_expense(
+                expense_id,
+                description,
+                paid_by,
+                original_amount,
+                fx_snapshot,
+                splits,
+                event.created_at,
+            ),
+            EventKind::ExpensePatched { expense_id, patch } => {
+                if let Some(expense) = self.expenses.get_mut(&expense_id) {
+                    expense.apply_patch_owned(patch, event.created_at);
+                }
+            }
+            EventKind::ExpenseDeleted { expense_id } => {
+                if let Some(expense) = self.expenses.get_mut(&expense_id) {
+                    expense.deleted = true;
+                    expense.updated_at = event.created_at;
+                }
+            }
+            EventKind::SettlementRecorded {
+                settlement_id,
+                from_user,
+                to_user,
+                base_amount_minor,
+            } => {
+                self.settlements.insert(
+                    settlement_id,
+                    Settlement {
+                        from: from_user,
+                        to: to_user,
+                        amount_minor: base_amount_minor,
+                        created_at: event.created_at,
+                    },
+                );
+            }
+            EventKind::ReceiptParsed {
+                expense_id,
+                receipt_id,
+                merchant,
+                items,
+                tax_minor,
+                tip_minor,
+                discount_minor,
+                needs_review,
+            } => {
+                self.receipts.insert(
+                    expense_id,
+                    ReceiptDetails {
+                        receipt_id,
+                        merchant,
+                        items,
+                        tax_minor,
+                        tip_minor,
+                        discount_minor,
+                        needs_review,
+                    },
+                );
+            }
+            EventKind::MemberJoined { user_id } => {
+                self.members.insert(user_id);
+            }
+            EventKind::MemberLeft { user_id } => {
+                self.members.remove(&user_id);
             }
         }
     }
@@ -618,6 +728,103 @@ mod tests {
         value.as_object_mut().unwrap().remove("receipts");
         let restored: GroupState = serde_json::from_value(value).unwrap();
         assert!(restored.receipts.is_empty());
+    }
+
+    fn sample_events_all_kinds(group_id: Uuid, alice: Uuid, bob: Uuid) -> Vec<GroupEvent> {
+        let (expense_id, receipt_id, settlement_id) =
+            (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let t0 = Utc::now();
+        let ev = |seq, actor_id, kind| GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: Some(seq),
+            actor_id,
+            created_at: t0,
+            kind,
+        };
+        let fx = |base| FxSnapshot {
+            rate_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            rate: Decimal::ONE,
+            source: FxSource::DailyOfficial,
+            base_currency: Currency::GBP,
+            base_amount_minor: base,
+        };
+        let split = |a, b| {
+            let s = |user_id, amount_minor| SplitShare {
+                user_id,
+                amount_minor,
+            };
+            vec![s(alice, a), s(bob, b)]
+        };
+        let patch = ExpensePatch {
+            description: Some("Updated Dinner".into()),
+            paid_by: Some(bob),
+            financial: Some(ExpenseAmountPatch {
+                original_amount: Money::new(3000, Currency::GBP),
+                fx_snapshot: fx(3000),
+                splits: split(1500, 1500),
+            }),
+        };
+        let item = LineItem {
+            name: "Chai".into(),
+            total_minor: 500,
+            assigned_to: vec![alice, bob],
+        };
+        let receipt = EventKind::ReceiptParsed {
+            expense_id,
+            receipt_id,
+            merchant: Some("Dishoom".into()),
+            items: vec![item],
+            tax_minor: 0,
+            tip_minor: 100,
+            discount_minor: 0,
+            needs_review: false,
+        };
+        let created = EventKind::ExpenseCreated {
+            expense_id,
+            description: "Dinner".into(),
+            paid_by: alice,
+            original_amount: Money::new(2000, Currency::GBP),
+            fx_snapshot: fx(2000),
+            splits: split(1000, 1000),
+        };
+        let settled = EventKind::SettlementRecorded {
+            settlement_id,
+            from_user: bob,
+            to_user: alice,
+            base_amount_minor: 500,
+        };
+
+        vec![
+            ev(1, alice, EventKind::MemberJoined { user_id: alice }),
+            ev(2, alice, EventKind::MemberJoined { user_id: bob }),
+            ev(3, alice, created),
+            ev(4, bob, EventKind::ExpensePatched { expense_id, patch }),
+            ev(5, alice, receipt),
+            ev(6, bob, settled),
+            ev(7, alice, EventKind::ExpenseDeleted { expense_id }),
+            ev(8, alice, EventKind::MemberLeft { user_id: bob }),
+        ]
+    }
+
+    #[test]
+    fn apply_owned_matches_apply_across_all_event_kinds() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let events = sample_events_all_kinds(group_id, alice, bob);
+
+        let mut borrowed_state = GroupState::new(group_id, Currency::GBP);
+        for ev in &events {
+            borrowed_state.apply(ev);
+        }
+
+        let mut owned_state = GroupState::new(group_id, Currency::GBP);
+        for ev in events {
+            owned_state.apply_owned(ev);
+        }
+
+        assert_eq!(owned_state, borrowed_state);
     }
 
     mod property_tests {

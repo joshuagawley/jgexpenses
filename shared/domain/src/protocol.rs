@@ -35,6 +35,18 @@ impl SyncRequest {
     }
 }
 
+/// Borrowed serialization view of [`SyncRequest`] so clients can serialize the outbox without cloning it.
+#[derive(Debug, Serialize)]
+pub struct SyncRequestRef<'a> {
+    pub group_id: Uuid,
+    pub last_seq: i64,
+    pub commands: &'a [GroupEvent],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fx_since: Option<NaiveDate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
 /// Outcome for a single pushed command in `SyncResponse.results`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

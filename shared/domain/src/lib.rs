@@ -12,9 +12,10 @@ pub use fx::{Decimal, FxRate, FxSnapshot, FxSource, FxTable};
 pub use ledger::{DebtTransfer, Expense, GroupState, ReceiptDetails, Settlement, simplify_debts};
 pub use money::{Currency, Money, parse_currency};
 pub use protocol::{
-    CommandResult, DEFAULT_SYNC_PAGE_LIMIT, MAX_SYNC_PAGE_LIMIT, SyncRequest, SyncResponse,
+    CommandResult, DEFAULT_SYNC_PAGE_LIMIT, MAX_SYNC_PAGE_LIMIT, SyncRequest, SyncRequestRef,
+    SyncResponse,
 };
 pub use splits::{
     LineItem, ReceiptSplitInput, SplitShare, split_equal, split_equal_for_payer, split_receipt,
-    split_weighted, split_weighted_with_payer,
+    split_weighted, split_weighted_iter, split_weighted_with_payer,
 };

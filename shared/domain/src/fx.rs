@@ -93,8 +93,7 @@ pub struct FxTable {
 
 impl Serialize for FxTable {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let entries: Vec<&FxRate> = self.rates.values().collect();
-        entries.serialize(serializer)
+        serializer.collect_seq(self.rates.values())
     }
 }
 
@@ -133,14 +132,15 @@ impl FxTable {
         self.rates.get(&(from, to)).copied()
     }
 
+    /// Iterates over all cached rates converting into `to`.
+    pub fn iter_for_target(&self, to: Currency) -> impl Iterator<Item = &FxRate> {
+        self.rates.values().filter(move |r| r.to == to)
+    }
+
     /// Returns all cached rates converting into `to`.
     #[must_use]
     pub fn rates_for_target(&self, to: Currency) -> Vec<FxRate> {
-        self.rates
-            .values()
-            .filter(|r| r.to == to)
-            .copied()
-            .collect()
+        self.iter_for_target(to).copied().collect()
     }
 
     pub fn convert_to_base(

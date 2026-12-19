@@ -37,8 +37,11 @@ pub fn split_equal(
     total_minor: i64,
     participants: &[Uuid],
 ) -> Result<Vec<SplitShare>, DomainError> {
-    let weighted: Vec<(Uuid, u64)> = participants.iter().copied().map(|id| (id, 1)).collect();
-    split_weighted_with_payer(total_minor, &weighted, None)
+    split_weighted_iter(
+        total_minor,
+        participants.iter().copied().map(|id| (id, 1)),
+        None,
+    )
 }
 
 /// Splits `total_minor` equally across `participants`, assigning any tied odd-penny remainder to
@@ -48,8 +51,11 @@ pub fn split_equal_for_payer(
     participants: &[Uuid],
     paid_by: Uuid,
 ) -> Result<Vec<SplitShare>, DomainError> {
-    let weighted: Vec<(Uuid, u64)> = participants.iter().copied().map(|id| (id, 1)).collect();
-    split_weighted_with_payer(total_minor, &weighted, Some(paid_by))
+    split_weighted_iter(
+        total_minor,
+        participants.iter().copied().map(|id| (id, 1)),
+        Some(paid_by),
+    )
 }
 
 /// Splits `total_minor` proportionally by integer weights using Hamilton (largest-remainder) rounding.
@@ -69,21 +75,33 @@ pub fn split_weighted_with_payer(
     weights: &[(Uuid, u64)],
     paid_by: Option<Uuid>,
 ) -> Result<Vec<SplitShare>, DomainError> {
+    split_weighted_iter(total_minor, weights.iter().copied(), paid_by)
+}
+
+/// Iterator-backed Hamilton (largest-remainder) split, avoiding intermediate `Vec<(Uuid, u64)>` allocations.
+pub fn split_weighted_iter<I>(
+    total_minor: i64,
+    weights: I,
+    paid_by: Option<Uuid>,
+) -> Result<Vec<SplitShare>, DomainError>
+where
+    I: IntoIterator<Item = (Uuid, u64)>,
+{
     if total_minor < 0 {
         return Err(DomainError::NegativeAmount(total_minor));
-    }
-    if weights.is_empty() {
-        return Err(DomainError::EmptyParticipants);
     }
 
     // Aggregate duplicate participant entries deterministically in BTreeMap order.
     let mut aggregated: BTreeMap<Uuid, u128> = BTreeMap::new();
     let mut total_weight: u128 = 0;
-    for &(user_id, weight) in weights {
+    for (user_id, weight) in weights {
         total_weight = total_weight
             .checked_add(u128::from(weight))
             .ok_or(DomainError::Overflow)?;
         *aggregated.entry(user_id).or_insert(0) += u128::from(weight);
+    }
+    if aggregated.is_empty() {
+        return Err(DomainError::EmptyParticipants);
     }
     if total_weight == 0 {
         return Err(DomainError::InvalidWeight);
@@ -194,15 +212,19 @@ pub fn split_receipt(input: &ReceiptSplitInput) -> Result<Vec<SplitShare>, Domai
         return Err(DomainError::NegativeAmount(grand_total));
     }
 
-    let weights: Vec<(Uuid, u64)> = subtotals
-        .into_iter()
-        .map(|(id, sub)| {
-            let w = u64::try_from(sub).map_err(|_| DomainError::NegativeAmount(sub))?;
-            Ok((id, w))
-        })
-        .collect::<Result<_, DomainError>>()?;
+    for &sub in subtotals.values() {
+        if sub < 0 {
+            return Err(DomainError::NegativeAmount(sub));
+        }
+    }
 
-    split_weighted_with_payer(grand_total, &weights, input.paid_by)
+    split_weighted_iter(
+        grand_total,
+        subtotals
+            .into_iter()
+            .map(|(id, sub)| (id, sub.cast_unsigned())),
+        input.paid_by,
+    )
 }
 
 #[cfg(test)]
