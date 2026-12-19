@@ -19,14 +19,14 @@ COPY backend/Cargo.toml ./backend/Cargo.toml
 RUN mkdir -p shared/domain/src core/sync-core/src core/core-wasm/src core/core-uniffi/src backend/src \
     && touch shared/domain/src/lib.rs core/sync-core/src/lib.rs core/core-wasm/src/lib.rs core/core-uniffi/src/lib.rs backend/src/lib.rs \
     && printf 'fn main() {}\n' > backend/src/main.rs \
-    && cargo build --release --locked --target wasm32-unknown-unknown -p jgexpenses-core-wasm
+    && cargo build --profile wasm-release --locked --target wasm32-unknown-unknown -p jgexpenses-core-wasm
 
 COPY shared/domain/src ./shared/domain/src
 COPY core/sync-core/src ./core/sync-core/src
 COPY core/core-wasm/src ./core/core-wasm/src
 COPY core/core-uniffi/src ./core/core-uniffi/src
 RUN find shared/domain/src core -name "*.rs" -exec touch {} + \
-    && wasm-pack build core/core-wasm --target web --out-dir /out/wasm --no-pack
+    && wasm-pack build core/core-wasm --profile wasm-release --target web --out-dir /out/wasm --no-pack
 
 FROM node:26-slim AS web-builder
 # Corepack resolves pnpm from the "packageManager" field of package.json in the working directory.

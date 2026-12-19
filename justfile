@@ -32,7 +32,7 @@ dev-backend:
 
 # Build Rust WASM bindings into apps/web/src/wasm
 build-wasm:
-    wasm-pack build core/core-wasm --target web --out-dir ../../apps/web/src/wasm --no-pack
+    wasm-pack build core/core-wasm --profile wasm-release --target web --out-dir ../../apps/web/src/wasm --no-pack
 
 # Export backend OpenAPI 3.1 spec to apps/web/openapi.json
 export-openapi:

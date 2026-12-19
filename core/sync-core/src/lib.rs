@@ -339,22 +339,20 @@ impl GroupSyncEngine {
     /// Returns IDs of expenses and settlements that currently have unsynced events in the outbox.
     pub fn pending_item_ids(&self) -> Vec<Uuid> {
         let mut ids = Vec::new();
+        let mut seen = HashSet::with_capacity(self.outbox.len());
         for event in &self.outbox {
-            match &event.kind {
+            let item_id = match &event.kind {
                 EventKind::ExpenseCreated { expense_id, .. }
                 | EventKind::ExpensePatched { expense_id, .. }
                 | EventKind::ExpenseDeleted { expense_id }
-                | EventKind::ReceiptParsed { expense_id, .. } => {
-                    if !ids.contains(expense_id) {
-                        ids.push(*expense_id);
-                    }
-                }
-                EventKind::SettlementRecorded { settlement_id, .. } => {
-                    if !ids.contains(settlement_id) {
-                        ids.push(*settlement_id);
-                    }
-                }
-                EventKind::MemberJoined { .. } | EventKind::MemberLeft { .. } => {}
+                | EventKind::ReceiptParsed { expense_id, .. } => Some(*expense_id),
+                EventKind::SettlementRecorded { settlement_id, .. } => Some(*settlement_id),
+                EventKind::MemberJoined { .. } | EventKind::MemberLeft { .. } => None,
+            };
+            if let Some(id) = item_id
+                && seen.insert(id)
+            {
+                ids.push(id);
             }
         }
         ids
@@ -680,6 +678,35 @@ impl GroupSyncEngine {
         }
     }
 
+    fn reconcile_outbox(
+        &mut self,
+        acked_ids: &HashSet<Uuid>,
+        mut rejected_reasons: HashMap<Uuid, String>,
+    ) {
+        let mut failed_ids = (!rejected_reasons.is_empty()).then(|| {
+            self.failed
+                .iter()
+                .map(|fc| fc.event.event_id)
+                .collect::<HashSet<Uuid>>()
+        });
+        let mut remaining_outbox = Vec::with_capacity(self.outbox.len());
+        for cmd in std::mem::take(&mut self.outbox) {
+            if acked_ids.contains(&cmd.event_id) {
+                continue;
+            }
+            if let Some(reason) = rejected_reasons.remove(&cmd.event_id) {
+                if let Some(seen_failed) = failed_ids.as_mut()
+                    && seen_failed.insert(cmd.event_id)
+                {
+                    self.failed.push(FailedCommand { event: cmd, reason });
+                }
+                continue;
+            }
+            remaining_outbox.push(cmd);
+        }
+        self.outbox = remaining_outbox;
+    }
+
     /// Applies a server sync response: folds committed events, drops acked outbox entries,
     /// moves rejected commands into `failed`, and updates locally cached daily FX rates.
     pub fn apply_sync_response(&mut self, response: SyncResponse) -> Result<(), SyncError> {
@@ -690,46 +717,38 @@ impl GroupSyncEngine {
             });
         }
 
-        let mut acked_ids = HashSet::new();
-        for event in response.events {
-            acked_ids.insert(event.event_id);
-            self.committed.apply_owned(event);
-        }
+        if self.outbox.is_empty() && response.results.is_empty() {
+            for event in response.events {
+                self.committed.apply_owned(event);
+            }
+        } else {
+            let mut acked_ids =
+                HashSet::with_capacity(response.events.len() + response.results.len());
+            for event in response.events {
+                acked_ids.insert(event.event_id);
+                self.committed.apply_owned(event);
+            }
 
-        let mut rejected_reasons = HashMap::new();
-        for result in response.results {
-            match result {
-                CommandResult::Accepted { event_id, .. } => {
-                    acked_ids.insert(event_id);
+            let mut rejected_reasons = HashMap::new();
+            for result in response.results {
+                match result {
+                    CommandResult::Accepted { event_id, .. } => {
+                        acked_ids.insert(event_id);
+                    }
+                    CommandResult::Rejected { event_id, reason } => {
+                        rejected_reasons.insert(event_id, reason);
+                    }
                 }
-                CommandResult::Rejected { event_id, reason } => {
-                    rejected_reasons.insert(event_id, reason);
-                }
+            }
+
+            if !self.outbox.is_empty() {
+                self.reconcile_outbox(&acked_ids, rejected_reasons);
             }
         }
 
         if response.new_seq > self.committed.last_seq {
             self.committed.last_seq = response.new_seq;
         }
-
-        let mut remaining_outbox = Vec::with_capacity(self.outbox.len());
-        for cmd in std::mem::take(&mut self.outbox) {
-            if acked_ids.contains(&cmd.event_id) {
-                continue;
-            }
-            if let Some(reason) = rejected_reasons.remove(&cmd.event_id) {
-                if !self
-                    .failed
-                    .iter()
-                    .any(|fc| fc.event.event_id == cmd.event_id)
-                {
-                    self.failed.push(FailedCommand { event: cmd, reason });
-                }
-                continue;
-            }
-            remaining_outbox.push(cmd);
-        }
-        self.outbox = remaining_outbox;
 
         for rate in response.fx_rates {
             self.fx_table.upsert(rate);
@@ -1421,5 +1440,118 @@ mod tests {
         let receipt = effective.receipts.get(&expense_id).unwrap();
         assert!(!receipt.needs_review);
         assert_eq!(receipt.discount_minor, 100);
+    }
+
+    #[test]
+    fn pending_item_ids_deduplicates_preserving_first_seen_order() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let now = Utc::now();
+
+        let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
+        let first = engine
+            .record_expense(
+                alice,
+                alice,
+                "First",
+                Money::new(1000, Currency::GBP),
+                SplitSpec::Equal {
+                    participants: vec![alice, bob],
+                },
+                now,
+            )
+            .unwrap();
+        let (first_id, _, _) = unwrap_created(first).unwrap();
+
+        let second = engine
+            .record_expense(
+                alice,
+                alice,
+                "Second",
+                Money::new(2000, Currency::GBP),
+                SplitSpec::Equal {
+                    participants: vec![alice, bob],
+                },
+                now,
+            )
+            .unwrap();
+        let (second_id, _, _) = unwrap_created(second).unwrap();
+
+        engine
+            .update_expense(
+                alice,
+                first_id,
+                Some("First edited".into()),
+                None,
+                None,
+                None,
+                now,
+            )
+            .unwrap();
+
+        assert_eq!(engine.pending_item_ids(), vec![first_id, second_id]);
+    }
+
+    #[test]
+    fn apply_sync_response_handles_empty_outbox_and_dedups_rejected_commands() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let now = Utc::now();
+
+        let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
+        let incoming = GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: Some(1),
+            actor_id: alice,
+            created_at: now,
+            kind: EventKind::MemberJoined { user_id: alice },
+        };
+        engine
+            .apply_sync_response(SyncResponse {
+                group_id,
+                new_seq: 1,
+                events: vec![incoming],
+                fx_rates: vec![],
+                results: vec![],
+                has_more: false,
+            })
+            .unwrap();
+        assert_eq!(engine.committed.last_seq, 1);
+        assert!(engine.committed.members.contains(&alice));
+
+        let bad_ev = engine
+            .record_expense(
+                alice,
+                alice,
+                "Bad",
+                Money::new(500, Currency::GBP),
+                SplitSpec::Equal {
+                    participants: vec![alice],
+                },
+                now,
+            )
+            .unwrap()
+            .clone();
+        engine.failed.push(FailedCommand {
+            event: bad_ev.clone(),
+            reason: "already failed".into(),
+        });
+        engine
+            .apply_sync_response(SyncResponse {
+                group_id,
+                new_seq: 1,
+                events: vec![],
+                fx_rates: vec![],
+                results: vec![CommandResult::Rejected {
+                    event_id: bad_ev.event_id,
+                    reason: "duplicate rejection".into(),
+                }],
+                has_more: false,
+            })
+            .unwrap();
+        assert_eq!(engine.pending_count(), 0);
+        assert_eq!(engine.failed_count(), 1);
     }
 }

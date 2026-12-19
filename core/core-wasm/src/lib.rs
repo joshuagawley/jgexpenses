@@ -30,10 +30,18 @@ fn event_summary(kind: &EventKind) -> &str {
     }
 }
 
+struct ActiveExpenses<'a>(&'a BTreeMap<Uuid, Expense>);
+
+impl Serialize for ActiveExpenses<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().filter(|(_, e)| !e.deleted))
+    }
+}
+
 #[derive(Serialize)]
 struct WasmGroupSnapshot<'a> {
     last_seq: i64,
-    expenses: &'a BTreeMap<Uuid, Expense>,
+    expenses: ActiveExpenses<'a>,
     settlements: &'a BTreeMap<Uuid, Settlement>,
     receipts: &'a BTreeMap<Uuid, ReceiptDetails>,
     fx_rates: BTreeMap<&'static str, String>,
@@ -116,6 +124,10 @@ impl WasmGroupClient {
         self.engine.committed.last_seq
     }
 
+    pub fn pending_count(&self) -> usize {
+        self.engine.pending_count()
+    }
+
     pub fn upsert_fx_rate_json(&mut self, fx_rate_json: &str) -> Result<(), JsValue> {
         let rate: FxRate =
             serde_json::from_str(fx_rate_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
@@ -174,7 +186,7 @@ impl WasmGroupClient {
         serde_json::to_string(event).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
-    pub fn snapshot_json(&self) -> Result<String, JsValue> {
+    fn snapshot_json_inner(&self) -> Result<String, serde_json::Error> {
         let effective = self.engine.effective_state_cow();
         let net_balances = effective.net_balances();
         let debts = jgexpenses_domain::simplify_debts(&net_balances);
@@ -196,7 +208,7 @@ impl WasmGroupClient {
             .collect();
         let snapshot = WasmGroupSnapshot {
             last_seq: effective.last_seq,
-            expenses: &effective.expenses,
+            expenses: ActiveExpenses(&effective.expenses),
             settlements: &effective.settlements,
             receipts: &effective.receipts,
             fx_rates: self.engine.fx_rates_for_base(),
@@ -207,7 +219,12 @@ impl WasmGroupClient {
             pending_count,
             failed_commands,
         };
-        serde_json::to_string(&snapshot).map_err(|e| JsValue::from_str(&e.to_string()))
+        serde_json::to_string(&snapshot)
+    }
+
+    pub fn snapshot_json(&self) -> Result<String, JsValue> {
+        self.snapshot_json_inner()
+            .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     pub fn record_expense_json(
@@ -344,4 +361,72 @@ pub fn preview_receipt_split_json(input_json: &str) -> Result<String, JsValue> {
         serde_json::from_str(input_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
     let shares = split_receipt(&input).map_err(|e| JsValue::from_str(&e.to_string()))?;
     serde_json::to_string(&shares).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use jgexpenses_domain::{Currency, EventKind, Money};
+
+    use super::*;
+
+    #[test]
+    fn snapshot_omits_deleted_expenses_and_reports_pending_count() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let now = Utc::now();
+
+        let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
+        let kept_ev = engine
+            .record_expense(
+                alice,
+                alice,
+                "Kept",
+                Money::new(1000, Currency::GBP),
+                SplitSpec::Equal {
+                    participants: vec![alice],
+                },
+                now,
+            )
+            .unwrap()
+            .clone();
+        let deleted_ev = engine
+            .record_expense(
+                alice,
+                alice,
+                "Deleted",
+                Money::new(500, Currency::GBP),
+                SplitSpec::Equal {
+                    participants: vec![alice],
+                },
+                now,
+            )
+            .unwrap()
+            .clone();
+        let EventKind::ExpenseCreated {
+            expense_id: deleted_id,
+            ..
+        } = deleted_ev.kind
+        else {
+            unreachable!();
+        };
+        let EventKind::ExpenseCreated {
+            expense_id: kept_id,
+            ..
+        } = kept_ev.kind
+        else {
+            unreachable!();
+        };
+        engine.delete_expense(alice, deleted_id, now).unwrap();
+
+        let client = WasmGroupClient { engine };
+        assert_eq!(client.pending_count(), 3);
+
+        let val: serde_json::Value =
+            serde_json::from_str(&client.snapshot_json_inner().unwrap()).unwrap();
+        let expenses = val["expenses"].as_object().unwrap();
+        assert_eq!(expenses.len(), 1);
+        assert!(expenses.contains_key(&kept_id.to_string()));
+        assert!(!expenses.contains_key(&deleted_id.to_string()));
+        assert_eq!(val["pending_count"].as_u64(), Some(3));
+    }
 }
