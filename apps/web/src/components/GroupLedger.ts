@@ -4,6 +4,7 @@ import { Toaster, ToasterRelay, ToastProvider } from "@effect/ui-kit";
 import { Cause, Layer, Schema } from "effect";
 import {
   AddMemberByEmail,
+  ApplyReceiptSplit,
   CreateGroup,
   CreateGroupInvite,
   DeleteOfflineExpense,
@@ -13,6 +14,7 @@ import {
   type GroupLedgerMsg,
   JoinGroupByInvite,
   LedgerCommandsLayer,
+  LoadReceiptPreview,
   LoadWorkspace,
   PersistTheme,
   RecordOfflineExpense,
@@ -24,6 +26,7 @@ import {
   SyncAllGroups,
   ThemePreference,
   UpdateOfflineExpense,
+  UploadReceipt,
   VerifyEmailOtp,
 } from "#/commands/WorkspaceCommands.ts";
 import { AddExpenseDialog } from "#/components/AddExpenseDialog.ts";
@@ -44,6 +47,7 @@ import {
   LoadingMainColumn,
   LoadingRightRail,
 } from "#/components/LoadingWorkspace.ts";
+import { ReceiptItemAssigner } from "#/components/ReceiptItemAssigner.ts";
 import { SettingsView } from "#/components/SettingsView.ts";
 import { SettleWarningDialog } from "#/components/SettleWarningDialog.ts";
 import { SignInView } from "#/components/SignInView.ts";
@@ -62,6 +66,7 @@ import {
   findEntry,
   findGroup,
   type LedgerEntry,
+  ReceiptPreview,
 } from "#/state/ledgerSelectors.ts";
 import {
   Alert,
@@ -93,6 +98,8 @@ const SESSION_RESET_STATE = {
   selectedEntryId: null,
   editingEntryId: null,
   deletingEntryId: null,
+  receiptPreview: null,
+  manualItemizerEntryId: null,
   mobileBalancesOpen: false,
   lastUsedGroupId: "",
   pendingSignInEmail: null,
@@ -134,6 +141,8 @@ const GroupLedgerModel = Schema.Struct({
   selectedEntryId: Schema.NullOr(Schema.String),
   editingEntryId: Schema.NullOr(Schema.String),
   deletingEntryId: Schema.NullOr(Schema.String),
+  receiptPreview: Schema.NullOr(ReceiptPreview),
+  manualItemizerEntryId: Schema.NullOr(Schema.String),
   addModalOpen: Schema.Boolean,
   createGroupModalOpen: Schema.Boolean,
   inviteGroupId: Schema.NullOr(Schema.String),
@@ -335,6 +344,57 @@ const renderMainColumn = (
     ],
   });
 
+const renderEntryReceiptSlot = (
+  h: Html.H<GroupLedgerMsg>,
+  model: GroupLedgerModel,
+  entry: LedgerEntry,
+  keyPrefix: "desktop" | "mobile",
+) => {
+  if (entry.kind !== "expense") return undefined;
+  const entryGroup = findGroup(model.workspace, entry.groupId);
+  if (!entryGroup) return undefined;
+  return ReceiptItemAssigner(h, {
+    key: `${keyPrefix}:${entry.id}:${entry.receipt?.receiptId ?? "none"}:${entry.receipt?.items.length ?? 0}`,
+    props: {
+      group: entryGroup,
+      entry,
+      uploading: h.isRunning(UploadReceipt),
+      loadingPreview: h.isRunning(LoadReceiptPreview),
+      preview:
+        entry.receipt && model.receiptPreview?.receiptId === entry.receipt.receiptId
+          ? model.receiptPreview
+          : null,
+      startOpen: model.manualItemizerEntryId === entry.id,
+    },
+    onEmit: {
+      UploadedFile: ({ file }) =>
+        GroupLedgerMessage.RequestedUploadReceipt({
+          groupId: entry.groupId,
+          expenseId: entry.id,
+          file,
+        }),
+      RequestedPreview: ({ receiptId }) =>
+        GroupLedgerMessage.RequestedLoadReceiptPreview({
+          groupId: entry.groupId,
+          receiptId,
+        }),
+      ClearedPreview: () => GroupLedgerMessage.ClearedReceiptPreview(),
+      OpenedManual: () => GroupLedgerMessage.OpenedManualItemizer({ entryId: entry.id }),
+      Applied: ({ receiptId, merchant, items, taxMinor, tipMinor, discountMinor }) =>
+        GroupLedgerMessage.SubmittedReceiptSplit({
+          groupId: entry.groupId,
+          expenseId: entry.id,
+          receiptId,
+          merchant,
+          items,
+          taxMinor,
+          tipMinor,
+          discountMinor,
+        }),
+    },
+  });
+};
+
 const renderRightRail = (
   h: Html.H<GroupLedgerMsg>,
   model: GroupLedgerModel,
@@ -357,6 +417,7 @@ const renderRightRail = (
           selectedEntry.kind === "expense"
             ? GroupLedgerMessage.RequestedDeleteExpense({ entryId: selectedEntry.id })
             : undefined,
+        receiptSlot: renderEntryReceiptSlot(h, model, selectedEntry, "desktop"),
       });
     } else if (model.route._tag === "All") {
       content = OverallBalancesCard(h, {
@@ -413,6 +474,10 @@ const renderActiveDialogs = (
         activeGroup,
         groups: model.workspace.groups,
         totalPendingCount: model.workspace.totalPendingCount,
+        receiptSlot:
+          selectedEntry !== undefined
+            ? renderEntryReceiptSlot(h, model, selectedEntry, "mobile")
+            : undefined,
       }),
 
     model.addModalOpen &&
@@ -652,6 +717,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       selectedEntryId: null,
       editingEntryId: null,
       deletingEntryId: null,
+      receiptPreview: null,
+      manualItemizerEntryId: null,
       addModalOpen: false,
       createGroupModalOpen: false,
       inviteGroupId: null,
@@ -688,6 +755,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         lastUsedGroupId: route._tag === "Group" ? route.params.groupId : $.model.lastUsedGroupId,
         mobileBalancesOpen: false,
         selectedEntryId: null,
+        receiptPreview: null,
+        manualItemizerEntryId: null,
         error: null,
       });
       return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
@@ -719,6 +788,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     SelectedEntry: ($, { entryId }) =>
       $.evolve({
         selectedEntryId: $.model.selectedEntryId === entryId ? null : entryId,
+        receiptPreview: null,
+        manualItemizerEntryId: null,
       }),
     ToggledMobileBalancesSheet: ($, { open }) => $.evolve({ mobileBalancesOpen: open }),
     OpenedAddModal: ($) => {
@@ -753,6 +824,17 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         error: null,
       }).run(DeleteOfflineExpense.make({ groupId: target.groupId, expenseId: target.id }));
     },
+    RequestedUploadReceipt: ($, { groupId, expenseId, file }) =>
+      $.evolve({ error: null, receiptPreview: null }).run(
+        UploadReceipt.make({ groupId, expenseId, file }),
+      ),
+    RequestedLoadReceiptPreview: ($, { groupId, receiptId }) =>
+      $.evolve({ error: null }).run(LoadReceiptPreview.make({ groupId, receiptId })),
+    LoadedReceiptPreview: ($, { preview }) => $.evolve({ receiptPreview: preview, error: null }),
+    ClearedReceiptPreview: ($) => $.evolve({ receiptPreview: null }),
+    OpenedManualItemizer: ($, { entryId }) => $.evolve({ manualItemizerEntryId: entryId }),
+    SubmittedReceiptSplit: ($, payload) =>
+      $.evolve({ manualItemizerEntryId: null, error: null }).run(ApplyReceiptSplit.make(payload)),
     OpenedCreateGroupModal: ($) => $.evolve({ createGroupModalOpen: true, error: null }),
     ClosedCreateGroupModal: ($) => $.evolve({ createGroupModalOpen: false, error: null }),
     SubmittedCreateGroup: ($, { name, baseCurrency }) =>

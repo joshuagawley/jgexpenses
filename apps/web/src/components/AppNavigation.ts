@@ -39,6 +39,7 @@ import {
   StatusDot,
   TabBar,
   Text,
+  type UiChildren,
 } from "#/ui/index.ts";
 
 export interface DesktopSidebarProps {
@@ -419,12 +420,13 @@ export const MobileGroupsIndex = (h: Html.H<GroupLedgerMsg>, groups: readonly Gr
     ],
   });
 
-export interface MobileDetailSheetProps {
+export interface MobileDetailSheetProps<R = never> {
   readonly route: AppRoute;
   readonly selectedEntry: LedgerEntry | undefined;
   readonly activeGroup: GroupSnapshot | undefined;
   readonly groups: readonly GroupSnapshot[];
   readonly totalPendingCount: number;
+  readonly receiptSlot?: UiChildren<GroupLedgerMsg, R> | undefined;
 }
 
 type MobileSheetCard = ReturnType<typeof OverallBalancesCard<GroupLedgerMsg>>;
@@ -446,7 +448,10 @@ const wrapMobileBalanceSheet = (h: Html.H<GroupLedgerMsg>, card: MobileSheetCard
     ],
   });
 
-const renderMobileDetailContent = (h: Html.H<GroupLedgerMsg>, props: MobileDetailSheetProps) => {
+const renderMobileDetailContent = <R = never>(
+  h: Html.H<GroupLedgerMsg>,
+  props: MobileDetailSheetProps<R>,
+) => {
   if (props.selectedEntry !== undefined) {
     return ExpenseDetailCard(h, {
       entry: props.selectedEntry,
@@ -460,6 +465,7 @@ const renderMobileDetailContent = (h: Html.H<GroupLedgerMsg>, props: MobileDetai
         props.selectedEntry.kind === "expense"
           ? GroupLedgerMessage.RequestedDeleteExpense({ entryId: props.selectedEntry.id })
           : undefined,
+      receiptSlot: props.receiptSlot,
     });
   }
   if (props.route._tag === "All") {
@@ -486,7 +492,10 @@ const renderMobileDetailContent = (h: Html.H<GroupLedgerMsg>, props: MobileDetai
   return false;
 };
 
-export const MobileDetailSheet = (h: Html.H<GroupLedgerMsg>, props: MobileDetailSheetProps) =>
+export const MobileDetailSheet = <R = never>(
+  h: Html.H<GroupLedgerMsg>,
+  props: MobileDetailSheetProps<R>,
+) =>
   BottomSheet(h, {
     children: renderMobileDetailContent(h, props),
   });

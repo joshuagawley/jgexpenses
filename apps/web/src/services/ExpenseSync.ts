@@ -32,6 +32,8 @@ import {
   type GroupSnapshot,
   type MemberProfile,
   projectGroupSnapshot,
+  type ReceiptLineItem,
+  type ReceiptPreview,
   type SplitSpec,
   WasmGroupSnapshotSchema,
   type WorkspaceSnapshot,
@@ -48,6 +50,7 @@ export {
   MemberBalance,
   ReceiptDetails,
   ReceiptLineItem,
+  ReceiptPreview,
   ShareSummary,
   SplitSpec,
   WorkspaceSnapshot,
@@ -304,6 +307,29 @@ export const makeErrorReporter = (
     }),
   );
 
+const MAX_RECEIPT_UPLOAD_BYTES = 8 * 1024 * 1024;
+const SUPPORTED_RECEIPT_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "text/plain"]);
+
+const resolveReceiptContentType = (file: File): string | null => {
+  const mime = file.type.trim().toLowerCase();
+  if (SUPPORTED_RECEIPT_TYPES.has(mime)) return mime;
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".txt")) return "text/plain";
+  if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
+  if (name.endsWith(".png")) return "image/png";
+  if (name.endsWith(".webp")) return "image/webp";
+  return null;
+};
+
+const bytesToBase64 = (bytes: Uint8Array): string => {
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+};
+
 export const syncRetrySchedule = Schedule.exponential("250 millis").pipe(Schedule.jittered);
 
 export const withSyncRetry = (client: HttpClient.HttpClient): HttpClient.HttpClient =>
@@ -402,6 +428,25 @@ export class ExpenseSync extends Context.Service<
       { readonly workspace: WorkspaceSnapshot; readonly groupId: string },
       ExpenseSyncError
     >;
+    uploadReceipt(input: {
+      readonly groupId: string;
+      readonly expenseId: string;
+      readonly file: File;
+    }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    loadReceiptImage(input: {
+      readonly groupId: string;
+      readonly receiptId: string;
+    }): Effect.Effect<ReceiptPreview, ExpenseSyncError>;
+    applyReceiptSplit(input: {
+      readonly groupId: string;
+      readonly expenseId: string;
+      readonly receiptId: string;
+      readonly merchant: string | null;
+      readonly items: readonly ReceiptLineItem[];
+      readonly taxMinor: number;
+      readonly tipMinor: number;
+      readonly discountMinor: number;
+    }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
   }
 >()("app/ExpenseSync") {
   static readonly layerWasm = Layer.effect(
@@ -993,6 +1038,102 @@ export class ExpenseSync extends Context.Service<
           ),
         );
 
+      const uploadReceipt = (input: {
+        readonly groupId: string;
+        readonly expenseId: string;
+        readonly file: File;
+      }) =>
+        runAndSnapshot(
+          Effect.gen(function* () {
+            const contentType = resolveReceiptContentType(input.file);
+            if (!contentType) {
+              return yield* new ExpenseSyncError({
+                reason: new LocalStateError({
+                  message: "Unsupported receipt format. Choose a JPEG, PNG, WebP, or text file.",
+                }),
+              });
+            }
+            if (input.file.size === 0 || input.file.size > MAX_RECEIPT_UPLOAD_BYTES) {
+              return yield* new ExpenseSyncError({
+                reason: new LocalStateError({
+                  message: "Receipt file must be between 1 byte and 8 MB.",
+                }),
+              });
+            }
+            const buffer = yield* Effect.tryPromise({
+              try: () => input.file.arrayBuffer(),
+              catch: (e) =>
+                new ExpenseSyncError({
+                  reason: new LocalStateError({
+                    message: `Failed to read receipt file: ${String(e)}`,
+                    cause: e,
+                  }),
+                }),
+            });
+            const dataBase64 = bytesToBase64(new Uint8Array(buffer));
+            yield* authedApi.Receipts.uploadReceipt({
+              params: { group_id: input.groupId, expense_id: input.expenseId },
+              payload: { content_type: contentType, data_base64: dataBase64 },
+            }).pipe(Effect.mapError(toSyncError));
+            yield* syncOneGroup(input.groupId);
+          }),
+        );
+
+      const loadReceiptImage = (input: { readonly groupId: string; readonly receiptId: string }) =>
+        ensureInitialized.pipe(
+          Effect.andThen(
+            authedApi.Receipts.getReceiptImage({
+              params: { group_id: input.groupId, receipt_id: input.receiptId },
+            }).pipe(
+              Effect.mapError(toSyncError),
+              Effect.map(
+                (res): ReceiptPreview => ({
+                  receiptId: input.receiptId,
+                  contentType: res.content_type,
+                  dataBase64: res.data_base64,
+                }),
+              ),
+            ),
+          ),
+        );
+
+      const applyReceiptSplit = (input: {
+        readonly groupId: string;
+        readonly expenseId: string;
+        readonly receiptId: string;
+        readonly merchant: string | null;
+        readonly items: readonly ReceiptLineItem[];
+        readonly taxMinor: number;
+        readonly tipMinor: number;
+        readonly discountMinor: number;
+      }) =>
+        runAndSnapshot(
+          Effect.gen(function* () {
+            const uid = yield* currentUserIdEffect;
+            const { client } = yield* getGroupAndClient(input.groupId);
+            yield* trySync(() => {
+              client.apply_receipt_split_json(
+                uid,
+                JSON.stringify({
+                  expense_id: input.expenseId,
+                  receipt_id: input.receiptId,
+                  merchant: input.merchant,
+                  items: input.items.map((item) => ({
+                    name: item.name,
+                    total_minor: item.totalMinor,
+                    assigned_to: [...item.assignedTo],
+                  })),
+                  tax_minor: input.taxMinor,
+                  tip_minor: input.tipMinor,
+                  discount_minor: input.discountMinor,
+                  paid_by: null,
+                }),
+              );
+            });
+            yield* persistGroupClient(uid, input.groupId);
+          }),
+        );
+
       const reportError = yield* makeErrorReporter((payload) =>
         authedApi.Diagnostics.reportClientError({ payload }),
       );
@@ -1025,6 +1166,9 @@ export class ExpenseSync extends Context.Service<
         createInvite: (input) => guarded("createInvite")(createInvite(input)),
         addMemberByEmail: (input) => guarded("addMemberByEmail")(addMemberByEmail(input)),
         joinByInvite: (input) => guarded("joinByInvite")(joinByInvite(input)),
+        uploadReceipt: (input) => guarded("uploadReceipt")(uploadReceipt(input)),
+        loadReceiptImage: (input) => guarded("loadReceiptImage")(loadReceiptImage(input)),
+        applyReceiptSplit: (input) => guarded("applyReceiptSplit")(applyReceiptSplit(input)),
       });
     }),
   );

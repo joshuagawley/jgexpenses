@@ -7,6 +7,8 @@ import {
   ExpenseSync,
   type ExpenseSyncError,
   GroupInviteInfo,
+  ReceiptLineItem,
+  ReceiptPreview,
   SplitSpec,
   WorkspaceSnapshot,
 } from "#/services/ExpenseSync.ts";
@@ -60,6 +62,25 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   RequestedDeleteExpense: { entryId: Schema.String },
   CancelledDeleteExpense: {},
   ConfirmedDeleteExpense: {},
+  RequestedUploadReceipt: {
+    groupId: Schema.String,
+    expenseId: Schema.String,
+    file: Schema.instanceOf(File),
+  },
+  RequestedLoadReceiptPreview: { groupId: Schema.String, receiptId: Schema.String },
+  LoadedReceiptPreview: { preview: ReceiptPreview },
+  ClearedReceiptPreview: {},
+  OpenedManualItemizer: { entryId: Schema.String },
+  SubmittedReceiptSplit: {
+    groupId: Schema.String,
+    expenseId: Schema.String,
+    receiptId: Schema.String,
+    merchant: Schema.NullOr(Schema.String),
+    items: Schema.Array(ReceiptLineItem),
+    taxMinor: Schema.Number,
+    tipMinor: Schema.Number,
+    discountMinor: Schema.Number,
+  },
   OpenedCreateGroupModal: {},
   ClosedCreateGroupModal: {},
   SubmittedCreateGroup: { name: Schema.String, baseCurrency: Schema.String },
@@ -193,6 +214,63 @@ export class DeleteOfflineExpense extends Command.Service<DeleteOfflineExpense>(
 ) {
   static readonly layer = this.toLayer(
     syncCmd((sync) => (args) => matchSnapshot(sync.deleteExpense(args))),
+  );
+}
+
+export class UploadReceipt extends Command.Service<UploadReceipt>()("ledger/UploadReceipt", {
+  args: {
+    groupId: Schema.String,
+    expenseId: Schema.String,
+    file: Schema.instanceOf(File),
+  },
+  success: GroupLedgerMessage,
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    syncCmd((sync) => (args) => matchSnapshot(sync.uploadReceipt(args))),
+  );
+}
+
+export class LoadReceiptPreview extends Command.Service<LoadReceiptPreview>()(
+  "ledger/LoadReceiptPreview",
+  {
+    args: {
+      groupId: Schema.String,
+      receiptId: Schema.String,
+    },
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    syncCmd(
+      (sync) => (args) =>
+        matchWorkspace(sync.loadReceiptImage(args), (preview) =>
+          GroupLedgerMessage.LoadedReceiptPreview({ preview }),
+        ),
+    ),
+  );
+}
+
+export class ApplyReceiptSplit extends Command.Service<ApplyReceiptSplit>()(
+  "ledger/ApplyReceiptSplit",
+  {
+    args: {
+      groupId: Schema.String,
+      expenseId: Schema.String,
+      receiptId: Schema.String,
+      merchant: Schema.NullOr(Schema.String),
+      items: Schema.Array(ReceiptLineItem),
+      taxMinor: Schema.Number,
+      tipMinor: Schema.Number,
+      discountMinor: Schema.Number,
+    },
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    syncCmd((sync) => (args) => matchSnapshot(sync.applyReceiptSplit(args))),
   );
 }
 
@@ -437,6 +515,9 @@ export const LedgerCommandsLayer = Layer.mergeAll(
   RecordOfflineExpense.layer,
   UpdateOfflineExpense.layer,
   DeleteOfflineExpense.layer,
+  UploadReceipt.layer,
+  LoadReceiptPreview.layer,
+  ApplyReceiptSplit.layer,
   RecordSettlement.layer,
   SplitBankTx.layer,
   DismissBankTx.layer,

@@ -47,6 +47,13 @@ export const ReceiptDetails = Schema.Struct({
 });
 export type ReceiptDetails = typeof ReceiptDetails.Type;
 
+export const ReceiptPreview = Schema.Struct({
+  receiptId: Schema.String,
+  contentType: Schema.String,
+  dataBase64: Schema.String,
+});
+export type ReceiptPreview = typeof ReceiptPreview.Type;
+
 export const SplitSpec = Schema.Union([
   Schema.Struct({
     mode: Schema.Literal("equal"),
