@@ -11,38 +11,38 @@ use uuid::Uuid;
 use wasm_bindgen::prelude::*;
 
 #[derive(Serialize)]
-struct WasmFailedCommand {
+struct WasmFailedCommand<'a> {
     event_id: Uuid,
-    summary: String,
-    reason: String,
+    summary: &'a str,
+    reason: &'a str,
     created_at: DateTime<Utc>,
 }
 
-fn event_summary(kind: &EventKind) -> String {
+fn event_summary(kind: &EventKind) -> &str {
     match kind {
-        EventKind::ExpenseCreated { description, .. } => description.clone(),
-        EventKind::ExpensePatched { .. } => "Expense edit".to_owned(),
-        EventKind::ExpenseDeleted { .. } => "Expense deletion".to_owned(),
-        EventKind::SettlementRecorded { .. } => "Settlement".to_owned(),
-        EventKind::ReceiptParsed { .. } => "Receipt scan".to_owned(),
-        EventKind::MemberJoined { .. } => "Member joined".to_owned(),
-        EventKind::MemberLeft { .. } => "Member left".to_owned(),
+        EventKind::ExpenseCreated { description, .. } => description,
+        EventKind::ExpensePatched { .. } => "Expense edit",
+        EventKind::ExpenseDeleted { .. } => "Expense deletion",
+        EventKind::SettlementRecorded { .. } => "Settlement",
+        EventKind::ReceiptParsed { .. } => "Receipt scan",
+        EventKind::MemberJoined { .. } => "Member joined",
+        EventKind::MemberLeft { .. } => "Member left",
     }
 }
 
 #[derive(Serialize)]
-struct WasmGroupSnapshot {
+struct WasmGroupSnapshot<'a> {
     last_seq: i64,
-    expenses: BTreeMap<Uuid, Expense>,
-    settlements: BTreeMap<Uuid, Settlement>,
-    receipts: BTreeMap<Uuid, ReceiptDetails>,
-    fx_rates: BTreeMap<String, String>,
-    net_balances: BTreeMap<Uuid, i64>,
-    committed_balances: BTreeMap<Uuid, i64>,
+    expenses: &'a BTreeMap<Uuid, Expense>,
+    settlements: &'a BTreeMap<Uuid, Settlement>,
+    receipts: &'a BTreeMap<Uuid, ReceiptDetails>,
+    fx_rates: BTreeMap<&'static str, String>,
+    net_balances: &'a BTreeMap<Uuid, i64>,
+    committed_balances: &'a BTreeMap<Uuid, i64>,
     debts: Vec<DebtTransfer>,
     pending_ids: Vec<Uuid>,
     pending_count: usize,
-    failed_commands: Vec<WasmFailedCommand>,
+    failed_commands: Vec<WasmFailedCommand<'a>>,
 }
 
 #[derive(Deserialize)]
@@ -151,7 +151,7 @@ impl WasmGroupClient {
             )
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
-        serde_json::to_string(&event).map_err(|e| JsValue::from_str(&e.to_string()))
+        serde_json::to_string(event).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     pub fn record_settlement(
@@ -171,14 +171,16 @@ impl WasmGroupClient {
             .record_settlement(actor_id, from_user, to_user, base_amount_minor, Utc::now())
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
-        serde_json::to_string(&event).map_err(|e| JsValue::from_str(&e.to_string()))
+        serde_json::to_string(event).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     pub fn snapshot_json(&self) -> Result<String, JsValue> {
-        let effective = self.engine.effective_state();
+        let effective = self.engine.effective_state_cow();
         let net_balances = effective.net_balances();
         let debts = jgexpenses_domain::simplify_debts(&net_balances);
-        let committed_balances = self.engine.committed.net_balances();
+        let committed_owned =
+            (!self.engine.outbox.is_empty()).then(|| self.engine.committed.net_balances());
+        let committed_balances = committed_owned.as_ref().unwrap_or(&net_balances);
         let pending_ids = self.engine.pending_item_ids();
         let pending_count = self.engine.pending_count();
         let failed_commands = self
@@ -188,17 +190,17 @@ impl WasmGroupClient {
             .map(|fc| WasmFailedCommand {
                 event_id: fc.event.event_id,
                 summary: event_summary(&fc.event.kind),
-                reason: fc.reason.clone(),
+                reason: &fc.reason,
                 created_at: fc.event.created_at,
             })
             .collect();
         let snapshot = WasmGroupSnapshot {
             last_seq: effective.last_seq,
-            expenses: effective.expenses,
-            settlements: effective.settlements,
-            receipts: effective.receipts,
+            expenses: &effective.expenses,
+            settlements: &effective.settlements,
+            receipts: &effective.receipts,
             fx_rates: self.engine.fx_rates_for_base(),
-            net_balances,
+            net_balances: &net_balances,
             committed_balances,
             debts,
             pending_ids,
@@ -224,14 +226,14 @@ impl WasmGroupClient {
             .record_expense(
                 actor_id,
                 input.paid_by,
-                &input.description,
+                input.description,
                 Money::new(input.amount_minor, currency),
                 input.split,
                 Utc::now(),
             )
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
-        serde_json::to_string(&event).map_err(|e| JsValue::from_str(&e.to_string()))
+        serde_json::to_string(event).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     pub fn update_expense_json(
@@ -270,7 +272,7 @@ impl WasmGroupClient {
             )
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
-        serde_json::to_string(&event).map_err(|e| JsValue::from_str(&e.to_string()))
+        serde_json::to_string(event).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     pub fn delete_expense(&mut self, actor_id: &str, expense_id: &str) -> Result<String, JsValue> {
@@ -283,7 +285,7 @@ impl WasmGroupClient {
             .delete_expense(actor_id, expense_id, Utc::now())
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
-        serde_json::to_string(&event).map_err(|e| JsValue::from_str(&e.to_string()))
+        serde_json::to_string(event).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     pub fn apply_receipt_split_json(
@@ -313,7 +315,7 @@ impl WasmGroupClient {
             )
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
-        serde_json::to_string(&events).map_err(|e| JsValue::from_str(&e.to_string()))
+        serde_json::to_string(events).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     pub fn dismiss_failed(&mut self, event_id: &str) -> Result<bool, JsValue> {
@@ -322,7 +324,7 @@ impl WasmGroupClient {
     }
 
     pub fn build_sync_request_json(&self) -> Result<String, JsValue> {
-        let req = self.engine.build_sync_request();
+        let req = self.engine.sync_request_ref();
         serde_json::to_string(&req).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 

@@ -1,12 +1,13 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use jgexpenses_domain::{
-    CommandResult, Currency, DomainError, EventKind, ExpenseAmountPatch, ExpensePatch, FxRate,
-    FxSource, FxTable, GroupEvent, GroupState, Money, ReceiptSplitInput, SplitShare,
-    split_equal_for_payer, split_receipt, split_weighted_with_payer,
+    CommandResult, Currency, DomainError, EventKind, Expense, ExpenseAmountPatch, ExpensePatch,
+    FxRate, FxSource, FxTable, GroupEvent, GroupState, Money, ReceiptSplitInput, SplitShare,
+    split_equal_for_payer, split_receipt, split_weighted_iter,
 };
-pub use jgexpenses_domain::{SyncRequest, SyncResponse};
+pub use jgexpenses_domain::{SyncRequest, SyncRequestRef, SyncResponse};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -44,15 +45,11 @@ fn resolve_splits(
             &participants,
             paid_by,
         )?),
-        SplitSpec::Weighted { weights } => {
-            let pairs: Vec<(Uuid, u64)> =
-                weights.into_iter().map(|w| (w.user_id, w.weight)).collect();
-            Ok(split_weighted_with_payer(
-                base_amount_minor,
-                &pairs,
-                Some(paid_by),
-            )?)
-        }
+        SplitSpec::Weighted { weights } => Ok(split_weighted_iter(
+            base_amount_minor,
+            weights.into_iter().map(|w| (w.user_id, w.weight)),
+            Some(paid_by),
+        )?),
         SplitSpec::Exact { splits } => {
             if splits.is_empty() {
                 return Err(DomainError::EmptyParticipants.into());
@@ -139,13 +136,93 @@ impl GroupSyncEngine {
         self.fx_table.upsert(rate);
     }
 
-    /// Returns the optimistic state (server-committed state + pending offline outbox).
-    pub fn effective_state(&self) -> GroupState {
+    /// Returns the optimistic state, borrowing `committed` when the offline outbox is empty.
+    pub fn effective_state_cow(&self) -> Cow<'_, GroupState> {
+        if self.outbox.is_empty() {
+            return Cow::Borrowed(&self.committed);
+        }
         let mut state = self.committed.clone();
         for event in &self.outbox {
             state.apply(event);
         }
-        state
+        Cow::Owned(state)
+    }
+
+    /// Returns the optimistic state (server-committed state + pending offline outbox).
+    pub fn effective_state(&self) -> GroupState {
+        self.effective_state_cow().into_owned()
+    }
+
+    fn resolve_effective_expense(&self, expense_id: Uuid) -> Option<Cow<'_, Expense>> {
+        let mut current: Option<Cow<'_, Expense>> =
+            self.committed.expenses.get(&expense_id).map(Cow::Borrowed);
+        for event in &self.outbox {
+            match &event.kind {
+                EventKind::ExpenseCreated {
+                    expense_id: id,
+                    description,
+                    paid_by,
+                    original_amount,
+                    fx_snapshot,
+                    splits,
+                } if *id == expense_id => {
+                    current = Some(Cow::Owned(Expense {
+                        expense_id,
+                        description: description.clone(),
+                        paid_by: *paid_by,
+                        original_amount: *original_amount,
+                        fx_snapshot: *fx_snapshot,
+                        splits: splits.clone(),
+                        deleted: false,
+                        updated_at: event.created_at,
+                        concurrent_edit_flagged: false,
+                    }));
+                }
+                EventKind::ExpensePatched {
+                    expense_id: id,
+                    patch,
+                } if *id == expense_id => {
+                    if let Some(exp) = current.as_mut() {
+                        exp.to_mut().apply_patch(patch, event.created_at);
+                    }
+                }
+                EventKind::ExpenseDeleted { expense_id: id } if *id == expense_id => {
+                    if let Some(exp) = current.as_mut() {
+                        let e = exp.to_mut();
+                        e.deleted = true;
+                        e.updated_at = event.created_at;
+                    }
+                }
+                _ => {}
+            }
+        }
+        current.filter(|e| !e.deleted)
+    }
+
+    fn is_expense_active(&self, expense_id: Uuid) -> bool {
+        let mut active = self
+            .committed
+            .expenses
+            .get(&expense_id)
+            .is_some_and(|e| !e.deleted);
+        for event in &self.outbox {
+            match &event.kind {
+                EventKind::ExpenseCreated { expense_id: id, .. } if *id == expense_id => {
+                    active = true;
+                }
+                EventKind::ExpenseDeleted { expense_id: id } if *id == expense_id => {
+                    active = false;
+                }
+                _ => {}
+            }
+        }
+        active
+    }
+
+    fn push_outbox_event(&mut self, event: GroupEvent) -> &GroupEvent {
+        let idx = self.outbox.len();
+        self.outbox.push(event);
+        &self.outbox[idx]
     }
 
     pub fn pending_count(&self) -> usize {
@@ -161,7 +238,7 @@ impl GroupSyncEngine {
         original_amount: Money,
         participants: &[Uuid],
         now: DateTime<Utc>,
-    ) -> Result<GroupEvent, SyncError> {
+    ) -> Result<&GroupEvent, SyncError> {
         let fx_snapshot = self.fx_table.convert_to_base(
             original_amount,
             self.committed.base_currency,
@@ -185,8 +262,7 @@ impl GroupSyncEngine {
                 splits,
             },
         };
-        self.outbox.push(event.clone());
-        Ok(event)
+        Ok(self.push_outbox_event(event))
     }
 
     /// Records an expense with explicit pre-computed splits (e.g. from itemized receipt math).
@@ -198,7 +274,7 @@ impl GroupSyncEngine {
         original_amount: Money,
         splits: Vec<SplitShare>,
         now: DateTime<Utc>,
-    ) -> Result<GroupEvent, SyncError> {
+    ) -> Result<&GroupEvent, SyncError> {
         let fx_snapshot = self.fx_table.convert_to_base(
             original_amount,
             self.committed.base_currency,
@@ -229,8 +305,7 @@ impl GroupSyncEngine {
                 splits,
             },
         };
-        self.outbox.push(event.clone());
-        Ok(event)
+        Ok(self.push_outbox_event(event))
     }
 
     /// Enqueues a settlement payment into the offline outbox.
@@ -241,7 +316,7 @@ impl GroupSyncEngine {
         to_user: Uuid,
         base_amount_minor: i64,
         now: DateTime<Utc>,
-    ) -> Result<GroupEvent, SyncError> {
+    ) -> Result<&GroupEvent, SyncError> {
         if base_amount_minor <= 0 {
             return Err(DomainError::NegativeAmount(base_amount_minor).into());
         }
@@ -258,8 +333,7 @@ impl GroupSyncEngine {
                 base_amount_minor,
             },
         };
-        self.outbox.push(event.clone());
-        Ok(event)
+        Ok(self.push_outbox_event(event))
     }
 
     /// Returns IDs of expenses and settlements that currently have unsynced events in the outbox.
@@ -291,15 +365,21 @@ impl GroupSyncEngine {
         &mut self,
         actor_id: Uuid,
         paid_by: Uuid,
-        description: &str,
+        description: impl Into<String>,
         original_amount: Money,
         split: SplitSpec,
         now: DateTime<Utc>,
-    ) -> Result<GroupEvent, SyncError> {
-        let trimmed = description.trim().to_owned();
+    ) -> Result<&GroupEvent, SyncError> {
+        let raw = description.into();
+        let trimmed = raw.trim();
         if trimmed.is_empty() {
             return Err(DomainError::EmptyDescription.into());
         }
+        let description = if trimmed.len() == raw.len() {
+            raw
+        } else {
+            trimmed.to_owned()
+        };
         let fx_snapshot = self.fx_table.convert_to_base(
             original_amount,
             self.committed.base_currency,
@@ -316,15 +396,14 @@ impl GroupSyncEngine {
             created_at: now,
             kind: EventKind::ExpenseCreated {
                 expense_id: Uuid::now_v7(),
-                description: trimmed,
+                description,
                 paid_by,
                 original_amount,
                 fx_snapshot,
                 splits,
             },
         };
-        self.outbox.push(event.clone());
-        Ok(event)
+        Ok(self.push_outbox_event(event))
     }
 
     /// Updates an existing non-deleted expense via a minimal field-level LWW `ExpensePatch`.
@@ -339,21 +418,24 @@ impl GroupSyncEngine {
         original_amount: Option<Money>,
         split: Option<SplitSpec>,
         now: DateTime<Utc>,
-    ) -> Result<GroupEvent, SyncError> {
-        let effective = self.effective_state();
-        let existing = effective
-            .expenses
-            .get(&expense_id)
-            .filter(|e| !e.deleted)
+    ) -> Result<&GroupEvent, SyncError> {
+        let existing = self
+            .resolve_effective_expense(expense_id)
             .ok_or(SyncError::ExpenseNotFound(expense_id))?;
 
         let patch_description = match description {
             Some(raw) => {
-                let trimmed = raw.trim().to_owned();
+                let trimmed = raw.trim();
                 if trimmed.is_empty() {
                     return Err(DomainError::EmptyDescription.into());
                 }
-                (trimmed != existing.description).then_some(trimmed)
+                if trimmed == existing.description {
+                    None
+                } else if trimmed.len() == raw.len() {
+                    Some(raw)
+                } else {
+                    Some(trimmed.to_owned())
+                }
             }
             None => None,
         };
@@ -405,6 +487,7 @@ impl GroupSyncEngine {
             paid_by: patch_paid_by,
             financial: patch_financial,
         };
+        drop(existing);
         Ok(self.patch_expense(actor_id, expense_id, patch, now))
     }
 
@@ -414,13 +497,8 @@ impl GroupSyncEngine {
         actor_id: Uuid,
         expense_id: Uuid,
         now: DateTime<Utc>,
-    ) -> Result<GroupEvent, SyncError> {
-        let effective = self.effective_state();
-        if effective
-            .expenses
-            .get(&expense_id)
-            .is_none_or(|e| e.deleted)
-        {
+    ) -> Result<&GroupEvent, SyncError> {
+        if !self.is_expense_active(expense_id) {
             return Err(SyncError::ExpenseNotFound(expense_id));
         }
         let event = GroupEvent {
@@ -431,8 +509,7 @@ impl GroupSyncEngine {
             created_at: now,
             kind: EventKind::ExpenseDeleted { expense_id },
         };
-        self.outbox.push(event.clone());
-        Ok(event)
+        Ok(self.push_outbox_event(event))
     }
 
     fn resolve_receipt_financial(
@@ -473,15 +550,18 @@ impl GroupSyncEngine {
         let base_splits = if new_fx.base_amount_minor == grand_total {
             orig_shares
         } else {
-            let weights: Vec<(Uuid, u64)> = orig_shares
-                .into_iter()
-                .map(|s| {
-                    let w = u64::try_from(s.amount_minor)
-                        .map_err(|_| DomainError::NegativeAmount(s.amount_minor))?;
-                    Ok((s.user_id, w))
-                })
-                .collect::<Result<_, DomainError>>()?;
-            split_weighted_with_payer(new_fx.base_amount_minor, &weights, paid_by)?
+            for s in &orig_shares {
+                if s.amount_minor < 0 {
+                    return Err(DomainError::NegativeAmount(s.amount_minor).into());
+                }
+            }
+            split_weighted_iter(
+                new_fx.base_amount_minor,
+                orig_shares
+                    .into_iter()
+                    .map(|s| (s.user_id, s.amount_minor.cast_unsigned())),
+                paid_by,
+            )?
         };
 
         Ok(ExpenseAmountPatch {
@@ -499,23 +579,18 @@ impl GroupSyncEngine {
         expense_id: Uuid,
         receipt_id: Uuid,
         merchant: Option<String>,
-        input: ReceiptSplitInput,
+        mut input: ReceiptSplitInput,
         now: DateTime<Utc>,
-    ) -> Result<Vec<GroupEvent>, SyncError> {
-        let effective = self.effective_state();
-        let existing = effective
-            .expenses
-            .get(&expense_id)
-            .filter(|e| !e.deleted)
-            .ok_or(SyncError::ExpenseNotFound(expense_id))?
-            .clone();
+    ) -> Result<&[GroupEvent], SyncError> {
+        let existing = self
+            .resolve_effective_expense(expense_id)
+            .ok_or(SyncError::ExpenseNotFound(expense_id))?;
 
         let paid_by = input.paid_by.or(Some(existing.paid_by));
-        let orig_shares = split_receipt(&ReceiptSplitInput {
-            paid_by,
-            ..input.clone()
-        })?;
+        input.paid_by = paid_by;
+        let orig_shares = split_receipt(&input)?;
         let financial = self.resolve_receipt_financial(&existing, orig_shares, paid_by, now)?;
+        drop(existing);
 
         let receipt_ev = GroupEvent {
             event_id: Uuid::now_v7(),
@@ -550,18 +625,18 @@ impl GroupSyncEngine {
             },
         };
 
-        self.outbox.push(receipt_ev.clone());
-        self.outbox.push(patch_ev.clone());
-        Ok(vec![receipt_ev, patch_ev])
+        let start = self.outbox.len();
+        self.outbox.push(receipt_ev);
+        self.outbox.push(patch_ev);
+        Ok(&self.outbox[start..])
     }
 
     /// Returns cached FX rates converting into this group's `base_currency`, keyed by source ISO code.
     #[must_use]
-    pub fn fx_rates_for_base(&self) -> BTreeMap<String, String> {
+    pub fn fx_rates_for_base(&self) -> BTreeMap<&'static str, String> {
         self.fx_table
-            .rates_for_target(self.committed.base_currency)
-            .into_iter()
-            .map(|r| (r.from.code().to_owned(), r.rate.to_string()))
+            .iter_for_target(self.committed.base_currency)
+            .map(|r| (r.from.code(), r.rate.to_string()))
             .collect()
     }
 
@@ -572,7 +647,7 @@ impl GroupSyncEngine {
         expense_id: Uuid,
         patch: ExpensePatch,
         now: DateTime<Utc>,
-    ) -> GroupEvent {
+    ) -> &GroupEvent {
         let event = GroupEvent {
             event_id: Uuid::now_v7(),
             group_id: self.committed.group_id,
@@ -581,8 +656,18 @@ impl GroupSyncEngine {
             created_at: now,
             kind: EventKind::ExpensePatched { expense_id, patch },
         };
-        self.outbox.push(event.clone());
-        event
+        self.push_outbox_event(event)
+    }
+
+    /// Returns a borrowed view of the pending sync request so FFI/WASM can serialize without cloning `outbox`.
+    pub fn sync_request_ref(&self) -> SyncRequestRef<'_> {
+        SyncRequestRef {
+            group_id: self.committed.group_id,
+            last_seq: self.committed.last_seq,
+            commands: &self.outbox,
+            fx_since: self.fx_table.latest_rate_date(self.committed.base_currency),
+            limit: None,
+        }
     }
 
     pub fn build_sync_request(&self) -> SyncRequest {
@@ -606,9 +691,9 @@ impl GroupSyncEngine {
         }
 
         let mut acked_ids = HashSet::new();
-        for event in &response.events {
+        for event in response.events {
             acked_ids.insert(event.event_id);
-            self.committed.apply(event);
+            self.committed.apply_owned(event);
         }
 
         let mut rejected_reasons = HashMap::new();
@@ -800,7 +885,7 @@ mod tests {
         let now = Utc::now();
 
         let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
-        let bad_ev = engine
+        let bad_ev_id = engine
             .record_equal_expense(
                 alice,
                 alice,
@@ -809,8 +894,9 @@ mod tests {
                 &[alice, outsider],
                 now,
             )
-            .unwrap();
-        let good_ev = engine
+            .unwrap()
+            .event_id;
+        let mut committed_good = engine
             .record_equal_expense(
                 alice,
                 alice,
@@ -819,10 +905,11 @@ mod tests {
                 &[alice, bob],
                 now,
             )
-            .unwrap();
+            .unwrap()
+            .clone();
+        let good_ev_id = committed_good.event_id;
         assert_eq!(engine.pending_count(), 2);
 
-        let mut committed_good = good_ev.clone();
         committed_good.seq = Some(1);
         engine
             .apply_sync_response(SyncResponse {
@@ -832,11 +919,11 @@ mod tests {
                 fx_rates: vec![],
                 results: vec![
                     CommandResult::Rejected {
-                        event_id: bad_ev.event_id,
+                        event_id: bad_ev_id,
                         reason: format!("user {outsider} is not a member of this group"),
                     },
                     CommandResult::Accepted {
-                        event_id: good_ev.event_id,
+                        event_id: good_ev_id,
                         seq: 1,
                     },
                 ],
@@ -846,13 +933,13 @@ mod tests {
 
         assert_eq!(engine.pending_count(), 0);
         assert_eq!(engine.failed_count(), 1);
-        assert_eq!(engine.failed_commands()[0].event.event_id, bad_ev.event_id);
+        assert_eq!(engine.failed_commands()[0].event.event_id, bad_ev_id);
         assert_eq!(engine.effective_state().expenses.len(), 1);
         assert_eq!(engine.build_sync_request().commands.len(), 0);
 
         // Dismiss removes the failed entry cleanly.
-        assert!(engine.dismiss_failed(bad_ev.event_id));
-        assert!(!engine.dismiss_failed(bad_ev.event_id));
+        assert!(engine.dismiss_failed(bad_ev_id));
+        assert!(!engine.dismiss_failed(bad_ev_id));
         assert_eq!(engine.failed_count(), 0);
     }
 
@@ -864,7 +951,7 @@ mod tests {
         let now = Utc::now();
 
         let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
-        let ev = engine
+        let ev_id = engine
             .record_equal_expense(
                 alice,
                 alice,
@@ -873,7 +960,8 @@ mod tests {
                 &[alice, bob],
                 now,
             )
-            .unwrap();
+            .unwrap()
+            .event_id;
 
         // Simulate retry where delta events is empty because server already committed seq=1 <= last_seq.
         engine.committed.last_seq = 1;
@@ -884,7 +972,7 @@ mod tests {
                 events: vec![],
                 fx_rates: vec![],
                 results: vec![CommandResult::Accepted {
-                    event_id: ev.event_id,
+                    event_id: ev_id,
                     seq: 1,
                 }],
                 has_more: false,
@@ -983,7 +1071,7 @@ mod tests {
         let dec10 = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
 
         let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
-        let local_ev = engine
+        let mut committed_local = engine
             .record_equal_expense(
                 alice,
                 alice,
@@ -992,7 +1080,9 @@ mod tests {
                 &[alice, bob],
                 now,
             )
-            .unwrap();
+            .unwrap()
+            .clone();
+        let local_ev_id = committed_local.event_id;
 
         let make_remote = |seq, desc: &str| GroupEvent {
             event_id: Uuid::now_v7(),
@@ -1020,7 +1110,6 @@ mod tests {
         };
 
         // Page 1 returns seq 1..=2 while local_ev landed at seq 4.
-        let mut committed_local = local_ev.clone();
         committed_local.seq = Some(4);
         engine
             .apply_sync_response(SyncResponse {
@@ -1029,7 +1118,7 @@ mod tests {
                 events: vec![make_remote(1, "E1"), make_remote(2, "E2")],
                 fx_rates: vec![],
                 results: vec![CommandResult::Accepted {
-                    event_id: local_ev.event_id,
+                    event_id: local_ev_id,
                     seq: 4,
                 }],
                 has_more: true,
@@ -1096,7 +1185,7 @@ mod tests {
                 now,
             )
             .unwrap();
-        let (_, _, weighted_splits) = unwrap_created(&weighted_ev).unwrap();
+        let (_, _, weighted_splits) = unwrap_created(weighted_ev).unwrap();
         assert_eq!(
             weighted_splits,
             vec![
@@ -1170,7 +1259,7 @@ mod tests {
                 now,
             )
             .unwrap();
-        let (expense_id, initial_fx, _) = unwrap_created(&created).unwrap();
+        let (expense_id, initial_fx, _) = unwrap_created(created).unwrap();
 
         engine.upsert_fx_rate(FxRate {
             rate_date: NaiveDate::from_ymd_opt(2026, 12, 12).unwrap(),
@@ -1243,7 +1332,7 @@ mod tests {
                 now,
             )
             .unwrap();
-        let (expense_id, _, _) = unwrap_created(&created).unwrap();
+        let (expense_id, _, _) = unwrap_created(created).unwrap();
 
         engine.delete_expense(alice, expense_id, now).unwrap();
         assert!(
@@ -1280,7 +1369,7 @@ mod tests {
                 now,
             )
             .unwrap();
-        let (expense_id, _, _) = unwrap_created(&created).unwrap();
+        let (expense_id, _, _) = unwrap_created(created).unwrap();
         let receipt_id = Uuid::now_v7();
 
         let events = engine

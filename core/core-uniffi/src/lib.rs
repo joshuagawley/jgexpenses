@@ -69,7 +69,7 @@ impl MobileGroupClient {
             )
             .map_err(|e| MobileCoreError::Message(e.to_string()))?;
 
-        serde_json::to_string(&event).map_err(|e| MobileCoreError::Message(e.to_string()))
+        serde_json::to_string(event).map_err(|e| MobileCoreError::Message(e.to_string()))
     }
 
     pub fn build_sync_request_json(&self) -> Result<String, MobileCoreError> {
@@ -77,7 +77,7 @@ impl MobileGroupClient {
             .engine
             .lock()
             .map_err(|e| MobileCoreError::Message(e.to_string()))?;
-        serde_json::to_string(&engine.build_sync_request())
+        serde_json::to_string(&engine.sync_request_ref())
             .map_err(|e| MobileCoreError::Message(e.to_string()))
     }
 
