@@ -18,6 +18,7 @@ import {
   Api,
   type BadRequestBody,
   type ClientErrorReport,
+  type ConflictBody,
   type ForbiddenBody,
   type NotFoundBody,
   SyncRequest,
@@ -92,9 +93,15 @@ export class ExpenseSyncError extends Data.TaggedError("ExpenseSyncError")<{
 export type ApiCallError = HttpClientError.HttpClientError | Schema.SchemaError | ApiErrorBody;
 
 /** Typed error bodies the backend declares per endpoint, discriminated by `code`. */
-export type ApiErrorBody = BadRequestBody | UnauthorizedBody | ForbiddenBody | NotFoundBody;
+export type ApiErrorBody =
+  BadRequestBody | UnauthorizedBody | ForbiddenBody | NotFoundBody | ConflictBody;
 
-const rejectedStatusByCode = { bad_request: 400, forbidden: 403, not_found: 404 } as const;
+const rejectedStatusByCode = {
+  bad_request: 400,
+  forbidden: 403,
+  not_found: 404,
+  conflict: 409,
+} as const;
 
 const decodeWasmGroupSnapshot = Schema.decodeUnknownEffect(
   Schema.fromJsonString(WasmGroupSnapshotSchema),
@@ -423,6 +430,28 @@ export class ExpenseSync extends Context.Service<
       { readonly workspace: WorkspaceSnapshot; readonly groupId: string },
       ExpenseSyncError
     >;
+    renameGroup(input: {
+      readonly groupId: string;
+      readonly name: string;
+    }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    deleteGroup(input: {
+      readonly groupId: string;
+    }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    removeMember(input: { readonly groupId: string; readonly userId: string }): Effect.Effect<
+      {
+        readonly workspace: WorkspaceSnapshot;
+        readonly removedSelf: boolean;
+        readonly groupDeleted: boolean;
+      },
+      ExpenseSyncError
+    >;
+    listInvites(input: {
+      readonly groupId: string;
+    }): Effect.Effect<readonly GroupInviteInfo[], ExpenseSyncError>;
+    revokeInvite(input: {
+      readonly groupId: string;
+      readonly code: string;
+    }): Effect.Effect<void, ExpenseSyncError>;
     createInvite(input: {
       readonly groupId: string;
     }): Effect.Effect<GroupInviteInfo, ExpenseSyncError>;
@@ -1139,6 +1168,105 @@ export class ExpenseSync extends Context.Service<
           ),
         );
 
+      const removeGroupLocally = (groupId: string): Effect.Effect<void> =>
+        Effect.gen(function* () {
+          yield* Ref.update(stateRef, (s) => {
+            const activeGroups = s.activeGroups.filter((g) => g.groupId !== groupId);
+            const clients = new Map(s.clients);
+            clients.delete(groupId);
+            const snapshots = new Map(s.snapshots);
+            snapshots.delete(groupId);
+            return { ...s, activeGroups, clients, snapshots };
+          });
+          const uid = yield* currentUserIdEffect;
+          yield* Effect.all(
+            [
+              persistGroupList(uid),
+              kv
+                .remove(`${storageKeysFor(uid).groupPrefix}${groupId}`)
+                .pipe(ignoreWithWarning(`Failed to remove cached group ${groupId}`)),
+            ],
+            { discard: true },
+          );
+        });
+
+      const renameGroup = (input: { readonly groupId: string; readonly name: string }) =>
+        runAndSnapshot(
+          Effect.gen(function* () {
+            const uid = yield* currentUserIdEffect;
+            const updated = yield* authedApi.Groups.updateGroup({
+              params: { group_id: input.groupId },
+              payload: { name: input.name },
+            }).pipe(Effect.mapError(toSyncError));
+            yield* upsertGroupLocally(toGroupConfig(updated, uid));
+          }),
+        );
+
+      const deleteGroup = (input: { readonly groupId: string }) =>
+        runAndSnapshot(
+          Effect.gen(function* () {
+            yield* authedApi.Groups.deleteGroup({
+              params: { group_id: input.groupId },
+            }).pipe(Effect.mapError(toSyncError));
+            yield* removeGroupLocally(input.groupId);
+          }),
+        );
+
+      const removeMember = (input: { readonly groupId: string; readonly userId: string }) =>
+        ensureInitialized.pipe(
+          Effect.andThen(
+            Effect.gen(function* () {
+              const uid = yield* currentUserIdEffect;
+              const res = yield* authedApi.Groups.removeGroupMember({
+                params: { group_id: input.groupId, user_id: input.userId },
+              }).pipe(Effect.mapError(toSyncError));
+              const removedSelf = input.userId === uid;
+              if (res.group_deleted || removedSelf || !res.group) {
+                yield* removeGroupLocally(input.groupId);
+              } else {
+                yield* upsertGroupLocally(toGroupConfig(res.group, uid));
+                yield* syncOneGroup(input.groupId).pipe(
+                  ignoreWithWarning(`Failed to sync group ${input.groupId} after member removal`),
+                );
+              }
+              return {
+                workspace: yield* buildSnapshotOnly,
+                removedSelf,
+                groupDeleted: res.group_deleted,
+              };
+            }),
+          ),
+        );
+
+      const listInvites = (input: { readonly groupId: string }) =>
+        ensureInitialized.pipe(
+          Effect.andThen(
+            authedApi.Groups.listGroupInvites({
+              params: { group_id: input.groupId },
+            }).pipe(Effect.mapError(toSyncError)),
+          ),
+          Effect.map((res) =>
+            res.invites.map(
+              (inv): GroupInviteInfo => ({
+                code: inv.code,
+                groupId: inv.group_id,
+                expiresAt: inv.expires_at,
+                useCount: inv.use_count,
+              }),
+            ),
+          ),
+        );
+
+      const revokeInvite = (input: { readonly groupId: string; readonly code: string }) =>
+        ensureInitialized.pipe(
+          Effect.andThen(
+            authedApi.Groups.revokeGroupInvite({
+              params: { group_id: input.groupId, code: input.code },
+            }).pipe(Effect.mapError(toSyncError)),
+          ),
+          Effect.asVoid,
+        );
+
       const createInvite = (input: { readonly groupId: string }) =>
         ensureInitialized.pipe(
           Effect.andThen(
@@ -1152,6 +1280,7 @@ export class ExpenseSync extends Context.Service<
               code: inv.code,
               groupId: inv.group_id,
               expiresAt: inv.expires_at,
+              useCount: inv.use_count,
             }),
           ),
         );
@@ -1314,6 +1443,11 @@ export class ExpenseSync extends Context.Service<
         syncAllGroups: guarded("syncAllGroups")(syncAllGroups),
         dismissFailedSync: (input) => guarded("dismissFailedSync")(dismissFailedSync(input)),
         createGroup: (input) => guarded("createGroup")(createGroup(input)),
+        renameGroup: (input) => guarded("renameGroup")(renameGroup(input)),
+        deleteGroup: (input) => guarded("deleteGroup")(deleteGroup(input)),
+        removeMember: (input) => guarded("removeMember")(removeMember(input)),
+        listInvites: (input) => guarded("listInvites")(listInvites(input)),
+        revokeInvite: (input) => guarded("revokeInvite")(revokeInvite(input)),
         createInvite: (input) => guarded("createInvite")(createInvite(input)),
         addMemberByEmail: (input) => guarded("addMemberByEmail")(addMemberByEmail(input)),
         joinByInvite: (input) => guarded("joinByInvite")(joinByInvite(input)),

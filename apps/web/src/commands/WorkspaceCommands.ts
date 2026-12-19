@@ -87,6 +87,21 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   CreatedGroupSucceeded: { workspace: WorkspaceSnapshot, groupId: Schema.String },
   OpenedInviteModal: { groupId: Schema.String },
   ClosedInviteModal: {},
+  OpenedGroupSettingsModal: { groupId: Schema.String },
+  ClosedGroupSettingsModal: {},
+  LoadedGroupInvites: { groupId: Schema.String, invites: Schema.Array(GroupInviteInfo) },
+  SubmittedRenameGroup: { groupId: Schema.String, name: Schema.String },
+  RequestedRemoveMember: { groupId: Schema.String, userId: Schema.String },
+  RemovedMemberSucceeded: {
+    workspace: WorkspaceSnapshot,
+    groupId: Schema.String,
+    removedSelf: Schema.Boolean,
+    groupDeleted: Schema.Boolean,
+  },
+  RequestedRevokeInvite: { groupId: Schema.String, code: Schema.String },
+  RevokedInviteSucceeded: { groupId: Schema.String, code: Schema.String },
+  RequestedDeleteGroup: { groupId: Schema.String },
+  DeletedGroupSucceeded: { workspace: WorkspaceSnapshot, groupId: Schema.String },
   RequestedCreateInvite: { groupId: Schema.String },
   CreatedInviteSucceeded: { invite: GroupInviteInfo },
   RequestedAddMemberByEmail: { groupId: Schema.String, email: Schema.String },
@@ -406,6 +421,103 @@ export class AddMemberByEmail extends Command.Service<AddMemberByEmail>()(
   );
 }
 
+export class RenameGroup extends Command.Service<RenameGroup>()("ledger/RenameGroup", {
+  args: {
+    groupId: Schema.String,
+    name: Schema.String,
+  },
+  success: GroupLedgerMessage,
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    syncCmd((sync) => (args) => matchSnapshot(sync.renameGroup(args))),
+  );
+}
+
+export class DeleteGroup extends Command.Service<DeleteGroup>()("ledger/DeleteGroup", {
+  args: {
+    groupId: Schema.String,
+  },
+  success: GroupLedgerMessage,
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    syncCmd(
+      (sync) => (args) =>
+        matchWorkspace(sync.deleteGroup(args), (workspace) =>
+          GroupLedgerMessage.DeletedGroupSucceeded({ workspace, groupId: args.groupId }),
+        ),
+    ),
+  );
+}
+
+export class RemoveGroupMember extends Command.Service<RemoveGroupMember>()(
+  "ledger/RemoveGroupMember",
+  {
+    args: {
+      groupId: Schema.String,
+      userId: Schema.String,
+    },
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    syncCmd(
+      (sync) => (args) =>
+        matchWorkspace(sync.removeMember(args), ({ workspace, removedSelf, groupDeleted }) =>
+          GroupLedgerMessage.RemovedMemberSucceeded({
+            workspace,
+            groupId: args.groupId,
+            removedSelf,
+            groupDeleted,
+          }),
+        ),
+    ),
+  );
+}
+
+export class ListGroupInvites extends Command.Service<ListGroupInvites>()(
+  "ledger/ListGroupInvites",
+  {
+    args: {
+      groupId: Schema.String,
+    },
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    syncCmd(
+      (sync) => (args) =>
+        matchWorkspace(sync.listInvites(args), (invites) =>
+          GroupLedgerMessage.LoadedGroupInvites({ groupId: args.groupId, invites }),
+        ),
+    ),
+  );
+}
+
+export class RevokeGroupInvite extends Command.Service<RevokeGroupInvite>()(
+  "ledger/RevokeGroupInvite",
+  {
+    args: {
+      groupId: Schema.String,
+      code: Schema.String,
+    },
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    syncCmd(
+      (sync) => (args) =>
+        matchWorkspace(sync.revokeInvite(args), () =>
+          GroupLedgerMessage.RevokedInviteSucceeded({ groupId: args.groupId, code: args.code }),
+        ),
+    ),
+  );
+}
+
 export class JoinGroupByInvite extends Command.Service<JoinGroupByInvite>()(
   "ledger/JoinGroupByInvite",
   {
@@ -525,6 +637,11 @@ export const LedgerCommandsLayer = Layer.mergeAll(
   SyncAllGroups.layer,
   DismissFailedSync.layer,
   CreateGroup.layer,
+  RenameGroup.layer,
+  DeleteGroup.layer,
+  RemoveGroupMember.layer,
+  ListGroupInvites.layer,
+  RevokeGroupInvite.layer,
   CreateGroupInvite.layer,
   AddMemberByEmail.layer,
   JoinGroupByInvite.layer,

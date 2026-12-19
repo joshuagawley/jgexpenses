@@ -110,6 +110,13 @@ describe("ExpenseSync error mapping", () => {
     }
     expect(rejected.message).toBe("bad request: invalid splits");
 
+    const conflict = toSyncError({ code: "conflict", error: "conflict: balance not settled" });
+    expect(conflict.reason._tag).toBe("ApiRejectedError");
+    if (conflict.reason._tag === "ApiRejectedError") {
+      expect(conflict.reason.status).toBe(409);
+    }
+    expect(conflict.message).toBe("conflict: balance not settled");
+
     const serviceUnavailable = toSyncError(makeStatusCodeError(503));
     expect(serviceUnavailable.reason._tag).toBe("NetworkError");
     if (serviceUnavailable.reason._tag === "NetworkError") {

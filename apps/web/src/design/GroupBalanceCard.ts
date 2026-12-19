@@ -169,6 +169,7 @@ export interface GroupBalanceCardProps<M> {
   readonly group: GroupSnapshot;
   readonly onSettleUp: M;
   readonly onInvite?: M;
+  readonly onManage?: M;
   readonly onSyncNow?: M;
   readonly syncing?: boolean;
   readonly online?: boolean;
@@ -200,12 +201,25 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
         className: "mb-3",
         children: [
           Heading(h, { level: 2, weight: "semibold", children: "Group balances" }),
-          props.onInvite !== undefined &&
-            Button(h, {
-              variant: "link",
-              size: "sm",
-              onPress: props.onInvite,
-              children: "Invite",
+          (props.onInvite !== undefined || props.onManage !== undefined) &&
+            Inline(h, {
+              gap: "md",
+              children: [
+                props.onInvite !== undefined &&
+                  Button(h, {
+                    variant: "link",
+                    size: "sm",
+                    onPress: props.onInvite,
+                    children: "Invite",
+                  }),
+                props.onManage !== undefined &&
+                  Button(h, {
+                    variant: "link",
+                    size: "sm",
+                    onPress: props.onManage,
+                    children: "Manage",
+                  }),
+              ],
             }),
         ],
       }),

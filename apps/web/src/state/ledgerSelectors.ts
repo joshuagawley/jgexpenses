@@ -153,6 +153,7 @@ export const GroupInviteInfo = Schema.Struct({
   code: Schema.String,
   groupId: Schema.String,
   expiresAt: Schema.String,
+  useCount: Schema.optional(Schema.Number),
 });
 export type GroupInviteInfo = typeof GroupInviteInfo.Type;
 
