@@ -1,5 +1,5 @@
 import type { Html } from "@effect/ui/html";
-import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
+import { type DateParts, formatDateParts, formatMinor } from "#/design/MoneyText.ts";
 import type { LedgerEntry } from "#/services/ExpenseSync.ts";
 import {
   EmptyState,
@@ -16,34 +16,42 @@ export interface ExpenseListProps<M> {
   readonly onSelectEntry: (entry: LedgerEntry) => M;
 }
 
+interface MonthEntryItem {
+  readonly entry: LedgerEntry;
+  readonly day: string;
+  readonly monthShort: string;
+}
+
 interface MonthGroup {
   readonly monthYear: string;
-  readonly items: LedgerEntry[];
+  readonly items: MonthEntryItem[];
 }
 
 const groupEntriesByMonth = (entries: readonly LedgerEntry[]): MonthGroup[] => {
-  const groups: MonthGroup[] = [];
+  const byMonth = new Map<string, MonthGroup>();
   for (const entry of entries) {
-    const { monthYear } = formatDateParts(entry.isoDate);
-    const existing = groups.find((g) => g.monthYear === monthYear);
+    const { day, monthShort, monthYear } = formatDateParts(entry.isoDate);
+    const item: MonthEntryItem = { entry, day, monthShort };
+    const existing = byMonth.get(monthYear);
     if (existing) {
-      existing.items.push(entry);
+      existing.items.push(item);
     } else {
-      groups.push({ monthYear, items: [entry] });
+      byMonth.set(monthYear, { monthYear, items: [item] });
     }
   }
-  return groups;
+  return Array.from(byMonth.values());
 };
 
-const renderDateBlock = <M>(h: Html.H<M>, isoDate: string) => {
-  const { day, monthShort } = formatDateParts(isoDate);
-  return h.div
-    .class("flex flex-col items-start leading-tight text-text-secondary tabular-nums")
-    .children(
-      Text(h, { weight: "normal", tone: "secondary", children: day }),
-      Text(h, { variant: "small", weight: "normal", tone: "secondary", children: monthShort }),
-    );
-};
+const renderDateBlock = <M>(h: Html.H<M>, parts: Pick<DateParts, "day" | "monthShort">) =>
+  h.div.class("flex flex-col items-start leading-tight text-text-secondary tabular-nums").children(
+    Text(h, { weight: "normal", tone: "secondary", children: parts.day }),
+    Text(h, {
+      variant: "small",
+      weight: "normal",
+      tone: "secondary",
+      children: parts.monthShort,
+    }),
+  );
 
 const renderUnsyncedBadge = <M>(h: Html.H<M>, unsynced: boolean) =>
   unsynced ? StatusDot(h, { tone: "warning", label: "Unsynced", nowrap: true }) : false;
@@ -70,12 +78,13 @@ const renderLedgerRowShell = <M>(
     .on("click", opts.onClick)
     .children(opts.dateBlock, opts.body, opts.trailing);
 
-const renderSettlementRow = <M>(h: Html.H<M>, entry: LedgerEntry, props: ExpenseListProps<M>) => {
+const renderSettlementRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseListProps<M>) => {
+  const { entry } = item;
   const hasMeta = props.showGroupName || entry.unsynced;
   return renderLedgerRowShell(h, {
     isSelected: props.selectedEntryId === entry.id,
     onClick: props.onSelectEntry(entry),
-    dateBlock: renderDateBlock(h, entry.isoDate),
+    dateBlock: renderDateBlock(h, item),
     body: h.div
       .class("min-w-0")
       .children(
@@ -100,7 +109,8 @@ const renderSettlementRow = <M>(h: Html.H<M>, entry: LedgerEntry, props: Expense
   });
 };
 
-const renderExpenseRow = <M>(h: Html.H<M>, entry: LedgerEntry, props: ExpenseListProps<M>) => {
+const renderExpenseRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseListProps<M>) => {
+  const { entry } = item;
   const paidFormatted =
     entry.currency !== entry.baseCurrency
       ? `${formatMinor(entry.amountMinor, entry.currency)} (${formatMinor(entry.baseAmountMinor, entry.baseCurrency)})`
@@ -117,7 +127,7 @@ const renderExpenseRow = <M>(h: Html.H<M>, entry: LedgerEntry, props: ExpenseLis
   return renderLedgerRowShell(h, {
     isSelected: props.selectedEntryId === entry.id,
     onClick: props.onSelectEntry(entry),
-    dateBlock: renderDateBlock(h, entry.isoDate),
+    dateBlock: renderDateBlock(h, item),
     body: h.div
       .class("min-w-0")
       .children(
@@ -165,10 +175,10 @@ export const ExpenseList = <M>(h: Html.H<M>, props: ExpenseListProps<M>) => {
   return h.div.children(
     ...groups.flatMap((group) => [
       ListSectionHeader(h, { label: group.monthYear }),
-      ...group.items.map((entry) =>
-        entry.kind === "settlement"
-          ? renderSettlementRow(h, entry, props)
-          : renderExpenseRow(h, entry, props),
+      ...group.items.map((item) =>
+        item.entry.kind === "settlement"
+          ? renderSettlementRow(h, item, props)
+          : renderExpenseRow(h, item, props),
       ),
     ]),
   );

@@ -25,16 +25,9 @@ export type ReceiptSplitPreviewResult =
       readonly error: string;
     };
 
-export const currencyExponent = (currency: string): number => {
-  try {
-    return (
-      new Intl.NumberFormat("en-GB", { style: "currency", currency }).resolvedOptions()
-        .maximumFractionDigits ?? 2
-    );
-  } catch {
-    return 2;
-  }
-};
+import { currencyExponent } from "#/design/MoneyText.ts";
+
+export { currencyExponent };
 
 const parseDecimalRate = (raw: string): { readonly num: bigint; readonly scale: number } | null => {
   const trimmed = raw.trim();

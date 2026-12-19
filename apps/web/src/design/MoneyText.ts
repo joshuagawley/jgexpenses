@@ -11,40 +11,78 @@ export interface MoneyTextProps {
   readonly className?: string | undefined;
 }
 
-export const currencySymbol = (currency: string): string => {
+interface CurrencyFormatEntry {
+  readonly formatter: Intl.NumberFormat | null;
+  readonly fractionDigits: number;
+  readonly scale: number;
+  readonly symbol: string;
+}
+
+const currencyFormatCache = new Map<string, CurrencyFormatEntry>();
+
+const getCurrencyFormat = (currency: string): CurrencyFormatEntry => {
+  const cached = currencyFormatCache.get(currency);
+  if (cached !== undefined) return cached;
+
+  let entry: CurrencyFormatEntry;
   try {
-    const part = new Intl.NumberFormat("en-GB", { style: "currency", currency })
-      .formatToParts(0)
-      .find((p) => p.type === "currency");
-    return part?.value ?? currency;
+    const formatter = new Intl.NumberFormat("en-GB", { style: "currency", currency });
+    const fractionDigits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+    const symbolPart = formatter.formatToParts(0).find((p) => p.type === "currency");
+    entry = {
+      formatter,
+      fractionDigits,
+      scale: 10 ** fractionDigits,
+      symbol: symbolPart?.value ?? currency,
+    };
   } catch {
-    return currency;
+    entry = {
+      formatter: null,
+      fractionDigits: 2,
+      scale: 100,
+      symbol: currency,
+    };
   }
+  currencyFormatCache.set(currency, entry);
+  return entry;
 };
+
+const MONTH_SHORT_FMT = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
+const MONTH_YEAR_FMT = new Intl.DateTimeFormat("en-GB", {
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+export const currencyExponent = (currency: string): number =>
+  getCurrencyFormat(currency).fractionDigits;
+
+export const currencySymbol = (currency: string): string => getCurrencyFormat(currency).symbol;
 
 export const formatMinor = (minor: number, currency = "GBP"): string => {
-  const formatter = new Intl.NumberFormat("en-GB", { style: "currency", currency });
-  const fractionDigits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
-  return formatter.format(Math.abs(minor) / 10 ** fractionDigits);
+  const entry = getCurrencyFormat(currency);
+  const absMajor = Math.abs(minor) / entry.scale;
+  return entry.formatter
+    ? entry.formatter.format(absMajor)
+    : `${currency} ${absMajor.toFixed(entry.fractionDigits)}`;
 };
 
-export const formatDateParts = (
-  isoDate: string,
-): { readonly day: string; readonly monthShort: string; readonly monthYear: string } => {
+export interface DateParts {
+  readonly day: string;
+  readonly monthShort: string;
+  readonly monthYear: string;
+}
+
+export const formatDateParts = (isoDate: string): DateParts => {
   const d = new Date(isoDate);
   if (Number.isNaN(d.getTime())) {
     return { day: "--", monthShort: "---", monthYear: "Unknown" };
   }
-  const day = String(d.getUTCDate()).padStart(2, "0");
-  const monthShort = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" }).format(
-    d,
-  );
-  const monthYear = new Intl.DateTimeFormat("en-GB", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(d);
-  return { day, monthShort, monthYear };
+  return {
+    day: String(d.getUTCDate()).padStart(2, "0"),
+    monthShort: MONTH_SHORT_FMT.format(d),
+    monthYear: MONTH_YEAR_FMT.format(d),
+  };
 };
 
 const toneClass = (tone: MoneyTone): string => {
