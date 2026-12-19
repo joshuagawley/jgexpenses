@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    Currency, DomainError, EventKind, ExpensePatch, FxSnapshot, GroupEvent, Money, SplitShare,
+    Currency, DomainError, EventKind, ExpensePatch, FxSnapshot, GroupEvent, LineItem, Money,
+    SplitShare,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +61,18 @@ pub struct Settlement {
     pub created_at: DateTime<Utc>,
 }
 
+/// Parsed receipt items and adjustments linked to an expense.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReceiptDetails {
+    pub receipt_id: Uuid,
+    pub merchant: Option<String>,
+    pub items: Vec<LineItem>,
+    pub tax_minor: i64,
+    pub tip_minor: i64,
+    pub discount_minor: i64,
+    pub needs_review: bool,
+}
+
 /// Deterministic materialized projection for a single group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GroupState {
@@ -71,9 +84,39 @@ pub struct GroupState {
     pub expenses: BTreeMap<Uuid, Expense>,
     /// Recorded settlements affecting net balances.
     pub settlements: BTreeMap<Uuid, Settlement>,
+    /// Parsed receipt details keyed by `expense_id`.
+    #[serde(default)]
+    pub receipts: BTreeMap<Uuid, ReceiptDetails>,
 }
 
 impl GroupState {
+    #[allow(clippy::too_many_arguments)]
+    fn insert_created_expense(
+        &mut self,
+        expense_id: Uuid,
+        description: &str,
+        paid_by: Uuid,
+        original_amount: Money,
+        fx_snapshot: FxSnapshot,
+        splits: &[SplitShare],
+        created_at: DateTime<Utc>,
+    ) {
+        self.expenses.insert(
+            expense_id,
+            Expense {
+                expense_id,
+                description: description.to_owned(),
+                paid_by,
+                original_amount,
+                fx_snapshot,
+                splits: splits.to_vec(),
+                deleted: false,
+                updated_at: created_at,
+                concurrent_edit_flagged: false,
+            },
+        );
+    }
+
     pub fn new(group_id: Uuid, base_currency: Currency) -> Self {
         Self {
             group_id,
@@ -82,6 +125,7 @@ impl GroupState {
             members: BTreeSet::new(),
             expenses: BTreeMap::new(),
             settlements: BTreeMap::new(),
+            receipts: BTreeMap::new(),
         }
     }
 
@@ -102,22 +146,15 @@ impl GroupState {
                 original_amount,
                 fx_snapshot,
                 splits,
-            } => {
-                self.expenses.insert(
-                    *expense_id,
-                    Expense {
-                        expense_id: *expense_id,
-                        description: description.clone(),
-                        paid_by: *paid_by,
-                        original_amount: *original_amount,
-                        fx_snapshot: *fx_snapshot,
-                        splits: splits.clone(),
-                        deleted: false,
-                        updated_at: event.created_at,
-                        concurrent_edit_flagged: false,
-                    },
-                );
-            }
+            } => self.insert_created_expense(
+                *expense_id,
+                description,
+                *paid_by,
+                *original_amount,
+                *fx_snapshot,
+                splits,
+                event.created_at,
+            ),
             EventKind::ExpensePatched { expense_id, patch } => {
                 if let Some(expense) = self.expenses.get_mut(expense_id) {
                     expense.apply_patch(patch, event.created_at);
@@ -145,8 +182,28 @@ impl GroupState {
                     },
                 );
             }
-            EventKind::ReceiptParsed { .. } => {
-                // Parsed items are displayed for user confirmation before patching splits.
+            EventKind::ReceiptParsed {
+                expense_id,
+                receipt_id,
+                merchant,
+                items,
+                tax_minor,
+                tip_minor,
+                discount_minor,
+                needs_review,
+            } => {
+                self.receipts.insert(
+                    *expense_id,
+                    ReceiptDetails {
+                        receipt_id: *receipt_id,
+                        merchant: merchant.clone(),
+                        items: items.clone(),
+                        tax_minor: *tax_minor,
+                        tip_minor: *tip_minor,
+                        discount_minor: *discount_minor,
+                        needs_review: *needs_review,
+                    },
+                );
             }
             EventKind::MemberJoined { user_id } => {
                 self.members.insert(*user_id);
@@ -517,6 +574,50 @@ mod tests {
         assert_eq!(settlement.to, alice);
         assert_eq!(settlement.amount_minor, 1500);
         assert_eq!(settlement.created_at, recorded_at);
+    }
+
+    #[test]
+    fn receipt_parsed_updates_receipts_and_legacy_json_deserializes() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let expense_id = Uuid::now_v7();
+        let receipt_id = Uuid::now_v7();
+
+        let mut state = GroupState::new(group_id, Currency::GBP);
+        state.apply(&GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: Some(1),
+            actor_id: alice,
+            created_at: Utc::now(),
+            kind: EventKind::ReceiptParsed {
+                expense_id,
+                receipt_id,
+                merchant: Some("Tesco".into()),
+                items: vec![LineItem {
+                    name: "Milk".into(),
+                    total_minor: 150,
+                    assigned_to: vec![alice],
+                }],
+                tax_minor: 0,
+                tip_minor: 0,
+                discount_minor: 25,
+                needs_review: true,
+            },
+        });
+
+        let receipt = state.receipts.get(&expense_id).unwrap();
+        assert_eq!(receipt.receipt_id, receipt_id);
+        assert_eq!(receipt.merchant.as_deref(), Some("Tesco"));
+        assert_eq!(receipt.items.len(), 1);
+        assert_eq!(receipt.discount_minor, 25);
+        assert!(receipt.needs_review);
+
+        // Legacy GroupState JSON without `receipts` field still deserializes cleanly.
+        let mut value = serde_json::to_value(&state).unwrap();
+        value.as_object_mut().unwrap().remove("receipts");
+        let restored: GroupState = serde_json::from_value(value).unwrap();
+        assert!(restored.receipts.is_empty());
     }
 
     mod property_tests {

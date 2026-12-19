@@ -133,6 +133,16 @@ impl FxTable {
         self.rates.get(&(from, to)).copied()
     }
 
+    /// Returns all cached rates converting into `to`.
+    #[must_use]
+    pub fn rates_for_target(&self, to: Currency) -> Vec<FxRate> {
+        self.rates
+            .values()
+            .filter(|r| r.to == to)
+            .copied()
+            .collect()
+    }
+
     pub fn convert_to_base(
         &self,
         amount: Money,

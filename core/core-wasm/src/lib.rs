@@ -2,11 +2,11 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use jgexpenses_domain::{
-    DebtTransfer, EventKind, Expense, FxRate, Money, ReceiptSplitInput, Settlement, parse_currency,
-    split_receipt,
+    DebtTransfer, EventKind, Expense, FxRate, LineItem, Money, ReceiptDetails, ReceiptSplitInput,
+    Settlement, parse_currency, split_receipt,
 };
-use jgexpenses_sync_core::{GroupSyncEngine, SyncResponse};
-use serde::Serialize;
+use jgexpenses_sync_core::{GroupSyncEngine, SplitSpec, SyncResponse};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use wasm_bindgen::prelude::*;
 
@@ -35,12 +35,45 @@ struct WasmGroupSnapshot {
     last_seq: i64,
     expenses: BTreeMap<Uuid, Expense>,
     settlements: BTreeMap<Uuid, Settlement>,
+    receipts: BTreeMap<Uuid, ReceiptDetails>,
+    fx_rates: BTreeMap<String, String>,
     net_balances: BTreeMap<Uuid, i64>,
     committed_balances: BTreeMap<Uuid, i64>,
     debts: Vec<DebtTransfer>,
     pending_ids: Vec<Uuid>,
     pending_count: usize,
     failed_commands: Vec<WasmFailedCommand>,
+}
+
+#[derive(Deserialize)]
+struct RecordExpenseInput {
+    paid_by: Uuid,
+    description: String,
+    amount_minor: i64,
+    currency_code: String,
+    split: SplitSpec,
+}
+
+#[derive(Deserialize)]
+struct UpdateExpenseInput {
+    expense_id: Uuid,
+    description: Option<String>,
+    paid_by: Option<Uuid>,
+    amount_minor: Option<i64>,
+    currency_code: Option<String>,
+    split: Option<SplitSpec>,
+}
+
+#[derive(Deserialize)]
+struct ApplyReceiptSplitArgs {
+    expense_id: Uuid,
+    receipt_id: Uuid,
+    merchant: Option<String>,
+    items: Vec<LineItem>,
+    tax_minor: i64,
+    tip_minor: i64,
+    discount_minor: i64,
+    paid_by: Option<Uuid>,
 }
 
 /// Thin WASM handle wrapping `GroupSyncEngine` for `apps/web` (`@effect/ui`).
@@ -163,6 +196,8 @@ impl WasmGroupClient {
             last_seq: effective.last_seq,
             expenses: effective.expenses,
             settlements: effective.settlements,
+            receipts: effective.receipts,
+            fx_rates: self.engine.fx_rates_for_base(),
             net_balances,
             committed_balances,
             debts,
@@ -171,6 +206,114 @@ impl WasmGroupClient {
             failed_commands,
         };
         serde_json::to_string(&snapshot).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn record_expense_json(
+        &mut self,
+        actor_id: &str,
+        input_json: &str,
+    ) -> Result<String, JsValue> {
+        let actor_id = Uuid::parse_str(actor_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let input: RecordExpenseInput =
+            serde_json::from_str(input_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let currency =
+            parse_currency(&input.currency_code).map_err(|e| JsValue::from_str(&e.to_string()))?;
+
+        let event = self
+            .engine
+            .record_expense(
+                actor_id,
+                input.paid_by,
+                &input.description,
+                Money::new(input.amount_minor, currency),
+                input.split,
+                Utc::now(),
+            )
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+
+        serde_json::to_string(&event).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn update_expense_json(
+        &mut self,
+        actor_id: &str,
+        input_json: &str,
+    ) -> Result<String, JsValue> {
+        let actor_id = Uuid::parse_str(actor_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let input: UpdateExpenseInput =
+            serde_json::from_str(input_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+
+        let original_amount = match (input.amount_minor, input.currency_code) {
+            (Some(minor), Some(code)) => {
+                let currency =
+                    parse_currency(&code).map_err(|e| JsValue::from_str(&e.to_string()))?;
+                Some(Money::new(minor, currency))
+            }
+            (None, None) => None,
+            _ => {
+                return Err(JsValue::from_str(
+                    "amount_minor and currency_code must both be provided when updating amount",
+                ));
+            }
+        };
+
+        let event = self
+            .engine
+            .update_expense(
+                actor_id,
+                input.expense_id,
+                input.description,
+                input.paid_by,
+                original_amount,
+                input.split,
+                Utc::now(),
+            )
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+
+        serde_json::to_string(&event).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn delete_expense(&mut self, actor_id: &str, expense_id: &str) -> Result<String, JsValue> {
+        let actor_id = Uuid::parse_str(actor_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let expense_id =
+            Uuid::parse_str(expense_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+
+        let event = self
+            .engine
+            .delete_expense(actor_id, expense_id, Utc::now())
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+
+        serde_json::to_string(&event).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn apply_receipt_split_json(
+        &mut self,
+        actor_id: &str,
+        input_json: &str,
+    ) -> Result<String, JsValue> {
+        let actor_id = Uuid::parse_str(actor_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let input: ApplyReceiptSplitArgs =
+            serde_json::from_str(input_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+
+        let events = self
+            .engine
+            .apply_receipt_split(
+                actor_id,
+                input.expense_id,
+                input.receipt_id,
+                input.merchant,
+                ReceiptSplitInput {
+                    items: input.items,
+                    tax_minor: input.tax_minor,
+                    tip_minor: input.tip_minor,
+                    discount_minor: input.discount_minor,
+                    paid_by: input.paid_by,
+                },
+                Utc::now(),
+            )
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+
+        serde_json::to_string(&events).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     pub fn dismiss_failed(&mut self, event_id: &str) -> Result<bool, JsValue> {

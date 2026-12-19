@@ -1,9 +1,10 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use jgexpenses_domain::{
-    CommandResult, Currency, DomainError, EventKind, ExpensePatch, FxRate, FxSource, FxTable,
-    GroupEvent, GroupState, Money, SplitShare, split_equal_for_payer,
+    CommandResult, Currency, DomainError, EventKind, ExpenseAmountPatch, ExpensePatch, FxRate,
+    FxSource, FxTable, GroupEvent, GroupState, Money, ReceiptSplitInput, SplitShare,
+    split_equal_for_payer, split_receipt, split_weighted_with_payer,
 };
 pub use jgexpenses_domain::{SyncRequest, SyncResponse};
 use serde::{Deserialize, Serialize};
@@ -17,10 +18,77 @@ pub struct FailedCommand {
     pub reason: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WeightedShare {
+    pub user_id: Uuid,
+    pub weight: u64,
+}
+
+/// Declarative split specification resolved into penny-exact `SplitShare`s by `GroupSyncEngine`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum SplitSpec {
+    Equal { participants: Vec<Uuid> },
+    Weighted { weights: Vec<WeightedShare> },
+    Exact { splits: Vec<SplitShare> },
+}
+
+fn resolve_splits(
+    base_amount_minor: i64,
+    paid_by: Uuid,
+    split: SplitSpec,
+) -> Result<Vec<SplitShare>, SyncError> {
+    match split {
+        SplitSpec::Equal { participants } => Ok(split_equal_for_payer(
+            base_amount_minor,
+            &participants,
+            paid_by,
+        )?),
+        SplitSpec::Weighted { weights } => {
+            let pairs: Vec<(Uuid, u64)> =
+                weights.into_iter().map(|w| (w.user_id, w.weight)).collect();
+            Ok(split_weighted_with_payer(
+                base_amount_minor,
+                &pairs,
+                Some(paid_by),
+            )?)
+        }
+        SplitSpec::Exact { splits } => {
+            if splits.is_empty() {
+                return Err(DomainError::EmptyParticipants.into());
+            }
+            let mut seen = HashSet::with_capacity(splits.len());
+            let mut sum: i64 = 0;
+            for share in &splits {
+                if !seen.insert(share.user_id) {
+                    return Err(DomainError::DuplicateSplitUser(share.user_id).into());
+                }
+                if share.amount_minor < 0 {
+                    return Err(DomainError::NegativeAmount(share.amount_minor).into());
+                }
+                sum = sum
+                    .checked_add(share.amount_minor)
+                    .ok_or(DomainError::Overflow)?;
+            }
+            if sum != base_amount_minor {
+                return Err(DomainError::SplitSumMismatch {
+                    expected: base_amount_minor,
+                    actual: sum,
+                }
+                .into());
+            }
+            Ok(splits)
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SyncError {
     #[error(transparent)]
     Domain(#[from] DomainError),
+
+    #[error("expense not found: {0}")]
+    ExpenseNotFound(Uuid),
 
     #[error("sync response group {actual} does not match engine group {expected}")]
     GroupMismatch { expected: Uuid, actual: Uuid },
@@ -201,7 +269,8 @@ impl GroupSyncEngine {
             match &event.kind {
                 EventKind::ExpenseCreated { expense_id, .. }
                 | EventKind::ExpensePatched { expense_id, .. }
-                | EventKind::ExpenseDeleted { expense_id } => {
+                | EventKind::ExpenseDeleted { expense_id }
+                | EventKind::ReceiptParsed { expense_id, .. } => {
                     if !ids.contains(expense_id) {
                         ids.push(*expense_id);
                     }
@@ -211,12 +280,289 @@ impl GroupSyncEngine {
                         ids.push(*settlement_id);
                     }
                 }
-                EventKind::ReceiptParsed { .. }
-                | EventKind::MemberJoined { .. }
-                | EventKind::MemberLeft { .. } => {}
+                EventKind::MemberJoined { .. } | EventKind::MemberLeft { .. } => {}
             }
         }
         ids
+    }
+
+    /// Records a new expense using a `SplitSpec` (equal, weighted, or exact) into the outbox.
+    pub fn record_expense(
+        &mut self,
+        actor_id: Uuid,
+        paid_by: Uuid,
+        description: &str,
+        original_amount: Money,
+        split: SplitSpec,
+        now: DateTime<Utc>,
+    ) -> Result<GroupEvent, SyncError> {
+        let trimmed = description.trim().to_owned();
+        if trimmed.is_empty() {
+            return Err(DomainError::EmptyDescription.into());
+        }
+        let fx_snapshot = self.fx_table.convert_to_base(
+            original_amount,
+            self.committed.base_currency,
+            now.date_naive(),
+            FxSource::CachedEstimate,
+        )?;
+        let splits = resolve_splits(fx_snapshot.base_amount_minor, paid_by, split)?;
+
+        let event = GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id: self.committed.group_id,
+            seq: None,
+            actor_id,
+            created_at: now,
+            kind: EventKind::ExpenseCreated {
+                expense_id: Uuid::now_v7(),
+                description: trimmed,
+                paid_by,
+                original_amount,
+                fx_snapshot,
+                splits,
+            },
+        };
+        self.outbox.push(event.clone());
+        Ok(event)
+    }
+
+    /// Updates an existing non-deleted expense via a minimal field-level LWW `ExpensePatch`.
+    /// Preserves the expense's existing FX snapshot when only splits (not amount/currency) change.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_expense(
+        &mut self,
+        actor_id: Uuid,
+        expense_id: Uuid,
+        description: Option<String>,
+        paid_by: Option<Uuid>,
+        original_amount: Option<Money>,
+        split: Option<SplitSpec>,
+        now: DateTime<Utc>,
+    ) -> Result<GroupEvent, SyncError> {
+        let effective = self.effective_state();
+        let existing = effective
+            .expenses
+            .get(&expense_id)
+            .filter(|e| !e.deleted)
+            .ok_or(SyncError::ExpenseNotFound(expense_id))?;
+
+        let patch_description = match description {
+            Some(raw) => {
+                let trimmed = raw.trim().to_owned();
+                if trimmed.is_empty() {
+                    return Err(DomainError::EmptyDescription.into());
+                }
+                (trimmed != existing.description).then_some(trimmed)
+            }
+            None => None,
+        };
+
+        let patch_paid_by = paid_by.filter(|&p| p != existing.paid_by);
+        let effective_paid_by = paid_by.unwrap_or(existing.paid_by);
+
+        let amount_changed = original_amount.is_some_and(|a| a != existing.original_amount);
+        let patch_financial = if amount_changed || split.is_some() {
+            let (new_amount, new_fx) = if let Some(next_amount) = original_amount
+                && next_amount != existing.original_amount
+            {
+                let fx = self.fx_table.convert_to_base(
+                    next_amount,
+                    self.committed.base_currency,
+                    now.date_naive(),
+                    FxSource::CachedEstimate,
+                )?;
+                (next_amount, fx)
+            } else {
+                (existing.original_amount, existing.fx_snapshot)
+            };
+
+            let new_splits = if let Some(spec) = split {
+                resolve_splits(new_fx.base_amount_minor, effective_paid_by, spec)?
+            } else {
+                let participants: Vec<Uuid> = existing.splits.iter().map(|s| s.user_id).collect();
+                split_equal_for_payer(new_fx.base_amount_minor, &participants, effective_paid_by)?
+            };
+
+            (new_amount != existing.original_amount
+                || new_fx != existing.fx_snapshot
+                || new_splits != existing.splits)
+                .then_some(ExpenseAmountPatch {
+                    original_amount: new_amount,
+                    fx_snapshot: new_fx,
+                    splits: new_splits,
+                })
+        } else {
+            None
+        };
+
+        if patch_description.is_none() && patch_paid_by.is_none() && patch_financial.is_none() {
+            return Err(DomainError::EmptyPatch.into());
+        }
+
+        let patch = ExpensePatch {
+            description: patch_description,
+            paid_by: patch_paid_by,
+            financial: patch_financial,
+        };
+        Ok(self.patch_expense(actor_id, expense_id, patch, now))
+    }
+
+    /// Marks an existing non-deleted expense as deleted in the offline outbox.
+    pub fn delete_expense(
+        &mut self,
+        actor_id: Uuid,
+        expense_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<GroupEvent, SyncError> {
+        let effective = self.effective_state();
+        if effective
+            .expenses
+            .get(&expense_id)
+            .is_none_or(|e| e.deleted)
+        {
+            return Err(SyncError::ExpenseNotFound(expense_id));
+        }
+        let event = GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id: self.committed.group_id,
+            seq: None,
+            actor_id,
+            created_at: now,
+            kind: EventKind::ExpenseDeleted { expense_id },
+        };
+        self.outbox.push(event.clone());
+        Ok(event)
+    }
+
+    fn resolve_receipt_financial(
+        &self,
+        existing: &jgexpenses_domain::Expense,
+        orig_shares: Vec<SplitShare>,
+        paid_by: Option<Uuid>,
+        now: DateTime<Utc>,
+    ) -> Result<ExpenseAmountPatch, SyncError> {
+        let grand_total: i64 = orig_shares.iter().map(|s| s.amount_minor).sum();
+        let (new_amount, new_fx) = if grand_total == existing.original_amount.amount_minor {
+            (existing.original_amount, existing.fx_snapshot)
+        } else {
+            let next_amount = Money::new(grand_total, existing.original_amount.currency);
+            let next_fx = match self.fx_table.convert_to_base(
+                next_amount,
+                self.committed.base_currency,
+                now.date_naive(),
+                FxSource::CachedEstimate,
+            ) {
+                Ok(fx) => fx,
+                Err(DomainError::MissingFxRate { .. })
+                    if existing.original_amount.currency != existing.fx_snapshot.base_currency =>
+                {
+                    FxRate {
+                        rate_date: existing.fx_snapshot.rate_date,
+                        from: existing.original_amount.currency,
+                        to: existing.fx_snapshot.base_currency,
+                        rate: existing.fx_snapshot.rate,
+                    }
+                    .convert(next_amount, existing.fx_snapshot.source)?
+                }
+                Err(err) => return Err(err.into()),
+            };
+            (next_amount, next_fx)
+        };
+
+        let base_splits = if new_fx.base_amount_minor == grand_total {
+            orig_shares
+        } else {
+            let weights: Vec<(Uuid, u64)> = orig_shares
+                .into_iter()
+                .map(|s| {
+                    let w = u64::try_from(s.amount_minor)
+                        .map_err(|_| DomainError::NegativeAmount(s.amount_minor))?;
+                    Ok((s.user_id, w))
+                })
+                .collect::<Result<_, DomainError>>()?;
+            split_weighted_with_payer(new_fx.base_amount_minor, &weights, paid_by)?
+        };
+
+        Ok(ExpenseAmountPatch {
+            original_amount: new_amount,
+            fx_snapshot: new_fx,
+            splits: base_splits,
+        })
+    }
+
+    /// Records confirmed receipt line-item assignments (`ReceiptParsed`) and atomically patches the
+    /// linked expense's financial splits (`ExpensePatched`) in a single offline-capable action.
+    pub fn apply_receipt_split(
+        &mut self,
+        actor_id: Uuid,
+        expense_id: Uuid,
+        receipt_id: Uuid,
+        merchant: Option<String>,
+        input: ReceiptSplitInput,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<GroupEvent>, SyncError> {
+        let effective = self.effective_state();
+        let existing = effective
+            .expenses
+            .get(&expense_id)
+            .filter(|e| !e.deleted)
+            .ok_or(SyncError::ExpenseNotFound(expense_id))?
+            .clone();
+
+        let paid_by = input.paid_by.or(Some(existing.paid_by));
+        let orig_shares = split_receipt(&ReceiptSplitInput {
+            paid_by,
+            ..input.clone()
+        })?;
+        let financial = self.resolve_receipt_financial(&existing, orig_shares, paid_by, now)?;
+
+        let receipt_ev = GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id: self.committed.group_id,
+            seq: None,
+            actor_id,
+            created_at: now,
+            kind: EventKind::ReceiptParsed {
+                expense_id,
+                receipt_id,
+                merchant,
+                items: input.items,
+                tax_minor: input.tax_minor,
+                tip_minor: input.tip_minor,
+                discount_minor: input.discount_minor,
+                needs_review: false,
+            },
+        };
+        let patch_ev = GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id: self.committed.group_id,
+            seq: None,
+            actor_id,
+            created_at: now,
+            kind: EventKind::ExpensePatched {
+                expense_id,
+                patch: ExpensePatch {
+                    description: None,
+                    paid_by: None,
+                    financial: Some(financial),
+                },
+            },
+        };
+
+        self.outbox.push(receipt_ev.clone());
+        self.outbox.push(patch_ev.clone());
+        Ok(vec![receipt_ev, patch_ev])
+    }
+
+    /// Returns cached FX rates converting into this group's `base_currency`, keyed by source ISO code.
+    #[must_use]
+    pub fn fx_rates_for_base(&self) -> BTreeMap<String, String> {
+        self.fx_table
+            .rates_for_target(self.committed.base_currency)
+            .into_iter()
+            .map(|r| (r.from.code().to_owned(), r.rate.to_string()))
+            .collect()
     }
 
     /// Enqueues a field-level LWW patch for an existing expense while offline.
@@ -705,5 +1051,286 @@ mod tests {
             .unwrap();
         assert_eq!(engine.committed.last_seq, 4);
         assert_eq!(engine.committed.expenses.len(), 4);
+    }
+
+    fn unwrap_created(
+        ev: &GroupEvent,
+    ) -> Option<(Uuid, jgexpenses_domain::FxSnapshot, Vec<SplitShare>)> {
+        match &ev.kind {
+            EventKind::ExpenseCreated {
+                expense_id,
+                fx_snapshot,
+                splits,
+                ..
+            } => Some((*expense_id, *fx_snapshot, splits.clone())),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn record_expense_supports_weighted_and_exact_splits() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let now = Utc::now();
+
+        let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
+        let weighted_ev = engine
+            .record_expense(
+                alice,
+                alice,
+                "Dinner",
+                Money::new(1000, Currency::GBP),
+                SplitSpec::Weighted {
+                    weights: vec![
+                        WeightedShare {
+                            user_id: alice,
+                            weight: 2,
+                        },
+                        WeightedShare {
+                            user_id: bob,
+                            weight: 1,
+                        },
+                    ],
+                },
+                now,
+            )
+            .unwrap();
+        let (_, _, weighted_splits) = unwrap_created(&weighted_ev).unwrap();
+        assert_eq!(
+            weighted_splits,
+            vec![
+                SplitShare {
+                    user_id: alice,
+                    amount_minor: 667,
+                },
+                SplitShare {
+                    user_id: bob,
+                    amount_minor: 333,
+                },
+            ]
+        );
+
+        let exact_err = engine.record_expense(
+            alice,
+            alice,
+            "Bad exact",
+            Money::new(1000, Currency::GBP),
+            SplitSpec::Exact {
+                splits: vec![
+                    SplitShare {
+                        user_id: alice,
+                        amount_minor: 500,
+                    },
+                    SplitShare {
+                        user_id: bob,
+                        amount_minor: 400,
+                    },
+                ],
+            },
+            now,
+        );
+        assert!(matches!(
+            exact_err,
+            Err(SyncError::Domain(DomainError::SplitSumMismatch {
+                expected: 1000,
+                actual: 900
+            }))
+        ));
+    }
+
+    #[test]
+    fn update_and_delete_expense_preserve_fx_on_split_only_edits() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let now = Utc::now();
+
+        let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
+        engine.upsert_fx_rate(FxRate {
+            rate_date: NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(),
+            from: Currency::EUR,
+            to: Currency::GBP,
+            rate: Decimal::new(855, 3),
+        });
+        assert_eq!(
+            engine.fx_rates_for_base().get("EUR").map(String::as_str),
+            Some("0.855")
+        );
+
+        let created = engine
+            .record_expense(
+                alice,
+                alice,
+                "Paris lunch",
+                Money::new(1000, Currency::EUR),
+                SplitSpec::Equal {
+                    participants: vec![alice, bob],
+                },
+                now,
+            )
+            .unwrap();
+        let (expense_id, initial_fx, _) = unwrap_created(&created).unwrap();
+
+        engine.upsert_fx_rate(FxRate {
+            rate_date: NaiveDate::from_ymd_opt(2026, 12, 12).unwrap(),
+            from: Currency::EUR,
+            to: Currency::GBP,
+            rate: Decimal::new(900, 3),
+        });
+
+        let patch_ev = engine
+            .update_expense(
+                alice,
+                expense_id,
+                Some("Paris bistro".into()),
+                None,
+                None,
+                Some(SplitSpec::Exact {
+                    splits: vec![
+                        SplitShare {
+                            user_id: alice,
+                            amount_minor: 500,
+                        },
+                        SplitShare {
+                            user_id: bob,
+                            amount_minor: 355,
+                        },
+                    ],
+                }),
+                now,
+            )
+            .unwrap();
+        assert!(matches!(
+            &patch_ev.kind,
+            EventKind::ExpensePatched { patch, .. }
+            if patch.description.as_deref() == Some("Paris bistro")
+                && patch.financial.as_ref().map(|f| f.fx_snapshot) == Some(initial_fx)
+        ));
+
+        let noop = engine.update_expense(
+            alice,
+            expense_id,
+            Some("Paris bistro".into()),
+            None,
+            None,
+            None,
+            now,
+        );
+        assert!(matches!(
+            noop,
+            Err(SyncError::Domain(DomainError::EmptyPatch))
+        ));
+    }
+
+    #[test]
+    fn delete_expense_marks_deleted_and_rejects_repeat_delete() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let now = Utc::now();
+
+        let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
+        let created = engine
+            .record_expense(
+                alice,
+                alice,
+                "Coffee",
+                Money::new(400, Currency::GBP),
+                SplitSpec::Equal {
+                    participants: vec![alice, bob],
+                },
+                now,
+            )
+            .unwrap();
+        let (expense_id, _, _) = unwrap_created(&created).unwrap();
+
+        engine.delete_expense(alice, expense_id, now).unwrap();
+        assert!(
+            engine
+                .effective_state()
+                .expenses
+                .get(&expense_id)
+                .unwrap()
+                .deleted
+        );
+        assert!(matches!(
+            engine.delete_expense(alice, expense_id, now),
+            Err(SyncError::ExpenseNotFound(_))
+        ));
+    }
+
+    #[test]
+    fn apply_receipt_split_records_receipt_and_updates_expense_splits() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let now = Utc::now();
+
+        let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
+        let created = engine
+            .record_expense(
+                alice,
+                alice,
+                "Tesco",
+                Money::new(1000, Currency::GBP),
+                SplitSpec::Equal {
+                    participants: vec![alice, bob],
+                },
+                now,
+            )
+            .unwrap();
+        let (expense_id, _, _) = unwrap_created(&created).unwrap();
+        let receipt_id = Uuid::now_v7();
+
+        let events = engine
+            .apply_receipt_split(
+                alice,
+                expense_id,
+                receipt_id,
+                Some("Tesco Express".into()),
+                ReceiptSplitInput {
+                    items: vec![
+                        jgexpenses_domain::LineItem {
+                            name: "Milk".into(),
+                            total_minor: 600,
+                            assigned_to: vec![alice],
+                        },
+                        jgexpenses_domain::LineItem {
+                            name: "Bread".into(),
+                            total_minor: 400,
+                            assigned_to: vec![bob],
+                        },
+                    ],
+                    tax_minor: 0,
+                    tip_minor: 0,
+                    discount_minor: 100,
+                    paid_by: None,
+                },
+                now,
+            )
+            .unwrap();
+        assert_eq!(events.len(), 2);
+
+        let effective = engine.effective_state();
+        let expense = effective.expenses.get(&expense_id).unwrap();
+        assert_eq!(expense.original_amount.amount_minor, 900);
+        assert_eq!(expense.fx_snapshot.base_amount_minor, 900);
+        assert_eq!(
+            expense.splits,
+            vec![
+                SplitShare {
+                    user_id: alice,
+                    amount_minor: 540,
+                },
+                SplitShare {
+                    user_id: bob,
+                    amount_minor: 360,
+                },
+            ]
+        );
+        let receipt = effective.receipts.get(&expense_id).unwrap();
+        assert!(!receipt.needs_review);
+        assert_eq!(receipt.discount_minor, 100);
     }
 }

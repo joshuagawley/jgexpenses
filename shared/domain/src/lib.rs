@@ -9,7 +9,7 @@ pub mod splits;
 pub use error::DomainError;
 pub use events::{EventKind, ExpenseAmountPatch, ExpensePatch, GroupEvent};
 pub use fx::{Decimal, FxRate, FxSnapshot, FxSource, FxTable};
-pub use ledger::{DebtTransfer, Expense, GroupState, Settlement, simplify_debts};
+pub use ledger::{DebtTransfer, Expense, GroupState, ReceiptDetails, Settlement, simplify_debts};
 pub use money::{Currency, Money, parse_currency};
 pub use protocol::{
     CommandResult, DEFAULT_SYNC_PAGE_LIMIT, MAX_SYNC_PAGE_LIMIT, SyncRequest, SyncResponse,

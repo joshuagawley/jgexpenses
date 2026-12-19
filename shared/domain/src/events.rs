@@ -253,6 +253,38 @@ fn validate_settlement<M: MemberLookup>(
     Ok(())
 }
 
+fn validate_receipt_parsed<M: MemberLookup>(
+    items: &[crate::LineItem],
+    tax_minor: i64,
+    tip_minor: i64,
+    discount_minor: i64,
+    members: &M,
+) -> Result<(), DomainError> {
+    if tax_minor < 0 {
+        return Err(DomainError::NegativeAmount(tax_minor));
+    }
+    if tip_minor < 0 {
+        return Err(DomainError::NegativeAmount(tip_minor));
+    }
+    if discount_minor < 0 {
+        return Err(DomainError::NegativeAmount(discount_minor));
+    }
+    for item in items {
+        if item.name.trim().is_empty() {
+            return Err(DomainError::EmptyDescription);
+        }
+        if item.total_minor < 0 {
+            return Err(DomainError::NegativeAmount(item.total_minor));
+        }
+        for uid in &item.assigned_to {
+            if !members.has_member(uid) {
+                return Err(DomainError::NonMemberUser(*uid));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn validate_ledger_kind<M: MemberLookup>(
     kind: &EventKind,
     group_base_currency: Currency,
@@ -284,7 +316,14 @@ fn validate_ledger_kind<M: MemberLookup>(
             base_amount_minor,
             ..
         } => validate_settlement(from_user, to_user, *base_amount_minor, members),
-        EventKind::ExpenseDeleted { .. } | EventKind::ReceiptParsed { .. } => Ok(()),
+        EventKind::ExpenseDeleted { .. } => Ok(()),
+        EventKind::ReceiptParsed {
+            items,
+            tax_minor,
+            tip_minor,
+            discount_minor,
+            ..
+        } => validate_receipt_parsed(items, *tax_minor, *tip_minor, *discount_minor, members),
         EventKind::MemberJoined { .. } | EventKind::MemberLeft { .. } => {
             Err(DomainError::ServerOnlyEvent)
         }
@@ -608,5 +647,130 @@ mod tests {
                 Err(DomainError::ServerOnlyEvent)
             ));
         }
+    }
+
+    #[test]
+    fn validates_receipt_parsed_invariants() {
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let members = HashSet::from([alice, bob]);
+
+        let make_receipt =
+            |items: Vec<crate::LineItem>, tax: i64, tip: i64, discount: i64| GroupEvent {
+                event_id: Uuid::now_v7(),
+                group_id: Uuid::now_v7(),
+                seq: None,
+                actor_id: alice,
+                created_at: Utc::now(),
+                kind: EventKind::ReceiptParsed {
+                    expense_id: Uuid::now_v7(),
+                    receipt_id: Uuid::now_v7(),
+                    merchant: Some("Tesco".into()),
+                    items,
+                    tax_minor: tax,
+                    tip_minor: tip,
+                    discount_minor: discount,
+                    needs_review: true,
+                },
+            };
+
+        let valid = make_receipt(
+            vec![
+                crate::LineItem {
+                    name: "Milk".into(),
+                    total_minor: 150,
+                    assigned_to: vec![],
+                },
+                crate::LineItem {
+                    name: "Bread".into(),
+                    total_minor: 200,
+                    assigned_to: vec![alice, bob],
+                },
+            ],
+            0,
+            50,
+            25,
+        );
+        assert!(valid.validate(alice, Currency::GBP, &members).is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_receipt_parsed_fields() {
+        let alice = Uuid::from_u128(1);
+        let outsider = Uuid::from_u128(99);
+        let members = HashSet::from([alice]);
+        let make_receipt =
+            |items: Vec<crate::LineItem>, tax: i64, tip: i64, discount: i64| GroupEvent {
+                event_id: Uuid::now_v7(),
+                group_id: Uuid::now_v7(),
+                seq: None,
+                actor_id: alice,
+                created_at: Utc::now(),
+                kind: EventKind::ReceiptParsed {
+                    expense_id: Uuid::now_v7(),
+                    receipt_id: Uuid::now_v7(),
+                    merchant: Some("Tesco".into()),
+                    items,
+                    tax_minor: tax,
+                    tip_minor: tip,
+                    discount_minor: discount,
+                    needs_review: true,
+                },
+            };
+
+        assert!(matches!(
+            make_receipt(vec![], -1, 0, 0).validate(alice, Currency::GBP, &members),
+            Err(DomainError::NegativeAmount(-1))
+        ));
+        assert!(matches!(
+            make_receipt(vec![], 0, -5, 0).validate(alice, Currency::GBP, &members),
+            Err(DomainError::NegativeAmount(-5))
+        ));
+        assert!(matches!(
+            make_receipt(vec![], 0, 0, -10).validate(alice, Currency::GBP, &members),
+            Err(DomainError::NegativeAmount(-10))
+        ));
+        assert!(matches!(
+            make_receipt(
+                vec![crate::LineItem {
+                    name: "   ".into(),
+                    total_minor: 100,
+                    assigned_to: vec![],
+                }],
+                0,
+                0,
+                0,
+            )
+            .validate(alice, Currency::GBP, &members),
+            Err(DomainError::EmptyDescription)
+        ));
+        assert!(matches!(
+            make_receipt(
+                vec![crate::LineItem {
+                    name: "Refund".into(),
+                    total_minor: -10,
+                    assigned_to: vec![],
+                }],
+                0,
+                0,
+                0,
+            )
+            .validate(alice, Currency::GBP, &members),
+            Err(DomainError::NegativeAmount(-10))
+        ));
+        assert!(matches!(
+            make_receipt(
+                vec![crate::LineItem {
+                    name: "Coffee".into(),
+                    total_minor: 350,
+                    assigned_to: vec![outsider],
+                }],
+                0,
+                0,
+                0,
+            )
+            .validate(alice, Currency::GBP, &members),
+            Err(DomainError::NonMemberUser(id)) if id == outsider
+        ));
     }
 }
