@@ -3,7 +3,12 @@ use sqlx::{
     migrate::{Migration, MigrationType, Migrator},
 };
 
-use crate::{config::AppConfig, oidc::OidcVerifier, pg_store::PgLedgerStore};
+use crate::{
+    config::AppConfig,
+    oidc::OidcVerifier,
+    pg_store::PgLedgerStore,
+    receipts::{ConfiguredReceiptParser, ReceiptObjectStore},
+};
 
 /// Embedded by hand instead of `sqlx::migrate!`, which needs sqlx's `macros` feature.
 /// Versions and descriptions follow the file names as `migrate!` derived them, and the
@@ -37,6 +42,8 @@ fn migrator() -> Migrator {
 #[derive(Clone)]
 pub struct AppState {
     pub store: PgLedgerStore,
+    pub object_store: ReceiptObjectStore,
+    pub receipt_parser: ConfiguredReceiptParser,
     pub oidc: Option<OidcVerifier>,
     pub neon_auth_url: Option<String>,
     pub oidc_issuer: Option<String>,
@@ -68,8 +75,17 @@ impl AppState {
             )
         });
 
+        let object_store = ReceiptObjectStore::local(&config.receipt_storage_dir);
+        let receipt_parser = ConfiguredReceiptParser::from_optional_config(
+            config.receipt_parser_api_key.clone(),
+            config.receipt_parser_api_url.clone(),
+            config.receipt_parser_model.clone(),
+        );
+
         Ok(Self {
             store,
+            object_store,
+            receipt_parser,
             oidc,
             neon_auth_url: config.neon_auth_base_url.clone(),
             oidc_issuer: config.oidc_issuer.clone(),
@@ -84,6 +100,8 @@ impl AppState {
     pub fn for_tests_with_pool(pool: PgPool) -> Self {
         Self {
             store: PgLedgerStore::new(pool),
+            object_store: ReceiptObjectStore::memory(),
+            receipt_parser: ConfiguredReceiptParser::Fallback,
             oidc: None,
             neon_auth_url: None,
             oidc_issuer: None,

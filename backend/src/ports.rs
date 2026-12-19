@@ -32,7 +32,8 @@ pub struct ParsedReceipt {
 pub trait ReceiptParser: Send + Sync {
     fn parse_receipt(
         &self,
-        jpeg_bytes: &[u8],
+        bytes: &[u8],
+        content_type: &str,
     ) -> impl Future<Output = Result<ParsedReceipt, ApiError>> + Send;
 }
 

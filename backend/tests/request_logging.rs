@@ -9,7 +9,11 @@ use axum::{
     http::{Request, StatusCode},
 };
 use jgexpenses_backend::{
-    cloud_logging, pg_store::PgLedgerStore, routes::build_router, state::AppState,
+    cloud_logging,
+    pg_store::PgLedgerStore,
+    receipts::{ConfiguredReceiptParser, ReceiptObjectStore},
+    routes::build_router,
+    state::AppState,
 };
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -46,6 +50,8 @@ async fn rejected_request_logs_its_reason_and_route() {
     );
     let state = AppState {
         store: PgLedgerStore::new(PgPool::connect_lazy("postgres://localhost/unused").unwrap()),
+        object_store: ReceiptObjectStore::memory(),
+        receipt_parser: ConfiguredReceiptParser::Fallback,
         oidc: None,
         neon_auth_url: None,
         oidc_issuer: None,

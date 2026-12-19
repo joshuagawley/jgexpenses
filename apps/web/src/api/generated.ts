@@ -69,13 +69,17 @@ export type BadRequestBody = { readonly "code": BadRequestCode, readonly "error"
 
 export const BadRequestBody = Schema.StructWithRest(Schema.Struct({ "code": BadRequestCode, "error": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "BadRequestBody" })
 
-export type CreateInviteRequest = { readonly "expires_in_hours"?: number | null } & { readonly [x: string]: Schema.Json }
+export type UploadReceiptRequest = { readonly "content_type": string, readonly "data_base64": string } & { readonly [x: string]: Schema.Json }
 
-export const CreateInviteRequest = Schema.StructWithRest(Schema.Struct({ "expires_in_hours": Schema.optionalKey(Schema.Union([Schema.Int, Schema.Null]).annotate({ "format": "int64" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "CreateInviteRequest" })
+export const UploadReceiptRequest = Schema.StructWithRest(Schema.Struct({ "content_type": Schema.String, "data_base64": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "UploadReceiptRequest" })
 
-export type GroupInvite = { readonly "code": string, readonly "expires_at": string, readonly "group_id": string } & { readonly [x: string]: Schema.Json }
+export type LineItem = { readonly "assigned_to": globalThis.ReadonlyArray<string>, readonly "name": string, readonly "total_minor": number } & { readonly [x: string]: Schema.Json }
 
-export const GroupInvite = Schema.StructWithRest(Schema.Struct({ "code": Schema.String, "expires_at": Schema.String.annotate({ "format": "date-time" }), "group_id": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "GroupInvite" })
+export const LineItem = Schema.StructWithRest(Schema.Struct({ "assigned_to": Schema.Array(Schema.String.annotate({ "format": "uuid" })), "name": Schema.String, "total_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "LineItem" })
+
+export type ReceiptResponse = { readonly "created_at": string, readonly "currency": string, readonly "discount_minor": number, readonly "expense_id"?: string | null, readonly "group_id": string, readonly "items": globalThis.ReadonlyArray<LineItem>, readonly "merchant"?: string | null, readonly "parse_status": string, readonly "receipt_id": string, readonly "tax_minor": number, readonly "tip_minor": number, readonly "total_minor": number } & { readonly [x: string]: Schema.Json }
+
+export const ReceiptResponse = Schema.StructWithRest(Schema.Struct({ "created_at": Schema.String.annotate({ "format": "date-time" }), "currency": Schema.String, "discount_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "expense_id": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "uuid" })), "group_id": Schema.String.annotate({ "format": "uuid" }), "items": Schema.Array(LineItem), "merchant": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "parse_status": Schema.String, "receipt_id": Schema.String.annotate({ "format": "uuid" }), "tax_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "tip_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "total_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ReceiptResponse" })
 
 export type ForbiddenCode = "forbidden"
 
@@ -85,9 +89,21 @@ export type ForbiddenBody = { readonly "code": ForbiddenCode, readonly "error": 
 
 export const ForbiddenBody = Schema.StructWithRest(Schema.Struct({ "code": ForbiddenCode, "error": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ForbiddenBody" })
 
+export type CreateInviteRequest = { readonly "expires_in_hours"?: number | null } & { readonly [x: string]: Schema.Json }
+
+export const CreateInviteRequest = Schema.StructWithRest(Schema.Struct({ "expires_in_hours": Schema.optionalKey(Schema.Union([Schema.Int, Schema.Null]).annotate({ "format": "int64" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "CreateInviteRequest" })
+
+export type GroupInvite = { readonly "code": string, readonly "expires_at": string, readonly "group_id": string } & { readonly [x: string]: Schema.Json }
+
+export const GroupInvite = Schema.StructWithRest(Schema.Struct({ "code": Schema.String, "expires_at": Schema.String.annotate({ "format": "date-time" }), "group_id": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "GroupInvite" })
+
 export type AddMemberRequest = { readonly "email": string } & { readonly [x: string]: Schema.Json }
 
 export const AddMemberRequest = Schema.StructWithRest(Schema.Struct({ "email": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "AddMemberRequest" })
+
+export type ReceiptImageResponse = { readonly "content_type": string, readonly "data_base64": string } & { readonly [x: string]: Schema.Json }
+
+export const ReceiptImageResponse = Schema.StructWithRest(Schema.Struct({ "content_type": Schema.String, "data_base64": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ReceiptImageResponse" })
 
 export type FxSource = "cached_estimate" | "daily_official" | "bank_settled" | "manual"
 
@@ -112,10 +128,6 @@ export const ExpenseAmountPatch = Schema.Struct({ "fx_snapshot": FxSnapshot, "or
 export type ExpensePatch = { readonly "description"?: string | null, readonly "financial"?: ExpenseAmountPatch | null, readonly "paid_by"?: string | null }
 
 export const ExpensePatch = Schema.Struct({ "description": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "financial": Schema.optionalKey(Schema.Union([ExpenseAmountPatch, Schema.Null], { mode: "oneOf" })), "paid_by": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "uuid" })) }).annotate({ "identifier": "ExpensePatch" })
-
-export type LineItem = { readonly "assigned_to": globalThis.ReadonlyArray<string>, readonly "name": string, readonly "total_minor": number } & { readonly [x: string]: Schema.Json }
-
-export const LineItem = Schema.StructWithRest(Schema.Struct({ "assigned_to": Schema.Array(Schema.String.annotate({ "format": "uuid" })), "name": Schema.String, "total_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "LineItem" })
 
 export type EventKind = { readonly "description": string, readonly "expense_id": string, readonly "fx_snapshot": FxSnapshot, readonly "original_amount": Money, readonly "paid_by": string, readonly "splits": globalThis.ReadonlyArray<SplitShare>, readonly "type": "expense_created" } & { readonly [x: string]: Schema.Json } | { readonly "expense_id": string, readonly "patch": ExpensePatch, readonly "type": "expense_patched" } & { readonly [x: string]: Schema.Json } | { readonly "expense_id": string, readonly "type": "expense_deleted" } & { readonly [x: string]: Schema.Json } | { readonly "base_amount_minor": number, readonly "from_user": string, readonly "settlement_id": string, readonly "to_user": string, readonly "type": "settlement_recorded" } & { readonly [x: string]: Schema.Json } | { readonly "discount_minor": number, readonly "expense_id": string, readonly "items": globalThis.ReadonlyArray<LineItem>, readonly "merchant"?: string | null, readonly "needs_review": boolean, readonly "receipt_id": string, readonly "tax_minor": number, readonly "tip_minor": number, readonly "type": "receipt_parsed" } & { readonly [x: string]: Schema.Json } | { readonly "type": "member_joined", readonly "user_id": string } & { readonly [x: string]: Schema.Json } | { readonly "type": "member_left", readonly "user_id": string } & { readonly [x: string]: Schema.Json }
 
@@ -217,6 +229,34 @@ export type CreateGroup401 = UnauthorizedBody
 
 export const CreateGroup401 = UnauthorizedBody
 
+export type UploadReceiptPathParams = { readonly "group_id": string, readonly "expense_id": string }
+
+export const UploadReceiptPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }), "expense_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type UploadReceiptRequestJson = UploadReceiptRequest
+
+export const UploadReceiptRequestJson = UploadReceiptRequest
+
+export type UploadReceipt201 = ReceiptResponse
+
+export const UploadReceipt201 = ReceiptResponse
+
+export type UploadReceipt400 = BadRequestBody
+
+export const UploadReceipt400 = BadRequestBody
+
+export type UploadReceipt401 = UnauthorizedBody
+
+export const UploadReceipt401 = UnauthorizedBody
+
+export type UploadReceipt403 = ForbiddenBody
+
+export const UploadReceipt403 = ForbiddenBody
+
+export type UploadReceipt404 = NotFoundBody
+
+export const UploadReceipt404 = NotFoundBody
+
 export type CreateGroupInvitePathParams = { readonly "group_id": string }
 
 export const CreateGroupInvitePathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }) })
@@ -268,6 +308,46 @@ export const AddGroupMember403 = ForbiddenBody
 export type AddGroupMember404 = NotFoundBody
 
 export const AddGroupMember404 = NotFoundBody
+
+export type GetReceiptPathParams = { readonly "group_id": string, readonly "receipt_id": string }
+
+export const GetReceiptPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }), "receipt_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type GetReceipt200 = ReceiptResponse
+
+export const GetReceipt200 = ReceiptResponse
+
+export type GetReceipt401 = UnauthorizedBody
+
+export const GetReceipt401 = UnauthorizedBody
+
+export type GetReceipt403 = ForbiddenBody
+
+export const GetReceipt403 = ForbiddenBody
+
+export type GetReceipt404 = NotFoundBody
+
+export const GetReceipt404 = NotFoundBody
+
+export type GetReceiptImagePathParams = { readonly "group_id": string, readonly "receipt_id": string }
+
+export const GetReceiptImagePathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }), "receipt_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type GetReceiptImage200 = ReceiptImageResponse
+
+export const GetReceiptImage200 = ReceiptImageResponse
+
+export type GetReceiptImage401 = UnauthorizedBody
+
+export const GetReceiptImage401 = UnauthorizedBody
+
+export type GetReceiptImage403 = ForbiddenBody
+
+export const GetReceiptImage403 = ForbiddenBody
+
+export type GetReceiptImage404 = NotFoundBody
+
+export const GetReceiptImage404 = NotFoundBody
 
 export type SyncGroupPathParams = { readonly "group_id": string }
 
@@ -383,10 +463,22 @@ class GroupsGroup extends HttpApiGroup.make("Groups")
       .annotate(OpenApi.Identifier, "join_group_invite"))
   .annotate(OpenApi.Description, "Dynamic group management, invites, and idempotent event sync") {}
 
+class ReceiptsGroup extends HttpApiGroup.make("Receipts")
+  .add(HttpApiEndpoint.post("uploadReceipt", "/v1/groups/:group_id/expenses/:expense_id/receipt", { params: UploadReceiptPathParams, payload: UploadReceiptRequestJson, success: UploadReceipt201.pipe(HttpApiSchema.status(201)), error: [UploadReceipt400.pipe(HttpApiSchema.status(400)), UploadReceipt401.pipe(HttpApiSchema.status(401)), UploadReceipt403.pipe(HttpApiSchema.status(403)), UploadReceipt404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "upload_receipt"), 
+    HttpApiEndpoint.get("getReceipt", "/v1/groups/:group_id/receipts/:receipt_id", { params: GetReceiptPathParams, success: GetReceipt200, error: [GetReceipt401.pipe(HttpApiSchema.status(401)), GetReceipt403.pipe(HttpApiSchema.status(403)), GetReceipt404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "get_receipt"), 
+    HttpApiEndpoint.get("getReceiptImage", "/v1/groups/:group_id/receipts/:receipt_id/image", { params: GetReceiptImagePathParams, success: GetReceiptImage200, error: [GetReceiptImage401.pipe(HttpApiSchema.status(401)), GetReceiptImage403.pipe(HttpApiSchema.status(403)), GetReceiptImage404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "get_receipt_image"))
+  .annotate(OpenApi.Description, "Receipt image/text upload, parsing, and retrieval") {}
+
 export class Api extends HttpApi.make("Api")
   .annotate(OpenApi.Title, "JGExpenses API")
   .annotate(OpenApi.Version, "0.1.0")
   .annotate(OpenApi.Description, "Offline-first group expense ledger and owner-private UK bank inbox API. Import `/openapi.json` directly into Bruno or explore interactively at `/docs`.")
   .annotate(OpenApi.License, {"name":"MIT","identifier":"MIT"})
-  .add(SystemGroup, AuthGroup, BankInboxGroup, DiagnosticsGroup, GroupsGroup) {}
+  .add(SystemGroup, AuthGroup, BankInboxGroup, DiagnosticsGroup, GroupsGroup, ReceiptsGroup) {}
 

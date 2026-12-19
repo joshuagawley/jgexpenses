@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub port: u16,
@@ -13,6 +15,10 @@ pub struct AppConfig {
     pub static_dir: Option<String>,
     /// Allows `X-Dev-User-Id: <uuid>` header during local development when OIDC is not configured.
     pub allow_dev_auth: bool,
+    pub receipt_storage_dir: PathBuf,
+    pub receipt_parser_api_key: Option<String>,
+    pub receipt_parser_api_url: String,
+    pub receipt_parser_model: String,
 }
 
 pub(crate) fn origin_of(url: &str) -> Option<String> {
@@ -96,6 +102,21 @@ impl AppConfig {
             oidc_issuer.is_some() || neon_auth_base_url.is_some(),
             std::env::var_os("K_SERVICE").is_some(),
         )?;
+        let receipt_storage_dir = std::env::var("RECEIPT_STORAGE_DIR")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .map_or_else(|| PathBuf::from(".data/receipts"), PathBuf::from);
+        let receipt_parser_api_key = std::env::var("RECEIPT_PARSER_API_KEY")
+            .ok()
+            .filter(|v| !v.is_empty());
+        let receipt_parser_api_url = std::env::var("RECEIPT_PARSER_API_URL")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "https://api.openai.com/v1/chat/completions".into());
+        let receipt_parser_model = std::env::var("RECEIPT_PARSER_MODEL")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "gpt-4o-mini".into());
 
         Ok(Self {
             port,
@@ -108,6 +129,10 @@ impl AppConfig {
             cors_origins,
             static_dir,
             allow_dev_auth,
+            receipt_storage_dir,
+            receipt_parser_api_key,
+            receipt_parser_api_url,
+            receipt_parser_model,
         })
     }
 }

@@ -9,6 +9,7 @@ use crate::error::{BadRequestBody, ForbiddenBody, InternalBody, NotFoundBody, Un
 use crate::routes::auth::AuthConfigResponse;
 use crate::routes::bank_inbox::{BankInboxResponse, PromoteBankTxRequest};
 use crate::routes::health::HealthResponse;
+use crate::routes::receipts::{ReceiptImageResponse, ReceiptResponse, UploadReceiptRequest};
 use crate::routes::sync::{
     AddMemberRequest, CreateGroupRequest, CreateGroupResponse, CreateInviteRequest,
     ListGroupsResponse,
@@ -66,6 +67,9 @@ impl Modify for SecurityAddon {
         BankInboxItem,
         BankInboxResponse,
         PromoteBankTxRequest,
+        UploadReceiptRequest,
+        ReceiptResponse,
+        ReceiptImageResponse,
         SyncRequest,
         SyncResponse,
         CommandResult,
@@ -85,6 +89,7 @@ impl Modify for SecurityAddon {
         (name = "System", description = "Service health endpoints"),
         (name = "Auth", description = "OIDC client discovery and authenticated identity"),
         (name = "Groups", description = "Dynamic group management, invites, and idempotent event sync"),
+        (name = "Receipts", description = "Receipt image/text upload, parsing, and retrieval"),
         (name = "Bank inbox", description = "Strictly owner-private UK Open Banking transaction inbox"),
         (name = "Diagnostics", description = "Client-side error reports, written to the server log"),
     )

@@ -10,10 +10,23 @@ use uuid::Uuid;
 
 use crate::{
     error::ApiError,
+    ports::ParsedReceipt,
     store::{
         BankInboxItem, GroupInvite, GroupSummary, MemberSummary, dev_seed, generate_invite_code,
     },
 };
+
+#[derive(Debug, Clone)]
+pub struct ReceiptRecord {
+    pub id: Uuid,
+    pub group_id: Uuid,
+    pub expense_id: Option<Uuid>,
+    pub uploaded_by: Uuid,
+    pub object_key: String,
+    pub parse_status: String,
+    pub parsed_payload: Option<ParsedReceipt>,
+    pub created_at: DateTime<Utc>,
+}
 
 fn member_from_row(row: &PgRow) -> MemberSummary {
     MemberSummary {
@@ -1029,6 +1042,127 @@ impl PgLedgerStore {
         tx.commit().await?;
 
         self.fetch_group_summary(group_id).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn save_receipt_and_append_event(
+        &self,
+        receipt_id: Uuid,
+        group_id: Uuid,
+        expense_id: Uuid,
+        uploaded_by: Uuid,
+        object_key: &str,
+        parse_status: &str,
+        parsed: &ParsedReceipt,
+    ) -> Result<ReceiptRecord, ApiError> {
+        let mut tx = self.pool.begin().await?;
+        let mut current_seq = Self::lock_group_seq(&mut tx, group_id).await?;
+        Self::ensure_group_member(&mut tx, group_id, uploaded_by).await?;
+
+        let parsed_json = serde_json::to_value(parsed)
+            .map_err(|e| ApiError::Internal(format!("serialize parsed receipt failed: {e}")))?;
+        let now = Utc::now();
+
+        sqlx::query(
+            "INSERT INTO receipts
+                 (id, group_id, expense_id, uploaded_by, object_key, parse_status, parsed_payload, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(receipt_id)
+        .bind(group_id)
+        .bind(expense_id)
+        .bind(uploaded_by)
+        .bind(object_key)
+        .bind(parse_status)
+        .bind(&parsed_json)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+
+        current_seq = current_seq
+            .checked_add(1)
+            .ok_or_else(|| ApiError::Internal("sequence overflow".into()))?;
+
+        let kind = EventKind::ReceiptParsed {
+            expense_id,
+            receipt_id,
+            merchant: parsed.merchant.clone(),
+            items: parsed.items.clone(),
+            tax_minor: parsed.tax_minor,
+            tip_minor: parsed.tip_minor,
+            discount_minor: parsed.discount_minor,
+            needs_review: true,
+        };
+        Self::append_group_event(
+            &mut tx,
+            group_id,
+            current_seq,
+            Uuid::now_v7(),
+            uploaded_by,
+            &kind,
+            now,
+        )
+        .await?;
+        Self::update_group_seq(&mut tx, group_id, current_seq).await?;
+        tx.commit().await?;
+
+        Ok(ReceiptRecord {
+            id: receipt_id,
+            group_id,
+            expense_id: Some(expense_id),
+            uploaded_by,
+            object_key: object_key.to_owned(),
+            parse_status: parse_status.to_owned(),
+            parsed_payload: Some(parsed.clone()),
+            created_at: now,
+        })
+    }
+
+    pub async fn verify_group_member(&self, group_id: Uuid, user_id: Uuid) -> Result<(), ApiError> {
+        let mut tx = self.pool.begin().await?;
+        Self::ensure_group_member(&mut tx, group_id, user_id).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn get_receipt(
+        &self,
+        group_id: Uuid,
+        receipt_id: Uuid,
+        caller_id: Uuid,
+    ) -> Result<ReceiptRecord, ApiError> {
+        let mut tx = self.pool.begin().await?;
+        Self::ensure_group_member(&mut tx, group_id, caller_id).await?;
+
+        let row = sqlx::query(
+            "SELECT id, group_id, expense_id, uploaded_by, object_key, parse_status, parsed_payload, created_at
+             FROM receipts
+             WHERE id = $1 AND group_id = $2",
+        )
+        .bind(receipt_id)
+        .bind(group_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| ApiError::NotFound(format!("receipt {receipt_id} not found")))?;
+
+        tx.commit().await?;
+
+        let raw_payload: Option<serde_json::Value> = row.get("parsed_payload");
+        let parsed_payload = raw_payload
+            .map(serde_json::from_value::<ParsedReceipt>)
+            .transpose()
+            .map_err(|e| ApiError::Internal(format!("invalid stored receipt payload: {e}")))?;
+
+        Ok(ReceiptRecord {
+            id: row.get("id"),
+            group_id: row.get("group_id"),
+            expense_id: row.get("expense_id"),
+            uploaded_by: row.get("uploaded_by"),
+            object_key: row.get("object_key"),
+            parse_status: row.get("parse_status"),
+            parsed_payload,
+            created_at: row.get("created_at"),
+        })
     }
 }
 

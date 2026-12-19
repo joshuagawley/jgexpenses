@@ -2,6 +2,7 @@ pub mod auth;
 pub mod bank_inbox;
 pub mod client_errors;
 pub mod health;
+pub mod receipts;
 pub mod sync;
 
 use axum::http::HeaderValue;
@@ -18,6 +19,17 @@ use utoipa_scalar::{Scalar, Servable};
 
 use crate::{openapi::ApiDoc, state::AppState};
 
+fn receipts_router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(receipts::get_receipt))
+        .routes(routes!(receipts::get_receipt_image))
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(receipts::upload_receipt))
+                .layer(DefaultBodyLimit::max(receipts::MAX_RECEIPT_BODY_BYTES)),
+        )
+}
+
 pub fn api_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health::healthz))
@@ -31,6 +43,7 @@ pub fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(bank_inbox::list_bank_inbox))
         .routes(routes!(bank_inbox::dismiss_bank_transaction))
         .routes(routes!(bank_inbox::promote_bank_transaction))
+        .merge(receipts_router())
         .merge(
             OpenApiRouter::new()
                 .routes(routes!(client_errors::report_client_error))
