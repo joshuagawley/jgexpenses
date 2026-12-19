@@ -2,7 +2,7 @@ use axum::{
     Json,
     body::Bytes,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderValue, StatusCode, header::CACHE_CONTROL},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use chrono::{DateTime, Utc};
@@ -15,6 +15,7 @@ use crate::{
     error::{ApiError, BadRequestBody, ForbiddenBody, NotFoundBody, UnauthorizedBody},
     pg_store::ReceiptRecord,
     ports::{ObjectStore, ParsedReceipt, ReceiptParser},
+    receipts::ConfiguredReceiptParser,
     state::AppState,
 };
 
@@ -49,12 +50,14 @@ pub struct ReceiptImageResponse {
     pub data_base64: String,
 }
 
-fn extension_for_content_type(content_type: &str) -> Result<&'static str, ApiError> {
+fn extension_for_content_type(
+    content_type: &str,
+) -> Result<(&'static str, &'static str), ApiError> {
     match content_type {
-        "image/jpeg" => Ok("jpg"),
-        "image/png" => Ok("png"),
-        "image/webp" => Ok("webp"),
-        "text/plain" => Ok("txt"),
+        "image/jpeg" => Ok(("jpg", "image/jpeg")),
+        "image/png" => Ok(("png", "image/png")),
+        "image/webp" => Ok(("webp", "image/webp")),
+        "text/plain" => Ok(("txt", "text/plain")),
         other => Err(ApiError::BadRequest(format!(
             "unsupported receipt content_type: {other}"
         ))),
@@ -99,10 +102,13 @@ fn receipt_response_from_record(rec: ReceiptRecord) -> ReceiptResponse {
     }
 }
 
-fn decode_receipt_payload(req: &UploadReceiptRequest) -> Result<(&'static str, Bytes), ApiError> {
-    let ext = extension_for_content_type(req.content_type.trim())?;
+fn decode_receipt_payload(
+    content_type: &str,
+    data_base64: &str,
+) -> Result<(&'static str, &'static str, Bytes), ApiError> {
+    let (ext, canonical_ct) = extension_for_content_type(content_type.trim())?;
     let bytes = BASE64
-        .decode(req.data_base64.trim())
+        .decode(data_base64.trim())
         .map_err(|_| ApiError::BadRequest("invalid base64 receipt payload".into()))?;
     if bytes.is_empty() {
         return Err(ApiError::BadRequest(
@@ -114,7 +120,7 @@ fn decode_receipt_payload(req: &UploadReceiptRequest) -> Result<(&'static str, B
             "receipt exceeds {MAX_RECEIPT_BYTES} byte limit"
         )));
     }
-    Ok((ext, Bytes::from(bytes)))
+    Ok((ext, canonical_ct, Bytes::from(bytes)))
 }
 
 #[utoipa::path(
@@ -141,8 +147,26 @@ pub async fn upload_receipt(
     Path((group_id, expense_id)): Path<(Uuid, Uuid)>,
     Json(req): Json<UploadReceiptRequest>,
 ) -> Result<(StatusCode, Json<ReceiptResponse>), ApiError> {
-    let content_type = req.content_type.trim();
-    let (ext, bytes) = decode_receipt_payload(&req)?;
+    let UploadReceiptRequest {
+        content_type: raw_content_type,
+        data_base64,
+    } = req;
+    let (ext, content_type, bytes) = decode_receipt_payload(&raw_content_type, &data_base64)?;
+    drop(raw_content_type);
+
+    // Free the raw base64 string early unless an LLM image parser can reuse it without re-encoding.
+    let keep_base64_for_llm = content_type != "text/plain"
+        && matches!(
+            state.receipt_parser,
+            ConfiguredReceiptParser::OpenAiCompatible { .. }
+        );
+    let mut data_base64 = if keep_base64_for_llm {
+        Some(data_base64)
+    } else {
+        drop(data_base64);
+        None
+    };
+
     state
         .store
         .verify_group_member(group_id, user.user_id)
@@ -157,7 +181,7 @@ pub async fn upload_receipt(
 
     let (parse_status, parsed) = match state
         .receipt_parser
-        .parse_receipt(&bytes, content_type)
+        .parse_receipt(&bytes, content_type, data_base64.as_deref().map(str::trim))
         .await
     {
         Ok(parsed) => {
@@ -184,6 +208,8 @@ pub async fn upload_receipt(
             )
         }
     };
+    drop(data_base64.take());
+    drop(bytes);
 
     let record = state
         .store
@@ -252,16 +278,28 @@ pub async fn get_receipt_image(
     State(state): State<AppState>,
     user: AuthenticatedUser,
     Path((group_id, receipt_id)): Path<(Uuid, Uuid)>,
-) -> Result<Json<ReceiptImageResponse>, ApiError> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, HeaderValue); 1],
+        Json<ReceiptImageResponse>,
+    ),
+    ApiError,
+> {
     let record = state
         .store
         .get_receipt(group_id, receipt_id, user.user_id)
         .await?;
     let bytes = state.object_store.get_object(&record.object_key).await?;
-    Ok(Json(ReceiptImageResponse {
-        content_type: content_type_for_key(&record.object_key).to_owned(),
-        data_base64: BASE64.encode(&bytes),
-    }))
+    Ok((
+        [(
+            CACHE_CONTROL,
+            HeaderValue::from_static("private, max-age=31536000, immutable"),
+        )],
+        Json(ReceiptImageResponse {
+            content_type: content_type_for_key(&record.object_key).to_owned(),
+            data_base64: BASE64.encode(&bytes),
+        }),
+    ))
 }
 
 #[cfg(test)]

@@ -6,9 +6,19 @@ pub mod receipts;
 pub mod sync;
 
 use axum::body::Bytes;
-use axum::http::{HeaderValue, header::CONTENT_TYPE};
-use axum::{Router, extract::DefaultBodyLimit, routing::get};
+use axum::http::{
+    HeaderValue,
+    header::{CACHE_CONTROL, CONTENT_TYPE},
+};
+use axum::middleware::{self, Next};
+use axum::response::Response;
+use axum::{
+    Router,
+    extract::{DefaultBodyLimit, Request},
+    routing::get,
+};
 use tower_http::{
+    compression::CompressionLayer,
     cors::{AllowOrigin, CorsLayer},
     services::{ServeDir, ServeFile},
     trace::{DefaultMakeSpan, TraceLayer},
@@ -87,18 +97,36 @@ pub fn build_router(state: AppState) -> Router {
         .merge(Scalar::with_url("/docs", api));
 
     let router = if let Some(dir) = state.static_dir.as_deref() {
-        router.fallback_service(
-            ServeDir::new(dir).fallback(ServeFile::new(format!("{dir}/index.html"))),
-        )
+        let static_router: Router<AppState> = Router::new()
+            .fallback_service(
+                ServeDir::new(dir).fallback(ServeFile::new(format!("{dir}/index.html"))),
+            )
+            .layer(middleware::from_fn(apply_static_cache_headers));
+        router.merge(static_router)
     } else {
         router
     };
 
     router
+        .layer(CompressionLayer::new())
         .layer(cors)
         // INFO span so app logs (e.g. `api_error`) carry method and uri in production.
         .layer(TraceLayer::new_for_http().make_span_with(DefaultMakeSpan::new().level(Level::INFO)))
         .with_state(state)
+}
+
+async fn apply_static_cache_headers(req: Request, next: Next) -> Response {
+    let is_hashed_asset = req.uri().path().starts_with("/assets/");
+    let mut resp = next.run(req).await;
+    if resp.status().is_success() && !resp.headers().contains_key(CACHE_CONTROL) {
+        let value = if is_hashed_asset {
+            HeaderValue::from_static("public, max-age=31536000, immutable")
+        } else {
+            HeaderValue::from_static("no-cache")
+        };
+        resp.headers_mut().insert(CACHE_CONTROL, value);
+    }
+    resp
 }
 
 #[cfg(test)]
@@ -249,6 +277,89 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(health_resp.status(), StatusCode::OK);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn compresses_responses_and_sets_static_cache_headers() {
+        let dir = std::env::temp_dir().join(format!("jgexpenses_cache_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(
+            dir.join("index.html"),
+            "<!doctype html><html><body>SPA</body></html>",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("assets").join("app-abc123.js"),
+            "console.log('cached');",
+        )
+        .unwrap();
+
+        let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
+        let mut state = AppState::for_tests_with_pool(pool);
+        state.inner_mut().static_dir = Some(dir.to_string_lossy().into_owned());
+        let app = build_router(state);
+
+        let gzip_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/openapi.json")
+                    .header("accept-encoding", "gzip")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(gzip_resp.status(), StatusCode::OK);
+        assert_eq!(
+            gzip_resp
+                .headers()
+                .get("content-encoding")
+                .and_then(|v| v.to_str().ok()),
+            Some("gzip")
+        );
+
+        let asset_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/assets/app-abc123.js")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(asset_resp.status(), StatusCode::OK);
+        assert_eq!(
+            asset_resp
+                .headers()
+                .get("cache-control")
+                .and_then(|v| v.to_str().ok()),
+            Some("public, max-age=31536000, immutable")
+        );
+
+        let index_resp = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(index_resp.status(), StatusCode::OK);
+        assert_eq!(
+            index_resp
+                .headers()
+                .get("cache-control")
+                .and_then(|v| v.to_str().ok()),
+            Some("no-cache")
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

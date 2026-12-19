@@ -1,7 +1,9 @@
 use std::{
+    borrow::Cow,
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{Arc, RwLock},
+    time::Duration,
 };
 
 use axum::body::Bytes;
@@ -114,12 +116,19 @@ pub enum ConfiguredReceiptParser {
 impl ConfiguredReceiptParser {
     pub fn from_optional_config(api_key: Option<String>, api_url: String, model: String) -> Self {
         match api_key {
-            Some(key) if !key.trim().is_empty() => Self::OpenAiCompatible {
-                http: reqwest::Client::new(),
-                api_url,
-                api_key: key,
-                model,
-            },
+            Some(key) if !key.trim().is_empty() => {
+                let http = reqwest::Client::builder()
+                    .connect_timeout(Duration::from_secs(10))
+                    .timeout(Duration::from_secs(45))
+                    .build()
+                    .unwrap_or_else(|_| reqwest::Client::new());
+                Self::OpenAiCompatible {
+                    http,
+                    api_url,
+                    api_key: key,
+                    model,
+                }
+            }
             _ => Self::Fallback,
         }
     }
@@ -130,6 +139,7 @@ impl ReceiptParser for ConfiguredReceiptParser {
         &self,
         bytes: &[u8],
         content_type: &str,
+        base64_hint: Option<&str>,
     ) -> Result<ParsedReceipt, ApiError> {
         match self {
             Self::OpenAiCompatible {
@@ -137,7 +147,18 @@ impl ReceiptParser for ConfiguredReceiptParser {
                 api_url,
                 api_key,
                 model,
-            } => parse_with_llm(http, api_url, api_key, model, bytes, content_type).await,
+            } => {
+                parse_with_llm(
+                    http,
+                    api_url,
+                    api_key,
+                    model,
+                    bytes,
+                    content_type,
+                    base64_hint,
+                )
+                .await
+            }
             Self::Fallback => Ok(parse_fallback(bytes, content_type)),
         }
     }
@@ -327,6 +348,7 @@ async fn parse_with_llm(
     model: &str,
     bytes: &[u8],
     content_type: &str,
+    base64_hint: Option<&str>,
 ) -> Result<ParsedReceipt, ApiError> {
     let prompt = "Extract receipt line items as JSON with keys: merchant (string|null), currency (ISO 4217 3-letter code), items ([{name, total_minor}]), tax_minor (int), tip_minor (int), discount_minor (positive int), total_minor (int). All money values must be integer minor units.";
     let user_content = if content_type == "text/plain" {
@@ -335,7 +357,11 @@ async fn parse_with_llm(
             { "type": "text", "text": String::from_utf8_lossy(bytes) }
         ])
     } else {
-        let data_uri = format!("data:{content_type};base64,{}", BASE64.encode(bytes));
+        let encoded: Cow<'_, str> = match base64_hint {
+            Some(hint) => Cow::Borrowed(hint),
+            None => Cow::Owned(BASE64.encode(bytes)),
+        };
+        let data_uri = format!("data:{content_type};base64,{encoded}");
         serde_json::json!([
             { "type": "text", "text": prompt },
             { "type": "image_url", "image_url": { "url": data_uri } }

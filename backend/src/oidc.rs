@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use serde::Deserialize;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 
 use crate::error::ApiError;
 
@@ -81,6 +81,14 @@ fn unwrap_cached_key(
     }
 }
 
+fn default_oidc_http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+}
+
 #[derive(Clone)]
 pub struct OidcVerifier {
     issuer: String,
@@ -89,6 +97,7 @@ pub struct OidcVerifier {
     min_refresh_interval: Duration,
     http: reqwest::Client,
     cache: Arc<RwLock<Option<Arc<CachedJwks>>>>,
+    refresh_lock: Arc<Mutex<()>>,
 }
 
 impl OidcVerifier {
@@ -98,8 +107,9 @@ impl OidcVerifier {
             audience,
             explicit_jwks_uri: jwks_uri,
             min_refresh_interval: MIN_JWKS_REFRESH_INTERVAL,
-            http: reqwest::Client::new(),
+            http: default_oidc_http_client(),
             cache: Arc::new(RwLock::new(None)),
+            refresh_lock: Arc::new(Mutex::new(())),
         }
     }
 
@@ -118,8 +128,9 @@ impl OidcVerifier {
             audience,
             explicit_jwks_uri: Some("https://issuer.test/.well-known/jwks.json".into()),
             min_refresh_interval: MIN_JWKS_REFRESH_INTERVAL,
-            http: reqwest::Client::new(),
+            http: default_oidc_http_client(),
             cache: Arc::new(RwLock::new(Some(Arc::new(entry)))),
+            refresh_lock: Arc::new(Mutex::new(())),
         }
     }
 
@@ -170,6 +181,11 @@ impl OidcVerifier {
     }
 
     async fn resolve_decoding_key(&self, kid: Option<&str>) -> Result<Arc<DecodingKey>, ApiError> {
+        if let Some(res) = self.lookup_cached_key(kid).await {
+            return res;
+        }
+
+        let _refresh_guard = self.refresh_lock.lock().await;
         if let Some(res) = self.lookup_cached_key(kid).await {
             return res;
         }
@@ -459,5 +475,28 @@ mod tests {
         let claims = verifier.verify(&rotated_token).await.unwrap();
         assert_eq!(claims.sub, "oidc|joshua");
         assert_eq!(idp.jwks_hits.load(SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn single_flights_concurrent_jwks_refreshes_on_cache_miss() {
+        let idp = FakeIdp::start(&["test-ed25519"]).await;
+        let verifier = OidcVerifier::new(
+            "https://auth.example.com".into(),
+            Some("jgexpenses-web".into()),
+            Some(idp.jwks_url()),
+        );
+        let token = sign_test_token("https://auth.example.com", "jgexpenses-web", 300);
+
+        let mut handles = Vec::with_capacity(8);
+        for _ in 0..8 {
+            let v = verifier.clone();
+            let t = token.clone();
+            handles.push(tokio::spawn(async move { v.verify(&t).await }));
+        }
+        for handle in handles {
+            let claims = handle.await.unwrap().unwrap();
+            assert_eq!(claims.sub, "oidc|joshua");
+        }
+        assert_eq!(idp.jwks_hits.load(SeqCst), 1);
     }
 }

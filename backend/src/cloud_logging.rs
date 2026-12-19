@@ -2,21 +2,23 @@
 //! `time`, source location, the enclosing span's fields, and event fields in camelCase.
 //! <https://cloud.google.com/logging/docs/structured-logging>
 
-use std::fmt;
+use std::{fmt, sync::Arc};
 
 use chrono::{SecondsFormat, Utc};
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 use tracing::{
     Event, Level, Subscriber,
     field::{Field, Visit},
+    span::{Attributes, Id, Record},
 };
 use tracing_subscriber::{
     Layer,
     fmt::{
-        FmtContext, FormatEvent, FormattedFields, MakeWriter,
+        FmtContext, FormatEvent, MakeWriter,
         format::{JsonFields, Writer},
     },
+    layer::Context,
     registry::{LookupSpan, SpanRef},
 };
 
@@ -25,10 +27,78 @@ where
     S: Subscriber + for<'a> LookupSpan<'a>,
     W: for<'w> MakeWriter<'w> + 'static,
 {
-    tracing_subscriber::fmt::layer()
-        .json()
-        .event_format(CloudLoggingFormat)
-        .with_writer(make_writer)
+    SpanJsonCacheLayer.and_then(
+        tracing_subscriber::fmt::layer()
+            .json()
+            .event_format(CloudLoggingFormat)
+            .with_writer(make_writer),
+    )
+}
+
+#[derive(Clone)]
+struct SharedValue(Arc<Value>);
+
+impl Serialize for SharedValue {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+struct CachedSpanJson {
+    fields: Map<String, Value>,
+    value: Arc<Value>,
+}
+
+struct RawJsonFields<'a>(&'a mut Map<String, Value>);
+
+impl Visit for RawJsonFields<'_> {
+    fn record_f64(&mut self, field: &Field, value: f64) {
+        self.0.insert(field.name().to_owned(), value.into());
+    }
+    fn record_i64(&mut self, field: &Field, value: i64) {
+        self.0.insert(field.name().to_owned(), value.into());
+    }
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        self.0.insert(field.name().to_owned(), value.into());
+    }
+    fn record_bool(&mut self, field: &Field, value: bool) {
+        self.0.insert(field.name().to_owned(), value.into());
+    }
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.0.insert(field.name().to_owned(), value.into());
+    }
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        self.0
+            .insert(field.name().to_owned(), format!("{value:?}").into());
+    }
+}
+
+struct SpanJsonCacheLayer;
+
+impl<S> Layer<S> for SpanJsonCacheLayer
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+{
+    fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, ctx: Context<'_, S>) {
+        if let Some(span) = ctx.span(id) {
+            let mut fields = Map::new();
+            attrs.record(&mut RawJsonFields(&mut fields));
+            fields.insert("name".into(), span.name().into());
+            let value = Arc::new(Value::Object(fields.clone()));
+            span.extensions_mut()
+                .insert(CachedSpanJson { fields, value });
+        }
+    }
+
+    fn on_record(&self, id: &Id, values: &Record<'_>, ctx: Context<'_, S>) {
+        if let Some(span) = ctx.span(id) {
+            let mut extensions = span.extensions_mut();
+            if let Some(cached) = extensions.get_mut::<CachedSpanJson>() {
+                values.record(&mut RawJsonFields(&mut cached.fields));
+                cached.value = Arc::new(Value::Object(cached.fields.clone()));
+            }
+        }
+    }
 }
 
 struct CloudLoggingFormat;
@@ -51,9 +121,9 @@ struct LogEntry<'a> {
     )]
     source_location: Option<SourceLocation<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    span: Option<&'a Value>,
+    span: Option<&'a SharedValue>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    spans: Option<&'a [Value]>,
+    spans: Option<&'a [SharedValue]>,
     #[serde(flatten)]
     fields: Map<String, Value>,
 }
@@ -75,12 +145,12 @@ impl std::io::Write for FmtIoWriter<'_, '_> {
 fn collect_spans<S>(
     ctx: &FmtContext<'_, S, JsonFields>,
     event: &Event<'_>,
-) -> (Option<Value>, Vec<Value>)
+) -> (Option<SharedValue>, Vec<SharedValue>)
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
     let explicit_parent = event.parent().and_then(|id| ctx.span(id));
-    let spans: Vec<Value> = ctx.lookup_current().map_or_else(Vec::new, |leaf| {
+    let spans: Vec<SharedValue> = ctx.lookup_current().map_or_else(Vec::new, |leaf| {
         leaf.scope().from_root().map(|s| span_json(&s)).collect()
     });
     let explicit_val = explicit_parent.map(|s| span_json(&s));
@@ -133,18 +203,17 @@ fn severity(level: Level) -> &'static str {
     }
 }
 
-/// The span's fields as `JsonFields` recorded them, plus its `name`.
-fn span_json<S>(span: &SpanRef<'_, S>) -> Value
+/// Reads the pre-built span JSON object cached by `SpanJsonCacheLayer`.
+fn span_json<S>(span: &SpanRef<'_, S>) -> SharedValue
 where
     S: for<'a> LookupSpan<'a>,
 {
-    let mut fields = span
-        .extensions()
-        .get::<FormattedFields<JsonFields>>()
-        .and_then(|f| serde_json::from_str::<Map<String, Value>>(f).ok())
-        .unwrap_or_default();
+    if let Some(cached) = span.extensions().get::<CachedSpanJson>() {
+        return SharedValue(Arc::clone(&cached.value));
+    }
+    let mut fields = Map::new();
     fields.insert("name".into(), span.name().into());
-    Value::Object(fields)
+    SharedValue(Arc::new(Value::Object(fields)))
 }
 
 struct CamelCaseFields<'a>(&'a mut Map<String, Value>);

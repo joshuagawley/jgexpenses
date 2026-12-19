@@ -35,6 +35,7 @@ pub trait ReceiptParser: Send + Sync {
         &self,
         bytes: &[u8],
         content_type: &str,
+        base64_hint: Option<&str>,
     ) -> impl Future<Output = Result<ParsedReceipt, ApiError>> + Send;
 }
 
