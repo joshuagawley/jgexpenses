@@ -278,30 +278,48 @@ const toReceiptDetails = (r: WasmReceiptDetails | undefined): ReceiptDetails | n
       }
     : null;
 
-const buildMemberBreakdown = (
+const compareIsoDesc = (
+  a: { readonly isoDate: string },
+  b: { readonly isoDate: string },
+): number => {
+  if (b.isoDate < a.isoDate) return -1;
+  if (b.isoDate > a.isoDate) return 1;
+  return 0;
+};
+
+const pushBreakdown = (
+  byMember: Map<string, BreakdownLine[]>,
   memberId: string,
+  line: BreakdownLine,
+): void => {
+  const existing = byMember.get(memberId);
+  if (existing) {
+    existing.push(line);
+  } else {
+    byMember.set(memberId, [line]);
+  }
+};
+
+const buildBreakdownsByMember = (
   debts: readonly WasmDebt[],
   profileById: ReadonlyMap<string, MemberProfile>,
-): BreakdownLine[] => {
-  const breakdown: BreakdownLine[] = [];
+): Map<string, BreakdownLine[]> => {
+  const byMember = new Map<string, BreakdownLine[]>();
   for (const d of debts) {
-    if (d.to === memberId) {
-      breakdown.push({
-        otherUserId: d.from,
-        otherName: profileById.get(d.from)?.name ?? "Member",
-        direction: "credit",
-        amountMinor: d.amount_minor,
-      });
-    } else if (d.from === memberId) {
-      breakdown.push({
-        otherUserId: d.to,
-        otherName: profileById.get(d.to)?.name ?? "Member",
-        direction: "debt",
-        amountMinor: d.amount_minor,
-      });
-    }
+    pushBreakdown(byMember, d.to, {
+      otherUserId: d.from,
+      otherName: profileById.get(d.from)?.name ?? "Member",
+      direction: "credit",
+      amountMinor: d.amount_minor,
+    });
+    pushBreakdown(byMember, d.from, {
+      otherUserId: d.to,
+      otherName: profileById.get(d.to)?.name ?? "Member",
+      direction: "debt",
+      amountMinor: d.amount_minor,
+    });
   }
-  return breakdown;
+  return byMember;
 };
 
 const projectExpenseEntry = (
@@ -357,10 +375,11 @@ export const projectGroupSnapshot = (
   const profileById = new Map(cfg.members.map((m) => [m.userId, m]));
   const receipts = snap.receipts ?? {};
 
+  const breakdownsByMember = buildBreakdownsByMember(snap.debts, profileById);
   const members: MemberBalance[] = cfg.members.map((m) => ({
     ...m,
     netMinor: snap.net_balances[m.userId] ?? 0,
-    breakdown: buildMemberBreakdown(m.userId, snap.debts, profileById),
+    breakdown: breakdownsByMember.get(m.userId) ?? [],
   }));
 
   const expenseEntries: LedgerEntry[] = Object.values(snap.expenses)
@@ -400,9 +419,7 @@ export const projectGroupSnapshot = (
     },
   );
 
-  const entries = [...expenseEntries, ...settlementEntries].sort((a, b) =>
-    b.isoDate.localeCompare(a.isoDate),
-  );
+  const entries = [...expenseEntries, ...settlementEntries].sort(compareIsoDesc);
 
   const failedItems: FailedSyncItem[] = snap.failed_commands.map((fc) => ({
     eventId: fc.event_id,
@@ -467,7 +484,7 @@ export const findEntry = (
 };
 
 export const allEntriesSorted = (workspace: WorkspaceSnapshot): readonly LedgerEntry[] =>
-  workspace.groups.flatMap((g) => g.entries).sort((a, b) => b.isoDate.localeCompare(a.isoDate));
+  workspace.groups.flatMap((g) => g.entries).sort(compareIsoDesc);
 
 export const buildSettlementCommandArgs = (group: GroupSnapshot, currentUserId: string) => {
   const other = group.members.find((m) => !m.isMe);

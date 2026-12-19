@@ -344,14 +344,22 @@ const renderMainColumn = (
     ],
   });
 
+const resolveGroup = (
+  workspace: WorkspaceSnapshot,
+  groupId: string,
+  activeGroup: GroupSnapshot | undefined,
+): GroupSnapshot | undefined =>
+  activeGroup?.groupId === groupId ? activeGroup : findGroup(workspace, groupId);
+
 const renderEntryReceiptSlot = (
   h: Html.H<GroupLedgerMsg>,
   model: GroupLedgerModel,
   entry: LedgerEntry,
+  activeGroup: GroupSnapshot | undefined,
   keyPrefix: "desktop" | "mobile",
 ) => {
   if (entry.kind !== "expense") return undefined;
-  const entryGroup = findGroup(model.workspace, entry.groupId);
+  const entryGroup = resolveGroup(model.workspace, entry.groupId, activeGroup);
   if (!entryGroup) return undefined;
   return ReceiptItemAssigner(h, {
     key: `${keyPrefix}:${entry.id}:${entry.receipt?.receiptId ?? "none"}:${entry.receipt?.items.length ?? 0}`,
@@ -417,7 +425,7 @@ const renderRightRail = (
           selectedEntry.kind === "expense"
             ? GroupLedgerMessage.RequestedDeleteExpense({ entryId: selectedEntry.id })
             : undefined,
-        receiptSlot: renderEntryReceiptSlot(h, model, selectedEntry, "desktop"),
+        receiptSlot: renderEntryReceiptSlot(h, model, selectedEntry, activeGroup, "desktop"),
       });
     } else if (model.route._tag === "All") {
       content = OverallBalancesCard(h, {
@@ -463,7 +471,9 @@ const renderActiveDialogs = (
     ? model.workspace.bankInbox.find((b) => b.id === model.splitBankId)
     : undefined;
   const editingEntry = findEntry(model.workspace, model.editingEntryId);
-  const editingGroup = editingEntry ? findGroup(model.workspace, editingEntry.groupId) : undefined;
+  const editingGroup = editingEntry
+    ? resolveGroup(model.workspace, editingEntry.groupId, activeGroup)
+    : undefined;
   const deletingEntry = findEntry(model.workspace, model.deletingEntryId);
 
   return [
@@ -476,7 +486,7 @@ const renderActiveDialogs = (
         totalPendingCount: model.workspace.totalPendingCount,
         receiptSlot:
           selectedEntry !== undefined
-            ? renderEntryReceiptSlot(h, model, selectedEntry, "mobile")
+            ? renderEntryReceiptSlot(h, model, selectedEntry, activeGroup, "mobile")
             : undefined,
       }),
 

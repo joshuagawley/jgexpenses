@@ -322,12 +322,16 @@ const resolveReceiptContentType = (file: File): string | null => {
 };
 
 const bytesToBase64 = (bytes: Uint8Array): string => {
-  const chunkSize = 0x8000;
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  const withNative = bytes as Uint8Array & { readonly toBase64?: () => string };
+  if (typeof withNative.toBase64 === "function") {
+    return withNative.toBase64();
   }
-  return btoa(binary);
+  const chunkSize = 0x8000;
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+  }
+  return btoa(chunks.join(""));
 };
 
 export const syncRetrySchedule = Schedule.exponential("250 millis").pipe(Schedule.jittered);
@@ -353,12 +357,16 @@ interface SyncState {
   readonly activeGroups: readonly GroupConfig[];
   readonly bankInbox: readonly BankTransaction[];
   readonly clients: ReadonlyMap<string, WasmGroupClient>;
+  readonly snapshots: ReadonlyMap<string, GroupSnapshot>;
+  readonly snapshotUserId: string;
 }
 
 const emptySyncState: SyncState = {
   activeGroups: [],
   bankInbox: [],
   clients: new Map(),
+  snapshots: new Map(),
+  snapshotUserId: "",
 };
 
 export class ExpenseSync extends Context.Service<
@@ -509,6 +517,14 @@ export class ExpenseSync extends Context.Service<
           ignoreWithWarning("Failed to persist bank inbox"),
         );
 
+      const invalidateGroupSnapshot = (groupId: string): Effect.Effect<void> =>
+        Ref.update(stateRef, (s) => {
+          if (!s.snapshots.has(groupId)) return s;
+          const snapshots = new Map(s.snapshots);
+          snapshots.delete(groupId);
+          return { ...s, snapshots };
+        });
+
       const loadGroupConfigs = (
         userId: string,
         keys: ReturnType<typeof storageKeysFor>,
@@ -516,7 +532,11 @@ export class ExpenseSync extends Context.Service<
       ): Effect.Effect<void> =>
         Effect.gen(function* () {
           if (serverGroups !== null) {
-            yield* Ref.update(stateRef, (s) => ({ ...s, activeGroups: [...serverGroups] }));
+            yield* Ref.update(stateRef, (s) => ({
+              ...s,
+              activeGroups: [...serverGroups],
+              snapshots: new Map(),
+            }));
             yield* persistGroupList(userId);
             return;
           }
@@ -529,6 +549,7 @@ export class ExpenseSync extends Context.Service<
           yield* Ref.update(stateRef, (s) => ({
             ...s,
             activeGroups: Option.isSome(listOpt) ? [...listOpt.value] : [],
+            snapshots: new Map(),
           }));
         });
 
@@ -641,6 +662,7 @@ export class ExpenseSync extends Context.Service<
             });
           }
           const uid = yield* currentUserIdEffect;
+          let dirty = false;
           yield* drainSyncPages(() =>
             Effect.gen(function* () {
               const prevSeq = Number(client.last_seq());
@@ -652,12 +674,25 @@ export class ExpenseSync extends Context.Service<
                 payload,
               }).pipe(Effect.mapError(toSyncError));
               yield* trySync(() => client.apply_sync_response_json(JSON.stringify(resp)));
-              yield* persistGroupClient(uid, groupId);
+              dirty = true;
               return {
                 hasMore: resp.has_more,
                 advanced: Number(client.last_seq()) > prevSeq,
               };
             }),
+          ).pipe(
+            Effect.ensuring(
+              Effect.suspend(() =>
+                dirty
+                  ? Effect.all(
+                      [persistGroupClient(uid, groupId), invalidateGroupSnapshot(groupId)],
+                      {
+                        discard: true,
+                      },
+                    )
+                  : Effect.void,
+              ),
+            ),
           );
         });
 
@@ -727,9 +762,20 @@ export class ExpenseSync extends Context.Service<
       const buildSnapshotOnly: Effect.Effect<WorkspaceSnapshot, ExpenseSyncError> = Effect.gen(
         function* () {
           const { currentUser, auth: authState } = yield* auth.getState;
-          const { activeGroups, bankInbox, clients } = yield* Ref.get(stateRef);
+          const { activeGroups, bankInbox, clients, snapshots, snapshotUserId } =
+            yield* Ref.get(stateRef);
+          const userChanged = snapshotUserId !== currentUser.userId;
+          const baseSnapshots = userChanged ? new Map<string, GroupSnapshot>() : snapshots;
+          const nextSnapshots = new Map<string, GroupSnapshot>();
+          let extractedAny = userChanged;
+
           const groups = yield* Effect.all(
             activeGroups.map((cfg) => {
+              const cached = baseSnapshots.get(cfg.groupId);
+              if (cached !== undefined) {
+                nextSnapshots.set(cfg.groupId, cached);
+                return Effect.succeed(cached);
+              }
               const client = clients.get(cfg.groupId);
               if (!client) {
                 return Effect.fail(
@@ -740,9 +786,25 @@ export class ExpenseSync extends Context.Service<
                   }),
                 );
               }
-              return extractGroupSnapshot(cfg, client, currentUser.userId);
+              extractedAny = true;
+              return extractGroupSnapshot(cfg, client, currentUser.userId).pipe(
+                Effect.tap((snap) =>
+                  Effect.sync(() => {
+                    nextSnapshots.set(cfg.groupId, snap);
+                  }),
+                ),
+              );
             }),
           );
+
+          if (extractedAny || nextSnapshots.size !== baseSnapshots.size) {
+            yield* Ref.update(stateRef, (s) => ({
+              ...s,
+              snapshots: nextSnapshots,
+              snapshotUserId: currentUser.userId,
+            }));
+          }
+
           return {
             currentUserId: currentUser.userId,
             currentUser,
@@ -796,6 +858,7 @@ export class ExpenseSync extends Context.Service<
                 }),
               );
             });
+            yield* invalidateGroupSnapshot(input.groupId);
             yield* persistGroupClient(uid, input.groupId);
           }),
         );
@@ -827,6 +890,7 @@ export class ExpenseSync extends Context.Service<
                 }),
               );
             });
+            yield* invalidateGroupSnapshot(input.groupId);
             yield* persistGroupClient(uid, input.groupId);
           }),
         );
@@ -839,6 +903,7 @@ export class ExpenseSync extends Context.Service<
             yield* trySync(() => {
               client.delete_expense(uid, input.expenseId);
             });
+            yield* invalidateGroupSnapshot(input.groupId);
             yield* persistGroupClient(uid, input.groupId);
           }),
         );
@@ -857,6 +922,7 @@ export class ExpenseSync extends Context.Service<
             yield* trySync(() => {
               client.record_settlement(uid, input.fromUserId, input.toUserId, amountMinor);
             });
+            yield* invalidateGroupSnapshot(input.groupId);
             yield* persistGroupClient(uid, input.groupId);
           }),
         );
@@ -894,6 +960,7 @@ export class ExpenseSync extends Context.Service<
               ),
               Effect.orElseSucceed(() => null),
             );
+            yield* invalidateGroupSnapshot(input.groupId);
             yield* persistGroupClient(uid, input.groupId);
             yield* persistBankInbox(uid);
             if (expenseId) {
@@ -931,6 +998,7 @@ export class ExpenseSync extends Context.Service<
             const { client } = yield* getGroupAndClient(input.groupId);
             yield* trySync(() => client.dismiss_failed(input.eventId));
             const uid = yield* currentUserIdEffect;
+            yield* invalidateGroupSnapshot(input.groupId);
             yield* persistGroupClient(uid, input.groupId);
           }),
         );
@@ -968,7 +1036,9 @@ export class ExpenseSync extends Context.Service<
             if (!clients.has(cfg.groupId) && newClient !== null) {
               clients.set(cfg.groupId, newClient);
             }
-            return { ...s, activeGroups, clients };
+            const snapshots = new Map(s.snapshots);
+            snapshots.delete(cfg.groupId);
+            return { ...s, activeGroups, clients, snapshots };
           });
           const uid = yield* currentUserIdEffect;
           yield* Effect.all([persistGroupList(uid), persistGroupClient(uid, cfg.groupId)], {
@@ -1130,6 +1200,7 @@ export class ExpenseSync extends Context.Service<
                 }),
               );
             });
+            yield* invalidateGroupSnapshot(input.groupId);
             yield* persistGroupClient(uid, input.groupId);
           }),
         );
