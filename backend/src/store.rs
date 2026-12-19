@@ -61,39 +61,50 @@ pub mod dev_seed {
     pub const BANK_TX_2: &str = "0193b8a0-0000-7000-8000-00000000b002";
     pub const BANK_TX_3: &str = "0193b8a0-0000-7000-8000-00000000b003";
 
-    fn parse_uuid(raw: &str) -> Uuid {
-        Uuid::parse_str(raw).unwrap_or_else(|_| Uuid::nil())
-    }
+    const USER_JOSHUA_UUID: Uuid = Uuid::from_u128(0x0193_b8a0_0000_7000_8000_0000_0000_0010);
+    const USER_NICHOLAS_UUID: Uuid = Uuid::from_u128(0x0193_b8a0_0000_7000_8000_0000_0000_0020);
+    const USER_MEGAN_UUID: Uuid = Uuid::from_u128(0x0193_b8a0_0000_7000_8000_0000_0000_0030);
+    const USER_ROWAN_UUID: Uuid = Uuid::from_u128(0x0193_b8a0_0000_7000_8000_0000_0000_0040);
+    const USER_DOM_UUID: Uuid = Uuid::from_u128(0x0193_b8a0_0000_7000_8000_0000_0000_0050);
+    const USER_SPLODGE_UUID: Uuid = Uuid::from_u128(0x0193_b8a0_0000_7000_8000_0000_0000_0060);
+
+    const GROUP_TWINS_UUID: Uuid = Uuid::from_u128(0x0193_b8a0_0000_7000_8000_0000_0000_0001);
+    const GROUP_MEGAN_JOSH_UUID: Uuid = Uuid::from_u128(0x0193_b8a0_0000_7000_8000_0000_0000_0002);
+    const GROUP_COAKHEADS_UUID: Uuid = Uuid::from_u128(0x0193_b8a0_0000_7000_8000_0000_0000_0003);
+
+    const BANK_TX_1_UUID: Uuid = Uuid::from_u128(0x0193_b8a0_0000_7000_8000_0000_0000_b001);
+    const BANK_TX_2_UUID: Uuid = Uuid::from_u128(0x0193_b8a0_0000_7000_8000_0000_0000_b002);
+    const BANK_TX_3_UUID: Uuid = Uuid::from_u128(0x0193_b8a0_0000_7000_8000_0000_0000_b003);
 
     pub fn users() -> Vec<MemberSummary> {
         vec![
             MemberSummary {
-                user_id: parse_uuid(USER_JOSHUA),
+                user_id: USER_JOSHUA_UUID,
                 display_name: "Joshua Gawley".into(),
                 email: "self@joshuagawley.com".into(),
             },
             MemberSummary {
-                user_id: parse_uuid(USER_NICHOLAS),
+                user_id: USER_NICHOLAS_UUID,
                 display_name: "Nicholas Gawley".into(),
                 email: "nicholas@example.com".into(),
             },
             MemberSummary {
-                user_id: parse_uuid(USER_MEGAN),
+                user_id: USER_MEGAN_UUID,
                 display_name: "Megan S".into(),
                 email: "megan@example.com".into(),
             },
             MemberSummary {
-                user_id: parse_uuid(USER_ROWAN),
+                user_id: USER_ROWAN_UUID,
                 display_name: "Rowan Browning".into(),
                 email: "rowan@example.com".into(),
             },
             MemberSummary {
-                user_id: parse_uuid(USER_DOM),
+                user_id: USER_DOM_UUID,
                 display_name: "Dom K".into(),
                 email: "dom@example.com".into(),
             },
             MemberSummary {
-                user_id: parse_uuid(USER_SPLODGE),
+                user_id: USER_SPLODGE_UUID,
                 display_name: "Splodge".into(),
                 email: "splodge@example.com".into(),
             },
@@ -103,19 +114,19 @@ pub mod dev_seed {
     pub fn groups() -> Vec<(Uuid, &'static str, Currency, Vec<&'static str>)> {
         vec![
             (
-                parse_uuid(GROUP_TWINS),
+                GROUP_TWINS_UUID,
                 "Twins",
                 Currency::GBP,
                 vec![USER_JOSHUA, USER_NICHOLAS],
             ),
             (
-                parse_uuid(GROUP_MEGAN_JOSH),
+                GROUP_MEGAN_JOSH_UUID,
                 "Megan & Josh",
                 Currency::GBP,
                 vec![USER_JOSHUA, USER_MEGAN],
             ),
             (
-                parse_uuid(GROUP_COAKHEADS),
+                GROUP_COAKHEADS_UUID,
                 "Coakheads",
                 Currency::GBP,
                 vec![USER_JOSHUA, USER_ROWAN, USER_DOM, USER_SPLODGE],
@@ -124,7 +135,7 @@ pub mod dev_seed {
     }
 
     pub fn bank_inbox() -> Vec<(Uuid, BankInboxItem)> {
-        let owner = parse_uuid(USER_JOSHUA);
+        let owner = USER_JOSHUA_UUID;
         let dt = |iso: &str| {
             DateTime::parse_from_rfc3339(iso).map_or_else(|_| Utc::now(), |d| d.with_timezone(&Utc))
         };
@@ -132,7 +143,7 @@ pub mod dev_seed {
             (
                 owner,
                 BankInboxItem {
-                    id: parse_uuid(BANK_TX_1),
+                    id: BANK_TX_1_UUID,
                     iso_date: dt("2026-12-14T11:30:00Z"),
                     merchant: "Sainsbury's Local".into(),
                     bank: "Monzo".into(),
@@ -143,7 +154,7 @@ pub mod dev_seed {
             (
                 owner,
                 BankInboxItem {
-                    id: parse_uuid(BANK_TX_2),
+                    id: BANK_TX_2_UUID,
                     iso_date: dt("2026-12-13T09:15:00Z"),
                     merchant: "TfL Travel Charge".into(),
                     bank: "Monzo".into(),
@@ -154,7 +165,7 @@ pub mod dev_seed {
             (
                 owner,
                 BankInboxItem {
-                    id: parse_uuid(BANK_TX_3),
+                    id: BANK_TX_3_UUID,
                     iso_date: dt("2026-12-11T19:45:00Z"),
                     merchant: "Dishoom King's Cross".into(),
                     bank: "Monzo".into(),
@@ -172,7 +183,9 @@ pub(crate) fn generate_invite_code() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::generate_invite_code;
+    use uuid::Uuid;
+
+    use super::{dev_seed, generate_invite_code};
 
     #[test]
     fn generate_invite_code_uses_full_uuid_v4_entropy() {
@@ -184,5 +197,38 @@ mod tests {
         assert!(second.starts_with("jg-"));
         assert_eq!(second.len(), 35);
         assert_ne!(first, second);
+    }
+
+    #[test]
+    fn dev_seed_uuid_constants_match_string_exports() {
+        let user_strs = [
+            dev_seed::USER_JOSHUA,
+            dev_seed::USER_NICHOLAS,
+            dev_seed::USER_MEGAN,
+            dev_seed::USER_ROWAN,
+            dev_seed::USER_DOM,
+            dev_seed::USER_SPLODGE,
+        ];
+        for (user, raw) in dev_seed::users().into_iter().zip(user_strs) {
+            assert_eq!(user.user_id, Uuid::parse_str(raw).unwrap());
+        }
+
+        let group_strs = [
+            dev_seed::GROUP_TWINS,
+            dev_seed::GROUP_MEGAN_JOSH,
+            dev_seed::GROUP_COAKHEADS,
+        ];
+        for ((group_id, _, _, _), raw) in dev_seed::groups().into_iter().zip(group_strs) {
+            assert_eq!(group_id, Uuid::parse_str(raw).unwrap());
+        }
+
+        let tx_strs = [
+            dev_seed::BANK_TX_1,
+            dev_seed::BANK_TX_2,
+            dev_seed::BANK_TX_3,
+        ];
+        for ((_, item), raw) in dev_seed::bank_inbox().into_iter().zip(tx_strs) {
+            assert_eq!(item.id, Uuid::parse_str(raw).unwrap());
+        }
     }
 }

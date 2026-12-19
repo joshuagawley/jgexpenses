@@ -57,13 +57,32 @@ error_bodies! {
     InternalBody(InternalCode::Internal),
 }
 
+impl ApiError {
+    const fn status_code(&self) -> StatusCode {
+        match self {
+            Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
+            Self::Forbidden(_) => StatusCode::FORBIDDEN,
+            Self::NotFound(_) => StatusCode::NOT_FOUND,
+            Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let error = self.to_string();
-        let message = error.clone();
-        let response = match self {
+        let status_code = self.status_code();
+        let status = status_code.as_u16();
+        // 4xx (incl. scanner 401s) is expected traffic; only 5xx is an error.
+        if status_code.is_server_error() {
+            tracing::error!(target: "api_error", status, "{error}");
+        } else {
+            tracing::info!(target: "api_error", status, "{error}");
+        }
+        match self {
             Self::BadRequest(_) => (
-                StatusCode::BAD_REQUEST,
+                status_code,
                 Json(BadRequestBody {
                     code: BadRequestCode::BadRequest,
                     error,
@@ -71,7 +90,7 @@ impl IntoResponse for ApiError {
             )
                 .into_response(),
             Self::Unauthorized(_) => (
-                StatusCode::UNAUTHORIZED,
+                status_code,
                 Json(UnauthorizedBody {
                     code: UnauthorizedCode::Unauthorized,
                     error,
@@ -79,7 +98,7 @@ impl IntoResponse for ApiError {
             )
                 .into_response(),
             Self::Forbidden(_) => (
-                StatusCode::FORBIDDEN,
+                status_code,
                 Json(ForbiddenBody {
                     code: ForbiddenCode::Forbidden,
                     error,
@@ -87,7 +106,7 @@ impl IntoResponse for ApiError {
             )
                 .into_response(),
             Self::NotFound(_) => (
-                StatusCode::NOT_FOUND,
+                status_code,
                 Json(NotFoundBody {
                     code: NotFoundCode::NotFound,
                     error,
@@ -95,22 +114,14 @@ impl IntoResponse for ApiError {
             )
                 .into_response(),
             Self::Internal(_) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
+                status_code,
                 Json(InternalBody {
                     code: InternalCode::Internal,
                     error,
                 }),
             )
                 .into_response(),
-        };
-        let status = response.status().as_u16();
-        // 4xx (incl. scanner 401s) is expected traffic; only 5xx is an error.
-        if response.status().is_server_error() {
-            tracing::error!(target: "api_error", status, "{message}");
-        } else {
-            tracing::info!(target: "api_error", status, "{message}");
         }
-        response
     }
 }
 

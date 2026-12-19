@@ -5,8 +5,9 @@ pub mod health;
 pub mod receipts;
 pub mod sync;
 
-use axum::http::HeaderValue;
-use axum::{Json, Router, extract::DefaultBodyLimit, routing::get};
+use axum::body::Bytes;
+use axum::http::{HeaderValue, header::CONTENT_TYPE};
+use axum::{Router, extract::DefaultBodyLimit, routing::get};
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
     services::{ServeDir, ServeFile},
@@ -68,18 +69,26 @@ pub fn build_router(state: AppState) -> Router {
     };
 
     let (router, api) = api_router().split_for_parts();
-    let openapi_for_json = api.clone();
+    let openapi_json = Bytes::from(api.to_json().unwrap_or_else(|_| "{}".into()));
 
     let router = router
         .route(
             "/openapi.json",
-            get(move || async move { Json(openapi_for_json) }),
+            get(move || {
+                let body = openapi_json.clone();
+                async move {
+                    (
+                        [(CONTENT_TYPE, HeaderValue::from_static("application/json"))],
+                        body,
+                    )
+                }
+            }),
         )
         .merge(Scalar::with_url("/docs", api));
 
-    let router = if let Some(dir) = state.static_dir.clone() {
+    let router = if let Some(dir) = state.static_dir.as_deref() {
         router.fallback_service(
-            ServeDir::new(&dir).fallback(ServeFile::new(format!("{dir}/index.html"))),
+            ServeDir::new(dir).fallback(ServeFile::new(format!("{dir}/index.html"))),
         )
     } else {
         router

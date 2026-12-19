@@ -40,8 +40,16 @@ pub(crate) fn derive_neon_auth_oidc_settings(
         return (explicit_issuer, explicit_audience, explicit_jwks_uri);
     };
 
-    let origin = origin_of(base);
-    let issuer = explicit_issuer.or_else(|| origin.clone());
+    let mut origin = (explicit_issuer.is_none() || explicit_audience.is_none())
+        .then(|| origin_of(base))
+        .flatten();
+    let issuer = explicit_issuer.or_else(|| {
+        if explicit_audience.is_none() {
+            origin.clone()
+        } else {
+            origin.take()
+        }
+    });
     let audience = explicit_audience.or(origin);
     let jwks_uri = explicit_jwks_uri.or_else(|| Some(format!("{base}/.well-known/jwks.json")));
     (issuer, audience, jwks_uri)
