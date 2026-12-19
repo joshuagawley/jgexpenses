@@ -5,14 +5,18 @@ use jgexpenses_domain::{
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
-use crate::error::{BadRequestBody, ForbiddenBody, InternalBody, NotFoundBody, UnauthorizedBody};
-use crate::routes::auth::AuthConfigResponse;
+use crate::error::{
+    BadRequestBody, ConflictBody, ForbiddenBody, InternalBody, NotFoundBody, UnauthorizedBody,
+};
+use crate::routes::auth::{
+    AccountExportResponse, AuthConfigResponse, ExportedGroup, UpdateProfileRequest,
+};
 use crate::routes::bank_inbox::{BankInboxResponse, PromoteBankTxRequest};
 use crate::routes::health::HealthResponse;
 use crate::routes::receipts::{ReceiptImageResponse, ReceiptResponse, UploadReceiptRequest};
 use crate::routes::sync::{
     AddMemberRequest, CreateGroupRequest, CreateGroupResponse, CreateInviteRequest,
-    ListGroupsResponse,
+    ListGroupsResponse, ListInvitesResponse, RemoveMemberResponse, UpdateGroupRequest,
 };
 use crate::store::{BankInboxItem, GroupInvite, GroupSummary, MemberSummary};
 
@@ -54,16 +58,23 @@ impl Modify for SecurityAddon {
         UnauthorizedBody,
         ForbiddenBody,
         NotFoundBody,
+        ConflictBody,
         InternalBody,
         AuthConfigResponse,
+        UpdateProfileRequest,
+        ExportedGroup,
+        AccountExportResponse,
         MemberSummary,
         GroupSummary,
         GroupInvite,
         ListGroupsResponse,
+        UpdateGroupRequest,
         CreateGroupRequest,
         CreateGroupResponse,
         AddMemberRequest,
+        RemoveMemberResponse,
         CreateInviteRequest,
+        ListInvitesResponse,
         BankInboxItem,
         BankInboxResponse,
         PromoteBankTxRequest,

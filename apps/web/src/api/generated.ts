@@ -69,6 +69,26 @@ export type BadRequestBody = { readonly "code": BadRequestCode, readonly "error"
 
 export const BadRequestBody = Schema.StructWithRest(Schema.Struct({ "code": BadRequestCode, "error": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "BadRequestBody" })
 
+export type ForbiddenCode = "forbidden"
+
+export const ForbiddenCode = Schema.Literal("forbidden").annotate({ "identifier": "ForbiddenCode" })
+
+export type ForbiddenBody = { readonly "code": ForbiddenCode, readonly "error": string } & { readonly [x: string]: Schema.Json }
+
+export const ForbiddenBody = Schema.StructWithRest(Schema.Struct({ "code": ForbiddenCode, "error": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ForbiddenBody" })
+
+export type ConflictCode = "conflict"
+
+export const ConflictCode = Schema.Literal("conflict").annotate({ "identifier": "ConflictCode" })
+
+export type ConflictBody = { readonly "code": ConflictCode, readonly "error": string } & { readonly [x: string]: Schema.Json }
+
+export const ConflictBody = Schema.StructWithRest(Schema.Struct({ "code": ConflictCode, "error": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ConflictBody" })
+
+export type UpdateGroupRequest = { readonly "name": string } & { readonly [x: string]: Schema.Json }
+
+export const UpdateGroupRequest = Schema.StructWithRest(Schema.Struct({ "name": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "UpdateGroupRequest" })
+
 export type UploadReceiptRequest = { readonly "content_type": string, readonly "data_base64": string } & { readonly [x: string]: Schema.Json }
 
 export const UploadReceiptRequest = Schema.StructWithRest(Schema.Struct({ "content_type": Schema.String, "data_base64": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "UploadReceiptRequest" })
@@ -81,25 +101,25 @@ export type ReceiptResponse = { readonly "created_at": string, readonly "currenc
 
 export const ReceiptResponse = Schema.StructWithRest(Schema.Struct({ "created_at": Schema.String.annotate({ "format": "date-time" }), "currency": Schema.String, "discount_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "expense_id": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "uuid" })), "group_id": Schema.String.annotate({ "format": "uuid" }), "items": Schema.Array(LineItem), "merchant": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "parse_status": Schema.String, "receipt_id": Schema.String.annotate({ "format": "uuid" }), "tax_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "tip_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "total_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ReceiptResponse" })
 
-export type ForbiddenCode = "forbidden"
+export type GroupInvite = { readonly "code": string, readonly "expires_at": string, readonly "group_id": string, readonly "use_count"?: number } & { readonly [x: string]: Schema.Json }
 
-export const ForbiddenCode = Schema.Literal("forbidden").annotate({ "identifier": "ForbiddenCode" })
+export const GroupInvite = Schema.StructWithRest(Schema.Struct({ "code": Schema.String, "expires_at": Schema.String.annotate({ "format": "date-time" }), "group_id": Schema.String.annotate({ "format": "uuid" }), "use_count": Schema.optionalKey(Schema.Number.annotate({ "format": "int32" }).check(Schema.isInt().annotate({ "expected": "an integer" }))) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "GroupInvite" })
 
-export type ForbiddenBody = { readonly "code": ForbiddenCode, readonly "error": string } & { readonly [x: string]: Schema.Json }
+export type ListInvitesResponse = { readonly "invites": globalThis.ReadonlyArray<GroupInvite> } & { readonly [x: string]: Schema.Json }
 
-export const ForbiddenBody = Schema.StructWithRest(Schema.Struct({ "code": ForbiddenCode, "error": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ForbiddenBody" })
+export const ListInvitesResponse = Schema.StructWithRest(Schema.Struct({ "invites": Schema.Array(GroupInvite) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ListInvitesResponse" })
 
 export type CreateInviteRequest = { readonly "expires_in_hours"?: number | null } & { readonly [x: string]: Schema.Json }
 
 export const CreateInviteRequest = Schema.StructWithRest(Schema.Struct({ "expires_in_hours": Schema.optionalKey(Schema.Union([Schema.Int, Schema.Null]).annotate({ "format": "int64" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "CreateInviteRequest" })
 
-export type GroupInvite = { readonly "code": string, readonly "expires_at": string, readonly "group_id": string } & { readonly [x: string]: Schema.Json }
-
-export const GroupInvite = Schema.StructWithRest(Schema.Struct({ "code": Schema.String, "expires_at": Schema.String.annotate({ "format": "date-time" }), "group_id": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "GroupInvite" })
-
 export type AddMemberRequest = { readonly "email": string } & { readonly [x: string]: Schema.Json }
 
 export const AddMemberRequest = Schema.StructWithRest(Schema.Struct({ "email": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "AddMemberRequest" })
+
+export type RemoveMemberResponse = { readonly "group"?: GroupSummary | null, readonly "group_deleted": boolean } & { readonly [x: string]: Schema.Json }
+
+export const RemoveMemberResponse = Schema.StructWithRest(Schema.Struct({ "group": Schema.optionalKey(Schema.Union([GroupSummary, Schema.Null], { mode: "oneOf" })), "group_deleted": Schema.Boolean }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "RemoveMemberResponse" })
 
 export type ReceiptImageResponse = { readonly "content_type": string, readonly "data_base64": string } & { readonly [x: string]: Schema.Json }
 
@@ -152,6 +172,18 @@ export const CommandResult = Schema.Union([Schema.StructWithRest(Schema.Struct({
 export type SyncResponse = { readonly "events": globalThis.ReadonlyArray<GroupEvent>, readonly "fx_rates": globalThis.ReadonlyArray<FxRate>, readonly "group_id": string, readonly "has_more": boolean, readonly "new_seq": number, readonly "results": globalThis.ReadonlyArray<CommandResult> } & { readonly [x: string]: Schema.Json }
 
 export const SyncResponse = Schema.StructWithRest(Schema.Struct({ "events": Schema.Array(GroupEvent), "fx_rates": Schema.Array(FxRate), "group_id": Schema.String.annotate({ "format": "uuid" }), "has_more": Schema.Boolean, "new_seq": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "results": Schema.Array(CommandResult) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Wire payload returned by `POST /v1/groups/{group_id}/sync`.", "identifier": "SyncResponse" })
+
+export type UpdateProfileRequest = { readonly "display_name": string } & { readonly [x: string]: Schema.Json }
+
+export const UpdateProfileRequest = Schema.StructWithRest(Schema.Struct({ "display_name": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "UpdateProfileRequest" })
+
+export type ExportedGroup = { readonly "events": globalThis.ReadonlyArray<GroupEvent>, readonly "group": GroupSummary } & { readonly [x: string]: Schema.Json }
+
+export const ExportedGroup = Schema.StructWithRest(Schema.Struct({ "events": Schema.Array(GroupEvent), "group": GroupSummary }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ExportedGroup" })
+
+export type AccountExportResponse = { readonly "bank_inbox": globalThis.ReadonlyArray<BankInboxItem>, readonly "exported_at": string, readonly "groups": globalThis.ReadonlyArray<ExportedGroup>, readonly "profile": MemberSummary } & { readonly [x: string]: Schema.Json }
+
+export const AccountExportResponse = Schema.StructWithRest(Schema.Struct({ "bank_inbox": Schema.Array(BankInboxItem), "exported_at": Schema.String.annotate({ "format": "date-time" }), "groups": Schema.Array(ExportedGroup), "profile": MemberSummary }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "AccountExportResponse" })
 
 export type Healthz200 = HealthResponse
 
@@ -229,6 +261,54 @@ export type CreateGroup401 = UnauthorizedBody
 
 export const CreateGroup401 = UnauthorizedBody
 
+export type DeleteGroupPathParams = { readonly "group_id": string }
+
+export const DeleteGroupPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type DeleteGroup401 = UnauthorizedBody
+
+export const DeleteGroup401 = UnauthorizedBody
+
+export type DeleteGroup403 = ForbiddenBody
+
+export const DeleteGroup403 = ForbiddenBody
+
+export type DeleteGroup404 = NotFoundBody
+
+export const DeleteGroup404 = NotFoundBody
+
+export type DeleteGroup409 = ConflictBody
+
+export const DeleteGroup409 = ConflictBody
+
+export type UpdateGroupPathParams = { readonly "group_id": string }
+
+export const UpdateGroupPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type UpdateGroupRequestJson = UpdateGroupRequest
+
+export const UpdateGroupRequestJson = UpdateGroupRequest
+
+export type UpdateGroup200 = GroupSummary
+
+export const UpdateGroup200 = GroupSummary
+
+export type UpdateGroup400 = BadRequestBody
+
+export const UpdateGroup400 = BadRequestBody
+
+export type UpdateGroup401 = UnauthorizedBody
+
+export const UpdateGroup401 = UnauthorizedBody
+
+export type UpdateGroup403 = ForbiddenBody
+
+export const UpdateGroup403 = ForbiddenBody
+
+export type UpdateGroup404 = NotFoundBody
+
+export const UpdateGroup404 = NotFoundBody
+
 export type UploadReceiptPathParams = { readonly "group_id": string, readonly "expense_id": string }
 
 export const UploadReceiptPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }), "expense_id": Schema.String.annotate({ "format": "uuid" }) })
@@ -257,6 +337,26 @@ export type UploadReceipt404 = NotFoundBody
 
 export const UploadReceipt404 = NotFoundBody
 
+export type ListGroupInvitesPathParams = { readonly "group_id": string }
+
+export const ListGroupInvitesPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type ListGroupInvites200 = ListInvitesResponse
+
+export const ListGroupInvites200 = ListInvitesResponse
+
+export type ListGroupInvites401 = UnauthorizedBody
+
+export const ListGroupInvites401 = UnauthorizedBody
+
+export type ListGroupInvites403 = ForbiddenBody
+
+export const ListGroupInvites403 = ForbiddenBody
+
+export type ListGroupInvites404 = NotFoundBody
+
+export const ListGroupInvites404 = NotFoundBody
+
 export type CreateGroupInvitePathParams = { readonly "group_id": string }
 
 export const CreateGroupInvitePathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }) })
@@ -280,6 +380,22 @@ export const CreateGroupInvite403 = ForbiddenBody
 export type CreateGroupInvite404 = NotFoundBody
 
 export const CreateGroupInvite404 = NotFoundBody
+
+export type RevokeGroupInvitePathParams = { readonly "group_id": string, readonly "code": string }
+
+export const RevokeGroupInvitePathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }), "code": Schema.String })
+
+export type RevokeGroupInvite401 = UnauthorizedBody
+
+export const RevokeGroupInvite401 = UnauthorizedBody
+
+export type RevokeGroupInvite403 = ForbiddenBody
+
+export const RevokeGroupInvite403 = ForbiddenBody
+
+export type RevokeGroupInvite404 = NotFoundBody
+
+export const RevokeGroupInvite404 = NotFoundBody
 
 export type AddGroupMemberPathParams = { readonly "group_id": string }
 
@@ -308,6 +424,30 @@ export const AddGroupMember403 = ForbiddenBody
 export type AddGroupMember404 = NotFoundBody
 
 export const AddGroupMember404 = NotFoundBody
+
+export type RemoveGroupMemberPathParams = { readonly "group_id": string, readonly "user_id": string }
+
+export const RemoveGroupMemberPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }), "user_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type RemoveGroupMember200 = RemoveMemberResponse
+
+export const RemoveGroupMember200 = RemoveMemberResponse
+
+export type RemoveGroupMember401 = UnauthorizedBody
+
+export const RemoveGroupMember401 = UnauthorizedBody
+
+export type RemoveGroupMember403 = ForbiddenBody
+
+export const RemoveGroupMember403 = ForbiddenBody
+
+export type RemoveGroupMember404 = NotFoundBody
+
+export const RemoveGroupMember404 = NotFoundBody
+
+export type RemoveGroupMember409 = ConflictBody
+
+export const RemoveGroupMember409 = ConflictBody
 
 export type GetReceiptPathParams = { readonly "group_id": string, readonly "receipt_id": string }
 
@@ -405,6 +545,38 @@ export type Me401 = UnauthorizedBody
 
 export const Me401 = UnauthorizedBody
 
+export type DeleteMe401 = UnauthorizedBody
+
+export const DeleteMe401 = UnauthorizedBody
+
+export type DeleteMe409 = ConflictBody
+
+export const DeleteMe409 = ConflictBody
+
+export type UpdateMeRequestJson = UpdateProfileRequest
+
+export const UpdateMeRequestJson = UpdateProfileRequest
+
+export type UpdateMe200 = MemberSummary
+
+export const UpdateMe200 = MemberSummary
+
+export type UpdateMe400 = BadRequestBody
+
+export const UpdateMe400 = BadRequestBody
+
+export type UpdateMe401 = UnauthorizedBody
+
+export const UpdateMe401 = UnauthorizedBody
+
+export type ExportMe200 = AccountExportResponse
+
+export const ExportMe200 = AccountExportResponse
+
+export type ExportMe401 = UnauthorizedBody
+
+export const ExportMe401 = UnauthorizedBody
+
 export const BearerAuthSecurity = HttpApiSecurity.bearer.pipe(HttpApiSecurity.annotate(OpenApi.Description, "OIDC Bearer JWT for production authentication.")).pipe(HttpApiSecurity.annotate(OpenApi.Format, "JWT"))
 
 export const DevUserIdSecurity = HttpApiSecurity.apiKey({ key: "x-dev-user-id", in: "header" }).pipe(HttpApiSecurity.annotate(OpenApi.Description, "Local development user UUID header (e.g. 0193b8a0-0000-7000-8000-000000000010 for Joshua Gawley) when ALLOW_DEV_AUTH is enabled."))
@@ -421,7 +593,16 @@ class AuthGroup extends HttpApiGroup.make("Auth")
       .annotate(OpenApi.Identifier, "auth_config"), 
     HttpApiEndpoint.get("me", "/v1/me", { success: Me200, error: Me401.pipe(HttpApiSchema.status(401)) })
       .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
-      .annotate(OpenApi.Identifier, "me"))
+      .annotate(OpenApi.Identifier, "me"), 
+    HttpApiEndpoint.delete("deleteMe", "/v1/me", { success: HttpApiSchema.Empty(204).annotate({ description: "Account deleted and anonymized in shared ledgers" }), error: [DeleteMe401.pipe(HttpApiSchema.status(401)), DeleteMe409.pipe(HttpApiSchema.status(409))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "delete_me"), 
+    HttpApiEndpoint.patch("updateMe", "/v1/me", { payload: UpdateMeRequestJson, success: UpdateMe200, error: [UpdateMe400.pipe(HttpApiSchema.status(400)), UpdateMe401.pipe(HttpApiSchema.status(401))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "update_me"), 
+    HttpApiEndpoint.get("exportMe", "/v1/me/export", { success: ExportMe200, error: ExportMe401.pipe(HttpApiSchema.status(401)) })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "export_me"))
   .annotate(OpenApi.Description, "OIDC client discovery and authenticated identity") {}
 
 class BankInboxGroup extends HttpApiGroup.make("Bank inbox")
@@ -449,12 +630,27 @@ class GroupsGroup extends HttpApiGroup.make("Groups")
     HttpApiEndpoint.post("createGroup", "/v1/groups", { payload: CreateGroupRequestJson, success: CreateGroup201.pipe(HttpApiSchema.status(201)), error: [CreateGroup400.pipe(HttpApiSchema.status(400)), CreateGroup401.pipe(HttpApiSchema.status(401))] })
       .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
       .annotate(OpenApi.Identifier, "create_group"), 
+    HttpApiEndpoint.delete("deleteGroup", "/v1/groups/:group_id", { params: DeleteGroupPathParams, success: HttpApiSchema.Empty(204).annotate({ description: "Group deleted" }), error: [DeleteGroup401.pipe(HttpApiSchema.status(401)), DeleteGroup403.pipe(HttpApiSchema.status(403)), DeleteGroup404.pipe(HttpApiSchema.status(404)), DeleteGroup409.pipe(HttpApiSchema.status(409))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "delete_group"), 
+    HttpApiEndpoint.patch("updateGroup", "/v1/groups/:group_id", { params: UpdateGroupPathParams, payload: UpdateGroupRequestJson, success: UpdateGroup200, error: [UpdateGroup400.pipe(HttpApiSchema.status(400)), UpdateGroup401.pipe(HttpApiSchema.status(401)), UpdateGroup403.pipe(HttpApiSchema.status(403)), UpdateGroup404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "update_group"), 
+    HttpApiEndpoint.get("listGroupInvites", "/v1/groups/:group_id/invites", { params: ListGroupInvitesPathParams, success: ListGroupInvites200, error: [ListGroupInvites401.pipe(HttpApiSchema.status(401)), ListGroupInvites403.pipe(HttpApiSchema.status(403)), ListGroupInvites404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "list_group_invites"), 
     HttpApiEndpoint.post("createGroupInvite", "/v1/groups/:group_id/invites", { params: CreateGroupInvitePathParams, payload: CreateGroupInviteRequestJson, success: CreateGroupInvite201.pipe(HttpApiSchema.status(201)), error: [CreateGroupInvite401.pipe(HttpApiSchema.status(401)), CreateGroupInvite403.pipe(HttpApiSchema.status(403)), CreateGroupInvite404.pipe(HttpApiSchema.status(404))] })
       .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
       .annotate(OpenApi.Identifier, "create_group_invite"), 
+    HttpApiEndpoint.delete("revokeGroupInvite", "/v1/groups/:group_id/invites/:code", { params: RevokeGroupInvitePathParams, success: HttpApiSchema.Empty(204).annotate({ description: "Invite link revoked" }), error: [RevokeGroupInvite401.pipe(HttpApiSchema.status(401)), RevokeGroupInvite403.pipe(HttpApiSchema.status(403)), RevokeGroupInvite404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "revoke_group_invite"), 
     HttpApiEndpoint.post("addGroupMember", "/v1/groups/:group_id/members", { params: AddGroupMemberPathParams, payload: AddGroupMemberRequestJson, success: AddGroupMember200, error: [AddGroupMember400.pipe(HttpApiSchema.status(400)), AddGroupMember401.pipe(HttpApiSchema.status(401)), AddGroupMember403.pipe(HttpApiSchema.status(403)), AddGroupMember404.pipe(HttpApiSchema.status(404))] })
       .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
       .annotate(OpenApi.Identifier, "add_group_member"), 
+    HttpApiEndpoint.delete("removeGroupMember", "/v1/groups/:group_id/members/:user_id", { params: RemoveGroupMemberPathParams, success: RemoveGroupMember200, error: [RemoveGroupMember401.pipe(HttpApiSchema.status(401)), RemoveGroupMember403.pipe(HttpApiSchema.status(403)), RemoveGroupMember404.pipe(HttpApiSchema.status(404)), RemoveGroupMember409.pipe(HttpApiSchema.status(409))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "remove_group_member"), 
     HttpApiEndpoint.post("syncGroup", "/v1/groups/:group_id/sync", { params: SyncGroupPathParams, payload: SyncGroupRequestJson, success: SyncGroup200, error: [SyncGroup400.pipe(HttpApiSchema.status(400)), SyncGroup401.pipe(HttpApiSchema.status(401)), SyncGroup403.pipe(HttpApiSchema.status(403)), SyncGroup404.pipe(HttpApiSchema.status(404))] })
       .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
       .annotate(OpenApi.Identifier, "sync_group"), 

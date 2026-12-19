@@ -339,6 +339,167 @@
         ]
       }
     },
+    "/v1/groups/{group_id}": {
+      "delete": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "delete_group",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Group deleted"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Group has unsettled balances",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "update_group",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateGroupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Group updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid group name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/v1/groups/{group_id}/expenses/{expense_id}/receipt": {
       "post": {
         "tags": [
@@ -440,6 +601,74 @@
       }
     },
     "/v1/groups/{group_id}/invites": {
+      "get": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "list_group_invites",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active group invite links",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListInvitesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
       "post": {
         "tags": [
           "Groups"
@@ -500,6 +729,78 @@
           },
           "404": {
             "description": "Group not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/groups/{group_id}/invites/{code}": {
+      "delete": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "revoke_group_invite",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "code",
+            "in": "path",
+            "description": "Invite code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Invite link revoked"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group or invite link not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -594,6 +895,96 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/groups/{group_id}/members/{user_id}": {
+      "delete": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "remove_group_member",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "User identifier to remove",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Member removed or group deleted if last member left",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveMemberResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group or member not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Member has an unsettled balance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictBody"
                 }
               }
             }
@@ -964,11 +1355,174 @@
             "bearer_auth": []
           }
         ]
+      },
+      "delete": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "delete_me",
+        "responses": {
+          "204": {
+            "description": "Account deleted and anonymized in shared ledgers"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Unsettled group balance prevents account deletion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "update_me",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Display name updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid display name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/me/export": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "export_me",
+        "responses": {
+          "200": {
+            "description": "Exported user profile, groups, events, and bank inbox",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountExportResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
       }
     }
   },
   "components": {
     "schemas": {
+      "AccountExportResponse": {
+        "type": "object",
+        "required": [
+          "exported_at",
+          "profile",
+          "groups",
+          "bank_inbox"
+        ],
+        "properties": {
+          "bank_inbox": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BankInboxItem"
+            }
+          },
+          "exported_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportedGroup"
+            }
+          },
+          "profile": {
+            "$ref": "#/components/schemas/MemberSummary"
+          }
+        }
+      },
       "AddMemberRequest": {
         "type": "object",
         "required": [
@@ -1171,6 +1725,27 @@
           }
         ],
         "description": "Outcome for a single pushed command in `SyncResponse.results`."
+      },
+      "ConflictBody": {
+        "type": "object",
+        "required": [
+          "code",
+          "error"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ConflictCode"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "ConflictCode": {
+        "type": "string",
+        "enum": [
+          "conflict"
+        ]
       },
       "CreateGroupRequest": {
         "type": "object",
@@ -1508,6 +2083,24 @@
         },
         "additionalProperties": false
       },
+      "ExportedGroup": {
+        "type": "object",
+        "required": [
+          "group",
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupEvent"
+            }
+          },
+          "group": {
+            "$ref": "#/components/schemas/GroupSummary"
+          }
+        }
+      },
       "ForbiddenBody": {
         "type": "object",
         "required": [
@@ -1656,6 +2249,10 @@
           "group_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "use_count": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -1758,6 +2355,20 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/GroupSummary"
+            }
+          }
+        }
+      },
+      "ListInvitesResponse": {
+        "type": "object",
+        "required": [
+          "invites"
+        ],
+        "properties": {
+          "invites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupInvite"
             }
           }
         }
@@ -1918,6 +2529,27 @@
           }
         }
       },
+      "RemoveMemberResponse": {
+        "type": "object",
+        "required": [
+          "group_deleted"
+        ],
+        "properties": {
+          "group": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GroupSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group_deleted": {
+            "type": "boolean"
+          }
+        }
+      },
       "SplitShare": {
         "type": "object",
         "required": [
@@ -2040,6 +2672,28 @@
         "enum": [
           "unauthorized"
         ]
+      },
+      "UpdateGroupRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "UpdateProfileRequest": {
+        "type": "object",
+        "required": [
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          }
+        }
       },
       "UploadReceiptRequest": {
         "type": "object",

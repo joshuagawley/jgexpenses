@@ -25,6 +25,8 @@ pub struct GroupInvite {
     pub code: String,
     pub group_id: Uuid,
     pub expires_at: DateTime<Utc>,
+    #[serde(default)]
+    pub use_count: i32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]

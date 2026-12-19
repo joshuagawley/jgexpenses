@@ -4,7 +4,7 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use uuid::Uuid;
 
-use crate::{error::ApiError, state::AppState};
+use crate::{error::ApiError, pg_store::UserLookup, state::AppState};
 
 /// Authenticated principal extracted from a verified OIDC JWT (or local dev header).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,12 +55,18 @@ async fn authenticate_dev(
         .map_err(|_| ApiError::Unauthorized("invalid x-dev-user-id header".into()))?;
     let user_id = Uuid::parse_str(value)
         .map_err(|_| ApiError::Unauthorized("x-dev-user-id must be a UUID".into()))?;
-    if let Some(member) = state.store.get_user_by_id(user_id).await? {
-        return Ok(AuthenticatedUser {
-            user_id: member.user_id,
-            display_name: member.display_name,
-            email: member.email,
-        });
+    match state.store.lookup_user_by_id(user_id).await? {
+        UserLookup::Active(member) => {
+            return Ok(AuthenticatedUser {
+                user_id: member.user_id,
+                display_name: member.display_name,
+                email: member.email,
+            });
+        }
+        UserLookup::Deleted => {
+            return Err(ApiError::Unauthorized("account has been deleted".into()));
+        }
+        UserLookup::NotFound => {}
     }
     let mut buf = Uuid::encode_buffer();
     let prefix = &user_id.hyphenated().encode_lower(&mut buf)[..8];

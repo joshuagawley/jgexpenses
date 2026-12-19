@@ -43,6 +43,11 @@ fn migrator() -> Migrator {
             "perf indexes",
             include_str!("../migrations/0004_perf_indexes.sql"),
         ),
+        migration(
+            5,
+            "account management",
+            include_str!("../migrations/0005_account_management.sql"),
+        ),
     ])
 }
 

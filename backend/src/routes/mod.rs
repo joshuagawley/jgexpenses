@@ -41,16 +41,30 @@ fn receipts_router() -> OpenApiRouter<AppState> {
         )
 }
 
+fn auth_router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(auth::auth_config))
+        .routes(routes!(auth::me, auth::update_me, auth::delete_me))
+        .routes(routes!(auth::export_me))
+}
+
+fn groups_router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(sync::list_groups, sync::create_group))
+        .routes(routes!(sync::update_group, sync::delete_group))
+        .routes(routes!(sync::sync_group))
+        .routes(routes!(sync::add_group_member))
+        .routes(routes!(sync::remove_group_member))
+        .routes(routes!(sync::list_group_invites, sync::create_group_invite))
+        .routes(routes!(sync::revoke_group_invite))
+        .routes(routes!(sync::join_group_invite))
+}
+
 pub fn api_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health::healthz))
-        .routes(routes!(auth::auth_config))
-        .routes(routes!(auth::me))
-        .routes(routes!(sync::list_groups, sync::create_group))
-        .routes(routes!(sync::sync_group))
-        .routes(routes!(sync::add_group_member))
-        .routes(routes!(sync::create_group_invite))
-        .routes(routes!(sync::join_group_invite))
+        .merge(auth_router())
+        .merge(groups_router())
         .routes(routes!(bank_inbox::list_bank_inbox))
         .routes(routes!(bank_inbox::dismiss_bank_transaction))
         .routes(routes!(bank_inbox::promote_bank_transaction))
@@ -171,10 +185,14 @@ mod tests {
             "/healthz",
             "/v1/auth/config",
             "/v1/me",
+            "/v1/me/export",
             "/v1/groups",
+            "/v1/groups/{group_id}",
             "/v1/groups/{group_id}/sync",
             "/v1/groups/{group_id}/members",
+            "/v1/groups/{group_id}/members/{user_id}",
             "/v1/groups/{group_id}/invites",
+            "/v1/groups/{group_id}/invites/{code}",
             "/v1/invites/{code}/join",
             "/v1/bank-inbox",
             "/v1/bank-inbox/{tx_id}/dismiss",

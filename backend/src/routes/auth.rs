@@ -1,9 +1,13 @@
-use axum::{Json, extract::State};
+use axum::{Json, extract::State, http::StatusCode};
+use chrono::{DateTime, Utc};
+use jgexpenses_domain::GroupEvent;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    auth::AuthenticatedUser, error::ApiError, error::UnauthorizedBody, state::AppState,
-    store::MemberSummary,
+    auth::AuthenticatedUser,
+    error::{ApiError, BadRequestBody, ConflictBody, UnauthorizedBody},
+    state::AppState,
+    store::{BankInboxItem, GroupSummary, MemberSummary},
 };
 
 #[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
@@ -43,6 +47,25 @@ pub async fn auth_config(
     }))
 }
 
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct UpdateProfileRequest {
+    pub display_name: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ExportedGroup {
+    pub group: GroupSummary,
+    pub events: Vec<GroupEvent>,
+}
+
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct AccountExportResponse {
+    pub exported_at: DateTime<Utc>,
+    pub profile: MemberSummary,
+    pub groups: Vec<ExportedGroup>,
+    pub bank_inbox: Vec<BankInboxItem>,
+}
+
 #[utoipa::path(
     get,
     path = "/v1/me",
@@ -61,6 +84,92 @@ pub async fn me(user: AuthenticatedUser) -> Json<MemberSummary> {
     })
 }
 
+#[utoipa::path(
+    patch,
+    path = "/v1/me",
+    tag = "Auth",
+    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    request_body = UpdateProfileRequest,
+    responses(
+        (status = 200, description = "Display name updated", body = MemberSummary),
+        (status = 400, description = "Invalid display name", body = BadRequestBody),
+        (status = 401, description = "Unauthorized", body = UnauthorizedBody)
+    )
+)]
+pub async fn update_me(
+    State(state): State<AppState>,
+    user: AuthenticatedUser,
+    Json(req): Json<UpdateProfileRequest>,
+) -> Result<Json<MemberSummary>, ApiError> {
+    let display_name = req.display_name.trim().to_string();
+    if display_name.is_empty() {
+        return Err(ApiError::BadRequest(
+            "display name must not be empty".into(),
+        ));
+    }
+    if display_name.chars().count() > 80 {
+        return Err(ApiError::BadRequest(
+            "display name must be 80 characters or fewer".into(),
+        ));
+    }
+    let updated = state
+        .store
+        .update_display_name(user.user_id, display_name)
+        .await?;
+    Ok(Json(updated))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/me/export",
+    tag = "Auth",
+    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    responses(
+        (status = 200, description = "Exported user profile, groups, events, and bank inbox", body = AccountExportResponse),
+        (status = 401, description = "Unauthorized", body = UnauthorizedBody)
+    )
+)]
+pub async fn export_me(
+    State(state): State<AppState>,
+    user: AuthenticatedUser,
+) -> Result<Json<AccountExportResponse>, ApiError> {
+    let fallback = MemberSummary {
+        user_id: user.user_id,
+        display_name: user.display_name,
+        email: user.email,
+    };
+    let data = state.store.export_user_data(user.user_id, fallback).await?;
+    Ok(Json(AccountExportResponse {
+        exported_at: Utc::now(),
+        profile: data.profile,
+        groups: data
+            .groups
+            .into_iter()
+            .map(|(group, events)| ExportedGroup { group, events })
+            .collect(),
+        bank_inbox: data.bank_inbox,
+    }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/me",
+    tag = "Auth",
+    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    responses(
+        (status = 204, description = "Account deleted and anonymized in shared ledgers"),
+        (status = 401, description = "Unauthorized", body = UnauthorizedBody),
+        (status = 409, description = "Unsettled group balance prevents account deletion", body = ConflictBody)
+    )
+)]
+pub async fn delete_me(
+    State(state): State<AppState>,
+    user: AuthenticatedUser,
+) -> Result<StatusCode, ApiError> {
+    state.store.delete_account(user.user_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{
@@ -76,7 +185,7 @@ mod tests {
     use sqlx::PgPool;
     use tower::ServiceExt;
 
-    use super::AuthConfigResponse;
+    use super::{AccountExportResponse, AuthConfigResponse};
     use crate::{
         oidc::OidcVerifier,
         routes::build_router,
@@ -252,5 +361,93 @@ mod tests {
         let alice: MemberSummary = serde_json::from_slice(&oidc_bytes).unwrap();
         assert_eq!(alice.display_name, "Alice Smith");
         assert_eq!(alice.email, "alice@example.com");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn update_export_and_delete_me_routes(pool: PgPool) {
+        let app = build_router(AppState::for_seeded_tests(pool).await);
+
+        let bad_rename = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri("/v1/me")
+                    .header("content-type", "application/json")
+                    .header("x-dev-user-id", dev_seed::USER_SPLODGE)
+                    .body(Body::from(r#"{"display_name":"  "}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_rename.status(), StatusCode::BAD_REQUEST);
+
+        let rename_ok = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri("/v1/me")
+                    .header("content-type", "application/json")
+                    .header("x-dev-user-id", dev_seed::USER_SPLODGE)
+                    .body(Body::from(r#"{"display_name":"Splodge Renamed"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rename_ok.status(), StatusCode::OK);
+        let updated: MemberSummary =
+            serde_json::from_slice(&rename_ok.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(updated.display_name, "Splodge Renamed");
+
+        let export_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/v1/me/export")
+                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(export_resp.status(), StatusCode::OK);
+        let export: AccountExportResponse =
+            serde_json::from_slice(&export_resp.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(export.profile.display_name, "Joshua Gawley");
+        assert_eq!(export.groups.len(), 3);
+        assert_eq!(export.bank_inbox.len(), 3);
+
+        // Delete Splodge (settled across Coakheads with 0 balance).
+        let del_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/v1/me")
+                    .header("x-dev-user-id", dev_seed::USER_SPLODGE)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(del_resp.status(), StatusCode::NO_CONTENT);
+
+        // Deleted dev user is rejected with 401 on subsequent requests.
+        let after_del = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/v1/me")
+                    .header("x-dev-user-id", dev_seed::USER_SPLODGE)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(after_del.status(), StatusCode::UNAUTHORIZED);
     }
 }

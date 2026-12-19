@@ -8,7 +8,7 @@ use std::{
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use jgexpenses_domain::{
     CommandResult, Currency, DEFAULT_SYNC_PAGE_LIMIT, Decimal, EventKind, FxRate, GroupEvent,
-    MAX_SYNC_PAGE_LIMIT, SyncRequest, SyncResponse, parse_currency,
+    GroupState, MAX_SYNC_PAGE_LIMIT, SyncRequest, SyncResponse, parse_currency,
 };
 use serde::Serialize;
 use sqlx::{PgPool, Row, postgres::PgRow, types::Json};
@@ -32,6 +32,20 @@ pub struct ReceiptRecord {
     pub parse_status: String,
     pub parsed_payload: Option<ParsedReceipt>,
     pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UserLookup {
+    Active(MemberSummary),
+    Deleted,
+    NotFound,
+}
+
+#[derive(Debug, Clone)]
+pub struct AccountExportData {
+    pub profile: MemberSummary,
+    pub groups: Vec<(GroupSummary, Vec<GroupEvent>)>,
+    pub bank_inbox: Vec<BankInboxItem>,
 }
 
 fn member_from_row(row: &PgRow) -> Result<MemberSummary, sqlx::Error> {
@@ -92,9 +106,16 @@ const OIDC_USER_CACHE_TTL: StdDuration = StdDuration::from_secs(60);
 const OIDC_USER_CACHE_MAX_ENTRIES: usize = 1024;
 
 #[derive(Clone)]
+struct CachedOidcUser {
+    cached_at: Instant,
+    summary: MemberSummary,
+    custom_display_name: bool,
+}
+
+#[derive(Clone)]
 pub struct PgLedgerStore {
     pool: PgPool,
-    oidc_cache: Arc<RwLock<HashMap<String, (Instant, MemberSummary)>>>,
+    oidc_cache: Arc<RwLock<HashMap<String, CachedOidcUser>>>,
 }
 
 impl PgLedgerStore {
@@ -840,20 +861,34 @@ impl PgLedgerStore {
         require_affected(res.rows_affected(), tx_id)
     }
 
-    pub async fn get_user_by_id(&self, user_id: Uuid) -> Result<Option<MemberSummary>, ApiError> {
-        let row = sqlx::query("SELECT id, display_name, email FROM users WHERE id = $1")
-            .bind(user_id)
-            .fetch_optional(&self.pool)
-            .await?;
+    pub async fn lookup_user_by_id(&self, user_id: Uuid) -> Result<UserLookup, ApiError> {
+        let row =
+            sqlx::query("SELECT id, display_name, email, deleted_at FROM users WHERE id = $1")
+                .bind(user_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        let Some(row) = row else {
+            return Ok(UserLookup::NotFound);
+        };
+        let deleted_at: Option<DateTime<Utc>> = row.try_get("deleted_at")?;
+        if deleted_at.is_some() {
+            return Ok(UserLookup::Deleted);
+        }
+        Ok(UserLookup::Active(member_from_row(&row)?))
+    }
 
-        Ok(row.as_ref().map(member_from_row).transpose()?)
+    pub async fn get_user_by_id(&self, user_id: Uuid) -> Result<Option<MemberSummary>, ApiError> {
+        match self.lookup_user_by_id(user_id).await? {
+            UserLookup::Active(member) => Ok(Some(member)),
+            UserLookup::Deleted | UserLookup::NotFound => Ok(None),
+        }
     }
 
     pub async fn list_dev_users(&self) -> Result<Vec<MemberSummary>, ApiError> {
         let rows = sqlx::query(
             "SELECT id, display_name, email
              FROM users
-             WHERE oidc_subject LIKE 'dev:%'
+             WHERE oidc_subject LIKE 'dev:%' AND deleted_at IS NULL
              ORDER BY created_at ASC, id ASC",
         )
         .fetch_all(&self.pool)
@@ -871,19 +906,39 @@ impl PgLedgerStore {
         display_name: &str,
     ) -> Option<MemberSummary> {
         let guard = self.oidc_cache.read().ok()?;
-        let (cached_at, summary) = guard.get(oidc_subject)?;
-        if cached_at.elapsed() < OIDC_USER_CACHE_TTL && summary.display_name == display_name {
-            return Some(summary.clone());
+        let entry = guard.get(oidc_subject)?;
+        if entry.cached_at.elapsed() < OIDC_USER_CACHE_TTL
+            && (entry.custom_display_name || entry.summary.display_name == display_name)
+        {
+            return Some(entry.summary.clone());
         }
         None
     }
 
-    fn store_cached_oidc_user(&self, oidc_subject: &str, summary: &MemberSummary) {
+    fn store_cached_oidc_user(
+        &self,
+        oidc_subject: &str,
+        summary: &MemberSummary,
+        custom_display_name: bool,
+    ) {
         if let Ok(mut guard) = self.oidc_cache.write() {
             if !guard.contains_key(oidc_subject) && guard.len() >= OIDC_USER_CACHE_MAX_ENTRIES {
                 guard.clear();
             }
-            guard.insert(oidc_subject.to_owned(), (Instant::now(), summary.clone()));
+            guard.insert(
+                oidc_subject.to_owned(),
+                CachedOidcUser {
+                    cached_at: Instant::now(),
+                    summary: summary.clone(),
+                    custom_display_name,
+                },
+            );
+        }
+    }
+
+    fn evict_cached_oidc_user_by_id(&self, user_id: Uuid) {
+        if let Ok(mut guard) = self.oidc_cache.write() {
+            guard.retain(|_, entry| entry.summary.user_id != user_id);
         }
     }
 
@@ -897,16 +952,24 @@ impl PgLedgerStore {
             return Ok(cached);
         }
 
-        let summary = if let Some(existing) =
-            sqlx::query("SELECT id, display_name, email FROM users WHERE oidc_subject = $1")
-                .bind(oidc_subject)
-                .fetch_optional(&self.pool)
-                .await?
+        let (summary, custom_display_name) = if let Some(existing) = sqlx::query(
+            "SELECT id, display_name, email, custom_display_name, deleted_at
+             FROM users
+             WHERE oidc_subject = $1",
+        )
+        .bind(oidc_subject)
+        .fetch_optional(&self.pool)
+        .await?
         {
+            let deleted_at: Option<DateTime<Utc>> = existing.try_get("deleted_at")?;
+            if deleted_at.is_some() {
+                return Err(ApiError::Unauthorized("account has been deleted".into()));
+            }
             let id: Uuid = existing.try_get("id")?;
             let existing_name: String = existing.try_get("display_name")?;
             let existing_email: String = existing.try_get("email")?;
-            let resolved_name = if existing_name == display_name {
+            let custom_display_name: bool = existing.try_get("custom_display_name")?;
+            let resolved_name = if custom_display_name || existing_name == display_name {
                 existing_name
             } else {
                 sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1")
@@ -916,11 +979,14 @@ impl PgLedgerStore {
                     .await?;
                 display_name.to_owned()
             };
-            MemberSummary {
-                user_id: id,
-                display_name: resolved_name,
-                email: existing_email,
-            }
+            (
+                MemberSummary {
+                    user_id: id,
+                    display_name: resolved_name,
+                    email: existing_email,
+                },
+                custom_display_name,
+            )
         } else {
             let trimmed_email = email.trim();
             let safe_email: Cow<'_, str> = if trimmed_email.is_empty() {
@@ -935,8 +1001,11 @@ impl PgLedgerStore {
                  VALUES ($1, $2, $3, $4)
                  ON CONFLICT (email) DO UPDATE
                  SET oidc_subject = EXCLUDED.oidc_subject,
-                     display_name = EXCLUDED.display_name
-                 RETURNING id, display_name, email",
+                     display_name = CASE
+                         WHEN users.custom_display_name THEN users.display_name
+                         ELSE EXCLUDED.display_name
+                     END
+                 RETURNING id, display_name, email, custom_display_name",
             )
             .bind(user_id)
             .bind(oidc_subject)
@@ -945,10 +1014,11 @@ impl PgLedgerStore {
             .fetch_one(&self.pool)
             .await?;
 
-            member_from_row(&row)?
+            let custom_display_name: bool = row.try_get("custom_display_name")?;
+            (member_from_row(&row)?, custom_display_name)
         };
 
-        self.store_cached_oidc_user(oidc_subject, &summary);
+        self.store_cached_oidc_user(oidc_subject, &summary, custom_display_name);
         Ok(summary)
     }
 
@@ -1008,11 +1078,12 @@ impl PgLedgerStore {
         let mut current_seq = Self::lock_group_seq(&mut tx, group_id).await?;
         Self::ensure_group_member(&mut tx, group_id, actor_id).await?;
 
-        let user_row: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM users WHERE LOWER(email) = LOWER($1)")
-                .bind(email.trim())
-                .fetch_optional(&mut *tx)
-                .await?;
+        let user_row: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM users WHERE LOWER(email) = LOWER($1) AND deleted_at IS NULL",
+        )
+        .bind(email.trim())
+        .fetch_optional(&mut *tx)
+        .await?;
 
         let (target_user_id,) = user_row.ok_or_else(|| {
             ApiError::NotFound(
@@ -1034,35 +1105,163 @@ impl PgLedgerStore {
         self.fetch_group_summary(group_id).await
     }
 
+    async fn lock_group_meta(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        group_id: Uuid,
+    ) -> Result<(i64, Currency), ApiError> {
+        let row =
+            sqlx::query("SELECT current_seq, base_currency FROM groups WHERE id = $1 FOR UPDATE")
+                .bind(group_id)
+                .fetch_optional(&mut **tx)
+                .await?
+                .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
+        let current_seq: i64 = row.try_get("current_seq")?;
+        let base_raw: String = row.try_get("base_currency")?;
+        let base_currency = parse_db_currency(&base_raw, "invalid currency in db")?;
+        Ok((current_seq, base_currency))
+    }
+
+    async fn load_group_state_in_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        group_id: Uuid,
+        base_currency: Currency,
+    ) -> Result<GroupState, ApiError> {
+        let rows = sqlx::query(
+            "SELECT seq, event_id, actor_id, payload, created_at
+             FROM group_events
+             WHERE group_id = $1
+             ORDER BY seq ASC",
+        )
+        .bind(group_id)
+        .fetch_all(&mut **tx)
+        .await?;
+
+        let mut state = GroupState::new(group_id, base_currency);
+        for row in rows {
+            let seq: i64 = row.try_get("seq")?;
+            let event_id: Uuid = row.try_get("event_id")?;
+            let actor_id: Uuid = row.try_get("actor_id")?;
+            let Json(kind): Json<EventKind> = row.try_get("payload")?;
+            let created_at: DateTime<Utc> = row.try_get("created_at")?;
+            state.apply_owned(GroupEvent {
+                event_id,
+                group_id,
+                seq: Some(seq),
+                actor_id,
+                created_at,
+                kind,
+            });
+        }
+        Ok(state)
+    }
+
+    pub async fn rename_group(
+        &self,
+        group_id: Uuid,
+        actor_id: Uuid,
+        name: String,
+    ) -> Result<GroupSummary, ApiError> {
+        let mut tx = self.pool.begin().await?;
+
+        Self::lock_group_seq(&mut tx, group_id).await?;
+        Self::ensure_group_member(&mut tx, group_id, actor_id).await?;
+
+        sqlx::query("UPDATE groups SET name = $2 WHERE id = $1")
+            .bind(group_id)
+            .bind(&name)
+            .execute(&mut *tx)
+            .await?;
+
+        tx.commit().await?;
+
+        self.fetch_group_summary(group_id).await
+    }
+
+    pub async fn delete_group(&self, group_id: Uuid, actor_id: Uuid) -> Result<(), ApiError> {
+        let mut tx = self.pool.begin().await?;
+
+        let (_, base_currency) = Self::lock_group_meta(&mut tx, group_id).await?;
+        Self::ensure_group_member(&mut tx, group_id, actor_id).await?;
+
+        let state = Self::load_group_state_in_tx(&mut tx, group_id, base_currency).await?;
+        if state.net_balances().values().any(|&bal| bal != 0) {
+            return Err(ApiError::Conflict(
+                "All group balances must be settled before deleting this group.".into(),
+            ));
+        }
+
+        sqlx::query("DELETE FROM groups WHERE id = $1")
+            .bind(group_id)
+            .execute(&mut *tx)
+            .await?;
+
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn remove_member(
         &self,
         group_id: Uuid,
         actor_id: Uuid,
         target_user_id: Uuid,
-    ) -> Result<GroupSummary, ApiError> {
+    ) -> Result<Option<GroupSummary>, ApiError> {
         let mut tx = self.pool.begin().await?;
 
-        let mut current_seq = Self::lock_group_seq(&mut tx, group_id).await?;
+        let (mut current_seq, base_currency) = Self::lock_group_meta(&mut tx, group_id).await?;
         Self::ensure_group_member(&mut tx, group_id, actor_id).await?;
 
-        let res = sqlx::query("DELETE FROM group_members WHERE group_id = $1 AND user_id = $2")
+        let is_target_member: Option<(i32,)> =
+            sqlx::query_as("SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2")
+                .bind(group_id)
+                .bind(target_user_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if is_target_member.is_none() {
+            return Err(ApiError::NotFound("member not found in this group".into()));
+        }
+
+        let state = Self::load_group_state_in_tx(&mut tx, group_id, base_currency).await?;
+        let target_balance = state
+            .net_balances()
+            .get(&target_user_id)
+            .copied()
+            .unwrap_or(0);
+        if target_balance != 0 {
+            return Err(ApiError::Conflict(
+                "Cannot remove a member with an unsettled balance. Settle up first.".into(),
+            ));
+        }
+
+        sqlx::query("DELETE FROM group_members WHERE group_id = $1 AND user_id = $2")
             .bind(group_id)
             .bind(target_user_id)
             .execute(&mut *tx)
             .await?;
 
-        if res.rows_affected() > 0 {
-            let kind = EventKind::MemberLeft {
-                user_id: target_user_id,
-            };
-            Self::append_membership_event(&mut tx, group_id, &mut current_seq, actor_id, &kind)
+        let (remaining_members,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM group_members WHERE group_id = $1")
+                .bind(group_id)
+                .fetch_one(&mut *tx)
                 .await?;
-            Self::update_group_seq(&mut tx, group_id, current_seq).await?;
+
+        if remaining_members == 0 {
+            sqlx::query("DELETE FROM groups WHERE id = $1")
+                .bind(group_id)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            return Ok(None);
         }
+
+        let kind = EventKind::MemberLeft {
+            user_id: target_user_id,
+        };
+        Self::append_membership_event(&mut tx, group_id, &mut current_seq, actor_id, &kind).await?;
+        Self::update_group_seq(&mut tx, group_id, current_seq).await?;
 
         tx.commit().await?;
 
-        self.fetch_group_summary(group_id).await
+        Ok(Some(self.fetch_group_summary(group_id).await?))
     }
 
     pub async fn create_invite(
@@ -1096,7 +1295,271 @@ impl PgLedgerStore {
             code,
             group_id,
             expires_at,
+            use_count: 0,
         })
+    }
+
+    pub async fn list_active_invites(
+        &self,
+        group_id: Uuid,
+        actor_id: Uuid,
+    ) -> Result<Vec<GroupInvite>, ApiError> {
+        self.verify_group_member(group_id, actor_id).await?;
+
+        let rows = sqlx::query(
+            "SELECT code, group_id, expires_at, use_count
+             FROM group_invites
+             WHERE group_id = $1
+               AND expires_at > NOW()
+               AND (max_uses IS NULL OR use_count < max_uses)
+             ORDER BY created_at DESC",
+        )
+        .bind(group_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut invites = Vec::with_capacity(rows.len());
+        for row in rows {
+            invites.push(GroupInvite {
+                code: row.try_get("code")?,
+                group_id: row.try_get("group_id")?,
+                expires_at: row.try_get("expires_at")?,
+                use_count: row.try_get("use_count")?,
+            });
+        }
+        Ok(invites)
+    }
+
+    pub async fn revoke_invite(
+        &self,
+        group_id: Uuid,
+        actor_id: Uuid,
+        code: &str,
+    ) -> Result<(), ApiError> {
+        self.verify_group_member(group_id, actor_id).await?;
+
+        let res = sqlx::query("DELETE FROM group_invites WHERE group_id = $1 AND code = $2")
+            .bind(group_id)
+            .bind(code.trim())
+            .execute(&self.pool)
+            .await?;
+
+        if res.rows_affected() == 0 {
+            return Err(ApiError::NotFound("Invite link not found.".into()));
+        }
+        Ok(())
+    }
+
+    async fn ensure_active_user_in_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        user_id: Uuid,
+    ) -> Result<(), ApiError> {
+        let existing: Option<(Option<DateTime<Utc>>,)> =
+            sqlx::query_as("SELECT deleted_at FROM users WHERE id = $1 FOR UPDATE")
+                .bind(user_id)
+                .fetch_optional(&mut **tx)
+                .await?;
+        match existing {
+            Some((Some(_),)) => Err(ApiError::Unauthorized("account has been deleted".into())),
+            Some((None,)) => Ok(()),
+            None => Self::ensure_user_exists(tx, user_id).await,
+        }
+    }
+
+    pub async fn update_display_name(
+        &self,
+        user_id: Uuid,
+        display_name: String,
+    ) -> Result<MemberSummary, ApiError> {
+        let mut tx = self.pool.begin().await?;
+        Self::ensure_active_user_in_tx(&mut tx, user_id).await?;
+
+        let row = sqlx::query(
+            "UPDATE users
+             SET display_name = $2, custom_display_name = TRUE
+             WHERE id = $1
+             RETURNING id, display_name, email",
+        )
+        .bind(user_id)
+        .bind(&display_name)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        let summary = member_from_row(&row)?;
+        tx.commit().await?;
+
+        self.evict_cached_oidc_user_by_id(user_id);
+        Ok(summary)
+    }
+
+    pub async fn export_user_data(
+        &self,
+        user_id: Uuid,
+        fallback_profile: MemberSummary,
+    ) -> Result<AccountExportData, ApiError> {
+        let profile = match self.lookup_user_by_id(user_id).await? {
+            UserLookup::Active(member) => member,
+            UserLookup::Deleted => {
+                return Err(ApiError::Unauthorized("account has been deleted".into()));
+            }
+            UserLookup::NotFound => fallback_profile,
+        };
+
+        let (group_summaries, bank_inbox) =
+            tokio::try_join!(self.list_groups(user_id), self.list_bank_inbox(user_id))?;
+
+        let mut events_by_group: HashMap<Uuid, Vec<GroupEvent>> =
+            HashMap::with_capacity(group_summaries.len());
+        if !group_summaries.is_empty() {
+            let group_ids: Vec<Uuid> = group_summaries.iter().map(|g| g.group_id).collect();
+            let event_rows = sqlx::query(
+                "SELECT group_id, seq, event_id, actor_id, payload, created_at
+                 FROM group_events
+                 WHERE group_id = ANY($1)
+                 ORDER BY group_id ASC, seq ASC",
+            )
+            .bind(&group_ids)
+            .fetch_all(&self.pool)
+            .await?;
+
+            for row in event_rows {
+                let gid: Uuid = row.try_get("group_id")?;
+                let seq: i64 = row.try_get("seq")?;
+                let event_id: Uuid = row.try_get("event_id")?;
+                let actor_id: Uuid = row.try_get("actor_id")?;
+                let Json(kind): Json<EventKind> = row.try_get("payload")?;
+                let created_at: DateTime<Utc> = row.try_get("created_at")?;
+                events_by_group.entry(gid).or_default().push(GroupEvent {
+                    event_id,
+                    group_id: gid,
+                    seq: Some(seq),
+                    actor_id,
+                    created_at,
+                    kind,
+                });
+            }
+        }
+
+        let groups = group_summaries
+            .into_iter()
+            .map(|group| {
+                let events = events_by_group.remove(&group.group_id).unwrap_or_default();
+                (group, events)
+            })
+            .collect();
+
+        Ok(AccountExportData {
+            profile,
+            groups,
+            bank_inbox,
+        })
+    }
+
+    async fn lock_settled_groups_for_user(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        user_id: Uuid,
+    ) -> Result<Vec<(Uuid, i64)>, ApiError> {
+        let group_rows = sqlx::query(
+            "SELECT g.id, g.name, g.base_currency, g.current_seq
+             FROM groups g
+             INNER JOIN group_members gm ON gm.group_id = g.id
+             WHERE gm.user_id = $1
+             ORDER BY g.id ASC
+             FOR UPDATE OF g",
+        )
+        .bind(user_id)
+        .fetch_all(&mut **tx)
+        .await?;
+
+        let mut locked_groups = Vec::with_capacity(group_rows.len());
+        for row in group_rows {
+            let group_id: Uuid = row.try_get("id")?;
+            let name: String = row.try_get("name")?;
+            let base_raw: String = row.try_get("base_currency")?;
+            let base_currency = parse_db_currency(&base_raw, "invalid currency in db")?;
+            let current_seq: i64 = row.try_get("current_seq")?;
+
+            let state = Self::load_group_state_in_tx(tx, group_id, base_currency).await?;
+            let my_balance = state.net_balances().get(&user_id).copied().unwrap_or(0);
+            if my_balance != 0 {
+                return Err(ApiError::Conflict(format!(
+                    "Settle your balance in \"{name}\" before deleting your account."
+                )));
+            }
+            locked_groups.push((group_id, current_seq));
+        }
+        Ok(locked_groups)
+    }
+
+    async fn detach_user_from_groups(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        user_id: Uuid,
+        locked_groups: Vec<(Uuid, i64)>,
+    ) -> Result<(), ApiError> {
+        for (group_id, mut current_seq) in locked_groups {
+            sqlx::query("DELETE FROM group_members WHERE group_id = $1 AND user_id = $2")
+                .bind(group_id)
+                .bind(user_id)
+                .execute(&mut **tx)
+                .await?;
+
+            let (remaining,): (i64,) =
+                sqlx::query_as("SELECT COUNT(*) FROM group_members WHERE group_id = $1")
+                    .bind(group_id)
+                    .fetch_one(&mut **tx)
+                    .await?;
+
+            if remaining == 0 {
+                sqlx::query("DELETE FROM groups WHERE id = $1")
+                    .bind(group_id)
+                    .execute(&mut **tx)
+                    .await?;
+            } else {
+                let kind = EventKind::MemberLeft { user_id };
+                Self::append_membership_event(tx, group_id, &mut current_seq, user_id, &kind)
+                    .await?;
+                Self::update_group_seq(tx, group_id, current_seq).await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn delete_account(&self, user_id: Uuid) -> Result<(), ApiError> {
+        let mut tx = self.pool.begin().await?;
+        Self::ensure_active_user_in_tx(&mut tx, user_id).await?;
+
+        let locked_groups = Self::lock_settled_groups_for_user(&mut tx, user_id).await?;
+        Self::detach_user_from_groups(&mut tx, user_id, locked_groups).await?;
+
+        for table_sql in [
+            "DELETE FROM bank_transactions WHERE user_id = $1",
+            "DELETE FROM bank_connections WHERE user_id = $1",
+            "DELETE FROM group_invites WHERE created_by = $1",
+        ] {
+            sqlx::query(table_sql)
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        sqlx::query(
+            "UPDATE users
+             SET display_name = 'Deleted user',
+                 email = $2,
+                 oidc_subject = $3,
+                 custom_display_name = TRUE,
+                 deleted_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(format!("deleted-{user_id}@deleted.local"))
+        .bind(format!("deleted:{user_id}"))
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        self.evict_cached_oidc_user_by_id(user_id);
+        Ok(())
     }
 
     pub async fn join_by_invite(

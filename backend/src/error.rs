@@ -19,6 +19,9 @@ pub enum ApiError {
     #[error("bad request: {0}")]
     BadRequest(String),
 
+    #[error("conflict: {0}")]
+    Conflict(String),
+
     #[error("internal error: {0}")]
     Internal(String),
 }
@@ -54,6 +57,7 @@ error_bodies! {
     UnauthorizedBody(UnauthorizedCode::Unauthorized),
     ForbiddenBody(ForbiddenCode::Forbidden),
     NotFoundBody(NotFoundCode::NotFound),
+    ConflictBody(ConflictCode::Conflict),
     InternalBody(InternalCode::Internal),
 }
 
@@ -64,6 +68,7 @@ impl ApiError {
             Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
+            Self::Conflict(_) => StatusCode::CONFLICT,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -113,6 +118,14 @@ impl IntoResponse for ApiError {
                 }),
             )
                 .into_response(),
+            Self::Conflict(_) => (
+                status_code,
+                Json(ConflictBody {
+                    code: ConflictCode::Conflict,
+                    error,
+                }),
+            )
+                .into_response(),
             Self::Internal(_) => (
                 status_code,
                 Json(InternalBody {
@@ -142,6 +155,7 @@ mod tests {
         assert_schema_matches_wire(&UnauthorizedCode::Unauthorized);
         assert_schema_matches_wire(&ForbiddenCode::Forbidden);
         assert_schema_matches_wire(&NotFoundCode::NotFound);
+        assert_schema_matches_wire(&ConflictCode::Conflict);
         assert_schema_matches_wire(&InternalCode::Internal);
     }
 
@@ -152,6 +166,7 @@ mod tests {
             (ApiError::Unauthorized("x".into()), 401, "unauthorized"),
             (ApiError::Forbidden("x".into()), 403, "forbidden"),
             (ApiError::NotFound("x".into()), 404, "not_found"),
+            (ApiError::Conflict("x".into()), 409, "conflict"),
             (ApiError::Internal("x".into()), 500, "internal"),
         ];
         for (err, status, code) in cases {
