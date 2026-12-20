@@ -115,6 +115,9 @@ pub async fn create_group(
             req.member_ids,
         )
         .await?;
+    state
+        .fx_ingestor
+        .ensure_fresh_for_currency_bg(req.base_currency);
 
     Ok((
         StatusCode::CREATED,

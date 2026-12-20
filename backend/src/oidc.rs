@@ -15,6 +15,8 @@ const MIN_JWKS_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 pub struct OidcClaims {
     pub sub: String,
     pub email: Option<String>,
+    #[serde(default)]
+    pub email_verified: Option<bool>,
     pub name: Option<String>,
     pub preferred_username: Option<String>,
 }

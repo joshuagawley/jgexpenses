@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod bank_inbox;
 pub mod client_errors;
+pub mod fx;
 pub mod health;
 pub mod receipts;
 pub mod sync;
@@ -64,6 +65,7 @@ fn groups_router() -> OpenApiRouter<AppState> {
 pub fn api_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health::healthz))
+        .routes(routes!(fx::refresh_fx_rates))
         .merge(auth_router())
         .merge(groups_router())
         .routes(routes!(bank_inbox::list_bank_inbox))
@@ -184,6 +186,7 @@ mod tests {
         let paths = spec["paths"].as_object().unwrap();
         for expected in [
             "/healthz",
+            "/v1/internal/fx/refresh",
             "/v1/auth/config",
             "/v1/me",
             "/v1/me/export",

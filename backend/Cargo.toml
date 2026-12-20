@@ -13,6 +13,7 @@ dotenvy = "0.15"
 jgexpenses-domain = { workspace = true, features = ["openapi"] }
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+rust_decimal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # No `macros`: the proc-macro would build a second host copy of the whole sqlx/tokio/rustls stack.

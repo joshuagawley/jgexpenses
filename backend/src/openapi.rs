@@ -12,6 +12,7 @@ use crate::routes::auth::{
     AccountExportResponse, AuthConfigResponse, ExportedGroup, UpdateProfileRequest,
 };
 use crate::routes::bank_inbox::{BankInboxResponse, PromoteBankTxRequest};
+use crate::routes::fx::FxRefreshResponse;
 use crate::routes::health::HealthResponse;
 use crate::routes::receipts::{ReceiptImageResponse, ReceiptResponse, UploadReceiptRequest};
 use crate::routes::sync::{
@@ -54,6 +55,7 @@ impl Modify for SecurityAddon {
     ),
     components(schemas(
         HealthResponse,
+        FxRefreshResponse,
         BadRequestBody,
         UnauthorizedBody,
         ForbiddenBody,

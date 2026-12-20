@@ -1215,6 +1215,7 @@ dependencies = [
  "jgexpenses-domain",
  "jsonwebtoken",
  "reqwest",
+ "rust_decimal",
  "serde",
  "serde_json",
  "sqlx",

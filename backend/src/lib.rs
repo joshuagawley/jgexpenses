@@ -2,6 +2,7 @@ pub mod auth;
 pub mod cloud_logging;
 pub mod config;
 pub mod error;
+pub mod fx;
 pub mod oidc;
 pub mod openapi;
 pub mod pg_store;

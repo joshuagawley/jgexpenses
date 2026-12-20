@@ -10,6 +10,7 @@ use axum::{
 };
 use jgexpenses_backend::{
     cloud_logging,
+    fx::FxIngestor,
     pg_store::PgLedgerStore,
     receipts::{ConfiguredReceiptParser, ReceiptObjectStore},
     routes::build_router,
@@ -48,10 +49,16 @@ async fn rejected_request_logs_its_reason_and_route() {
     let _guard = tracing::subscriber::set_default(
         tracing_subscriber::registry().with(cloud_logging::layer(logs.clone())),
     );
+    let store = PgLedgerStore::new(PgPool::connect_lazy("postgres://localhost/unused").unwrap());
+    let fx_ingestor = FxIngestor::disabled(store.clone());
     let state = AppState::new(AppStateInner {
-        store: PgLedgerStore::new(PgPool::connect_lazy("postgres://localhost/unused").unwrap()),
+        store,
         object_store: ReceiptObjectStore::memory(),
         receipt_parser: ConfiguredReceiptParser::Fallback,
+        fx_ingestor,
+        fx_refresh_token: None,
+        fx_scheduler_oidc: None,
+        fx_scheduler_service_account: None,
         oidc: None,
         neon_auth_url: None,
         oidc_issuer: None,

@@ -796,6 +796,60 @@ impl PgLedgerStore {
         Ok(fx_rates)
     }
 
+    pub async fn list_active_base_currencies(&self) -> Result<Vec<Currency>, ApiError> {
+        let rows: Vec<(String,)> = sqlx::query_as("SELECT DISTINCT base_currency FROM groups")
+            .fetch_all(&self.pool)
+            .await?;
+        rows.into_iter()
+            .map(|(raw,)| parse_db_currency(&raw, "invalid group base_currency in db"))
+            .collect()
+    }
+
+    pub async fn latest_fx_date_for(
+        &self,
+        to_currency: Currency,
+    ) -> Result<Option<NaiveDate>, ApiError> {
+        let date: Option<NaiveDate> =
+            sqlx::query_scalar("SELECT MAX(rate_date) FROM fx_rates WHERE to_currency = $1")
+                .bind(to_currency.code())
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(date)
+    }
+
+    pub async fn upsert_fx_rates(&self, rates: &[FxRate]) -> Result<usize, ApiError> {
+        if rates.is_empty() {
+            return Ok(0);
+        }
+        let mut rate_dates = Vec::with_capacity(rates.len());
+        let mut from_currencies = Vec::with_capacity(rates.len());
+        let mut to_currencies = Vec::with_capacity(rates.len());
+        let mut rate_values = Vec::with_capacity(rates.len());
+        for fx in rates {
+            rate_dates.push(fx.rate_date);
+            from_currencies.push(fx.from.code());
+            to_currencies.push(fx.to.code());
+            rate_values.push(fx.rate);
+        }
+
+        let res = sqlx::query(
+            "INSERT INTO fx_rates (rate_date, from_currency, to_currency, rate)
+             SELECT t.rate_date, t.from_currency, t.to_currency, t.rate
+             FROM UNNEST($1::date[], $2::text[], $3::text[], $4::numeric[])
+               AS t(rate_date, from_currency, to_currency, rate)
+             ON CONFLICT (rate_date, from_currency, to_currency)
+             DO UPDATE SET rate = EXCLUDED.rate",
+        )
+        .bind(&rate_dates)
+        .bind(&from_currencies)
+        .bind(&to_currencies)
+        .bind(&rate_values)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(usize::try_from(res.rows_affected()).unwrap_or(rates.len()))
+    }
+
     pub async fn list_bank_inbox(&self, actor_id: Uuid) -> Result<Vec<BankInboxItem>, ApiError> {
         let rows = sqlx::query(
             "SELECT id, booked_at, merchant, amount_minor, currency

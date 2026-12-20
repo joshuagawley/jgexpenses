@@ -23,6 +23,12 @@ pub struct AppConfig {
     pub receipt_parser_api_key: Option<String>,
     pub receipt_parser_api_url: String,
     pub receipt_parser_model: String,
+    pub fx_ingest_enabled: bool,
+    pub fx_api_base_url: String,
+    pub fx_refresh_token: Option<String>,
+    pub fx_scheduler_service_account: Option<String>,
+    pub fx_scheduler_audience: Option<String>,
+    pub fx_scheduler_jwks_uri: Option<String>,
 }
 
 pub(crate) fn origin_of(url: &str) -> Option<String> {
@@ -86,6 +92,12 @@ pub(crate) fn env_trimmed_or(name: &str, default: &str) -> String {
     env_trimmed(name).unwrap_or_else(|| default.to_owned())
 }
 
+pub(crate) fn env_bool_or(name: &str, default: bool) -> bool {
+    env_trimmed(name).map_or(default, |v| {
+        v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("yes")
+    })
+}
+
 impl AppConfig {
     pub fn from_env() -> Result<Self, String> {
         let port = env_trimmed("PORT")
@@ -119,6 +131,15 @@ impl AppConfig {
             env_trimmed_or("RECEIPT_GCS_API_BASE", "https://storage.googleapis.com")
                 .trim_end_matches('/')
                 .to_owned();
+        let fx_api_base_url = env_trimmed_or("FX_API_BASE_URL", "https://api.frankfurter.dev/v1")
+            .trim_end_matches('/')
+            .to_owned();
+        let fx_scheduler_service_account = env_trimmed("FX_SCHEDULER_SERVICE_ACCOUNT");
+        let fx_scheduler_jwks_uri = env_trimmed("FX_SCHEDULER_JWKS_URI").or_else(|| {
+            fx_scheduler_service_account
+                .as_ref()
+                .map(|_| "https://www.googleapis.com/oauth2/v3/certs".to_owned())
+        });
 
         Ok(Self {
             port,
@@ -145,6 +166,12 @@ impl AppConfig {
                 "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
             ),
             receipt_parser_model: env_trimmed_or("RECEIPT_PARSER_MODEL", "gemini-2.5-flash"),
+            fx_ingest_enabled: env_bool_or("FX_INGEST_ENABLED", true),
+            fx_api_base_url,
+            fx_refresh_token: env_trimmed("FX_REFRESH_TOKEN"),
+            fx_scheduler_service_account,
+            fx_scheduler_audience: env_trimmed("FX_SCHEDULER_AUDIENCE"),
+            fx_scheduler_jwks_uri,
         })
     }
 }

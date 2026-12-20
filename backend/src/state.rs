@@ -7,6 +7,7 @@ use sqlx::{
 
 use crate::{
     config::AppConfig,
+    fx::{FrankfurterFxProvider, FxIngestor},
     oidc::OidcVerifier,
     pg_store::PgLedgerStore,
     receipts::{ConfiguredReceiptParser, ReceiptObjectStore},
@@ -56,6 +57,10 @@ pub struct AppStateInner {
     pub store: PgLedgerStore,
     pub object_store: ReceiptObjectStore,
     pub receipt_parser: ConfiguredReceiptParser,
+    pub fx_ingestor: FxIngestor,
+    pub fx_refresh_token: Option<String>,
+    pub fx_scheduler_oidc: Option<OidcVerifier>,
+    pub fx_scheduler_service_account: Option<String>,
     pub oidc: Option<OidcVerifier>,
     pub neon_auth_url: Option<String>,
     pub oidc_issuer: Option<String>,
@@ -118,11 +123,27 @@ impl AppState {
             config.receipt_parser_api_url,
             config.receipt_parser_model,
         );
+        let fx_ingestor = FxIngestor::new(
+            FrankfurterFxProvider::new(&config.fx_api_base_url),
+            store.clone(),
+            config.fx_ingest_enabled,
+        );
+        let fx_scheduler_oidc = config.fx_scheduler_service_account.as_ref().map(|_| {
+            OidcVerifier::new(
+                "https://accounts.google.com".to_owned(),
+                config.fx_scheduler_audience,
+                config.fx_scheduler_jwks_uri,
+            )
+        });
 
         Ok(Self::new(AppStateInner {
             store,
             object_store,
             receipt_parser,
+            fx_ingestor,
+            fx_refresh_token: config.fx_refresh_token,
+            fx_scheduler_oidc,
+            fx_scheduler_service_account: config.fx_scheduler_service_account,
             oidc,
             neon_auth_url: config.neon_auth_base_url,
             oidc_issuer: config.oidc_issuer,
@@ -135,10 +156,16 @@ impl AppState {
 
     #[cfg(test)]
     pub fn for_tests_with_pool(pool: PgPool) -> Self {
+        let store = PgLedgerStore::new(pool);
+        let fx_ingestor = FxIngestor::disabled(store.clone());
         Self::new(AppStateInner {
-            store: PgLedgerStore::new(pool),
+            store,
             object_store: ReceiptObjectStore::memory(),
             receipt_parser: ConfiguredReceiptParser::Fallback,
+            fx_ingestor,
+            fx_refresh_token: None,
+            fx_scheduler_oidc: None,
+            fx_scheduler_service_account: None,
             oidc: None,
             neon_auth_url: None,
             oidc_issuer: None,
