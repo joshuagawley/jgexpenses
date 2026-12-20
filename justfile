@@ -22,9 +22,10 @@ setup-hooks:
 dev-db-url:
     neon connection-string dev
 
-# Reset the Neon `dev` branch to match its parent (`production`)
+# Reset the Neon `dev` branch to match its parent (`production`), then re-trust the dev domain (reset copies production's auth config)
 dev-db-reset:
     neon branches reset dev --parent
+    neon neon-auth domain add https://jgexpenses-dev.joshuagawley.com --branch dev
 
 # Run the Rust backend locally
 dev-backend:
