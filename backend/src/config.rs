@@ -16,6 +16,10 @@ pub struct AppConfig {
     /// Allows `X-Dev-User-Id: <uuid>` header during local development when OIDC is not configured.
     pub allow_dev_auth: bool,
     pub receipt_storage_dir: PathBuf,
+    pub receipt_gcs_bucket: Option<String>,
+    pub receipt_gcs_api_base: String,
+    pub receipt_gcs_token: Option<String>,
+    pub receipt_gcs_metadata_url: String,
     pub receipt_parser_api_key: Option<String>,
     pub receipt_parser_api_url: String,
     pub receipt_parser_model: String,
@@ -71,76 +75,76 @@ pub(crate) fn resolve_allow_dev_auth(
     Ok(allow)
 }
 
+pub(crate) fn env_trimmed(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+}
+
+pub(crate) fn env_trimmed_or(name: &str, default: &str) -> String {
+    env_trimmed(name).unwrap_or_else(|| default.to_owned())
+}
+
 impl AppConfig {
     pub fn from_env() -> Result<Self, String> {
-        let port = std::env::var("PORT")
-            .ok()
+        let port = env_trimmed("PORT")
             .and_then(|v| v.parse().ok())
             .unwrap_or(8080);
 
-        let database_url = std::env::var("DATABASE_URL").ok().filter(|v| !v.is_empty());
-        let neon_auth_base_url = std::env::var("NEON_AUTH_BASE_URL")
-            .ok()
-            .map(|v| v.trim_end_matches('/').to_owned())
-            .filter(|v| !v.is_empty());
+        let neon_auth_base_url =
+            env_trimmed("NEON_AUTH_BASE_URL").map(|v| v.trim_end_matches('/').to_owned());
 
         let (oidc_issuer, oidc_audience, oidc_jwks_uri) = derive_neon_auth_oidc_settings(
             neon_auth_base_url.as_deref(),
-            std::env::var("OIDC_ISSUER").ok().filter(|v| !v.is_empty()),
-            std::env::var("OIDC_AUDIENCE")
-                .ok()
-                .filter(|v| !v.is_empty()),
-            std::env::var("OIDC_JWKS_URI")
-                .ok()
-                .filter(|v| !v.is_empty()),
+            env_trimmed("OIDC_ISSUER"),
+            env_trimmed("OIDC_AUDIENCE"),
+            env_trimmed("OIDC_JWKS_URI"),
         );
-        let oidc_client_id = std::env::var("OIDC_CLIENT_ID")
-            .ok()
-            .filter(|v| !v.is_empty());
-        let cors_origins = std::env::var("CORS_ORIGINS").ok().map_or_default(|raw| {
+        let cors_origins = env_trimmed("CORS_ORIGINS").map_or_default(|raw| {
             raw.split(',')
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned)
                 .collect()
         });
-        let static_dir = std::env::var("STATIC_DIR").ok().filter(|v| !v.is_empty());
         let allow_dev_auth = resolve_allow_dev_auth(
-            std::env::var("ALLOW_DEV_AUTH").ok().as_deref(),
+            env_trimmed("ALLOW_DEV_AUTH").as_deref(),
             oidc_issuer.is_some() || neon_auth_base_url.is_some(),
             std::env::var_os("K_SERVICE").is_some(),
         )?;
-        let receipt_storage_dir = std::env::var("RECEIPT_STORAGE_DIR")
-            .ok()
-            .filter(|v| !v.is_empty())
+        let receipt_storage_dir = env_trimmed("RECEIPT_STORAGE_DIR")
             .map_or_else(|| PathBuf::from(".data/receipts"), PathBuf::from);
-        let receipt_parser_api_key = std::env::var("RECEIPT_PARSER_API_KEY")
-            .ok()
-            .filter(|v| !v.is_empty());
-        let receipt_parser_api_url = std::env::var("RECEIPT_PARSER_API_URL")
-            .ok()
-            .filter(|v| !v.is_empty())
-            .unwrap_or_else(|| "https://api.openai.com/v1/chat/completions".into());
-        let receipt_parser_model = std::env::var("RECEIPT_PARSER_MODEL")
-            .ok()
-            .filter(|v| !v.is_empty())
-            .unwrap_or_else(|| "gpt-4o-mini".into());
+        let receipt_gcs_api_base =
+            env_trimmed_or("RECEIPT_GCS_API_BASE", "https://storage.googleapis.com")
+                .trim_end_matches('/')
+                .to_owned();
 
         Ok(Self {
             port,
-            database_url,
+            database_url: env_trimmed("DATABASE_URL"),
             neon_auth_base_url,
             oidc_issuer,
             oidc_audience,
             oidc_jwks_uri,
-            oidc_client_id,
+            oidc_client_id: env_trimmed("OIDC_CLIENT_ID"),
             cors_origins,
-            static_dir,
+            static_dir: env_trimmed("STATIC_DIR"),
             allow_dev_auth,
             receipt_storage_dir,
-            receipt_parser_api_key,
-            receipt_parser_api_url,
-            receipt_parser_model,
+            receipt_gcs_bucket: env_trimmed("RECEIPT_GCS_BUCKET"),
+            receipt_gcs_api_base,
+            receipt_gcs_token: env_trimmed("RECEIPT_GCS_TOKEN"),
+            receipt_gcs_metadata_url: env_trimmed_or(
+                "RECEIPT_GCS_METADATA_URL",
+                "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+            ),
+            receipt_parser_api_key: env_trimmed("RECEIPT_PARSER_API_KEY"),
+            receipt_parser_api_url: env_trimmed_or(
+                "RECEIPT_PARSER_API_URL",
+                "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            ),
+            receipt_parser_model: env_trimmed_or("RECEIPT_PARSER_MODEL", "gemini-2.5-flash"),
         })
     }
 }

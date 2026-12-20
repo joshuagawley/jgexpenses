@@ -34,6 +34,7 @@ fn receipts_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(receipts::get_receipt))
         .routes(routes!(receipts::get_receipt_image))
+        .routes(routes!(receipts::reparse_receipt))
         .merge(
             OpenApiRouter::new()
                 .routes(routes!(receipts::upload_receipt))
@@ -194,6 +195,7 @@ mod tests {
             "/v1/groups/{group_id}/invites",
             "/v1/groups/{group_id}/invites/{code}",
             "/v1/invites/{code}/join",
+            "/v1/groups/{group_id}/receipts/{receipt_id}/reparse",
             "/v1/bank-inbox",
             "/v1/bank-inbox/{tx_id}/dismiss",
             "/v1/bank-inbox/{tx_id}/promote",

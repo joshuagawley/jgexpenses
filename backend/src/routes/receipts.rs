@@ -76,6 +76,41 @@ fn content_type_for_key(object_key: &str) -> &'static str {
     }
 }
 
+async fn parse_receipt_or_fallback(
+    parser: &ConfiguredReceiptParser,
+    group_id: Uuid,
+    receipt_id: Uuid,
+    bytes: &[u8],
+    content_type: &str,
+    base64_hint: Option<&str>,
+) -> (&'static str, ParsedReceipt) {
+    match parser.parse_receipt(bytes, content_type, base64_hint).await {
+        Ok(parsed) => {
+            let status = if parsed.items.is_empty() {
+                "needs_review"
+            } else {
+                "parsed"
+            };
+            (status, parsed)
+        }
+        Err(err) => {
+            tracing::warn!(error = %err, %group_id, %receipt_id, "receipt parser failed; saving for manual review");
+            (
+                "failed",
+                ParsedReceipt {
+                    merchant: None,
+                    currency: Currency::GBP,
+                    items: Vec::new(),
+                    tax_minor: 0,
+                    tip_minor: 0,
+                    discount_minor: 0,
+                    total_minor: 0,
+                },
+            )
+        }
+    }
+}
+
 fn receipt_response_from_record(rec: ReceiptRecord) -> ReceiptResponse {
     let parsed = rec.parsed_payload.unwrap_or(ParsedReceipt {
         merchant: None,
@@ -179,35 +214,15 @@ pub async fn upload_receipt(
         .put_object(&object_key, bytes.clone(), content_type)
         .await?;
 
-    let (parse_status, parsed) = match state
-        .receipt_parser
-        .parse_receipt(&bytes, content_type, data_base64.as_deref().map(str::trim))
-        .await
-    {
-        Ok(parsed) => {
-            let status = if parsed.items.is_empty() {
-                "needs_review"
-            } else {
-                "parsed"
-            };
-            (status, parsed)
-        }
-        Err(err) => {
-            tracing::warn!(error = %err, %group_id, %receipt_id, "receipt parser failed; saving for manual review");
-            (
-                "failed",
-                ParsedReceipt {
-                    merchant: None,
-                    currency: Currency::GBP,
-                    items: Vec::new(),
-                    tax_minor: 0,
-                    tip_minor: 0,
-                    discount_minor: 0,
-                    total_minor: 0,
-                },
-            )
-        }
-    };
+    let (parse_status, parsed) = parse_receipt_or_fallback(
+        &state.receipt_parser,
+        group_id,
+        receipt_id,
+        &bytes,
+        content_type,
+        data_base64.as_deref().map(str::trim),
+    )
+    .await;
     drop(data_base64.take());
     drop(bytes);
 
@@ -300,6 +315,57 @@ pub async fn get_receipt_image(
             data_base64: BASE64.encode(&bytes),
         }),
     ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/groups/{group_id}/receipts/{receipt_id}/reparse",
+    tag = "Receipts",
+    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    params(
+        ("group_id" = Uuid, Path, description = "Group identifier"),
+        ("receipt_id" = Uuid, Path, description = "Receipt identifier")
+    ),
+    responses(
+        (status = 200, description = "Receipt re-parsed and appended to event log", body = ReceiptResponse),
+        (status = 401, description = "Unauthorized", body = UnauthorizedBody),
+        (status = 403, description = "Caller is not a group member", body = ForbiddenBody),
+        (status = 404, description = "Receipt not found", body = NotFoundBody)
+    )
+)]
+pub async fn reparse_receipt(
+    State(state): State<AppState>,
+    user: AuthenticatedUser,
+    Path((group_id, receipt_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<ReceiptResponse>, ApiError> {
+    let record = state
+        .store
+        .get_receipt(group_id, receipt_id, user.user_id)
+        .await?;
+    let bytes = state.object_store.get_object(&record.object_key).await?;
+    let content_type = content_type_for_key(&record.object_key);
+    let (parse_status, parsed) = parse_receipt_or_fallback(
+        &state.receipt_parser,
+        group_id,
+        receipt_id,
+        &bytes,
+        content_type,
+        None,
+    )
+    .await;
+    drop(bytes);
+
+    let updated = state
+        .store
+        .update_receipt_parse_and_append_event(
+            receipt_id,
+            group_id,
+            user.user_id,
+            parse_status,
+            parsed,
+        )
+        .await?;
+    Ok(Json(receipt_response_from_record(updated)))
 }
 
 #[cfg(test)]
@@ -491,5 +557,138 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(wrong_group.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn reparses_existing_receipt_updates_status_and_appends_event(pool: PgPool) {
+        use axum::{Json, routing::post};
+
+        let mock_llm = axum::Router::new().route(
+            "/v1beta/openai/chat/completions",
+            post(|| async {
+                Json(serde_json::json!({
+                    "choices": [{
+                        "message": {
+                            "content": "{\"merchant\":\"Waitrose\",\"currency\":\"GBP\",\"items\":[{\"name\":\"Sourdough\",\"total_minor\":280},{\"name\":\"Butter\",\"total_minor\":220}],\"tax_minor\":0,\"tip_minor\":0,\"discount_minor\":0,\"total_minor\":500}"
+                        }
+                    }]
+                }))
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api_url = format!(
+            "http://{}/v1beta/openai/chat/completions",
+            listener.local_addr().unwrap()
+        );
+        tokio::spawn(async move { axum::serve(listener, mock_llm).await.unwrap() });
+
+        let mut state = AppState::for_seeded_tests(pool).await;
+        let group_id = Uuid::parse_str(dev_seed::GROUP_TWINS).unwrap();
+        let expense_id = Uuid::now_v7();
+        let jpeg_bytes = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
+
+        // Initially uploaded with Fallback parser -> needs_review with 0 items.
+        let app_initial = build_router(state.clone());
+        let (status, bytes) = post_receipt(
+            &app_initial,
+            dev_seed::GROUP_TWINS,
+            expense_id,
+            dev_seed::USER_JOSHUA,
+            "image/jpeg",
+            &jpeg_bytes,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let uploaded: ReceiptResponse = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(uploaded.parse_status, "needs_review");
+        assert_eq!(uploaded.items.len(), 0);
+
+        // Enable vision parser and reparse the stored receipt.
+        state.inner_mut().receipt_parser =
+            crate::receipts::ConfiguredReceiptParser::from_optional_config(
+                Some("test-key".into()),
+                api_url,
+                "gemini-2.5-flash".into(),
+            );
+        let app_reparse = build_router(state);
+
+        let forbidden = app_reparse
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!(
+                        "/v1/groups/{}/receipts/{}/reparse",
+                        dev_seed::GROUP_MEGAN_JOSH,
+                        uploaded.receipt_id
+                    ))
+                    .header("x-dev-user-id", dev_seed::USER_NICHOLAS)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+
+        let ok = app_reparse
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!(
+                        "/v1/groups/{}/receipts/{}/reparse",
+                        dev_seed::GROUP_TWINS,
+                        uploaded.receipt_id
+                    ))
+                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok.status(), StatusCode::OK);
+        let reparsed: ReceiptResponse =
+            serde_json::from_slice(&ok.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert_eq!(reparsed.parse_status, "parsed");
+        assert_eq!(reparsed.merchant.as_deref(), Some("Waitrose"));
+        assert_eq!(reparsed.items.len(), 2);
+
+        let sync_resp = app_reparse
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/v1/groups/{group_id}/sync"))
+                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&SyncRequest {
+                            group_id,
+                            last_seq: 0,
+                            commands: vec![],
+                            fx_since: None,
+                            limit: None,
+                        })
+                        .unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(sync_resp.status(), StatusCode::OK);
+        let sync_body: SyncResponse =
+            serde_json::from_slice(&sync_resp.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        let receipt_events = sync_body
+            .events
+            .iter()
+            .filter(|ev| {
+                matches!(
+                    &ev.kind,
+                    EventKind::ReceiptParsed { receipt_id, merchant, .. }
+                        if *receipt_id == uploaded.receipt_id && merchant.as_deref() == Some("Waitrose")
+                )
+            })
+            .count();
+        assert_eq!(receipt_events, 1);
     }
 }

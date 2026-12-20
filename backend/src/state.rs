@@ -103,7 +103,16 @@ impl AppState {
             OidcVerifier::new(issuer.clone(), config.oidc_audience, config.oidc_jwks_uri)
         });
 
-        let object_store = ReceiptObjectStore::local(config.receipt_storage_dir);
+        let object_store = if let Some(bucket) = config.receipt_gcs_bucket {
+            ReceiptObjectStore::gcs(
+                bucket,
+                &config.receipt_gcs_api_base,
+                config.receipt_gcs_token,
+                config.receipt_gcs_metadata_url,
+            )
+        } else {
+            ReceiptObjectStore::local(config.receipt_storage_dir)
+        };
         let receipt_parser = ConfiguredReceiptParser::from_optional_config(
             config.receipt_parser_api_key,
             config.receipt_parser_api_url,

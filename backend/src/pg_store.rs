@@ -1684,6 +1684,77 @@ impl PgLedgerStore {
         })
     }
 
+    pub async fn update_receipt_parse_and_append_event(
+        &self,
+        receipt_id: Uuid,
+        group_id: Uuid,
+        caller_id: Uuid,
+        parse_status: &str,
+        parsed: ParsedReceipt,
+    ) -> Result<ReceiptRecord, ApiError> {
+        let mut tx = self.pool.begin().await?;
+        let mut current_seq = Self::lock_group_seq(&mut tx, group_id).await?;
+        Self::ensure_group_member(&mut tx, group_id, caller_id).await?;
+
+        let row = sqlx::query(
+            "UPDATE receipts
+             SET parse_status = $3, parsed_payload = $4
+             WHERE id = $1 AND group_id = $2
+             RETURNING id, group_id, expense_id, uploaded_by, object_key, parse_status, created_at",
+        )
+        .bind(receipt_id)
+        .bind(group_id)
+        .bind(parse_status)
+        .bind(Json(&parsed))
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| ApiError::NotFound(format!("receipt {receipt_id} not found")))?;
+
+        let expense_id: Option<Uuid> = row.try_get("expense_id")?;
+        if let Some(exp_id) = expense_id {
+            current_seq = current_seq
+                .checked_add(1)
+                .ok_or_else(|| ApiError::Internal("sequence overflow".into()))?;
+            let now = Utc::now();
+            let payload_ref = ReceiptParsedEventRef {
+                kind_type: "receipt_parsed",
+                expense_id: exp_id,
+                receipt_id,
+                merchant: &parsed.merchant,
+                items: &parsed.items,
+                tax_minor: parsed.tax_minor,
+                tip_minor: parsed.tip_minor,
+                discount_minor: parsed.discount_minor,
+                needs_review: true,
+            };
+            Self::insert_event_row(
+                &mut tx,
+                group_id,
+                current_seq,
+                Uuid::now_v7(),
+                caller_id,
+                "receipt_parsed",
+                Json(&payload_ref),
+                now,
+            )
+            .await?;
+            Self::update_group_seq(&mut tx, group_id, current_seq).await?;
+        }
+
+        let record = ReceiptRecord {
+            id: row.try_get("id")?,
+            group_id: row.try_get("group_id")?,
+            expense_id,
+            uploaded_by: row.try_get("uploaded_by")?,
+            object_key: row.try_get("object_key")?,
+            parse_status: row.try_get("parse_status")?,
+            parsed_payload: Some(parsed),
+            created_at: row.try_get("created_at")?,
+        };
+        tx.commit().await?;
+        Ok(record)
+    }
+
     pub async fn verify_group_member(&self, group_id: Uuid, user_id: Uuid) -> Result<(), ApiError> {
         let row = sqlx::query(
             "SELECT (gm.user_id IS NOT NULL) AS is_member
