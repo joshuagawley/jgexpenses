@@ -27,7 +27,13 @@ test("supports custom exact splits, editing, deleting, and itemized receipt spli
   await expect(editDialog).toBeHidden();
   await expect(page.getByRole("button", { name: /Tesco shop/ })).toBeVisible();
 
-  await sync(page);
+  // Sync lives on the balances panel, which the expense detail covers.
+  const syncFromBalances = async () => {
+    await rail.getByRole("button", { name: "← Balances" }).click();
+    await sync(page);
+    await page.getByRole("button", { name: /Tesco shop/ }).click();
+  };
+  await syncFromBalances();
 
   // Upload a text receipt and apply an itemized split
   const fileInput = rail.locator('input[type="file"]');
@@ -36,13 +42,13 @@ test("supports custom exact splits, editing, deleting, and itemized receipt spli
     mimeType: "text/plain",
     buffer: Buffer.from("Tesco\nMilk £4.00\nBread £6.00\nTotal £10.00\n"),
   });
-  await expect(rail.getByText("Milk")).toBeVisible();
+  await expect(rail.getByText("Milk", { exact: true })).toBeVisible();
   await rail.getByRole("button", { name: "Re-parse" }).click();
-  await expect(rail.getByText("Milk")).toBeVisible();
+  await expect(rail.getByText("Milk", { exact: true })).toBeVisible();
   await rail.getByRole("button", { name: "All for Milk" }).click();
   await rail.getByRole("button", { name: "All for Bread" }).click();
   await rail.getByRole("button", { name: "Apply itemized split" }).click();
-  await sync(page);
+  await syncFromBalances();
 
   // Delete the expense with confirmation
   await rail.getByRole("button", { name: "Delete" }).click();
