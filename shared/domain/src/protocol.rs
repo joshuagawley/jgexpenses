@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -20,17 +22,22 @@ pub struct SyncRequest {
     /// Optional maximum number of delta events to return per page (clamped to `1..=MAX_SYNC_PAGE_LIMIT`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
+    /// Bank transaction that each command splits, keyed by `event_id`. Bank rows are private
+    /// to their owner, so the link travels beside the event and never enters the group log.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bank_links: BTreeMap<Uuid, Uuid>,
 }
 
 impl SyncRequest {
     #[must_use]
-    pub const fn new(group_id: Uuid, last_seq: i64, commands: Vec<GroupEvent>) -> Self {
+    pub fn new(group_id: Uuid, last_seq: i64, commands: Vec<GroupEvent>) -> Self {
         Self {
             group_id,
             last_seq,
             commands,
             fx_since: None,
             limit: None,
+            bank_links: BTreeMap::new(),
         }
     }
 }
@@ -45,6 +52,8 @@ pub struct SyncRequestRef<'a> {
     pub fx_since: Option<NaiveDate>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub bank_links: &'a BTreeMap<Uuid, Uuid>,
 }
 
 /// Outcome for a single pushed command in `SyncResponse.results`.

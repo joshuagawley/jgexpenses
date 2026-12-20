@@ -1,6 +1,6 @@
 use std::{
     borrow::Cow,
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     sync::{Arc, RwLock},
     time::{Duration as StdDuration, Instant},
 };
@@ -366,7 +366,7 @@ impl PgLedgerStore {
             let (seq, currency) = self.read_pull_group_meta(req.group_id, actor_id).await?;
             (seq, currency, Vec::new())
         } else {
-            self.push_sync_commands(req.group_id, actor_id, req.commands)
+            self.push_sync_commands(req.group_id, actor_id, req.commands, &req.bank_links)
                 .await?
         };
 
@@ -425,10 +425,11 @@ impl PgLedgerStore {
         group_id: Uuid,
         actor_id: Uuid,
         commands: Vec<GroupEvent>,
+        bank_links: &BTreeMap<Uuid, Uuid>,
     ) -> Result<(i64, Currency, Vec<CommandResult>), ApiError> {
         let mut tx = self.pool.begin().await?;
         let mut log = GroupLog::lock(&mut tx, group_id).await?;
-        let results = log.submit(&mut tx, actor_id, commands).await?;
+        let results = log.submit(&mut tx, actor_id, commands, bank_links).await?;
         tx.commit().await?;
         Ok((log.head(), log.base_currency(), results))
     }
@@ -649,26 +650,6 @@ impl PgLedgerStore {
         )
         .bind(tx_id)
         .bind(actor_id)
-        .execute(&self.pool)
-        .await?;
-
-        require_affected(res.rows_affected(), tx_id)
-    }
-
-    pub async fn promote_bank_transaction(
-        &self,
-        actor_id: Uuid,
-        tx_id: Uuid,
-        expense_id: Uuid,
-    ) -> Result<(), ApiError> {
-        let res = sqlx::query(
-            "UPDATE bank_transactions
-             SET status = 'promoted', promoted_expense_id = $3
-             WHERE id = $1 AND user_id = $2",
-        )
-        .bind(tx_id)
-        .bind(actor_id)
-        .bind(expense_id)
         .execute(&self.pool)
         .await?;
 

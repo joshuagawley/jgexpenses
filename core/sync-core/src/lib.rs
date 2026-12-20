@@ -102,6 +102,9 @@ pub struct GroupSyncEngine {
     pub fx_table: FxTable,
     #[serde(default)]
     pub failed: Vec<FailedCommand>,
+    /// Bank transaction split by each unsynced expense, keyed by `event_id`.
+    #[serde(default)]
+    bank_links: BTreeMap<Uuid, Uuid>,
 }
 
 impl GroupSyncEngine {
@@ -111,6 +114,7 @@ impl GroupSyncEngine {
             outbox: Vec::new(),
             fx_table: FxTable::default(),
             failed: Vec::new(),
+            bank_links: BTreeMap::new(),
         }
     }
 
@@ -211,6 +215,29 @@ impl GroupSyncEngine {
             },
         };
         Ok(self.push_outbox_event(event))
+    }
+
+    /// Splits one of the actor's bank transactions equally between `participants`.
+    pub fn split_bank_transaction(
+        &mut self,
+        actor_id: Uuid,
+        bank_tx_id: Uuid,
+        merchant: &str,
+        amount: Money,
+        participants: Vec<Uuid>,
+        now: DateTime<Utc>,
+    ) -> Result<(), SyncError> {
+        let split = SplitSpec::Equal { participants };
+        let event_id = self
+            .record_expense(actor_id, actor_id, merchant, amount, split, now)?
+            .event_id;
+        self.bank_links.insert(event_id, bank_tx_id);
+        Ok(())
+    }
+
+    /// Bank transactions whose split the server has not answered yet.
+    pub fn pending_bank_tx_ids(&self) -> impl Iterator<Item = Uuid> {
+        self.bank_links.values().copied()
     }
 
     /// Records an expense with explicit pre-computed splits (e.g. from itemized receipt math).
@@ -609,6 +636,7 @@ impl GroupSyncEngine {
             commands: &self.outbox,
             fx_since: self.fx_table.latest_rate_date(self.committed.base_currency),
             limit: None,
+            bank_links: &self.bank_links,
         }
     }
 
@@ -619,6 +647,7 @@ impl GroupSyncEngine {
             commands: self.outbox.clone(),
             fx_since: self.fx_table.latest_rate_date(self.committed.base_currency),
             limit: None,
+            bank_links: self.bank_links.clone(),
         }
     }
 
@@ -649,6 +678,8 @@ impl GroupSyncEngine {
             remaining_outbox.push(cmd);
         }
         self.outbox = remaining_outbox;
+        self.bank_links
+            .retain(|event_id, _| self.outbox.iter().any(|e| e.event_id == *event_id));
     }
 
     /// Applies a server sync response: folds committed events, drops acked outbox entries,
@@ -1538,5 +1569,61 @@ mod tests {
             .unwrap();
         assert_eq!(engine.pending_count(), 0);
         assert_eq!(engine.failed_count(), 1);
+    }
+
+    #[test]
+    fn bank_link_travels_beside_the_split_until_the_server_answers() {
+        let alice = Uuid::from_u128(1);
+        let bank_tx = Uuid::from_u128(99);
+        let mut engine = GroupSyncEngine::new(Uuid::now_v7(), Currency::GBP);
+        let amount = Money::new(2450, Currency::GBP);
+        let split = |engine: &mut GroupSyncEngine| {
+            engine
+                .split_bank_transaction(
+                    alice,
+                    bank_tx,
+                    " Waitrose ",
+                    amount,
+                    vec![alice],
+                    Utc::now(),
+                )
+                .unwrap();
+        };
+        split(&mut engine);
+
+        let req = engine.build_sync_request();
+        let event_id = req.commands[0].event_id;
+        assert_eq!(req.bank_links, BTreeMap::from([(event_id, bank_tx)]));
+        // Other members read the event itself, so it must not name the bank row.
+        let event_json = serde_json::to_string(&req.commands[0]).unwrap();
+        assert!(!event_json.contains(&bank_tx.to_string()));
+
+        let respond = |results| SyncResponse {
+            group_id: req.group_id,
+            new_seq: 0,
+            events: vec![],
+            fx_rates: vec![],
+            results,
+            has_more: false,
+        };
+        engine.apply_sync_response(respond(vec![])).unwrap();
+        assert_eq!(engine.pending_bank_tx_ids().collect::<Vec<_>>(), [bank_tx]);
+
+        let rejected = CommandResult::Rejected {
+            event_id,
+            reason: "already split".into(),
+        };
+        engine.apply_sync_response(respond(vec![rejected])).unwrap();
+        assert_eq!(engine.pending_bank_tx_ids().count(), 0);
+        assert_eq!(engine.failed_count(), 1);
+    }
+
+    #[test]
+    fn engines_saved_before_bank_links_still_load() {
+        let engine = GroupSyncEngine::new(Uuid::now_v7(), Currency::GBP);
+        let mut saved = serde_json::to_value(&engine).unwrap();
+        saved.as_object_mut().unwrap().remove("bank_links").unwrap();
+        let restored: GroupSyncEngine = serde_json::from_value(saved).unwrap();
+        assert_eq!(restored, engine);
     }
 }

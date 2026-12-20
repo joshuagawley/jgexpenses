@@ -70,7 +70,6 @@ pub fn api_router() -> OpenApiRouter<AppState> {
         .merge(groups_router())
         .routes(routes!(bank_inbox::list_bank_inbox))
         .routes(routes!(bank_inbox::dismiss_bank_transaction))
-        .routes(routes!(bank_inbox::promote_bank_transaction))
         .merge(
             OpenApiRouter::new()
                 .routes(routes!(bank_inbox::import_bank_statement))
@@ -209,7 +208,6 @@ mod tests {
             "/v1/bank-inbox",
             "/v1/bank-inbox/import",
             "/v1/bank-inbox/{tx_id}/dismiss",
-            "/v1/bank-inbox/{tx_id}/promote",
         ] {
             assert!(
                 paths.contains_key(expected),

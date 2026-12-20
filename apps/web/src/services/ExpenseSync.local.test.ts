@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { AuthService, DEV_DEFAULT_USER_ID } from "#/services/AuthService.ts";
 import { ExpenseSync } from "#/services/ExpenseSync.ts";
 
@@ -17,11 +17,16 @@ const member = (user_id: string, display_name: string) => ({
   email: `${display_name.toLowerCase()}@example.com`,
 });
 
-/** Serves one two-person group; every other endpoint is missing. */
-const server = HttpClient.make((req) => {
-  const found = req.url.endsWith("/v1/groups");
-  const body = found
-    ? {
+/** One two-person group and an inbox row; `online: false` fails every write. */
+const server = { online: true, dismissed: false };
+
+const ROW = "0193b8a0-0000-7000-8000-0000000000cc";
+
+const respond = (url: string): readonly [status: number, body: unknown] => {
+  if (url.endsWith("/v1/groups")) {
+    return [
+      200,
+      {
         groups: [
           {
             group_id: GROUP,
@@ -31,18 +36,44 @@ const server = HttpClient.make((req) => {
             members: [member(ME, "Me"), member(BOB, "Bob")],
           },
         ],
-      }
-    : { code: "not_found", error: "not found" };
+      },
+    ];
+  }
+  if (url.endsWith("/v1/bank-inbox")) {
+    const row = {
+      id: ROW,
+      iso_date: "2026-12-18T12:00:00Z",
+      merchant: "Waitrose",
+      bank: "Monzo",
+      amount_minor: 2450,
+      currency: "GBP",
+    };
+    return [200, { transactions: server.dismissed ? [] : [row] }];
+  }
+  if (server.online && url.endsWith(`/v1/bank-inbox/${ROW}/dismiss`)) {
+    server.dismissed = true;
+    return [204, null];
+  }
+  return [503, { error: "unavailable" }];
+};
+
+const http = HttpClient.make((req) => {
+  const [status, body] = respond(req.url);
   return Effect.succeed(
     HttpClientResponse.fromWeb(
       req,
-      new Response(JSON.stringify(body), {
-        status: found ? 200 : 404,
+      new Response(body === null ? null : JSON.stringify(body), {
+        status,
         headers: { "content-type": "application/json" },
       }),
     ),
   );
 }).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("http://localhost")));
+
+beforeEach(() => {
+  server.online = true;
+  server.dismissed = false;
+});
 
 /** Runs `use` as a freshly opened app on top of whatever `kv` already holds. */
 const openApp = <A, E>(
@@ -56,7 +87,7 @@ const openApp = <A, E>(
         Layer.provide(AuthService.layerLive),
         Layer.provide(
           Layer.merge(
-            Layer.succeed(HttpClient.HttpClient, server),
+            Layer.succeed(HttpClient.HttpClient, http),
             Layer.succeed(KeyValueStore.KeyValueStore, kv),
           ),
         ),
@@ -134,6 +165,37 @@ describe("ExpenseSync local data", () => {
 
         expect(opened.unreadableGroupIds).toEqual([GROUP]);
         expect(yield* kv.get(GROUP_KEY)).toBe(saved);
+      }),
+    ));
+
+  it("keeps a split bank row out of the inbox until the split has synced", () =>
+    run((kv) =>
+      Effect.gen(function* () {
+        server.online = false;
+        const split = yield* openApp(kv, (sync) =>
+          sync.splitBankTransaction({ bankId: ROW, groupId: GROUP }),
+        );
+        expect(split.totalPendingCount).toBe(1);
+        expect(split.bankInbox).toEqual([]);
+
+        const reopened = yield* openApp(kv, (sync) => sync.loadWorkspace);
+        expect(reopened.bankInbox).toEqual([]);
+      }),
+    ));
+
+  it("sends a dismissal made offline once the server is reachable", () =>
+    run((kv) =>
+      Effect.gen(function* () {
+        server.online = false;
+        yield* openApp(kv, (sync) => sync.dismissBankTransaction({ bankId: ROW }));
+        const offline = yield* openApp(kv, (sync) => sync.loadWorkspace);
+        expect(offline.bankInbox).toEqual([]);
+        expect(server.dismissed).toBe(false);
+
+        server.online = true;
+        const online = yield* openApp(kv, (sync) => sync.loadWorkspace);
+        expect(online.bankInbox).toEqual([]);
+        expect(server.dismissed).toBe(true);
       }),
     ));
 });

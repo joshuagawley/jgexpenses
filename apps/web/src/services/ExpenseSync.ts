@@ -18,6 +18,7 @@ import {
   type AccountExportResponse,
   Api,
   type BadRequestBody,
+  type BankInboxItem,
   type ClientErrorReport,
   type ConflictBody,
   type ForbiddenBody,
@@ -138,17 +139,6 @@ export const decodeLocalSyncRequest = (
         }),
     ),
   );
-const WasmRecordedEventSchema = Schema.Struct({
-  kind: Schema.optional(
-    Schema.Struct({
-      expense_id: Schema.optional(Schema.String),
-    }),
-  ),
-});
-const decodeWasmRecordedEvent = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(WasmRecordedEventSchema),
-);
-
 const MAX_STATEMENT_UPLOAD_BYTES = 5 * 1024 * 1024;
 const GroupListSchema = Schema.Array(GroupConfigSchema);
 const CachedBankTransactionSchema = Schema.Struct({
@@ -211,6 +201,7 @@ const storageKeysFor = (userId: string) => ({
   groupPrefix: `jgexpenses:v4:${userId}:group:`,
   unreadableGroupPrefix: `jgexpenses:v4:${userId}:unreadable-group:`,
   bankInbox: `jgexpenses:v4:${userId}:bank-inbox`,
+  bankDismissals: `jgexpenses:v4:${userId}:bank-dismissals`,
 });
 
 const ignoreWithWarning =
@@ -527,10 +518,12 @@ export class ExpenseSync extends Context.Service<
       const auth = yield* AuthService;
       const groupListStore = KeyValueStore.toSchemaStore(kv, GroupListSchema);
       const bankInboxStore = KeyValueStore.toSchemaStore(kv, BankInboxSchema);
+      const bankDismissalsStore = KeyValueStore.toSchemaStore(kv, Schema.Array(Schema.String));
       const stateRef = yield* Ref.make<SyncState>(emptySyncState);
       const wasmMutex = yield* Semaphore.make(1);
       const withWasmLock = <A, E, R>(eff: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
         wasmMutex.withPermit(eff);
+      const bankDismissalsMutex = yield* Semaphore.make(1);
       const groupSyncLocks = new Map<string, Semaphore.Semaphore>();
       const withGroupSyncLock = <A, E, R>(
         groupId: string,
@@ -763,6 +756,77 @@ export class ExpenseSync extends Context.Service<
           }),
         );
 
+      /** Sends dismissals the server has not confirmed and returns those still waiting. */
+      const sendBankDismissals = (
+        userId: string,
+        added: readonly string[] = [],
+      ): Effect.Effect<readonly string[]> =>
+        bankDismissalsMutex.withPermit(
+          Effect.gen(function* () {
+            const key = storageKeysFor(userId).bankDismissals;
+            const save = (ids: readonly string[]) =>
+              (ids.length > 0 ? bankDismissalsStore.set(key, ids) : kv.remove(key)).pipe(
+                ignoreWithWarning("Failed to save bank dismissals"),
+              );
+            const saved = yield* bankDismissalsStore.get(key).pipe(
+              Effect.tapError((err) =>
+                Effect.logWarning(`Failed to read bank dismissals: ${String(err)}`),
+              ),
+              Effect.orElseSucceed(() => Option.none()),
+            );
+            const queued = [...new Set([...Option.getOrElse(saved, () => []), ...added])];
+            if (queued.length === 0) return [];
+            if (added.length > 0) yield* save(queued);
+            const waiting = yield* Effect.filter(queued, (id) =>
+              authedApi["Bank inbox"].dismissBankTransaction({ params: { tx_id: id } }).pipe(
+                Effect.mapError(toSyncError),
+                Effect.as(false),
+                Effect.catch((err) =>
+                  Effect.as(
+                    Effect.logWarning(`Failed to dismiss bank transaction ${id}: ${String(err)}`),
+                    // A row the server no longer has needs no dismissing.
+                    !(err.reason._tag === "ApiRejectedError" && err.reason.status === 404),
+                  ),
+                ),
+              ),
+            );
+            yield* save(waiting);
+            return waiting;
+          }),
+        );
+
+      const replaceBankInbox = (
+        userId: string,
+        rows: readonly BankInboxItem[],
+        waitingDismissals: readonly string[],
+      ): Effect.Effect<void> =>
+        Ref.update(stateRef, (s) => ({
+          ...s,
+          bankInbox: rows
+            .filter((t) => !waitingDismissals.includes(t.id))
+            .map((t) => ({
+              id: t.id,
+              isoDate: t.iso_date,
+              merchant: t.merchant,
+              bank: t.bank,
+              amountMinor: t.amount_minor,
+              currency: t.currency,
+            })),
+        })).pipe(Effect.andThen(persistBankInbox(userId)));
+
+      const refreshBankInboxFromServer: Effect.Effect<boolean> = Effect.gen(function* () {
+        const uid = yield* currentUserIdEffect;
+        const waiting = yield* sendBankDismissals(uid);
+        const { transactions } = yield* authedApi["Bank inbox"]
+          .listBankInbox()
+          .pipe(Effect.mapError(toSyncError));
+        yield* replaceBankInbox(uid, transactions, waiting);
+        return true;
+      }).pipe(
+        Effect.tapError((err) => Effect.logWarning(`Failed to refresh bank inbox: ${String(err)}`)),
+        Effect.orElseSucceed(() => false),
+      );
+
       const syncOneGroup = (groupId: string): Effect.Effect<void, ExpenseSyncError> =>
         withGroupSyncLock(
           groupId,
@@ -775,6 +839,7 @@ export class ExpenseSync extends Context.Service<
               });
             }
             const uid = yield* currentUserIdEffect;
+            const splitsBankRows = client.pending_bank_tx_ids().length > 0;
             let dirty = false;
             yield* drainSyncPages(() =>
               Effect.gen(function* () {
@@ -811,34 +876,9 @@ export class ExpenseSync extends Context.Service<
                 Effect.suspend(() => (dirty ? withWasmLock(saveGroup(uid, groupId)) : Effect.void)),
               ),
             );
+            // Brings back any row whose split the server rejected.
+            if (splitsBankRows) yield* refreshBankInboxFromServer;
           }),
-        );
-
-      const refreshBankInboxFromServer: Effect.Effect<boolean> = authedApi["Bank inbox"]
-        .listBankInbox()
-        .pipe(
-          Effect.mapError(toSyncError),
-          Effect.flatMap((payload) =>
-            Ref.update(stateRef, (s) => ({
-              ...s,
-              bankInbox: payload.transactions.map((t) => ({
-                id: t.id,
-                isoDate: t.iso_date,
-                merchant: t.merchant,
-                bank: t.bank,
-                amountMinor: t.amount_minor,
-                currency: t.currency,
-              })),
-            })).pipe(
-              Effect.andThen(currentUserIdEffect),
-              Effect.flatMap(persistBankInbox),
-              Effect.as(true),
-            ),
-          ),
-          Effect.tapError((err) =>
-            Effect.logWarning(`Failed to refresh bank inbox: ${String(err)}`),
-          ),
-          Effect.orElseSucceed(() => false),
         );
 
       const fetchServerGroups = currentUserIdEffect.pipe(
@@ -950,12 +990,17 @@ export class ExpenseSync extends Context.Service<
             }));
           }
 
+          // The server lists a row until its split syncs, so hide it here meanwhile.
+          const splitting = new Set(
+            [...clients.values()].flatMap((client) => client.pending_bank_tx_ids()),
+          );
+
           return {
             currentUserId: currentUser.userId,
             currentUser,
             auth: authState,
             groups,
-            bankInbox: [...bankInbox],
+            bankInbox: bankInbox.filter((row) => !splitting.has(row.id)),
             totalPendingCount: groups.reduce((acc, g) => acc + g.pendingCount, 0),
             totalFailedCount: groups.reduce((acc, g) => acc + g.failedItems.length, 0),
             unreadableGroupIds: [...unreadableGroupIds],
@@ -1060,10 +1105,15 @@ export class ExpenseSync extends Context.Service<
           ),
         );
 
+      const removeBankRow = (bankId: string): Effect.Effect<void> =>
+        Ref.update(stateRef, (s) => ({
+          ...s,
+          bankInbox: s.bankInbox.filter((b) => b.id !== bankId),
+        })).pipe(Effect.andThen(currentUserIdEffect), Effect.flatMap(persistBankInbox));
+
       const splitBankTransaction = (input: { readonly bankId: string; readonly groupId: string }) =>
         runAndSnapshot(
           Effect.gen(function* () {
-            const uid = yield* currentUserIdEffect;
             const { bankInbox } = yield* Ref.get(stateRef);
             const item = bankInbox.find((b) => b.id === input.bankId);
             if (!item) {
@@ -1071,51 +1121,26 @@ export class ExpenseSync extends Context.Service<
                 reason: new LocalStateError({ message: "Bank transaction not found" }),
               });
             }
-            const evJson = yield* changeGroup(input.groupId, (client, _uid, cfg) =>
-              client.record_equal_expense(
+            yield* changeGroup(input.groupId, (client, uid, cfg) =>
+              client.split_bank_transaction(
                 uid,
-                uid,
+                item.id,
                 item.merchant,
                 BigInt(item.amountMinor),
                 item.currency,
                 JSON.stringify(cfg.members.map((m) => m.userId)),
               ),
             );
-            yield* Ref.update(stateRef, (s) => ({
-              ...s,
-              bankInbox: s.bankInbox.filter((b) => b.id !== input.bankId),
-            }));
-            yield* persistBankInbox(uid);
-            const expenseId = yield* decodeWasmRecordedEvent(evJson).pipe(
-              Effect.map((ev) => ev.kind?.expense_id ?? null),
-              Effect.tapError((err) =>
-                Effect.logWarning(`Failed to decode WASM recorded event: ${String(err)}`),
-              ),
-              Effect.orElseSucceed(() => null),
-            );
-            if (expenseId) {
-              yield* authedApi["Bank inbox"]
-                .promoteBankTransaction({
-                  params: { tx_id: input.bankId },
-                  payload: { expense_id: expenseId },
-                })
-                .pipe(ignoreWithWarning(`Failed to promote bank transaction ${input.bankId}`));
-            }
+            yield* removeBankRow(input.bankId);
           }),
         );
 
       const dismissBankTransaction = (input: { readonly bankId: string }) =>
         runAndSnapshot(
           Effect.gen(function* () {
-            yield* Ref.update(stateRef, (s) => ({
-              ...s,
-              bankInbox: s.bankInbox.filter((b) => b.id !== input.bankId),
-            }));
+            yield* removeBankRow(input.bankId);
             const uid = yield* currentUserIdEffect;
-            yield* persistBankInbox(uid);
-            yield* authedApi["Bank inbox"]
-              .dismissBankTransaction({ params: { tx_id: input.bankId } })
-              .pipe(ignoreWithWarning(`Failed to dismiss bank transaction ${input.bankId}`));
+            yield* sendBankDismissals(uid, [input.bankId]);
           }),
         );
 
@@ -1146,18 +1171,7 @@ export class ExpenseSync extends Context.Service<
                 })
                 .pipe(Effect.mapError(toSyncError));
               const uid = yield* currentUserIdEffect;
-              yield* Ref.update(stateRef, (s) => ({
-                ...s,
-                bankInbox: res.transactions.map((t) => ({
-                  id: t.id,
-                  isoDate: t.iso_date,
-                  merchant: t.merchant,
-                  bank: t.bank,
-                  amountMinor: t.amount_minor,
-                  currency: t.currency,
-                })),
-              }));
-              yield* persistBankInbox(uid);
+              yield* replaceBankInbox(uid, res.transactions, yield* sendBankDismissals(uid));
               return {
                 workspace: yield* buildSnapshotOnly,
                 bankName: res.bank_name,
@@ -1535,6 +1549,7 @@ export class ExpenseSync extends Context.Service<
           [
             kv.remove(keys.groupsList),
             kv.remove(keys.bankInbox),
+            kv.remove(keys.bankDismissals),
             ...activeGroups.flatMap((g) => [
               kv.remove(`${keys.groupPrefix}${g.groupId}`),
               kv.remove(`${keys.unreadableGroupPrefix}${g.groupId}`),

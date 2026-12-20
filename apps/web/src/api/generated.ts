@@ -53,10 +53,6 @@ export type NotFoundBody = { readonly "code": NotFoundCode, readonly "error": st
 
 export const NotFoundBody = Schema.StructWithRest(Schema.Struct({ "code": NotFoundCode, "error": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "NotFoundBody" })
 
-export type PromoteBankTxRequest = { readonly "expense_id": string } & { readonly [x: string]: Schema.Json }
-
-export const PromoteBankTxRequest = Schema.StructWithRest(Schema.Struct({ "expense_id": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "PromoteBankTxRequest" })
-
 export type ClientErrorReport = { readonly "kind": string, readonly "message": string, readonly "operation": string, readonly "status"?: number | null } & { readonly [x: string]: Schema.Json }
 
 export const ClientErrorReport = Schema.StructWithRest(Schema.Struct({ "kind": Schema.String.annotate({ "description": "Client-side error classification, e.g. `LocalStateError`." }), "message": Schema.String, "operation": Schema.String.annotate({ "description": "Client operation that failed, e.g. `syncGroup`." }), "status": Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), Schema.Null]).annotate({ "description": "HTTP status the API answered with, when the failure was an API rejection.", "format": "int32" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ClientErrorReport" })
@@ -165,9 +161,9 @@ export type GroupEvent = { readonly "actor_id": string, readonly "created_at": s
 
 export const GroupEvent = Schema.StructWithRest(Schema.Struct({ "actor_id": Schema.String.annotate({ "format": "uuid" }), "created_at": Schema.String.annotate({ "format": "date-time" }), "event_id": Schema.String.annotate({ "description": "Client-generated `UUIDv7` used for idempotency across retries.", "format": "uuid" }), "group_id": Schema.String.annotate({ "format": "uuid" }), "kind": EventKind, "seq": Schema.optionalKey(Schema.Union([Schema.Int, Schema.Null]).annotate({ "description": "Server-assigned monotonic per-group sequence number (`None` while unacked in local outbox).", "format": "int64" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Append-only group mutation event shared between offline clients and the server event log.", "identifier": "GroupEvent" })
 
-export type SyncRequest = { readonly "commands": globalThis.ReadonlyArray<GroupEvent>, readonly "fx_since"?: string | null, readonly "group_id": string, readonly "last_seq": number, readonly "limit"?: number | null } & { readonly [x: string]: Schema.Json }
+export type SyncRequest = { readonly "bank_links"?: { readonly [x: string]: string }, readonly "commands": globalThis.ReadonlyArray<GroupEvent>, readonly "fx_since"?: string | null, readonly "group_id": string, readonly "last_seq": number, readonly "limit"?: number | null } & { readonly [x: string]: Schema.Json }
 
-export const SyncRequest = Schema.StructWithRest(Schema.Struct({ "commands": Schema.Array(GroupEvent), "fx_since": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "description": "Optional FX watermark: only return rates strictly newer than this date.", "format": "date" })), "group_id": Schema.String.annotate({ "format": "uuid" }), "last_seq": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "limit": Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), Schema.Null]).annotate({ "description": "Optional maximum number of delta events to return per page (clamped to `1..=MAX_SYNC_PAGE_LIMIT`).", "format": "int32" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Wire payload pushed by offline clients to `POST /v1/groups/{group_id}/sync`.", "identifier": "SyncRequest" })
+export const SyncRequest = Schema.StructWithRest(Schema.Struct({ "bank_links": Schema.optionalKey(Schema.Record(Schema.String, Schema.String.annotate({ "format": "uuid" })).annotate({ "description": "Bank transaction that each command splits, keyed by `event_id`. Bank rows are private\nto their owner, so the link travels beside the event and never enters the group log." }).check(Schema.isPropertyNames(Schema.String.annotate({ "format": "uuid" })).annotate({ "expected": "an object with property names matching the schema" }))), "commands": Schema.Array(GroupEvent), "fx_since": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "description": "Optional FX watermark: only return rates strictly newer than this date.", "format": "date" })), "group_id": Schema.String.annotate({ "format": "uuid" }), "last_seq": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "limit": Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), Schema.Null]).annotate({ "description": "Optional maximum number of delta events to return per page (clamped to `1..=MAX_SYNC_PAGE_LIMIT`).", "format": "int32" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Wire payload pushed by offline clients to `POST /v1/groups/{group_id}/sync`.", "identifier": "SyncRequest" })
 
 export type FxRate = { readonly "from": string, readonly "rate": string, readonly "rate_date": string, readonly "to": string } & { readonly [x: string]: Schema.Json }
 
@@ -240,22 +236,6 @@ export const DismissBankTransaction401 = UnauthorizedBody
 export type DismissBankTransaction404 = NotFoundBody
 
 export const DismissBankTransaction404 = NotFoundBody
-
-export type PromoteBankTransactionPathParams = { readonly "tx_id": string }
-
-export const PromoteBankTransactionPathParams = Schema.Struct({ "tx_id": Schema.String.annotate({ "format": "uuid" }) })
-
-export type PromoteBankTransactionRequestJson = PromoteBankTxRequest
-
-export const PromoteBankTransactionRequestJson = PromoteBankTxRequest
-
-export type PromoteBankTransaction401 = UnauthorizedBody
-
-export const PromoteBankTransaction401 = UnauthorizedBody
-
-export type PromoteBankTransaction404 = NotFoundBody
-
-export const PromoteBankTransaction404 = NotFoundBody
 
 export type ReportClientErrorRequestJson = ClientErrorReport
 
@@ -675,10 +655,7 @@ class BankInboxGroup extends HttpApiGroup.make("Bank inbox")
       .annotate(OpenApi.Identifier, "import_bank_statement"), 
     HttpApiEndpoint.post("dismissBankTransaction", "/v1/bank-inbox/:tx_id/dismiss", { params: DismissBankTransactionPathParams, success: HttpApiSchema.Empty(204).annotate({ description: "Bank transaction dismissed" }), error: [DismissBankTransaction401.pipe(HttpApiSchema.status(401)), DismissBankTransaction404.pipe(HttpApiSchema.status(404))] })
       .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
-      .annotate(OpenApi.Identifier, "dismiss_bank_transaction"), 
-    HttpApiEndpoint.post("promoteBankTransaction", "/v1/bank-inbox/:tx_id/promote", { params: PromoteBankTransactionPathParams, payload: PromoteBankTransactionRequestJson, success: HttpApiSchema.Empty(204).annotate({ description: "Bank transaction marked as promoted to a group expense" }), error: [PromoteBankTransaction401.pipe(HttpApiSchema.status(401)), PromoteBankTransaction404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
-      .annotate(OpenApi.Identifier, "promote_bank_transaction"))
+      .annotate(OpenApi.Identifier, "dismiss_bank_transaction"))
   .annotate(OpenApi.Description, "Strictly owner-private UK Open Banking transaction inbox") {}
 
 class DiagnosticsGroup extends HttpApiGroup.make("Diagnostics")

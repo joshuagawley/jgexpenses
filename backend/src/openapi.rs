@@ -13,7 +13,6 @@ use crate::routes::auth::{
 };
 use crate::routes::bank_inbox::{
     BankInboxResponse, ImportBankStatementRequest, ImportBankStatementResponse,
-    PromoteBankTxRequest,
 };
 use crate::routes::fx::FxRefreshResponse;
 use crate::routes::health::HealthResponse;
@@ -84,7 +83,6 @@ impl Modify for SecurityAddon {
         BankInboxResponse,
         ImportBankStatementRequest,
         ImportBankStatementResponse,
-        PromoteBankTxRequest,
         UploadReceiptRequest,
         ReceiptResponse,
         ReceiptImageResponse,

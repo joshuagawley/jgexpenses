@@ -199,69 +199,6 @@
         ]
       }
     },
-    "/v1/bank-inbox/{tx_id}/promote": {
-      "post": {
-        "tags": [
-          "Bank inbox"
-        ],
-        "operationId": "promote_bank_transaction",
-        "parameters": [
-          {
-            "name": "tx_id",
-            "in": "path",
-            "description": "Bank transaction identifier",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PromoteBankTxRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Bank transaction marked as promoted to a group expense"
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Bank transaction not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotFoundBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "dev_user_id": []
-          },
-          {
-            "bearer_auth": []
-          }
-        ]
-      }
-    },
     "/v1/client-errors": {
       "post": {
         "tags": [
@@ -2687,18 +2624,6 @@
           "not_found"
         ]
       },
-      "PromoteBankTxRequest": {
-        "type": "object",
-        "required": [
-          "expense_id"
-        ],
-        "properties": {
-          "expense_id": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
-      },
       "ReceiptImageResponse": {
         "type": "object",
         "required": [
@@ -2831,6 +2756,18 @@
           "commands"
         ],
         "properties": {
+          "bank_links": {
+            "type": "object",
+            "description": "Bank transaction that each command splits, keyed by `event_id`. Bank rows are private\nto their owner, so the link travels beside the event and never enters the group log.",
+            "additionalProperties": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "propertyNames": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           "commands": {
             "type": "array",
             "items": {

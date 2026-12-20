@@ -20,11 +20,6 @@ pub struct BankInboxResponse {
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
-pub struct PromoteBankTxRequest {
-    pub expense_id: Uuid,
-}
-
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct ImportBankStatementRequest {
     pub filename: String,
     pub content: String,
@@ -87,34 +82,6 @@ pub async fn dismiss_bank_transaction(
 
 #[utoipa::path(
     post,
-    path = "/v1/bank-inbox/{tx_id}/promote",
-    tag = "Bank inbox",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
-    params(
-        ("tx_id" = Uuid, Path, description = "Bank transaction identifier")
-    ),
-    request_body = PromoteBankTxRequest,
-    responses(
-        (status = 204, description = "Bank transaction marked as promoted to a group expense"),
-        (status = 401, description = "Unauthorized", body = UnauthorizedBody),
-        (status = 404, description = "Bank transaction not found", body = NotFoundBody)
-    )
-)]
-pub async fn promote_bank_transaction(
-    State(state): State<AppState>,
-    user: AuthenticatedUser,
-    Path(tx_id): Path<Uuid>,
-    Json(req): Json<PromoteBankTxRequest>,
-) -> Result<StatusCode, ApiError> {
-    state
-        .store
-        .promote_bank_transaction(user.user_id, tx_id, req.expense_id)
-        .await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-#[utoipa::path(
-    post,
     path = "/v1/bank-inbox/import",
     tag = "Bank inbox",
     security(("dev_user_id" = []), ("bearer_auth" = [])),
@@ -156,7 +123,6 @@ mod tests {
     use http_body_util::BodyExt;
     use sqlx::PgPool;
     use tower::ServiceExt;
-    use uuid::Uuid;
 
     use super::BankInboxResponse;
     use crate::{routes::build_router, state::AppState, store::dev_seed};
@@ -201,7 +167,7 @@ mod tests {
         let other_inbox: BankInboxResponse = serde_json::from_slice(&other_bytes).unwrap();
         assert_eq!(other_inbox.transactions.len(), 0);
 
-        // Another member cannot dismiss or promote owner's bank transaction.
+        // Another member cannot dismiss the owner's bank transaction.
         let cross_dismiss = app
             .clone()
             .oneshot(
@@ -216,7 +182,7 @@ mod tests {
             .unwrap();
         assert_eq!(cross_dismiss.status(), StatusCode::NOT_FOUND);
 
-        // Owner can dismiss tx 1 and promote tx 2.
+        // Owner can dismiss tx 1.
         let dismiss_ok = app
             .clone()
             .oneshot(
@@ -231,25 +197,7 @@ mod tests {
             .unwrap();
         assert_eq!(dismiss_ok.status(), StatusCode::NO_CONTENT);
 
-        let promote_ok = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(format!("/v1/bank-inbox/{}/promote", dev_seed::BANK_TX_2))
-                    .header("content-type", "application/json")
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .body(Body::from(format!(
-                        r#"{{"expense_id":"{}"}}"#,
-                        Uuid::now_v7()
-                    )))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(promote_ok.status(), StatusCode::NO_CONTENT);
-
-        // Only 1 transaction remains in owner's inbox.
+        // The other 2 transactions remain in the owner's inbox.
         let after_resp = app
             .oneshot(
                 Request::builder()
@@ -263,7 +211,7 @@ mod tests {
             .unwrap();
         let after_bytes = after_resp.into_body().collect().await.unwrap().to_bytes();
         let after_inbox: BankInboxResponse = serde_json::from_slice(&after_bytes).unwrap();
-        assert_eq!(after_inbox.transactions.len(), 1);
+        assert_eq!(after_inbox.transactions.len(), 2);
     }
 
     #[sqlx::test(migrations = "./migrations")]

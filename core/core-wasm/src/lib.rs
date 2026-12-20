@@ -135,35 +135,42 @@ impl WasmGroupClient {
         Ok(())
     }
 
-    pub fn record_equal_expense(
+    /// Splits a bank transaction equally, linking it to the expense until the next sync.
+    pub fn split_bank_transaction(
         &mut self,
         actor_id: &str,
-        paid_by: &str,
-        description: &str,
+        bank_tx_id: &str,
+        merchant: &str,
         amount_minor: i64,
         currency_code: &str,
         participants_json: &str,
-    ) -> Result<String, JsValue> {
+    ) -> Result<(), JsValue> {
         let actor_id = Uuid::parse_str(actor_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
-        let paid_by = Uuid::parse_str(paid_by).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let bank_tx_id =
+            Uuid::parse_str(bank_tx_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
         let currency =
             parse_currency(currency_code).map_err(|e| JsValue::from_str(&e.to_string()))?;
         let participants: Vec<Uuid> = serde_json::from_str(participants_json)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
-        let event = self
-            .engine
-            .record_equal_expense(
+        self.engine
+            .split_bank_transaction(
                 actor_id,
-                paid_by,
-                description.to_owned(),
+                bank_tx_id,
+                merchant,
                 Money::new(amount_minor, currency),
-                &participants,
+                participants,
                 Utc::now(),
             )
-            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
 
-        serde_json::to_string(event).map_err(|e| JsValue::from_str(&e.to_string()))
+    /// Bank transactions whose split has not synced yet.
+    pub fn pending_bank_tx_ids(&self) -> Vec<String> {
+        self.engine
+            .pending_bank_tx_ids()
+            .map(|id| id.to_string())
+            .collect()
     }
 
     pub fn record_settlement(

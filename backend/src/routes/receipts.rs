@@ -455,14 +455,7 @@ mod tests {
                     .header("x-dev-user-id", dev_seed::USER_JOSHUA)
                     .header("content-type", "application/json")
                     .body(Body::from(
-                        serde_json::to_vec(&SyncRequest {
-                            group_id,
-                            last_seq: 0,
-                            commands: vec![],
-                            fx_since: None,
-                            limit: None,
-                        })
-                        .unwrap(),
+                        serde_json::to_vec(&SyncRequest::new(group_id, 0, vec![])).unwrap(),
                     ))
                     .unwrap(),
             )
@@ -661,14 +654,7 @@ mod tests {
                     .header("x-dev-user-id", dev_seed::USER_JOSHUA)
                     .header("content-type", "application/json")
                     .body(Body::from(
-                        serde_json::to_vec(&SyncRequest {
-                            group_id,
-                            last_seq: 0,
-                            commands: vec![],
-                            fx_since: None,
-                            limit: None,
-                        })
-                        .unwrap(),
+                        serde_json::to_vec(&SyncRequest::new(group_id, 0, vec![])).unwrap(),
                     ))
                     .unwrap(),
             )

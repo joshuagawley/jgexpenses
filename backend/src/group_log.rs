@@ -1,6 +1,6 @@
 //! The append-only event log of one group, and the membership rows that mirror it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use jgexpenses_domain::{
@@ -178,11 +178,15 @@ impl GroupLog {
 
     /// Validates each client command and appends the accepted ones. Resubmitting a command
     /// that is already in the log accepts it again at its original sequence number.
+    ///
+    /// `bank_links` names the actor's bank transaction that a new expense splits. The row is
+    /// spent with the expense, so a row split twice (say, on two offline devices) is rejected.
     pub async fn submit(
         &mut self,
         tx: &mut Tx<'_>,
         actor_id: Uuid,
         commands: Vec<GroupEvent>,
+        bank_links: &BTreeMap<Uuid, Uuid>,
     ) -> Result<Vec<CommandResult>, ApiError> {
         let members: HashSet<Uuid> =
             sqlx::query_scalar("SELECT user_id FROM group_members WHERE group_id = $1")
@@ -209,9 +213,19 @@ impl GroupLog {
         let mut seq = self.head;
         for cmd in commands {
             let event_id = cmd.event_id;
-            match self.check(&cmd, actor_id, &members, &known, state.as_mut()) {
+            let mut verdict = self.check(&cmd, actor_id, &members, &known, state.as_ref());
+            if let (Ok(None), Some(&bank_tx_id), EventKind::ExpenseCreated { expense_id, .. }) =
+                (&verdict, bank_links.get(&event_id), &cmd.kind)
+                && !spend_bank_transaction(tx, actor_id, bank_tx_id, *expense_id).await?
+            {
+                verdict = Err("This bank transaction has already been split or dismissed.".into());
+            }
+            match verdict {
                 Ok(Some(seq)) => results.push(CommandResult::Accepted { event_id, seq }),
                 Ok(None) => {
+                    if let Some(state) = &mut state {
+                        state.apply(&cmd);
+                    }
                     seq += 1;
                     known.insert(event_id, (self.group_id, seq));
                     accepted.push(cmd);
@@ -225,14 +239,14 @@ impl GroupLog {
     }
 
     /// Returns the existing sequence number of a repeated command, `None` for a valid new
-    /// one (which is then applied to `state`), or the reason to reject it.
+    /// one, or the reason to reject it.
     fn check(
         &self,
         cmd: &GroupEvent,
         actor_id: Uuid,
         members: &HashSet<Uuid>,
         known: &HashMap<Uuid, (Uuid, i64)>,
-        state: Option<&mut GroupState>,
+        state: Option<&GroupState>,
     ) -> Result<Option<i64>, String> {
         if cmd.group_id != self.group_id {
             return Err("event group_id mismatch".into());
@@ -245,8 +259,9 @@ impl GroupLog {
         cmd.validate(actor_id, self.base_currency, members)
             .map_err(|e| e.to_string())?;
 
-        let Some(state) = state else { return Ok(None) };
-        if rewrites_balances(&cmd.kind) {
+        if let Some(state) = state
+            && rewrites_balances(&cmd.kind)
+        {
             let before = state.net_balances();
             let mut next = state.clone();
             next.apply(cmd);
@@ -262,9 +277,6 @@ impl GroupLog {
                         .into(),
                 );
             }
-            *state = next;
-        } else {
-            state.apply(cmd);
         }
         Ok(None)
     }
@@ -324,6 +336,28 @@ impl GroupLog {
         .await?;
         Ok(())
     }
+}
+
+/// Marks an inbox row as split into `expense_id`, returning `false` if it is not there to spend.
+async fn spend_bank_transaction(
+    tx: &mut Tx<'_>,
+    owner_id: Uuid,
+    bank_tx_id: Uuid,
+    expense_id: Uuid,
+) -> Result<bool, ApiError> {
+    let spent = sqlx::query(
+        "UPDATE bank_transactions
+         SET status = 'promoted', promoted_expense_id = $3
+         WHERE id = $1 AND user_id = $2
+           AND status = 'booked' AND promoted_expense_id IS NULL",
+    )
+    .bind(bank_tx_id)
+    .bind(owner_id)
+    .bind(expense_id)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    Ok(spent > 0)
 }
 
 /// Whether an event can change balances that earlier events already settled.

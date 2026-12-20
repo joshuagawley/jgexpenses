@@ -19,3 +19,7 @@ _Avoid_: Repayment, reimbursement
 **Former member**:
 Someone who has left a group with a zero net balance. Their past expenses stay in the group's history, and no later change may give them a balance again.
 _Avoid_: Removed user, inactive member
+
+**Bank transaction**:
+A purchase imported from one person's bank statement, visible only to them. It waits in their bank inbox until they split or dismiss it, and can be split once.
+_Avoid_: Bank row, inbox item
