@@ -51,6 +51,10 @@ build-tokens:
 dev-web: build-tokens build-wasm
     pnpm --dir apps/web run dev
 
+# Build tokens + WASM and start the local Storybook server
+dev-storybook: build-tokens build-wasm
+    pnpm --dir apps/web run storybook
+
 # --- Formatting ---
 
 fmt-domain:

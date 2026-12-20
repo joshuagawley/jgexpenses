@@ -5,6 +5,7 @@
 # Node / Web / WASM
 node_modules/
 apps/web/dist/
+apps/web/storybook-static/
 apps/web/test-results/
 apps/web/playwright-report/
 apps/web/src/wasm/
