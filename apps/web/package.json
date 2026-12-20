@@ -34,14 +34,14 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
     "@effect/openapi-generator": "4.2.1",
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@storybook/html-vite": "^11.0.7",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "happy-dom": "^21.0.4",
     "storybook": "^11.0.7",
     "tailwindcss": "^4.3.5",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
   }
