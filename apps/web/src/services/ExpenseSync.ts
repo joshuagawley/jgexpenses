@@ -26,6 +26,7 @@ import {
   type UnauthorizedBody,
 } from "#/api/generated.ts";
 import { AuthService, DEV_DEFAULT_USER_ID } from "#/services/AuthService.ts";
+import { loadLedgerCore } from "#/state/ledgerCore.ts";
 import {
   type BankTransaction,
   type GroupConfig,
@@ -41,7 +42,7 @@ import {
   WasmGroupSnapshotSchema,
   type WorkspaceSnapshot,
 } from "#/state/ledgerSelectors.ts";
-import initWasm, { WasmGroupClient } from "#/wasm/jgexpenses_core_wasm.js";
+import { WasmGroupClient } from "#/wasm/jgexpenses_core_wasm.js";
 
 export {
   BankTransaction,
@@ -541,7 +542,7 @@ export class ExpenseSync extends Context.Service<
 
       const ensureWasmReady = yield* Effect.cachedWithTTL(
         Effect.tryPromise({
-          try: () => initWasm(),
+          try: () => loadLedgerCore(),
           catch: (e) =>
             new ExpenseSyncError({
               reason: new LocalStateError({

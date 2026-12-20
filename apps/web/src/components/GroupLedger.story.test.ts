@@ -1226,6 +1226,9 @@ describe("GroupLedger", () => {
           LoadWorkspace.toLayer(() =>
             Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: withExpense })),
           ),
+          SyncAllGroups.toLayer(() =>
+            Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: withExpense })),
+          ),
           UpdateOfflineExpense.toLayer((args) => {
             updatedPayload = args;
             return Effect.succeed(

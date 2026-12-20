@@ -218,11 +218,13 @@ pub fn split_receipt(input: &ReceiptSplitInput) -> Result<Vec<SplitShare>, Domai
         }
     }
 
+    // Every item can be free while tax or tip is not: share those equally.
+    let all_free = items_total == 0;
     split_weighted_iter(
         grand_total,
         subtotals
             .into_iter()
-            .map(|(id, sub)| (id, sub.cast_unsigned())),
+            .map(|(id, sub)| (id, if all_free { 1 } else { sub.cast_unsigned() })),
         input.paid_by,
     )
 }
@@ -257,6 +259,26 @@ mod tests {
         );
         let sum: i64 = shares.iter().map(|s| s.amount_minor).sum();
         assert_eq!(sum, 1000);
+    }
+
+    #[test]
+    fn receipt_split_shares_tip_equally_when_every_item_is_free() {
+        let alice = Uuid::from_u128(10);
+        let bob = Uuid::from_u128(20);
+        let shares = split_receipt(&ReceiptSplitInput {
+            items: vec![LineItem {
+                name: "Free starter".into(),
+                total_minor: 0,
+                assigned_to: vec![alice, bob],
+            }],
+            tax_minor: 0,
+            tip_minor: 501,
+            discount_minor: 0,
+            paid_by: Some(bob),
+        })
+        .unwrap();
+        let amounts: Vec<i64> = shares.iter().map(|s| s.amount_minor).collect();
+        assert_eq!(amounts, [250, 251]);
     }
 
     #[test]

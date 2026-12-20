@@ -1,4 +1,6 @@
 import type { Html } from "@effect/ui/html";
+import { ledgerCoreReady } from "#/state/ledgerCore.ts";
+import { currency_exponent } from "#/wasm/jgexpenses_core_wasm.js";
 
 export type MoneyTone = "credit" | "debt" | "neutral" | "muted";
 
@@ -20,13 +22,23 @@ interface CurrencyFormatEntry {
 
 const currencyFormatCache = new Map<string, CurrencyFormatEntry>();
 
+/**
+ * `Intl` rounds some ISO 4217 currencies (e.g. HUF) to whole units, but ledger amounts
+ * are stored in the Rust core's minor units, so its digit count wins once it has loaded.
+ */
 const getCurrencyFormat = (currency: string): CurrencyFormatEntry => {
   const cached = currencyFormatCache.get(currency);
   if (cached !== undefined) return cached;
 
   let entry: CurrencyFormatEntry;
   try {
-    const formatter = new Intl.NumberFormat("en-GB", { style: "currency", currency });
+    const ledgerDigits = ledgerCoreReady() ? currency_exponent(currency) : undefined;
+    const formatter = new Intl.NumberFormat("en-GB", {
+      style: "currency",
+      currency,
+      minimumFractionDigits: ledgerDigits,
+      maximumFractionDigits: ledgerDigits,
+    });
     const fractionDigits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
     const symbolPart = formatter.formatToParts(0).find((p) => p.type === "currency");
     entry = {
@@ -43,7 +55,7 @@ const getCurrencyFormat = (currency: string): CurrencyFormatEntry => {
       symbol: currency,
     };
   }
-  currencyFormatCache.set(currency, entry);
+  if (ledgerCoreReady()) currencyFormatCache.set(currency, entry);
   return entry;
 };
 

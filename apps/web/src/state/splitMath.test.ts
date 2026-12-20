@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { formatMinor } from "#/design/MoneyText.ts";
 import {
   convertToBaseMinor,
+  currencyExponent,
   inferSplitDefaults,
   splitEqualForPayer,
   splitReceiptPreview,
@@ -22,6 +24,15 @@ describe("splitMath", () => {
     // 1000 JPY (0 decimals) * 0.0052 -> 5.20 GBP = 520p
     expect(convertToBaseMinor(1000, "JPY", "GBP", { JPY: "0.0052" })).toBe(520);
     expect(convertToBaseMinor(1000, "USD", "GBP", { EUR: "0.855" })).toBeNull();
+  });
+
+  it("uses the ledger's minor units where browsers round them away", () => {
+    // ISO 4217 gives HUF and IDR two decimals; some Intl versions report none.
+    expect(currencyExponent("HUF")).toBe(2);
+    expect(currencyExponent("IDR")).toBe(2);
+    expect(formatMinor(1_000_000, "HUF")).toMatch(/10,000\.00$/);
+    // 10,000.00 HUF * 0.0022 -> 22.00 GBP
+    expect(convertToBaseMinor(1_000_000, "HUF", "GBP", { HUF: "0.0022" })).toBe(2200);
   });
 
   it("absorbs odd pennies into payer's share regardless of UUID sort order", () => {
@@ -90,6 +101,33 @@ describe("splitMath", () => {
         { userId: BOB, amountMinor: 360 },
       ],
     });
+  });
+
+  it("splits a tip equally when every assigned item is free", () => {
+    expect(
+      splitReceiptPreview({
+        items: [{ name: "Free starter", totalMinor: 0, assignedTo: [ALICE, BOB] }],
+        taxMinor: 0,
+        tipMinor: 500,
+        discountMinor: 0,
+        paidBy: ALICE,
+      }),
+    ).toEqual({
+      ok: true,
+      grandTotalMinor: 500,
+      shares: [
+        { userId: ALICE, amountMinor: 250 },
+        { userId: BOB, amountMinor: 250 },
+      ],
+    });
+    expect(
+      splitReceiptPreview({
+        items: [{ name: "Milk", totalMinor: 100, assignedTo: [ALICE] }],
+        taxMinor: 0,
+        tipMinor: 0,
+        discountMinor: 200,
+      }),
+    ).toEqual({ ok: false, error: "Discount exceeds items plus tax and tip." });
   });
 
   it("infers equal vs exact split defaults for expense editing", () => {

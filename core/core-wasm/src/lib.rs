@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use jgexpenses_domain::{
-    DebtTransfer, EventKind, Expense, FxRate, LineItem, Money, ReceiptDetails, ReceiptSplitInput,
-    Settlement, parse_currency, split_receipt,
+    DebtTransfer, EventKind, Expense, FxRate, FxSource, LineItem, Money, ReceiptDetails,
+    ReceiptSplitInput, Settlement, parse_currency, split_receipt, split_weighted_iter,
 };
-use jgexpenses_sync_core::{GroupSyncEngine, SplitSpec, SyncResponse};
+use jgexpenses_sync_core::{GroupSyncEngine, SplitSpec, SyncResponse, WeightedShare};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use wasm_bindgen::prelude::*;
@@ -360,6 +360,58 @@ pub fn preview_receipt_split_json(input_json: &str) -> Result<String, JsValue> {
     let input: ReceiptSplitInput =
         serde_json::from_str(input_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
     let shares = split_receipt(&input).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    serde_json::to_string(&shares).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Number of decimal places in `currency`'s minor unit (2 for GBP, 0 for JPY).
+#[wasm_bindgen]
+pub fn currency_exponent(currency: &str) -> Result<u32, JsValue> {
+    let currency = parse_currency(currency).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    Ok(u32::from(currency.exponent().unwrap_or(2)))
+}
+
+/// Converts minor units of `currency` into `base_currency` at `rate`, for live previews.
+#[wasm_bindgen]
+pub fn preview_fx_conversion(
+    amount_minor: i64,
+    currency: &str,
+    base_currency: &str,
+    rate: &str,
+) -> Result<i64, JsValue> {
+    let from = parse_currency(currency).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let to = parse_currency(base_currency).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let rate = FxRate {
+        rate_date: Utc::now().date_naive(),
+        from,
+        to,
+        rate: rate
+            .parse()
+            .map_err(|_| JsValue::from_str("invalid exchange rate"))?,
+    };
+    rate.convert(Money::new(amount_minor, from), FxSource::CachedEstimate)
+        .map(|fx| fx.base_amount_minor)
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Splits `total_minor` by `[{user_id, weight}]`, for live previews.
+#[wasm_bindgen]
+pub fn preview_weighted_split_json(
+    total_minor: i64,
+    weights_json: &str,
+    paid_by: Option<String>,
+) -> Result<String, JsValue> {
+    let weights: Vec<WeightedShare> =
+        serde_json::from_str(weights_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let paid_by = paid_by
+        .map(|id| Uuid::parse_str(&id))
+        .transpose()
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let shares = split_weighted_iter(
+        total_minor,
+        weights.into_iter().map(|w| (w.user_id, w.weight)),
+        paid_by,
+    )
+    .map_err(|e| JsValue::from_str(&e.to_string()))?;
     serde_json::to_string(&shares).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
