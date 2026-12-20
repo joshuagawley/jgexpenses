@@ -3,8 +3,8 @@ use jgexpenses_backend::{error::ApiError, pg_store::PgLedgerStore};
 use std::collections::BTreeSet;
 
 use jgexpenses_domain::{
-    CommandResult, Currency, Decimal, EventKind, ExpensePatch, FxSnapshot, FxSource, GroupEvent,
-    GroupState, Money, SplitShare, SyncRequest,
+    CommandResult, Currency, Decimal, EventKind, ExpenseAmountPatch, ExpensePatch, FxSnapshot,
+    FxSource, GroupEvent, GroupState, Money, SplitShare, SyncRequest,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -962,4 +962,150 @@ async fn delete_account_requires_settled_balances_and_anonymizes_shared_history(
     let replayed = GroupState::replay_validated(shared_group, Currency::GBP, &log.events).unwrap();
     assert_eq!(replayed.members, BTreeSet::from([alice.user_id]));
     assert_eq!(replayed.net_balances().values().sum::<i64>(), 0);
+}
+
+fn group_event(group_id: Uuid, actor_id: Uuid, kind: EventKind) -> GroupEvent {
+    GroupEvent {
+        event_id: Uuid::now_v7(),
+        group_id,
+        seq: None,
+        actor_id,
+        created_at: Utc::now(),
+        kind,
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn old_expenses_cannot_reopen_the_balance_of_someone_who_left(pool: PgPool) {
+    let store = PgLedgerStore::new(pool);
+    let alice = store
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .await
+        .unwrap()
+        .user_id;
+    let bob = store
+        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com")
+        .await
+        .unwrap()
+        .user_id;
+    let group_id = Uuid::now_v7();
+    store
+        .create_group(group_id, "Trip".into(), Currency::GBP, alice, vec![bob])
+        .await
+        .unwrap();
+
+    let halves = [alice, bob].map(|user_id| SplitShare {
+        user_id,
+        amount_minor: 500,
+    });
+    let shared = test_expense(
+        group_id,
+        alice,
+        alice,
+        Currency::GBP,
+        Decimal::ONE,
+        halves.to_vec(),
+    );
+    let expense_id = shared.kind.expense_id().unwrap();
+    let settled = group_event(
+        group_id,
+        alice,
+        EventKind::SettlementRecorded {
+            settlement_id: Uuid::now_v7(),
+            from_user: bob,
+            to_user: alice,
+            base_amount_minor: 500,
+        },
+    );
+    store
+        .sync_group(
+            alice,
+            SyncRequest::new(group_id, 0, vec![shared.clone(), settled]),
+        )
+        .await
+        .unwrap();
+    store.remove_member(group_id, alice, bob).await.unwrap();
+
+    // Alice's own later expense, created and deleted in one batch, touches nobody else.
+    let solo = test_expense(
+        group_id,
+        alice,
+        alice,
+        Currency::GBP,
+        Decimal::ONE,
+        vec![SplitShare {
+            user_id: alice,
+            amount_minor: 1000,
+        }],
+    );
+    let solo_id = solo.kind.expense_id().unwrap();
+    let EventKind::ExpenseCreated {
+        original_amount,
+        fx_snapshot,
+        ..
+    } = shared.kind
+    else {
+        unreachable!()
+    };
+    let patch = |patch| EventKind::ExpensePatched { expense_id, patch };
+    let commands = [
+        patch(ExpensePatch {
+            financial: Some(ExpenseAmountPatch {
+                original_amount,
+                fx_snapshot,
+                splits: vec![SplitShare {
+                    user_id: alice,
+                    amount_minor: 1000,
+                }],
+            }),
+            ..ExpensePatch::default()
+        }),
+        EventKind::ExpenseDeleted { expense_id },
+        patch(ExpensePatch {
+            description: Some("Dinner in Rome".into()),
+            ..ExpensePatch::default()
+        }),
+        patch(ExpensePatch {
+            paid_by: Some(alice),
+            ..ExpensePatch::default()
+        }),
+        solo.kind,
+        EventKind::ExpenseDeleted {
+            expense_id: solo_id,
+        },
+    ]
+    .map(|kind| group_event(group_id, alice, kind));
+
+    let response = store
+        .sync_group(alice, SyncRequest::new(group_id, 0, commands.to_vec()))
+        .await
+        .unwrap();
+    let accepted: Vec<bool> = response
+        .results
+        .iter()
+        .map(|r| matches!(r, CommandResult::Accepted { .. }))
+        .collect();
+    assert_eq!(accepted, [false, false, true, true, true, true]);
+    assert!(matches!(
+        &response.results[1],
+        CommandResult::Rejected { reason, .. } if reason.contains("Add them back")
+    ));
+
+    let state = GroupState::replay_validated(group_id, Currency::GBP, &response.events).unwrap();
+    assert_eq!(state.net_balances().get(&bob).copied().unwrap_or(0), 0);
+
+    // Once Bob is back, the same delete goes through.
+    store
+        .add_member_by_email(group_id, alice, "bob@example.com")
+        .await
+        .unwrap();
+    let retry = group_event(group_id, alice, EventKind::ExpenseDeleted { expense_id });
+    let response = store
+        .sync_group(alice, SyncRequest::new(group_id, 0, vec![retry]))
+        .await
+        .unwrap();
+    assert!(matches!(
+        response.results[0],
+        CommandResult::Accepted { .. }
+    ));
 }

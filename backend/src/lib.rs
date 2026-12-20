@@ -4,6 +4,7 @@ pub mod cloud_logging;
 pub mod config;
 pub mod error;
 pub mod fx;
+mod group_log;
 pub mod oidc;
 pub mod openapi;
 pub mod pg_store;

@@ -15,3 +15,7 @@ _Avoid_: IOU, transfer
 **Settlement**:
 A recorded payment from one member to another that clears a debt. Settling up with several people records one settlement for each.
 _Avoid_: Repayment, reimbursement
+
+**Former member**:
+Someone who has left a group with a zero net balance. Their past expenses stay in the group's history, and no later change may give them a balance again.
+_Avoid_: Removed user, inactive member

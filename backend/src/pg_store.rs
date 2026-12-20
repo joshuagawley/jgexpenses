@@ -1,6 +1,6 @@
 use std::{
     borrow::Cow,
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{Arc, RwLock},
     time::{Duration as StdDuration, Instant},
 };
@@ -8,15 +8,15 @@ use std::{
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use jgexpenses_domain::{
     CommandResult, Currency, DEFAULT_SYNC_PAGE_LIMIT, Decimal, EventKind, FxRate, GroupEvent,
-    GroupState, MAX_SYNC_PAGE_LIMIT, SyncRequest, SyncResponse, parse_currency,
+    MAX_SYNC_PAGE_LIMIT, SyncRequest, SyncResponse,
 };
-use serde::Serialize;
 use sqlx::{PgPool, Row, postgres::PgRow, types::Json};
 use uuid::Uuid;
 
 use crate::{
     bank_import::ParsedBankTransaction,
     error::ApiError,
+    group_log::{GroupLog, event_from_row, parse_db_currency},
     ports::ParsedReceipt,
     store::{
         BankInboxItem, GroupInvite, GroupSummary, MemberSummary, dev_seed, generate_invite_code,
@@ -57,41 +57,17 @@ fn member_from_row(row: &PgRow) -> Result<MemberSummary, sqlx::Error> {
     })
 }
 
-#[derive(Serialize)]
-struct ReceiptParsedEventRef<'a> {
-    #[serde(rename = "type")]
-    kind_type: &'static str,
-    expense_id: Uuid,
-    receipt_id: Uuid,
-    merchant: &'a Option<String>,
-    items: &'a [jgexpenses_domain::LineItem],
-    tax_minor: i64,
-    tip_minor: i64,
-    discount_minor: i64,
-    needs_review: bool,
-}
-
-fn parse_db_currency(raw: &str, context: &str) -> Result<Currency, ApiError> {
-    parse_currency(raw.trim()).map_err(|e| ApiError::Internal(format!("{context}: {e}")))
-}
-
-async fn insert_group_member(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    group_id: Uuid,
-    user_id: Uuid,
-    role: &str,
-) -> Result<u64, sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO group_members (group_id, user_id, role)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (group_id, user_id) DO NOTHING",
-    )
-    .bind(group_id)
-    .bind(user_id)
-    .bind(role)
-    .execute(&mut **tx)
-    .await
-    .map(|r| r.rows_affected())
+fn receipt_parsed_event(expense_id: Uuid, receipt_id: Uuid, parsed: &ParsedReceipt) -> EventKind {
+    EventKind::ReceiptParsed {
+        expense_id,
+        receipt_id,
+        merchant: parsed.merchant.clone(),
+        items: parsed.items.clone(),
+        tax_minor: parsed.tax_minor,
+        tip_minor: parsed.tip_minor,
+        discount_minor: parsed.discount_minor,
+        needs_review: true,
+    }
 }
 
 fn require_affected(rows: u64, tx_id: Uuid) -> Result<(), ApiError> {
@@ -139,7 +115,9 @@ impl PgLedgerStore {
 
         let mut tx = self.pool.begin().await?;
         Self::seed_dev_users(&mut tx).await?;
-        Self::seed_dev_groups(&mut tx).await?;
+        Self::seed_dev_groups(&mut tx)
+            .await
+            .map_err(|e| sqlx::Error::AnyDriverError(Box::new(e)))?;
         Self::seed_dev_fx_rates(&mut tx).await?;
         Self::seed_dev_bank_inbox(&mut tx).await?;
         tx.commit().await?;
@@ -168,7 +146,7 @@ impl PgLedgerStore {
 
     async fn seed_dev_groups(
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<(), ApiError> {
         for (group_id, name, base_currency, member_raws) in dev_seed::groups() {
             sqlx::query(
                 "INSERT INTO groups (id, name, base_currency, current_seq)
@@ -181,37 +159,11 @@ impl PgLedgerStore {
             .execute(&mut **tx)
             .await?;
 
-            let initial_seq: i64 =
-                sqlx::query_scalar("SELECT current_seq FROM groups WHERE id = $1 FOR UPDATE")
-                    .bind(group_id)
-                    .fetch_one(&mut **tx)
-                    .await?;
-            let mut current_seq = initial_seq;
+            let mut log = GroupLog::lock(tx, group_id).await?;
             for raw in member_raws {
-                if let Ok(uid) = Uuid::parse_str(raw)
-                    && insert_group_member(tx, group_id, uid, "member").await? > 0
-                {
-                    current_seq += 1;
-                    let kind = EventKind::MemberJoined { user_id: uid };
-                    Self::insert_event_row(
-                        tx,
-                        group_id,
-                        current_seq,
-                        Uuid::now_v7(),
-                        uid,
-                        "member_joined",
-                        Json(&kind),
-                        Utc::now(),
-                    )
-                    .await?;
+                if let Ok(uid) = Uuid::parse_str(raw) {
+                    log.add_member(tx, uid, uid, "member").await?;
                 }
-            }
-            if current_seq != initial_seq {
-                sqlx::query("UPDATE groups SET current_seq = $1 WHERE id = $2")
-                    .bind(current_seq)
-                    .bind(group_id)
-                    .execute(&mut **tx)
-                    .await?;
             }
         }
         Ok(())
@@ -378,27 +330,14 @@ impl PgLedgerStore {
         .execute(&mut *tx)
         .await?;
 
-        let mut current_seq: i64 = 0;
+        let mut log = GroupLog::lock(&mut tx, group_id).await?;
         for (idx, uid) in std::iter::once(creator_id)
             .chain(additional_members)
             .enumerate()
         {
             Self::ensure_user_exists(&mut tx, uid).await?;
             let role = if idx == 0 { "owner" } else { "member" };
-            if insert_group_member(&mut tx, group_id, uid, role).await? > 0 {
-                let kind = EventKind::MemberJoined { user_id: uid };
-                Self::append_membership_event(
-                    &mut tx,
-                    group_id,
-                    &mut current_seq,
-                    creator_id,
-                    &kind,
-                )
-                .await?;
-            }
-        }
-        if current_seq > 0 {
-            Self::update_group_seq(&mut tx, group_id, current_seq).await?;
+            log.add_member(&mut tx, creator_id, uid, role).await?;
         }
 
         tx.commit().await?;
@@ -408,7 +347,7 @@ impl PgLedgerStore {
             group_id,
             name,
             base_currency,
-            current_seq,
+            current_seq: log.head(),
             members,
         })
     }
@@ -488,235 +427,10 @@ impl PgLedgerStore {
         commands: Vec<GroupEvent>,
     ) -> Result<(i64, Currency, Vec<CommandResult>), ApiError> {
         let mut tx = self.pool.begin().await?;
-
-        // Lock the group row only for the write phase to assign monotonic sequence numbers.
-        let group_row =
-            sqlx::query("SELECT current_seq, base_currency FROM groups WHERE id = $1 FOR UPDATE")
-                .bind(group_id)
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
-
-        let base_raw: String = group_row.try_get("base_currency")?;
-        let base_currency = parse_db_currency(&base_raw, "invalid currency in db")?;
-
-        let member_rows: Vec<(Uuid,)> =
-            sqlx::query_as("SELECT user_id FROM group_members WHERE group_id = $1")
-                .bind(group_id)
-                .fetch_all(&mut *tx)
-                .await?;
-        let members: HashSet<Uuid> = member_rows.into_iter().map(|(id,)| id).collect();
-
-        if !members.contains(&actor_id) {
-            return Err(ApiError::Forbidden("not a member of this group".into()));
-        }
-
-        let initial_seq: i64 = group_row.try_get("current_seq")?;
-        let (current_seq, results) = Self::apply_sync_commands(
-            &mut tx,
-            group_id,
-            actor_id,
-            base_currency,
-            &members,
-            initial_seq,
-            commands,
-        )
-        .await?;
-
-        if current_seq != initial_seq {
-            Self::update_group_seq(&mut tx, group_id, current_seq).await?;
-        }
-
+        let mut log = GroupLog::lock(&mut tx, group_id).await?;
+        let results = log.submit(&mut tx, actor_id, commands).await?;
         tx.commit().await?;
-
-        Ok((current_seq, base_currency, results))
-    }
-
-    async fn fetch_known_events(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        commands: &[GroupEvent],
-    ) -> Result<HashMap<Uuid, (Uuid, i64)>, ApiError> {
-        if commands.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let ids: Vec<Uuid> = commands.iter().map(|c| c.event_id).collect();
-        let rows: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
-            "SELECT event_id, group_id, seq FROM group_events WHERE event_id = ANY($1)",
-        )
-        .bind(&ids)
-        .fetch_all(&mut **tx)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(event_id, gid, seq)| (event_id, (gid, seq)))
-            .collect())
-    }
-
-    async fn apply_sync_commands(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        group_id: Uuid,
-        actor_id: Uuid,
-        base_currency: Currency,
-        members: &HashSet<Uuid>,
-        mut current_seq: i64,
-        commands: Vec<GroupEvent>,
-    ) -> Result<(i64, Vec<CommandResult>), ApiError> {
-        let mut known_events = Self::fetch_known_events(tx, &commands).await?;
-        let mut results = Vec::with_capacity(commands.len());
-        let mut batch = EventInsertBatch::with_capacity(commands.len());
-
-        for cmd in commands {
-            if cmd.group_id != group_id {
-                results.push(CommandResult::Rejected {
-                    event_id: cmd.event_id,
-                    reason: "event group_id mismatch".into(),
-                });
-                continue;
-            }
-            if let Some(&(existing_group_id, existing_seq)) = known_events.get(&cmd.event_id) {
-                if existing_group_id == group_id {
-                    results.push(CommandResult::Accepted {
-                        event_id: cmd.event_id,
-                        seq: existing_seq,
-                    });
-                } else {
-                    results.push(CommandResult::Rejected {
-                        event_id: cmd.event_id,
-                        reason: "event_id already exists in another group".into(),
-                    });
-                }
-                continue;
-            }
-            if let Err(err) = cmd.validate(actor_id, base_currency, members) {
-                results.push(CommandResult::Rejected {
-                    event_id: cmd.event_id,
-                    reason: err.to_string(),
-                });
-                continue;
-            }
-
-            current_seq = current_seq
-                .checked_add(1)
-                .ok_or_else(|| ApiError::Internal("sequence overflow".into()))?;
-            let payload_json = serde_json::to_string(&cmd.kind)
-                .map_err(|e| ApiError::Internal(format!("serialize event payload: {e}")))?;
-
-            batch.push(
-                current_seq,
-                cmd.event_id,
-                event_kind_tag(&cmd.kind),
-                payload_json,
-                cmd.created_at,
-            );
-
-            known_events.insert(cmd.event_id, (group_id, current_seq));
-            results.push(CommandResult::Accepted {
-                event_id: cmd.event_id,
-                seq: current_seq,
-            });
-        }
-
-        batch.insert(tx, group_id, actor_id).await?;
-
-        Ok((current_seq, results))
-    }
-
-    async fn lock_group_seq(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        group_id: Uuid,
-    ) -> Result<i64, ApiError> {
-        let row = sqlx::query("SELECT current_seq FROM groups WHERE id = $1 FOR UPDATE")
-            .bind(group_id)
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
-        Ok(row.try_get("current_seq")?)
-    }
-
-    async fn update_group_seq(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        group_id: Uuid,
-        current_seq: i64,
-    ) -> Result<(), ApiError> {
-        sqlx::query("UPDATE groups SET current_seq = $1 WHERE id = $2")
-            .bind(current_seq)
-            .bind(group_id)
-            .execute(&mut **tx)
-            .await?;
-        Ok(())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn insert_event_row<P: Serialize + Sync>(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        group_id: Uuid,
-        seq: i64,
-        event_id: Uuid,
-        actor_id: Uuid,
-        kind_tag: &str,
-        payload: Json<P>,
-        created_at: DateTime<Utc>,
-    ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "INSERT INTO group_events (group_id, seq, event_id, actor_id, kind, payload, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
-        )
-        .bind(group_id)
-        .bind(seq)
-        .bind(event_id)
-        .bind(actor_id)
-        .bind(kind_tag)
-        .bind(payload)
-        .bind(created_at)
-        .execute(&mut **tx)
-        .await?;
-        Ok(())
-    }
-
-    async fn append_group_event(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        group_id: Uuid,
-        seq: i64,
-        event_id: Uuid,
-        actor_id: Uuid,
-        kind: &EventKind,
-        created_at: DateTime<Utc>,
-    ) -> Result<(), ApiError> {
-        let kind_tag = event_kind_tag(kind);
-        Self::insert_event_row(
-            tx,
-            group_id,
-            seq,
-            event_id,
-            actor_id,
-            kind_tag,
-            Json(kind),
-            created_at,
-        )
-        .await?;
-        Ok(())
-    }
-
-    async fn append_membership_event(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        group_id: Uuid,
-        current_seq: &mut i64,
-        actor_id: Uuid,
-        kind: &EventKind,
-    ) -> Result<(), ApiError> {
-        *current_seq = current_seq
-            .checked_add(1)
-            .ok_or_else(|| ApiError::Internal("sequence overflow".into()))?;
-        Self::append_group_event(
-            tx,
-            group_id,
-            *current_seq,
-            Uuid::now_v7(),
-            actor_id,
-            kind,
-            Utc::now(),
-        )
-        .await
+        Ok((log.head(), log.base_currency(), results))
     }
 
     async fn fetch_delta_events(
@@ -743,22 +457,10 @@ impl PgLedgerStore {
         let has_more = event_rows.len() > limit_usize;
         event_rows.truncate(limit_usize);
 
-        let mut delta = Vec::with_capacity(event_rows.len());
-        for row in event_rows {
-            let seq: i64 = row.try_get("seq")?;
-            let event_id: Uuid = row.try_get("event_id")?;
-            let ev_actor_id: Uuid = row.try_get("actor_id")?;
-            let Json(kind): Json<EventKind> = row.try_get("payload")?;
-            let created_at: DateTime<Utc> = row.try_get("created_at")?;
-            delta.push(GroupEvent {
-                event_id,
-                group_id,
-                seq: Some(seq),
-                actor_id: ev_actor_id,
-                created_at,
-                kind,
-            });
-        }
+        let delta = event_rows
+            .iter()
+            .map(|row| event_from_row(group_id, row))
+            .collect::<Result<Vec<_>, _>>()?;
         Ok((delta, has_more))
     }
 
@@ -1154,31 +856,6 @@ impl PgLedgerStore {
         })
     }
 
-    async fn ensure_group_member(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        group_id: Uuid,
-        actor_id: Uuid,
-    ) -> Result<(), ApiError> {
-        let exists: Option<(i32,)> = sqlx::query_as("SELECT 1 FROM groups WHERE id = $1")
-            .bind(group_id)
-            .fetch_optional(&mut **tx)
-            .await?;
-        if exists.is_none() {
-            return Err(ApiError::NotFound(format!("group {group_id} not found")));
-        }
-
-        let is_member: Option<(i32,)> =
-            sqlx::query_as("SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2")
-                .bind(group_id)
-                .bind(actor_id)
-                .fetch_optional(&mut **tx)
-                .await?;
-        if is_member.is_none() {
-            return Err(ApiError::Forbidden("not a member of this group".into()));
-        }
-        Ok(())
-    }
-
     pub async fn add_member_by_email(
         &self,
         group_id: Uuid,
@@ -1187,8 +864,8 @@ impl PgLedgerStore {
     ) -> Result<GroupSummary, ApiError> {
         let mut tx = self.pool.begin().await?;
 
-        let mut current_seq = Self::lock_group_seq(&mut tx, group_id).await?;
-        Self::ensure_group_member(&mut tx, group_id, actor_id).await?;
+        let mut log = GroupLog::lock(&mut tx, group_id).await?;
+        log.require_member(&mut tx, actor_id).await?;
 
         let user_row: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM users WHERE LOWER(email) = LOWER($1) AND deleted_at IS NULL",
@@ -1203,68 +880,12 @@ impl PgLedgerStore {
             )
         })?;
 
-        if insert_group_member(&mut tx, group_id, target_user_id, "member").await? > 0 {
-            let kind = EventKind::MemberJoined {
-                user_id: target_user_id,
-            };
-            Self::append_membership_event(&mut tx, group_id, &mut current_seq, actor_id, &kind)
-                .await?;
-            Self::update_group_seq(&mut tx, group_id, current_seq).await?;
-        }
+        log.add_member(&mut tx, actor_id, target_user_id, "member")
+            .await?;
 
         tx.commit().await?;
 
         self.fetch_group_summary(group_id).await
-    }
-
-    async fn lock_group_meta(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        group_id: Uuid,
-    ) -> Result<(i64, Currency), ApiError> {
-        let row =
-            sqlx::query("SELECT current_seq, base_currency FROM groups WHERE id = $1 FOR UPDATE")
-                .bind(group_id)
-                .fetch_optional(&mut **tx)
-                .await?
-                .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
-        let current_seq: i64 = row.try_get("current_seq")?;
-        let base_raw: String = row.try_get("base_currency")?;
-        let base_currency = parse_db_currency(&base_raw, "invalid currency in db")?;
-        Ok((current_seq, base_currency))
-    }
-
-    async fn load_group_state_in_tx(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        group_id: Uuid,
-        base_currency: Currency,
-    ) -> Result<GroupState, ApiError> {
-        let rows = sqlx::query(
-            "SELECT seq, event_id, actor_id, payload, created_at
-             FROM group_events
-             WHERE group_id = $1
-             ORDER BY seq ASC",
-        )
-        .bind(group_id)
-        .fetch_all(&mut **tx)
-        .await?;
-
-        let mut state = GroupState::new(group_id, base_currency);
-        for row in rows {
-            let seq: i64 = row.try_get("seq")?;
-            let event_id: Uuid = row.try_get("event_id")?;
-            let actor_id: Uuid = row.try_get("actor_id")?;
-            let Json(kind): Json<EventKind> = row.try_get("payload")?;
-            let created_at: DateTime<Utc> = row.try_get("created_at")?;
-            state.apply_owned(GroupEvent {
-                event_id,
-                group_id,
-                seq: Some(seq),
-                actor_id,
-                created_at,
-                kind,
-            });
-        }
-        Ok(state)
     }
 
     pub async fn rename_group(
@@ -1275,8 +896,8 @@ impl PgLedgerStore {
     ) -> Result<GroupSummary, ApiError> {
         let mut tx = self.pool.begin().await?;
 
-        Self::lock_group_seq(&mut tx, group_id).await?;
-        Self::ensure_group_member(&mut tx, group_id, actor_id).await?;
+        let log = GroupLog::lock(&mut tx, group_id).await?;
+        log.require_member(&mut tx, actor_id).await?;
 
         sqlx::query("UPDATE groups SET name = $2 WHERE id = $1")
             .bind(group_id)
@@ -1292,10 +913,10 @@ impl PgLedgerStore {
     pub async fn delete_group(&self, group_id: Uuid, actor_id: Uuid) -> Result<(), ApiError> {
         let mut tx = self.pool.begin().await?;
 
-        let (_, base_currency) = Self::lock_group_meta(&mut tx, group_id).await?;
-        Self::ensure_group_member(&mut tx, group_id, actor_id).await?;
+        let log = GroupLog::lock(&mut tx, group_id).await?;
+        log.require_member(&mut tx, actor_id).await?;
 
-        let state = Self::load_group_state_in_tx(&mut tx, group_id, base_currency).await?;
+        let state = log.state(&mut tx).await?;
         if state.net_balances().values().any(|&bal| bal != 0) {
             return Err(ApiError::Conflict(
                 "All group balances must be settled before deleting this group.".into(),
@@ -1319,20 +940,13 @@ impl PgLedgerStore {
     ) -> Result<Option<GroupSummary>, ApiError> {
         let mut tx = self.pool.begin().await?;
 
-        let (mut current_seq, base_currency) = Self::lock_group_meta(&mut tx, group_id).await?;
-        Self::ensure_group_member(&mut tx, group_id, actor_id).await?;
-
-        let is_target_member: Option<(i32,)> =
-            sqlx::query_as("SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2")
-                .bind(group_id)
-                .bind(target_user_id)
-                .fetch_optional(&mut *tx)
-                .await?;
-        if is_target_member.is_none() {
+        let mut log = GroupLog::lock(&mut tx, group_id).await?;
+        log.require_member(&mut tx, actor_id).await?;
+        if !log.is_member(&mut tx, target_user_id).await? {
             return Err(ApiError::NotFound("member not found in this group".into()));
         }
 
-        let state = Self::load_group_state_in_tx(&mut tx, group_id, base_currency).await?;
+        let state = log.state(&mut tx).await?;
         let target_balance = state
             .net_balances()
             .get(&target_user_id)
@@ -1344,35 +958,11 @@ impl PgLedgerStore {
             ));
         }
 
-        sqlx::query("DELETE FROM group_members WHERE group_id = $1 AND user_id = $2")
-            .bind(group_id)
-            .bind(target_user_id)
-            .execute(&mut *tx)
-            .await?;
-
-        let (remaining_members,): (i64,) =
-            sqlx::query_as("SELECT COUNT(*) FROM group_members WHERE group_id = $1")
-                .bind(group_id)
-                .fetch_one(&mut *tx)
-                .await?;
-
-        if remaining_members == 0 {
-            sqlx::query("DELETE FROM groups WHERE id = $1")
-                .bind(group_id)
-                .execute(&mut *tx)
-                .await?;
-            tx.commit().await?;
+        let group_remains = log.remove_member(&mut tx, actor_id, target_user_id).await?;
+        tx.commit().await?;
+        if !group_remains {
             return Ok(None);
         }
-
-        let kind = EventKind::MemberLeft {
-            user_id: target_user_id,
-        };
-        Self::append_membership_event(&mut tx, group_id, &mut current_seq, actor_id, &kind).await?;
-        Self::update_group_seq(&mut tx, group_id, current_seq).await?;
-
-        tx.commit().await?;
-
         Ok(Some(self.fetch_group_summary(group_id).await?))
     }
 
@@ -1382,9 +972,9 @@ impl PgLedgerStore {
         actor_id: Uuid,
         expires_in_hours: i64,
     ) -> Result<GroupInvite, ApiError> {
-        let mut tx = self.pool.begin().await?;
+        self.verify_group_member(group_id, actor_id).await?;
 
-        Self::ensure_group_member(&mut tx, group_id, actor_id).await?;
+        let mut tx = self.pool.begin().await?;
 
         let hours = expires_in_hours.clamp(1, 720);
         let expires_at = Utc::now() + Duration::hours(hours);
@@ -1567,12 +1157,12 @@ impl PgLedgerStore {
         })
     }
 
-    async fn lock_settled_groups_for_user(
+    async fn leave_all_groups(
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         user_id: Uuid,
-    ) -> Result<Vec<(Uuid, i64)>, ApiError> {
-        let group_rows = sqlx::query(
-            "SELECT g.id, g.name, g.base_currency, g.current_seq
+    ) -> Result<(), ApiError> {
+        let groups: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT g.id, g.name
              FROM groups g
              INNER JOIN group_members gm ON gm.group_id = g.id
              WHERE gm.user_id = $1
@@ -1583,55 +1173,15 @@ impl PgLedgerStore {
         .fetch_all(&mut **tx)
         .await?;
 
-        let mut locked_groups = Vec::with_capacity(group_rows.len());
-        for row in group_rows {
-            let group_id: Uuid = row.try_get("id")?;
-            let name: String = row.try_get("name")?;
-            let base_raw: String = row.try_get("base_currency")?;
-            let base_currency = parse_db_currency(&base_raw, "invalid currency in db")?;
-            let current_seq: i64 = row.try_get("current_seq")?;
-
-            let state = Self::load_group_state_in_tx(tx, group_id, base_currency).await?;
-            let my_balance = state.net_balances().get(&user_id).copied().unwrap_or(0);
-            if my_balance != 0 {
+        for (group_id, name) in groups {
+            let mut log = GroupLog::lock(tx, group_id).await?;
+            let state = log.state(tx).await?;
+            if state.net_balances().get(&user_id).is_some_and(|&b| b != 0) {
                 return Err(ApiError::Conflict(format!(
                     "Settle your balance in \"{name}\" before deleting your account."
                 )));
             }
-            locked_groups.push((group_id, current_seq));
-        }
-        Ok(locked_groups)
-    }
-
-    async fn detach_user_from_groups(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        user_id: Uuid,
-        locked_groups: Vec<(Uuid, i64)>,
-    ) -> Result<(), ApiError> {
-        for (group_id, mut current_seq) in locked_groups {
-            sqlx::query("DELETE FROM group_members WHERE group_id = $1 AND user_id = $2")
-                .bind(group_id)
-                .bind(user_id)
-                .execute(&mut **tx)
-                .await?;
-
-            let (remaining,): (i64,) =
-                sqlx::query_as("SELECT COUNT(*) FROM group_members WHERE group_id = $1")
-                    .bind(group_id)
-                    .fetch_one(&mut **tx)
-                    .await?;
-
-            if remaining == 0 {
-                sqlx::query("DELETE FROM groups WHERE id = $1")
-                    .bind(group_id)
-                    .execute(&mut **tx)
-                    .await?;
-            } else {
-                let kind = EventKind::MemberLeft { user_id };
-                Self::append_membership_event(tx, group_id, &mut current_seq, user_id, &kind)
-                    .await?;
-                Self::update_group_seq(tx, group_id, current_seq).await?;
-            }
+            log.remove_member(tx, user_id, user_id).await?;
         }
         Ok(())
     }
@@ -1640,8 +1190,7 @@ impl PgLedgerStore {
         let mut tx = self.pool.begin().await?;
         Self::ensure_active_user_in_tx(&mut tx, user_id).await?;
 
-        let locked_groups = Self::lock_settled_groups_for_user(&mut tx, user_id).await?;
-        Self::detach_user_from_groups(&mut tx, user_id, locked_groups).await?;
+        Self::leave_all_groups(&mut tx, user_id).await?;
 
         for table_sql in [
             "DELETE FROM bank_transactions WHERE user_id = $1",
@@ -1697,24 +1246,21 @@ impl PgLedgerStore {
         let max_uses: Option<i32> = row.try_get("max_uses")?;
         let use_count: i32 = row.try_get("use_count")?;
 
-        let mut current_seq = Self::lock_group_seq(&mut tx, group_id).await?;
+        let mut log = GroupLog::lock(&mut tx, group_id).await?;
 
         if expires_at < Utc::now() || max_uses.is_some_and(|m| use_count >= m) {
             return Err(ApiError::BadRequest("Invite link has expired.".into()));
         }
 
         Self::ensure_user_exists(&mut tx, actor_id).await?;
-        let inserted = insert_group_member(&mut tx, group_id, actor_id, "member").await?;
-
-        if inserted > 0 {
+        if log
+            .add_member(&mut tx, actor_id, actor_id, "member")
+            .await?
+        {
             sqlx::query("UPDATE group_invites SET use_count = use_count + 1 WHERE code = $1")
                 .bind(code.trim())
                 .execute(&mut *tx)
                 .await?;
-            let kind = EventKind::MemberJoined { user_id: actor_id };
-            Self::append_membership_event(&mut tx, group_id, &mut current_seq, actor_id, &kind)
-                .await?;
-            Self::update_group_seq(&mut tx, group_id, current_seq).await?;
         }
 
         tx.commit().await?;
@@ -1734,8 +1280,8 @@ impl PgLedgerStore {
         parsed: ParsedReceipt,
     ) -> Result<ReceiptRecord, ApiError> {
         let mut tx = self.pool.begin().await?;
-        let mut current_seq = Self::lock_group_seq(&mut tx, group_id).await?;
-        Self::ensure_group_member(&mut tx, group_id, uploaded_by).await?;
+        let mut log = GroupLog::lock(&mut tx, group_id).await?;
+        log.require_member(&mut tx, uploaded_by).await?;
 
         let now = Utc::now();
 
@@ -1755,33 +1301,8 @@ impl PgLedgerStore {
         .execute(&mut *tx)
         .await?;
 
-        current_seq = current_seq
-            .checked_add(1)
-            .ok_or_else(|| ApiError::Internal("sequence overflow".into()))?;
-
-        let payload_ref = ReceiptParsedEventRef {
-            kind_type: "receipt_parsed",
-            expense_id,
-            receipt_id,
-            merchant: &parsed.merchant,
-            items: &parsed.items,
-            tax_minor: parsed.tax_minor,
-            tip_minor: parsed.tip_minor,
-            discount_minor: parsed.discount_minor,
-            needs_review: true,
-        };
-        Self::insert_event_row(
-            &mut tx,
-            group_id,
-            current_seq,
-            Uuid::now_v7(),
-            uploaded_by,
-            "receipt_parsed",
-            Json(&payload_ref),
-            now,
-        )
-        .await?;
-        Self::update_group_seq(&mut tx, group_id, current_seq).await?;
+        let event = receipt_parsed_event(expense_id, receipt_id, &parsed);
+        log.append(&mut tx, uploaded_by, event).await?;
         tx.commit().await?;
 
         Ok(ReceiptRecord {
@@ -1805,8 +1326,8 @@ impl PgLedgerStore {
         parsed: ParsedReceipt,
     ) -> Result<ReceiptRecord, ApiError> {
         let mut tx = self.pool.begin().await?;
-        let mut current_seq = Self::lock_group_seq(&mut tx, group_id).await?;
-        Self::ensure_group_member(&mut tx, group_id, caller_id).await?;
+        let mut log = GroupLog::lock(&mut tx, group_id).await?;
+        log.require_member(&mut tx, caller_id).await?;
 
         let row = sqlx::query(
             "UPDATE receipts
@@ -1824,33 +1345,8 @@ impl PgLedgerStore {
 
         let expense_id: Option<Uuid> = row.try_get("expense_id")?;
         if let Some(exp_id) = expense_id {
-            current_seq = current_seq
-                .checked_add(1)
-                .ok_or_else(|| ApiError::Internal("sequence overflow".into()))?;
-            let now = Utc::now();
-            let payload_ref = ReceiptParsedEventRef {
-                kind_type: "receipt_parsed",
-                expense_id: exp_id,
-                receipt_id,
-                merchant: &parsed.merchant,
-                items: &parsed.items,
-                tax_minor: parsed.tax_minor,
-                tip_minor: parsed.tip_minor,
-                discount_minor: parsed.discount_minor,
-                needs_review: true,
-            };
-            Self::insert_event_row(
-                &mut tx,
-                group_id,
-                current_seq,
-                Uuid::now_v7(),
-                caller_id,
-                "receipt_parsed",
-                Json(&payload_ref),
-                now,
-            )
-            .await?;
-            Self::update_group_seq(&mut tx, group_id, current_seq).await?;
+            let event = receipt_parsed_event(exp_id, receipt_id, &parsed);
+            log.append(&mut tx, caller_id, event).await?;
         }
 
         let record = ReceiptRecord {
@@ -1935,126 +1431,5 @@ impl PgLedgerStore {
             parsed_payload: parsed_payload.map(|j| j.0),
             created_at: row.try_get("r_created_at")?,
         })
-    }
-}
-
-struct EventInsertBatch {
-    seqs: Vec<i64>,
-    event_ids: Vec<Uuid>,
-    kinds: Vec<&'static str>,
-    payloads: Vec<String>,
-    created_ats: Vec<DateTime<Utc>>,
-}
-
-impl EventInsertBatch {
-    fn with_capacity(cap: usize) -> Self {
-        Self {
-            seqs: Vec::with_capacity(cap),
-            event_ids: Vec::with_capacity(cap),
-            kinds: Vec::with_capacity(cap),
-            payloads: Vec::with_capacity(cap),
-            created_ats: Vec::with_capacity(cap),
-        }
-    }
-
-    fn push(
-        &mut self,
-        seq: i64,
-        event_id: Uuid,
-        kind: &'static str,
-        payload: String,
-        created_at: DateTime<Utc>,
-    ) {
-        self.seqs.push(seq);
-        self.event_ids.push(event_id);
-        self.kinds.push(kind);
-        self.payloads.push(payload);
-        self.created_ats.push(created_at);
-    }
-
-    async fn insert(
-        &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        group_id: Uuid,
-        actor_id: Uuid,
-    ) -> Result<(), ApiError> {
-        if self.seqs.is_empty() {
-            return Ok(());
-        }
-        sqlx::query(
-            "INSERT INTO group_events (group_id, seq, event_id, actor_id, kind, payload, created_at)
-             SELECT $1, t.seq, t.event_id, $2, t.kind, t.payload::jsonb, t.created_at
-             FROM UNNEST($3::bigint[], $4::uuid[], $5::text[], $6::text[], $7::timestamptz[])
-               AS t(seq, event_id, kind, payload, created_at)",
-        )
-        .bind(group_id)
-        .bind(actor_id)
-        .bind(&self.seqs)
-        .bind(&self.event_ids)
-        .bind(&self.kinds)
-        .bind(&self.payloads)
-        .bind(&self.created_ats)
-        .execute(&mut **tx)
-        .await?;
-        Ok(())
-    }
-}
-
-fn event_kind_tag(kind: &EventKind) -> &'static str {
-    match kind {
-        EventKind::ExpenseCreated { .. } => "expense_created",
-        EventKind::ExpensePatched { .. } => "expense_patched",
-        EventKind::ExpenseDeleted { .. } => "expense_deleted",
-        EventKind::SettlementRecorded { .. } => "settlement_recorded",
-        EventKind::ReceiptParsed { .. } => "receipt_parsed",
-        EventKind::MemberJoined { .. } => "member_joined",
-        EventKind::MemberLeft { .. } => "member_left",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use jgexpenses_domain::{EventKind, LineItem};
-    use uuid::Uuid;
-
-    use super::ReceiptParsedEventRef;
-
-    #[test]
-    fn receipt_parsed_event_ref_matches_event_kind_json() {
-        let expense_id = Uuid::now_v7();
-        let receipt_id = Uuid::now_v7();
-        let merchant = Some("Tesco".to_owned());
-        let items = vec![LineItem {
-            name: "Milk".into(),
-            total_minor: 150,
-            assigned_to: vec![],
-        }];
-
-        let ref_val = serde_json::to_value(&ReceiptParsedEventRef {
-            kind_type: "receipt_parsed",
-            expense_id,
-            receipt_id,
-            merchant: &merchant,
-            items: &items,
-            tax_minor: 10,
-            tip_minor: 20,
-            discount_minor: 5,
-            needs_review: true,
-        })
-        .unwrap();
-
-        let owned_val = serde_json::to_value(&EventKind::ReceiptParsed {
-            expense_id,
-            receipt_id,
-            merchant,
-            items,
-            tax_minor: 10,
-            tip_minor: 20,
-            discount_minor: 5,
-            needs_review: true,
-        })
-        .unwrap();
-
-        assert_eq!(ref_val, owned_val);
     }
 }
