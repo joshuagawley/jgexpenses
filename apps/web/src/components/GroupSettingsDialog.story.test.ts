@@ -99,6 +99,7 @@ const makeWorkspace = (groups: readonly GroupSnapshot[]): WorkspaceSnapshot => (
   bankInbox: [],
   totalPendingCount: 0,
   totalFailedCount: 0,
+  unreadableGroupIds: [],
 });
 
 const SAMPLE_INVITE: GroupInviteInfo = {

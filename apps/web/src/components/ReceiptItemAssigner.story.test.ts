@@ -121,6 +121,7 @@ const makeGroup = (
     bankInbox: [],
     totalPendingCount: 0,
     totalFailedCount: 0,
+    unreadableGroupIds: [],
   };
 
   return { group, entry, workspace };

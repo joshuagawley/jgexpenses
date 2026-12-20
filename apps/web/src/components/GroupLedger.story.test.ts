@@ -122,6 +122,7 @@ const makeWorkspace = (overrides?: Partial<WorkspaceSnapshot>): WorkspaceSnapsho
   ],
   totalPendingCount: 0,
   totalFailedCount: 0,
+  unreadableGroupIds: [],
   ...overrides,
 });
 
@@ -1045,6 +1046,7 @@ describe("GroupLedger", () => {
           bankInbox: [],
           totalPendingCount: 0,
           totalFailedCount: 0,
+          unreadableGroupIds: [],
         });
 
         yield* Deferred.succeed(
@@ -1062,6 +1064,26 @@ describe("GroupLedger", () => {
         Effect.scoped,
         Effect.provide(TestHost.layer()),
         Effect.provide(Router.memory({ routes: AppRoute, url: "/" })),
+      ),
+    );
+  });
+
+  it("warns when a group's saved copy could not be read", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(GroupLedgerNoDeps, {
+            route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
+          });
+          s.expectExact(LoadWorkspace);
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({
+              workspace: makeWorkspace({ unreadableGroupIds: [GROUP_TWINS] }),
+            }),
+          );
+          s.expect(Locator.text("The copy of Twins saved on this device")).toExist();
+        }).pipe(Effect.provide(TestHost.layer())),
       ),
     );
   });
@@ -1088,6 +1110,7 @@ describe("GroupLedger", () => {
         },
       ],
       totalFailedCount: 1,
+      unreadableGroupIds: [],
     });
 
     await Effect.runPromise(

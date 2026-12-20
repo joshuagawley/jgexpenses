@@ -55,6 +55,7 @@ const makeWorkspace = (netMinor: number): WorkspaceSnapshot => ({
   bankInbox: [],
   totalPendingCount: 0,
   totalFailedCount: 0,
+  unreadableGroupIds: [],
 });
 
 const SettingsHost = Html.component({

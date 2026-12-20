@@ -335,6 +335,19 @@ const renderFailedSyncBanner = (
   });
 };
 
+const renderUnreadableGroupsBanner = (h: Html.H<GroupLedgerMsg>, workspace: WorkspaceSnapshot) => {
+  const names = workspace.groups
+    .filter((g) => workspace.unreadableGroupIds.includes(g.groupId))
+    .map((g) => g.name);
+  return (
+    names.length > 0 &&
+    Alert(h, {
+      tone: "warning",
+      message: `The copy of ${names.join(", ")} saved on this device could not be read, so it is being reloaded from the server. Changes you had not synced may be missing.`,
+    })
+  );
+};
+
 const renderMainColumn = (
   h: Html.H<GroupLedgerMsg>,
   model: GroupLedgerModel,
@@ -352,6 +365,8 @@ const renderMainColumn = (
       opts.showGroupSummary && activeGroup !== undefined && MobileGroupSummaryCard(h, activeGroup),
 
       model.route._tag === "All" && MobileOverallSummaryCard(h, model.workspace.groups),
+
+      renderUnreadableGroupsBanner(h, model.workspace),
 
       renderFailedSyncBanner(
         h,

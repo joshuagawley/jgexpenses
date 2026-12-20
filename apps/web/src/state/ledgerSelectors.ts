@@ -154,6 +154,8 @@ export const WorkspaceSnapshot = Schema.Struct({
   bankInbox: Schema.Array(BankTransaction),
   totalPendingCount: Schema.Number,
   totalFailedCount: Schema.Number,
+  /** Groups whose saved copy on this device could not be read. */
+  unreadableGroupIds: Schema.Array(Schema.String),
 });
 export type WorkspaceSnapshot = typeof WorkspaceSnapshot.Type;
 
@@ -472,6 +474,7 @@ export const emptyWorkspace: WorkspaceSnapshot = {
   bankInbox: [],
   totalPendingCount: 0,
   totalFailedCount: 0,
+  unreadableGroupIds: [],
 };
 
 export const findGroup = (
