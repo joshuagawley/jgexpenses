@@ -23,28 +23,7 @@ pub struct Expense {
 }
 
 impl Expense {
-    pub fn apply_patch(&mut self, patch: &ExpensePatch, created_at: DateTime<Utc>) {
-        // Flag if an out-of-order offline edit arrived after a newer timestamp.
-        if created_at < self.updated_at {
-            self.concurrent_edit_flagged = true;
-        }
-        if let Some(desc) = &patch.description {
-            self.description.clone_from(desc);
-        }
-        if let Some(paid_by) = patch.paid_by {
-            self.paid_by = paid_by;
-        }
-        if let Some(fin) = &patch.financial {
-            self.original_amount = fin.original_amount;
-            self.fx_snapshot = fin.fx_snapshot;
-            self.splits.clone_from(&fin.splits);
-        }
-        if created_at > self.updated_at {
-            self.updated_at = created_at;
-        }
-    }
-
-    pub fn apply_patch_owned(&mut self, patch: ExpensePatch, created_at: DateTime<Utc>) {
+    fn apply_patch(&mut self, patch: ExpensePatch, created_at: DateTime<Utc>) {
         // Flag if an out-of-order offline edit arrived after a newer timestamp.
         if created_at < self.updated_at {
             self.concurrent_edit_flagged = true;
@@ -162,84 +141,7 @@ impl GroupState {
 
     /// Folds a single event into the materialized group projection.
     pub fn apply(&mut self, event: &GroupEvent) {
-        if !self.advance_seq(event.seq) {
-            return;
-        }
-
-        match &event.kind {
-            EventKind::ExpenseCreated {
-                expense_id,
-                description,
-                paid_by,
-                original_amount,
-                fx_snapshot,
-                splits,
-            } => self.insert_created_expense(
-                *expense_id,
-                description.clone(),
-                *paid_by,
-                *original_amount,
-                *fx_snapshot,
-                splits.clone(),
-                event.created_at,
-            ),
-            EventKind::ExpensePatched { expense_id, patch } => {
-                if let Some(expense) = self.expenses.get_mut(expense_id) {
-                    expense.apply_patch(patch, event.created_at);
-                }
-            }
-            EventKind::ExpenseDeleted { expense_id } => {
-                if let Some(expense) = self.expenses.get_mut(expense_id) {
-                    expense.deleted = true;
-                    expense.updated_at = event.created_at;
-                }
-            }
-            EventKind::SettlementRecorded {
-                settlement_id,
-                from_user,
-                to_user,
-                base_amount_minor,
-            } => {
-                self.settlements.insert(
-                    *settlement_id,
-                    Settlement {
-                        from: *from_user,
-                        to: *to_user,
-                        amount_minor: *base_amount_minor,
-                        created_at: event.created_at,
-                    },
-                );
-            }
-            EventKind::ReceiptParsed {
-                expense_id,
-                receipt_id,
-                merchant,
-                items,
-                tax_minor,
-                tip_minor,
-                discount_minor,
-                needs_review,
-            } => {
-                self.receipts.insert(
-                    *expense_id,
-                    ReceiptDetails {
-                        receipt_id: *receipt_id,
-                        merchant: merchant.clone(),
-                        items: items.clone(),
-                        tax_minor: *tax_minor,
-                        tip_minor: *tip_minor,
-                        discount_minor: *discount_minor,
-                        needs_review: *needs_review,
-                    },
-                );
-            }
-            EventKind::MemberJoined { user_id } => {
-                self.members.insert(*user_id);
-            }
-            EventKind::MemberLeft { user_id } => {
-                self.members.remove(user_id);
-            }
-        }
+        self.apply_owned(event.clone());
     }
 
     /// Folds an owned event into the materialized group projection without cloning fields.
@@ -267,7 +169,7 @@ impl GroupState {
             ),
             EventKind::ExpensePatched { expense_id, patch } => {
                 if let Some(expense) = self.expenses.get_mut(&expense_id) {
-                    expense.apply_patch_owned(patch, event.created_at);
+                    expense.apply_patch(patch, event.created_at);
                 }
             }
             EventKind::ExpenseDeleted { expense_id } => {

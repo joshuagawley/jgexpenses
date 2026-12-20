@@ -67,6 +67,21 @@ pub enum EventKind {
     },
 }
 
+impl EventKind {
+    /// The expense this event creates or changes, if any.
+    pub const fn expense_id(&self) -> Option<Uuid> {
+        match self {
+            Self::ExpenseCreated { expense_id, .. }
+            | Self::ExpensePatched { expense_id, .. }
+            | Self::ExpenseDeleted { expense_id }
+            | Self::ReceiptParsed { expense_id, .. } => Some(*expense_id),
+            Self::SettlementRecorded { .. }
+            | Self::MemberJoined { .. }
+            | Self::MemberLeft { .. } => None,
+        }
+    }
+}
+
 trait MemberLookup {
     fn has_member(&self, id: &Uuid) -> bool;
 }

@@ -153,70 +153,18 @@ impl GroupSyncEngine {
         self.effective_state_cow().into_owned()
     }
 
-    fn resolve_effective_expense(&self, expense_id: Uuid) -> Option<Cow<'_, Expense>> {
-        let mut current: Option<Cow<'_, Expense>> =
-            self.committed.expenses.get(&expense_id).map(Cow::Borrowed);
+    /// The optimistic view of one live expense, without folding the whole group.
+    fn resolve_effective_expense(&self, expense_id: Uuid) -> Option<Expense> {
+        let mut state = GroupState::new(self.committed.group_id, self.committed.base_currency);
+        if let Some(expense) = self.committed.expenses.get(&expense_id) {
+            state.expenses.insert(expense_id, expense.clone());
+        }
         for event in &self.outbox {
-            match &event.kind {
-                EventKind::ExpenseCreated {
-                    expense_id: id,
-                    description,
-                    paid_by,
-                    original_amount,
-                    fx_snapshot,
-                    splits,
-                } if *id == expense_id => {
-                    current = Some(Cow::Owned(Expense {
-                        expense_id,
-                        description: description.clone(),
-                        paid_by: *paid_by,
-                        original_amount: *original_amount,
-                        fx_snapshot: *fx_snapshot,
-                        splits: splits.clone(),
-                        deleted: false,
-                        updated_at: event.created_at,
-                        concurrent_edit_flagged: false,
-                    }));
-                }
-                EventKind::ExpensePatched {
-                    expense_id: id,
-                    patch,
-                } if *id == expense_id => {
-                    if let Some(exp) = current.as_mut() {
-                        exp.to_mut().apply_patch(patch, event.created_at);
-                    }
-                }
-                EventKind::ExpenseDeleted { expense_id: id } if *id == expense_id => {
-                    if let Some(exp) = current.as_mut() {
-                        let e = exp.to_mut();
-                        e.deleted = true;
-                        e.updated_at = event.created_at;
-                    }
-                }
-                _ => {}
+            if event.kind.expense_id() == Some(expense_id) {
+                state.apply(event);
             }
         }
-        current.filter(|e| !e.deleted)
-    }
-
-    fn is_expense_active(&self, expense_id: Uuid) -> bool {
-        let mut active = self
-            .committed
-            .expenses
-            .get(&expense_id)
-            .is_some_and(|e| !e.deleted);
-        for event in &self.outbox {
-            match &event.kind {
-                EventKind::ExpenseCreated { expense_id: id, .. } if *id == expense_id => {
-                    active = true;
-                }
-                EventKind::ExpenseDeleted { expense_id: id } if *id == expense_id => {
-                    active = false;
-                }
-                _ => {}
-            }
-        }
-        active
+        state.expenses.remove(&expense_id).filter(|e| !e.deleted)
     }
 
     fn push_outbox_event(&mut self, event: GroupEvent) -> &GroupEvent {
@@ -342,12 +290,8 @@ impl GroupSyncEngine {
         let mut seen = HashSet::with_capacity(self.outbox.len());
         for event in &self.outbox {
             let item_id = match &event.kind {
-                EventKind::ExpenseCreated { expense_id, .. }
-                | EventKind::ExpensePatched { expense_id, .. }
-                | EventKind::ExpenseDeleted { expense_id }
-                | EventKind::ReceiptParsed { expense_id, .. } => Some(*expense_id),
                 EventKind::SettlementRecorded { settlement_id, .. } => Some(*settlement_id),
-                EventKind::MemberJoined { .. } | EventKind::MemberLeft { .. } => None,
+                kind => kind.expense_id(),
             };
             if let Some(id) = item_id
                 && seen.insert(id)
@@ -496,7 +440,7 @@ impl GroupSyncEngine {
         expense_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<&GroupEvent, SyncError> {
-        if !self.is_expense_active(expense_id) {
+        if self.resolve_effective_expense(expense_id).is_none() {
             return Err(SyncError::ExpenseNotFound(expense_id));
         }
         let event = GroupEvent {
@@ -1329,6 +1273,47 @@ mod tests {
             noop,
             Err(SyncError::Domain(DomainError::EmptyPatch))
         ));
+    }
+
+    #[test]
+    fn single_expense_view_matches_effective_state_for_committed_and_offline_expenses() {
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let now = Utc::now();
+        let mut engine = GroupSyncEngine::new(Uuid::now_v7(), Currency::GBP);
+        let record = |engine: &mut GroupSyncEngine, name: &str| {
+            let amount = Money::new(400, Currency::GBP);
+            let event = engine
+                .record_equal_expense(alice, alice, name.into(), amount, &[alice, bob], now)
+                .unwrap()
+                .clone();
+            (event.kind.expense_id().unwrap(), event)
+        };
+
+        let (committed, event) = record(&mut engine, "Committed");
+        engine.committed.apply(&event);
+        engine.outbox.clear();
+        let (offline, _) = record(&mut engine, "Offline");
+        for (id, name) in [(committed, "Committed v2"), (offline, "Offline v2")] {
+            let patch = ExpensePatch {
+                description: Some(name.into()),
+                ..ExpensePatch::default()
+            };
+            // Older than the expense, so the fold must flag a concurrent edit.
+            let earlier = now - chrono::TimeDelta::minutes(5);
+            engine.patch_expense(bob, id, patch, earlier);
+        }
+        let (deleted, _) = record(&mut engine, "Deleted");
+        engine.delete_expense(alice, deleted, now).unwrap();
+
+        let state = engine.effective_state();
+        for id in [committed, offline] {
+            let view = engine.resolve_effective_expense(id).unwrap();
+            assert_eq!(&view, &state.expenses[&id]);
+            assert!(view.concurrent_edit_flagged);
+        }
+        assert!(engine.resolve_effective_expense(deleted).is_none());
+        assert!(engine.resolve_effective_expense(Uuid::now_v7()).is_none());
     }
 
     #[test]
