@@ -430,6 +430,22 @@ const tryRefreshNeonSession = (
     return { resolution: oidcResolution(refreshedJwt), oidcSession };
   });
 
+const resolveDevSession = (
+  devUsers: readonly UserProfile[],
+): Effect.Effect<ResolvedAuthWithSession, never, KeyValueStore.KeyValueStore> =>
+  Effect.gen(function* () {
+    const saved = yield* getSavedDevUserId;
+    const isKnown = devUsers.length === 0 || devUsers.some((u) => u.userId === saved);
+    const devUserId = isKnown ? saved : (devUsers[0]?.userId ?? saved);
+    if (!isKnown) {
+      yield* setSavedDevUserId(devUserId);
+    }
+    return {
+      resolution: { mode: "dev", devUserId, headers: { "x-dev-user-id": devUserId } },
+      oidcSession: null,
+    };
+  });
+
 const resolveAuthWithSession = (
   config: AuthConfig,
   clientCache?: NeonClientCache,
@@ -451,15 +467,7 @@ const resolveAuthWithSession = (
     }
 
     if (config.allowDevAuth) {
-      const devUserId = yield* getSavedDevUserId;
-      return {
-        resolution: {
-          mode: "dev",
-          devUserId,
-          headers: { "x-dev-user-id": devUserId },
-        },
-        oidcSession: null,
-      };
+      return yield* resolveDevSession(config.devUsers);
     }
 
     return { resolution: { mode: "unauthenticated" }, oidcSession: null };
@@ -483,6 +491,8 @@ export class AuthService extends Context.Service<
     switchDevUser(userId: string): Effect.Effect<void>;
     sendEmailOtp(email: string): Effect.Effect<void, AuthError>;
     verifyEmailOtp(email: string, otp: string): Effect.Effect<void, AuthError>;
+    setProfile(profile: UserProfile): Effect.Effect<void>;
+    readonly clearSavedDevUser: Effect.Effect<void>;
     readonly signOut: Effect.Effect<void>;
   }
 >()("app/AuthService") {
@@ -674,6 +684,22 @@ export class AuthService extends Context.Service<
           ),
         );
 
+      const setProfile = (profile: UserProfile): Effect.Effect<void> =>
+        Ref.update(stateRef, (s) => ({
+          ...s,
+          currentUser: profile,
+          authConfig: {
+            ...s.authConfig,
+            devUsers: s.authConfig.devUsers.map((u) => (u.userId === profile.userId ? profile : u)),
+          },
+        }));
+
+      const clearSavedDevUser: Effect.Effect<void> = provideKv(
+        KeyValueStore.KeyValueStore.use((kvStore) => kvStore.remove(DEV_USER_STORAGE_KEY)).pipe(
+          ignoreWithWarning("Failed to clear saved dev user ID"),
+        ),
+      );
+
       const signOut: Effect.Effect<void> = Effect.gen(function* () {
         const state = yield* Ref.get(stateRef);
         yield* provideKv(signOutAuth(state.authConfig, clientCache));
@@ -692,6 +718,8 @@ export class AuthService extends Context.Service<
         switchDevUser,
         sendEmailOtp,
         verifyEmailOtp,
+        setProfile,
+        clearSavedDevUser,
         signOut,
       });
     }),

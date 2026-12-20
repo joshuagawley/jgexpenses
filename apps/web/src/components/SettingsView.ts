@@ -1,17 +1,141 @@
-import type { Html } from "@effect/ui/html";
+import { UiSchema, Validation } from "@effect/ui";
+import { Html } from "@effect/ui/html";
+import { Field, fieldValidationProps } from "@effect/ui-kit";
+import { Option, Schema } from "effect";
 import {
   GroupLedgerMessage,
   type GroupLedgerMsg,
   type ThemePreference,
 } from "#/commands/WorkspaceCommands.ts";
 import type { AuthState, UserProfile } from "#/services/AuthService.ts";
-import { Button, Inline, NativeSelect, SegmentedControl, SettingRow } from "#/ui/index.ts";
+import {
+  Button,
+  FIELD_ERROR_CLS,
+  FormSurface,
+  INPUT_BASE_CLS,
+  Inline,
+  NativeSelect,
+  SegmentedControl,
+  SettingRow,
+} from "#/ui/index.ts";
 
 export interface SettingsViewProps {
   readonly theme: ThemePreference;
   readonly currentUser: UserProfile;
   readonly auth: AuthState;
+  readonly savingName?: boolean | undefined;
+  readonly exporting?: boolean | undefined;
+  readonly deletingAccount?: boolean | undefined;
+  readonly hasUnsettledBalances?: boolean | undefined;
+  readonly hasPendingChanges?: boolean | undefined;
 }
+
+const DisplayNameValidation = Validation.make(
+  {
+    displayName: {
+      required: "Enter a display name.",
+      rules: [
+        [(v) => v.trim().length > 0, "Enter a display name."],
+        [(v) => v.trim().length <= 80, "Display name must be 80 characters or fewer."],
+      ],
+    },
+  },
+  { mode: "onBlur" },
+);
+
+const DisplayNameFormMessage = UiSchema.TaggedEnum({
+  ChangedName: { value: Schema.String },
+  BlurredName: {},
+  Submitted: {},
+});
+
+export const DisplayNameFormEvents = UiSchema.TaggedEnum({
+  Submitted: { displayName: Schema.String },
+});
+
+export const DisplayNameForm = Html.component({
+  name: "DisplayNameForm",
+  props: Schema.Struct({
+    initialName: Schema.String,
+    busy: Schema.Boolean,
+  }),
+  model: Schema.Struct({
+    form: DisplayNameValidation.State,
+  }),
+  message: DisplayNameFormMessage,
+  events: DisplayNameFormEvents,
+}).make({
+  init: ({ props }) => ({
+    form: DisplayNameValidation.init({ displayName: props.initialName }),
+  }),
+  update: {
+    ChangedName: ($, { value }) =>
+      $.evolve({ form: DisplayNameValidation.change($.model.form, "displayName", value) }),
+    BlurredName: ($) => $.evolve({ form: DisplayNameValidation.blur($.model.form, "displayName") }),
+    Submitted: ($) => {
+      if ($.props.busy) return $;
+      const submitted = DisplayNameValidation.submit($.model.form);
+      const validated = DisplayNameValidation.validate(submitted);
+      if (Option.isNone(validated.value)) {
+        return $.evolve({ form: submitted });
+      }
+      const nextName = validated.value.value.displayName.trim();
+      if (nextName === $.props.initialName) {
+        return $.evolve({ form: submitted });
+      }
+      return $.evolve({ form: submitted }).emit(
+        DisplayNameFormEvents.Submitted({ displayName: nextName }),
+      );
+    },
+  },
+  view: (h, model) => {
+    const validated = DisplayNameValidation.validate(model.form);
+    const nameField = validated.fields.displayName;
+    const nameError = nameField._tag === "Invalid" ? nameField.errors[0] : null;
+    const unchanged = model.form.values.displayName.trim() === h.props.initialName;
+    const busy = h.props.busy;
+
+    return FormSurface(h, {
+      onSubmit: DisplayNameFormMessage.Submitted(),
+      className: "w-full sm:w-72",
+      children: Field(h, {
+        key: "displayName",
+        props: { ...fieldValidationProps(nameField), disabled: busy },
+        view: (field) =>
+          field.root(h.div.class("space-y-1")).children(
+            field.label(h.label.class("sr-only")).children("Display name"),
+            h.div.class("flex gap-2").children(
+              field
+                .control(h.input)
+                .attrs({
+                  type: "text",
+                  name: "displayName",
+                  placeholder: "Your name",
+                  "aria-label": "Display name",
+                })
+                .class(
+                  "min-w-0 flex-1",
+                  INPUT_BASE_CLS,
+                  nameError ? "border-sync-error" : "border-action-secondary-border",
+                )
+                .value(model.form.values.displayName)
+                .on("input", ({ value }) => DisplayNameFormMessage.ChangedName({ value }))
+                .on("blur", DisplayNameFormMessage.BlurredName()),
+              Button(h, {
+                type: "submit",
+                variant: "secondary",
+                size: "sm",
+                disabled: busy || unchanged,
+                className: "min-h-[36px] shrink-0 px-3",
+                children: busy ? "Saving…" : "Save",
+              }),
+            ),
+            field.error(h.span.class(FIELD_ERROR_CLS))?.children(nameError ?? false),
+          ),
+      }),
+    });
+  },
+});
 
 const THEME_OPTIONS = [
   { value: "system", label: "System" },
@@ -64,6 +188,23 @@ export const SettingsView = (h: Html.H<GroupLedgerMsg>, props: SettingsViewProps
       }),
     }),
 
+    props.auth.mode !== "unauthenticated" &&
+      SettingRow(h, {
+        title: "Display name",
+        description: "Shown to other members in your shared groups.",
+        control: DisplayNameForm(h, {
+          key: `${props.currentUser.userId}:${props.currentUser.displayName}`,
+          props: {
+            initialName: props.currentUser.displayName,
+            busy: props.savingName ?? false,
+          },
+          onEmit: {
+            Submitted: ({ displayName }) =>
+              GroupLedgerMessage.SubmittedDisplayName({ displayName }),
+          },
+        }),
+      }),
+
     props.auth.allowDevAuth &&
       props.auth.devUsers.length > 0 &&
       SettingRow(h, {
@@ -77,6 +218,40 @@ export const SettingsView = (h: Html.H<GroupLedgerMsg>, props: SettingsViewProps
             label: u.displayName,
           })),
           onChange: (userId) => GroupLedgerMessage.SelectedDevUser({ userId }),
+        }),
+      }),
+
+    props.auth.mode !== "unauthenticated" &&
+      SettingRow(h, {
+        title: "Export data",
+        description: "Download your profile, shared group ledgers, and bank inbox as JSON.",
+        control: Button(h, {
+          variant: "secondary",
+          size: "sm",
+          disabled: props.exporting ?? false,
+          className: "min-h-[36px] shrink-0 px-3",
+          onPress: GroupLedgerMessage.ClickedExportAccount(),
+          children: props.exporting ? "Exporting…" : "Download JSON",
+        }),
+      }),
+
+    props.auth.mode !== "unauthenticated" &&
+      SettingRow(h, {
+        title: "Delete account",
+        description:
+          props.hasUnsettledBalances || props.hasPendingChanges
+            ? "Settle all group balances and sync pending changes before deleting your account."
+            : "Permanently delete your account and private bank data. Historical shared expenses are anonymized.",
+        control: Button(h, {
+          variant: "danger",
+          size: "sm",
+          disabled:
+            (props.hasUnsettledBalances ?? false) ||
+            (props.hasPendingChanges ?? false) ||
+            (props.deletingAccount ?? false),
+          className: "min-h-[36px] shrink-0 px-3",
+          onPress: GroupLedgerMessage.RequestedDeleteAccount(),
+          children: props.deletingAccount ? "Deleting…" : "Delete account",
         }),
       }),
   );

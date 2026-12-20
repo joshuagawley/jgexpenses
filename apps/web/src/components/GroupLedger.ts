@@ -7,10 +7,12 @@ import {
   ApplyReceiptSplit,
   CreateGroup,
   CreateGroupInvite,
+  DeleteAccount,
   DeleteGroup,
   DeleteOfflineExpense,
   DismissBankTx,
   DismissFailedSync,
+  ExportAccountData,
   GroupLedgerMessage,
   type GroupLedgerMsg,
   JoinGroupByInvite,
@@ -30,6 +32,7 @@ import {
   SwitchDevUser,
   SyncAllGroups,
   ThemePreference,
+  UpdateDisplayName,
   UpdateOfflineExpense,
   UploadReceipt,
   VerifyEmailOtp,
@@ -104,6 +107,7 @@ const SESSION_RESET_STATE = {
   selectedEntryId: null,
   editingEntryId: null,
   deletingEntryId: null,
+  deletingAccountOpen: false,
   receiptPreview: null,
   manualItemizerEntryId: null,
   mobileBalancesOpen: false,
@@ -149,6 +153,7 @@ const GroupLedgerModel = Schema.Struct({
   selectedEntryId: Schema.NullOr(Schema.String),
   editingEntryId: Schema.NullOr(Schema.String),
   deletingEntryId: Schema.NullOr(Schema.String),
+  deletingAccountOpen: Schema.Boolean,
   receiptPreview: Schema.NullOr(ReceiptPreview),
   manualItemizerEntryId: Schema.NullOr(Schema.String),
   addModalOpen: Schema.Boolean,
@@ -227,6 +232,11 @@ const renderRouteBody = (
         theme: model.theme,
         currentUser: model.workspace.currentUser,
         auth: model.workspace.auth,
+        savingName: h.isRunning(UpdateDisplayName),
+        exporting: h.isRunning(ExportAccountData),
+        deletingAccount: h.isRunning(DeleteAccount),
+        hasUnsettledBalances: model.workspace.groups.some((g) => g.yourNetMinor !== 0),
+        hasPendingChanges: model.workspace.totalPendingCount > 0,
       });
     case "Join":
       return JoinGroupView(h, {
@@ -667,6 +677,18 @@ const renderActiveDialogs = (
           Dismissed: () => GroupLedgerMessage.DismissedSettleWarning(),
         },
       }),
+
+    model.deletingAccountOpen &&
+      ConfirmDialog(h, {
+        title: "Delete your account?",
+        description:
+          'Your profile and private bank inbox will be permanently deleted. Historical expenses you participated in will remain in shared groups under "Deleted user".',
+        cancelLabel: "Cancel",
+        confirmLabel: "Delete my account",
+        confirmVariant: "danger",
+        onCancel: GroupLedgerMessage.CancelledDeleteAccount(),
+        onConfirm: GroupLedgerMessage.ConfirmedDeleteAccount(),
+      }),
   ];
 };
 
@@ -794,6 +816,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       selectedEntryId: null,
       editingEntryId: null,
       deletingEntryId: null,
+      deletingAccountOpen: false,
       receiptPreview: null,
       manualItemizerEntryId: null,
       addModalOpen: false,
@@ -1021,6 +1044,36 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     RequestedVerifyEmailOtp: ($, { email, otp }) =>
       $.evolve({ error: null }).run(VerifyEmailOtp.make({ email, otp })),
     ResetSignInEmail: ($) => $.evolve({ pendingSignInEmail: null, error: null }),
+    SubmittedDisplayName: ($, { displayName }) =>
+      $.evolve({ error: null }).run(UpdateDisplayName.make({ displayName })),
+    ClickedExportAccount: ($) => $.evolve({ error: null }).run(ExportAccountData.make()),
+    ExportedAccountSucceeded: ($) =>
+      $.evolve({ error: null }).send(ToastProvider, {
+        _tag: "RequestedAdd",
+        toast: {
+          id: "account-exported",
+          title: "Account data exported",
+          type: "success",
+        },
+      }),
+    RequestedDeleteAccount: ($) => $.evolve({ deletingAccountOpen: true, error: null }),
+    CancelledDeleteAccount: ($) => $.evolve({ deletingAccountOpen: false }),
+    ConfirmedDeleteAccount: ($) =>
+      $.evolve({ deletingAccountOpen: false, error: null }).run(DeleteAccount.make()),
+    DeletedAccountSucceeded: ($, { workspace }) =>
+      $.evolve({
+        ...SESSION_RESET_STATE,
+        workspace,
+      })
+        .run(AppNavigation.Home.push().pipe(Command.asNoop))
+        .send(ToastProvider, {
+          _tag: "RequestedAdd",
+          toast: {
+            id: "account-deleted",
+            title: "Account deleted",
+            type: "success",
+          },
+        }),
     ClickedSignOut: ($) => $.evolve(SESSION_RESET_STATE).run(SignOut.make()),
     RequestedSettleGroup: ($, { groupId }) => {
       const group = findGroup($.model.workspace, groupId);

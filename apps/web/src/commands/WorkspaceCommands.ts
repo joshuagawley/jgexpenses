@@ -113,6 +113,13 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   SentEmailOtpSucceeded: { email: Schema.String },
   RequestedVerifyEmailOtp: { email: Schema.String, otp: Schema.String },
   ResetSignInEmail: {},
+  SubmittedDisplayName: { displayName: Schema.String },
+  ClickedExportAccount: {},
+  ExportedAccountSucceeded: { exportedAt: Schema.String },
+  RequestedDeleteAccount: {},
+  CancelledDeleteAccount: {},
+  ConfirmedDeleteAccount: {},
+  DeletedAccountSucceeded: { workspace: WorkspaceSnapshot },
   ClickedSignOut: {},
   RequestedSettleGroup: { groupId: Schema.String },
   DismissedSettleWarning: {},
@@ -592,6 +599,67 @@ export class VerifyEmailOtp extends Command.Service<VerifyEmailOtp>()("ledger/Ve
   );
 }
 
+const triggerJsonDownload = (filename: string, data: unknown): void => {
+  if (typeof document === "undefined" || typeof URL.createObjectURL !== "function") return;
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+};
+
+export class UpdateDisplayName extends Command.Service<UpdateDisplayName>()(
+  "ledger/UpdateDisplayName",
+  {
+    args: {
+      displayName: Schema.String,
+    },
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    syncCmd((sync) => (args) => matchSnapshot(sync.updateDisplayName(args))),
+  );
+}
+
+export class ExportAccountData extends Command.Service<ExportAccountData>()(
+  "ledger/ExportAccountData",
+  {
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    syncCmd(
+      (sync) => () =>
+        matchWorkspace(sync.exportAccountData, (res) => {
+          const dateTag = res.exported_at.slice(0, 10);
+          triggerJsonDownload(`jgexpenses-export-${dateTag}.json`, res);
+          return GroupLedgerMessage.ExportedAccountSucceeded({ exportedAt: res.exported_at });
+        }),
+    ),
+  );
+}
+
+export class DeleteAccount extends Command.Service<DeleteAccount>()("ledger/DeleteAccount", {
+  success: GroupLedgerMessage,
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    syncCmd(
+      (sync) => () =>
+        matchWorkspace(sync.deleteAccount, (workspace) =>
+          GroupLedgerMessage.DeletedAccountSucceeded({ workspace }),
+        ),
+    ),
+  );
+}
+
 export class SignOut extends Command.Service<SignOut>()("ledger/SignOut", {
   success: GroupLedgerMessage,
   mode: "queue",
@@ -648,6 +716,9 @@ export const LedgerCommandsLayer = Layer.mergeAll(
   SwitchDevUser.layer,
   SendEmailOtp.layer,
   VerifyEmailOtp.layer,
+  UpdateDisplayName.layer,
+  ExportAccountData.layer,
+  DeleteAccount.layer,
   SignOut.layer,
   PersistTheme.layer,
 ).pipe(Layer.provide(ServicesLayer));

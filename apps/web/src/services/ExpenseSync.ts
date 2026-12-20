@@ -15,6 +15,7 @@ import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import {
+  type AccountExportResponse,
   Api,
   type BadRequestBody,
   type ClientErrorReport,
@@ -484,6 +485,11 @@ export class ExpenseSync extends Context.Service<
       readonly tipMinor: number;
       readonly discountMinor: number;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    updateDisplayName(input: {
+      readonly displayName: string;
+    }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    readonly exportAccountData: Effect.Effect<AccountExportResponse, ExpenseSyncError>;
+    readonly deleteAccount: Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
   }
 >()("app/ExpenseSync") {
   static readonly layerWasm = Layer.effect(
@@ -1418,6 +1424,58 @@ export class ExpenseSync extends Context.Service<
         authedApi.Diagnostics.reportClientError({ payload }),
       );
 
+      const updateDisplayName = (input: { readonly displayName: string }) =>
+        runAndSnapshot(
+          Effect.gen(function* () {
+            const updated = yield* authedApi.Auth.updateMe({
+              payload: { display_name: input.displayName },
+            }).pipe(Effect.mapError(toSyncError));
+            const profile = {
+              userId: updated.user_id,
+              displayName: updated.display_name,
+              email: updated.email,
+            };
+            yield* auth.setProfile(profile);
+            const initials = computeInitials(profile.displayName);
+            yield* Ref.update(stateRef, (s) => ({
+              ...s,
+              activeGroups: s.activeGroups.map((cfg) => ({
+                ...cfg,
+                members: cfg.members.map((m) =>
+                  m.userId === profile.userId
+                    ? { ...m, fullName: profile.displayName, initials }
+                    : m,
+                ),
+              })),
+              snapshots: new Map(),
+            }));
+            yield* persistGroupList(profile.userId);
+          }),
+        );
+
+      const exportAccountData = ensureInitialized.pipe(
+        Effect.andThen(authedApi.Auth.exportMe().pipe(Effect.mapError(toSyncError))),
+      );
+
+      const deleteAccount = Effect.gen(function* () {
+        yield* ensureInitialized;
+        const uid = yield* currentUserIdEffect;
+        const { activeGroups } = yield* Ref.get(stateRef);
+        yield* authedApi.Auth.deleteMe().pipe(Effect.mapError(toSyncError));
+        const keys = storageKeysFor(uid);
+        yield* Effect.all(
+          [
+            kv.remove(keys.groupsList),
+            kv.remove(keys.bankInbox),
+            ...activeGroups.map((g) => kv.remove(`${keys.groupPrefix}${g.groupId}`)),
+          ],
+          { discard: true },
+        ).pipe(ignoreWithWarning("Failed to clean up local account cache"));
+        yield* auth.clearSavedDevUser;
+        yield* auth.signOut;
+        return yield* resetAndReloadWorkspaceUnlocked;
+      });
+
       const guarded =
         (name: string) =>
         <A>(eff: Effect.Effect<A, ExpenseSyncError>): Effect.Effect<A, ExpenseSyncError> =>
@@ -1454,6 +1512,9 @@ export class ExpenseSync extends Context.Service<
         uploadReceipt: (input) => guarded("uploadReceipt")(uploadReceipt(input)),
         loadReceiptImage: (input) => guarded("loadReceiptImage")(loadReceiptImage(input)),
         applyReceiptSplit: (input) => guarded("applyReceiptSplit")(applyReceiptSplit(input)),
+        updateDisplayName: (input) => guarded("updateDisplayName")(updateDisplayName(input)),
+        exportAccountData: guarded("exportAccountData")(exportAccountData),
+        deleteAccount: guarded("deleteAccount")(deleteAccount),
       });
     }),
   );

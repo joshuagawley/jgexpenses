@@ -140,4 +140,25 @@ describe("AuthService", () => {
       }
     }
   });
+
+  it("falls back to the first remaining dev user when the saved dev user was deleted", async () => {
+    await runWithMemoryKv(
+      Effect.gen(function* () {
+        yield* setSavedDevUserId("0193b8a0-0000-7000-8000-999999999999");
+
+        const resolved = yield* getActiveAuthResolution({
+          oidcEnabled: false,
+          neonAuthUrl: null,
+          allowDevAuth: true,
+          devUsers: TEST_DEV_USERS,
+        });
+        expect(resolved).toEqual({
+          mode: "dev",
+          devUserId: DEV_DEFAULT_USER_ID,
+          headers: { "x-dev-user-id": DEV_DEFAULT_USER_ID },
+        });
+        expect(yield* getSavedDevUserId).toBe(DEV_DEFAULT_USER_ID);
+      }),
+    );
+  });
 });
