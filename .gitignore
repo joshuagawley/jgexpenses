@@ -46,3 +46,6 @@ apps/android/local.properties
 
 # Wrangler local state
 .wrangler/
+
+# Neon CLI local link (project + checked-out branch)
+.neon
