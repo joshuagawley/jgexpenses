@@ -71,13 +71,13 @@ import { AppNavigation, AppRoute } from "#/routes.ts";
 import { GroupInviteInfo, type GroupSnapshot, WorkspaceSnapshot } from "#/services/ExpenseSync.ts";
 import {
   allEntriesSorted,
-  buildSettlementCommandArgs,
   emptyWorkspace,
   type FailedSyncItem,
   findEntry,
   findGroup,
   type LedgerEntry,
   ReceiptPreview,
+  settlementsForGroup,
 } from "#/state/ledgerSelectors.ts";
 import {
   Alert,
@@ -165,7 +165,9 @@ const GroupLedgerModel = Schema.Struct({
   manageGroupId: Schema.NullOr(Schema.String),
   groupInvites: Schema.Array(GroupInviteInfo),
   splitBankId: Schema.NullOr(Schema.String),
-  settleWarnGroupId: Schema.NullOr(Schema.String),
+  settleRequest: Schema.NullOr(
+    Schema.Struct({ groupId: Schema.String, withUserId: Schema.NullOr(Schema.String) }),
+  ),
   workspace: WorkspaceSnapshot,
   workspaceLoaded: Schema.Boolean,
   pendingSignInEmail: Schema.NullOr(Schema.String),
@@ -470,7 +472,8 @@ const renderRightRail = (
       content = OverallBalancesCard(h, {
         groups: model.workspace.groups,
         totalPendingCount: model.workspace.totalPendingCount,
-        onSettleGroup: (groupId) => GroupLedgerMessage.RequestedSettleGroup({ groupId }),
+        onSettlePerson: ({ groupId, userId }) =>
+          GroupLedgerMessage.RequestedSettleGroup({ groupId, withUserId: userId }),
         onSyncNow: GroupLedgerMessage.ClickedSync(),
         syncing: opts.syncing,
         online: model.online,
@@ -478,7 +481,10 @@ const renderRightRail = (
     } else if (activeGroup !== undefined) {
       content = GroupBalanceCard(h, {
         group: activeGroup,
-        onSettleUp: GroupLedgerMessage.RequestedSettleGroup({ groupId: activeGroup.groupId }),
+        onSettleUp: GroupLedgerMessage.RequestedSettleGroup({
+          groupId: activeGroup.groupId,
+          withUserId: null,
+        }),
         onInvite: GroupLedgerMessage.OpenedInviteModal({ groupId: activeGroup.groupId }),
         onManage: GroupLedgerMessage.OpenedGroupSettingsModal({ groupId: activeGroup.groupId }),
         onSyncNow: GroupLedgerMessage.ClickedSync(),
@@ -578,8 +584,9 @@ const renderActiveDialogs = (
     readonly loadingInvites: boolean;
   },
 ) => {
-  const settleWarnGroup = model.settleWarnGroupId
-    ? findGroup(model.workspace, model.settleWarnGroupId)
+  const { settleRequest } = model;
+  const settleGroup = settleRequest
+    ? model.workspace.groups.find((g) => g.groupId === settleRequest.groupId)
     : undefined;
   const splitBankItem = model.splitBankId
     ? model.workspace.bankInbox.find((b) => b.id === model.splitBankId)
@@ -678,10 +685,11 @@ const renderActiveDialogs = (
         },
       }),
 
-    settleWarnGroup !== undefined &&
+    settleRequest !== null &&
+      settleGroup !== undefined &&
       SettleWarningDialog(h, {
-        key: settleWarnGroup.groupId,
-        props: { group: settleWarnGroup },
+        key: settleGroup.groupId,
+        props: { group: settleGroup, withUserId: settleRequest.withUserId },
         onEmit: {
           Confirmed: () => GroupLedgerMessage.ConfirmedSettleAnyway(),
           Dismissed: () => GroupLedgerMessage.DismissedSettleWarning(),
@@ -836,7 +844,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       manageGroupId: null,
       groupInvites: [],
       splitBankId: null,
-      settleWarnGroupId: null,
+      settleRequest: null,
       workspace: emptyWorkspace,
       workspaceLoaded: false,
       pendingSignInEmail: null,
@@ -1087,28 +1095,26 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
           },
         }),
     ClickedSignOut: ($) => $.evolve(SESSION_RESET_STATE).run(SignOut.make()),
-    RequestedSettleGroup: ($, { groupId }) => {
-      const group = findGroup($.model.workspace, groupId);
-      if (!group || group.yourNetMinor === 0) return $;
-      if (group.pendingCount > 0) {
-        return $.evolve({ settleWarnGroupId: group.groupId, mobileBalancesOpen: false });
+    RequestedSettleGroup: ($, { groupId, withUserId }) => {
+      const group = $.model.workspace.groups.find((g) => g.groupId === groupId);
+      const payments = group ? settlementsForGroup(group, withUserId) : [];
+      if (!group || payments.length === 0) return $;
+      if (group.pendingCount > 0 || payments.length > 1) {
+        return $.evolve({ settleRequest: { groupId, withUserId }, mobileBalancesOpen: false });
       }
-      const args = buildSettlementCommandArgs(group, $.model.workspace.currentUserId);
-      if (!args) return $;
-      return $.evolve({ mobileBalancesOpen: false, error: null }).run(RecordSettlement.make(args));
+      return $.evolve({ mobileBalancesOpen: false, error: null }).run(
+        RecordSettlement.make({ groupId, payments }),
+      );
     },
-    DismissedSettleWarning: ($) => $.evolve({ settleWarnGroupId: null }),
+    DismissedSettleWarning: ($) => $.evolve({ settleRequest: null }),
     ConfirmedSettleAnyway: ($) => {
-      const targetId =
-        $.model.settleWarnGroupId ??
-        activeGroupForRoute($.model.workspace, $.model.route, $.model.lastUsedGroupId)?.groupId ??
-        "";
-      const group = findGroup($.model.workspace, targetId);
-      const args = group
-        ? buildSettlementCommandArgs(group, $.model.workspace.currentUserId)
-        : null;
-      if (!args) return $.evolve({ settleWarnGroupId: null });
-      return $.evolve({ settleWarnGroupId: null, error: null }).run(RecordSettlement.make(args));
+      const request = $.model.settleRequest;
+      const group = $.model.workspace.groups.find((g) => g.groupId === request?.groupId);
+      const payments = group && request ? settlementsForGroup(group, request.withUserId) : [];
+      if (!group || payments.length === 0) return $.evolve({ settleRequest: null });
+      return $.evolve({ settleRequest: null, error: null }).run(
+        RecordSettlement.make({ groupId: group.groupId, payments }),
+      );
     },
     ClickedSplitBank: ($, { bankId }) => $.evolve({ splitBankId: bankId, error: null }),
     ClosedSplitModal: ($) => $.evolve({ splitBankId: null }),

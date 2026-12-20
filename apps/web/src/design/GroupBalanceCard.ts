@@ -1,6 +1,7 @@
 import type { Html } from "@effect/ui/html";
 import { formatMinor } from "#/design/MoneyText.ts";
 import type { BreakdownLine, GroupSnapshot, MemberBalance } from "#/services/ExpenseSync.ts";
+import { debtsToSettle } from "#/state/ledgerSelectors.ts";
 import {
   Avatar,
   Button,
@@ -98,7 +99,12 @@ const breakdownVerb = (isMe: boolean, isCredit: boolean): string => {
   return isCredit ? "Is owed " : "Owes ";
 };
 
-const renderBreakdownLine = <M>(h: Html.H<M>, b: BreakdownLine, isMe: boolean) => {
+const renderBreakdownLine = <M>(
+  h: Html.H<M>,
+  b: BreakdownLine,
+  isMe: boolean,
+  currency: string,
+) => {
   const isCredit = b.direction === "credit";
   const verb = breakdownVerb(isMe, isCredit);
   const prep = isCredit ? " by " : " to ";
@@ -112,13 +118,13 @@ const renderBreakdownLine = <M>(h: Html.H<M>, b: BreakdownLine, isMe: boolean) =
       h.span.class("h-1 w-1 shrink-0 -translate-y-0.5 rounded-full bg-slate-400"),
       h.span.children(
         verb,
-        h.span.class(amtCls).children(formatMinor(b.amountMinor, "GBP")),
+        h.span.class(amtCls).children(formatMinor(b.amountMinor, currency)),
         `${prep}${b.otherName}`,
       ),
     );
 };
 
-const renderPopoverContent = <M>(h: Html.H<M>, member: MemberBalance, groupName: string) => [
+const renderPopoverContent = <M>(h: Html.H<M>, member: MemberBalance, group: GroupSnapshot) => [
   h.div.class("text-body font-bold text-white").children(member.fullName),
   h.div.class("mt-0.5 text-small text-slate-400").children(member.email),
   h.div.class("my-2.5 h-px bg-slate-700/60"),
@@ -126,12 +132,12 @@ const renderPopoverContent = <M>(h: Html.H<M>, member: MemberBalance, groupName:
     .class("space-y-1.5 text-small text-slate-200")
     .children(
       ...(member.breakdown.length === 0
-        ? [h.li.children(`All settled up in ${groupName}`)]
-        : member.breakdown.map((b) => renderBreakdownLine(h, b, member.isMe))),
+        ? [h.li.children(`All settled up in ${group.name}`)]
+        : member.breakdown.map((b) => renderBreakdownLine(h, b, member.isMe, group.baseCurrency))),
     ),
 ];
 
-const renderOtherMemberRow = <M>(h: Html.H<M>, member: MemberBalance, groupName: string) => {
+const renderOtherMemberRow = <M>(h: Html.H<M>, member: MemberBalance, group: GroupSnapshot) => {
   const { tone, prefix } = balancePresentation(member.netMinor, "member");
   return HoverCard(h, {
     triggerClassName: "flex items-center gap-3 p-2 hover:bg-surface-subtle",
@@ -156,12 +162,14 @@ const renderOtherMemberRow = <M>(h: Html.H<M>, member: MemberBalance, groupName:
               tabular: true,
               children: h.span.children(
                 prefix,
-                h.strong.class("font-bold").children(formatMinor(member.netMinor, "GBP")),
+                h.strong
+                  .class("font-bold")
+                  .children(formatMinor(member.netMinor, group.baseCurrency)),
               ),
             }),
       ),
     ],
-    content: renderPopoverContent(h, member, groupName),
+    content: renderPopoverContent(h, member, group),
   });
 };
 
@@ -227,7 +235,7 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
         ? HoverCard(h, {
             triggerClassName: "-mx-2 -mt-1.5 px-2 py-1.5 hover:bg-surface-subtle",
             trigger: heroStat,
-            content: renderPopoverContent(h, me, group.name),
+            content: renderPopoverContent(h, me, group),
           })
         : heroStat,
       renderUnsyncedNotice(h, {
@@ -249,7 +257,7 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
       Stack(h, {
         gap: "xs",
         className: "-mx-2",
-        children: others.map((member) => renderOtherMemberRow(h, member, group.name)),
+        children: others.map((member) => renderOtherMemberRow(h, member, group)),
       }),
     ],
   });
@@ -260,57 +268,55 @@ export interface PersonSummary {
   readonly name: string;
   readonly groupId: string;
   readonly groupName: string;
+  readonly baseCurrency: string;
   readonly netMinor: number;
 }
 
-const addBreakdownToSummaryMap = (
-  map: Map<string, PersonSummary>,
-  grp: GroupSnapshot,
-  me: MemberBalance,
-): void => {
-  for (const b of me.breakdown) {
-    const signed = b.direction === "credit" ? b.amountMinor : -b.amountMinor;
-    const prev = map.get(b.otherUserId);
-    if (prev) {
-      map.set(b.otherUserId, { ...prev, netMinor: prev.netMinor + signed });
-      continue;
-    }
-    map.set(b.otherUserId, {
-      userId: b.otherUserId,
-      name: b.otherName,
-      groupId: grp.groupId,
-      groupName: grp.name,
-      netMinor: signed,
-    });
-  }
-};
-
-export const computeOverallPeopleSummary = (
-  groups: readonly GroupSnapshot[],
-): {
-  readonly people: readonly PersonSummary[];
+export interface CurrencyTotals {
+  readonly currency: string;
   readonly owedToYouMinor: number;
   readonly youOweMinor: number;
-} => {
-  const map = new Map<string, PersonSummary>();
-  for (const grp of groups) {
-    const me = grp.members.find((m) => m.isMe);
-    if (me) addBreakdownToSummaryMap(map, grp, me);
+}
+
+/** One row per person per group, with totals kept apart by currency. */
+export const computeOverallBalances = (
+  groups: readonly GroupSnapshot[],
+): { readonly people: readonly PersonSummary[]; readonly totals: readonly CurrencyTotals[] } => {
+  const people = groups.flatMap((group) =>
+    debtsToSettle(group).map((line) => ({
+      userId: line.otherUserId,
+      name: line.otherName,
+      groupId: group.groupId,
+      groupName: group.name,
+      baseCurrency: group.baseCurrency,
+      netMinor: line.direction === "credit" ? line.amountMinor : -line.amountMinor,
+    })),
+  );
+  const totals = new Map<string, CurrencyTotals>();
+  for (const { baseCurrency: currency, netMinor } of people) {
+    const prev = totals.get(currency) ?? { currency, owedToYouMinor: 0, youOweMinor: 0 };
+    totals.set(currency, {
+      currency,
+      owedToYouMinor: prev.owedToYouMinor + Math.max(netMinor, 0),
+      youOweMinor: prev.youOweMinor + Math.max(-netMinor, 0),
+    });
   }
-  const people = Array.from(map.values()).filter((p) => p.netMinor !== 0);
-  const owedToYouMinor = people
-    .filter((p) => p.netMinor > 0)
-    .reduce((acc, p) => acc + p.netMinor, 0);
-  const youOweMinor = people
-    .filter((p) => p.netMinor < 0)
-    .reduce((acc, p) => acc + Math.abs(p.netMinor), 0);
-  return { people, owedToYouMinor, youOweMinor };
+  return { people, totals: [...totals.values()] };
+};
+
+export const formatTotals = (
+  totals: readonly CurrencyTotals[],
+  side: "owedToYouMinor" | "youOweMinor",
+): string => {
+  const nonZero = totals.filter((t) => t[side] !== 0);
+  if (nonZero.length === 0) return formatMinor(0, totals[0]?.currency);
+  return nonZero.map((t) => formatMinor(t[side], t.currency)).join(" + ");
 };
 
 export interface OverallBalancesCardProps<M> {
   readonly groups: readonly GroupSnapshot[];
   readonly totalPendingCount: number;
-  readonly onSettleGroup: (groupId: string) => M;
+  readonly onSettlePerson: (person: PersonSummary) => M;
   readonly onSyncNow?: M;
   readonly syncing?: boolean;
   readonly online?: boolean;
@@ -320,7 +326,7 @@ export interface OverallBalancesCardProps<M> {
  * Un-netted `Overall balances` card for `All expenses` (`design/DESIGN.md` §3.3).
  */
 export const OverallBalancesCard = <M>(h: Html.H<M>, props: OverallBalancesCardProps<M>) => {
-  const { people, owedToYouMinor, youOweMinor } = computeOverallPeopleSummary(props.groups);
+  const { people, totals } = computeOverallBalances(props.groups);
 
   return Card(h, {
     padding: "lg",
@@ -336,13 +342,13 @@ export const OverallBalancesCard = <M>(h: Html.H<M>, props: OverallBalancesCardP
         children: [
           Stat(h, {
             label: "You are owed",
-            value: formatMinor(owedToYouMinor, "GBP"),
+            value: formatTotals(totals, "owedToYouMinor"),
             size: "lg",
             tone: "credit",
           }),
           Stat(h, {
             label: "You owe",
-            value: formatMinor(youOweMinor, "GBP"),
+            value: formatTotals(totals, "youOweMinor"),
             size: "lg",
             tone: "debt",
           }),
@@ -385,7 +391,10 @@ export const OverallBalancesCard = <M>(h: Html.H<M>, props: OverallBalancesCardP
                       tabular: true,
                       children: h.span.children(
                         prefix,
-                        h.strong.class("font-bold").children(formatMinor(person.netMinor, "GBP")),
+                        h.strong
+                          .class("font-bold")
+                          .children(formatMinor(person.netMinor, person.baseCurrency)),
+                        ` · ${person.groupName}`,
                       ),
                     }),
                   ),
@@ -393,7 +402,7 @@ export const OverallBalancesCard = <M>(h: Html.H<M>, props: OverallBalancesCardP
                     variant: "secondary",
                     size: "sm",
                     className: "shrink-0 py-1",
-                    onPress: props.onSettleGroup(person.groupId),
+                    onPress: props.onSettlePerson(person),
                     children: "Settle",
                   }),
                 ],

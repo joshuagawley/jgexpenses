@@ -10,6 +10,13 @@ export const BreakdownLine = Schema.Struct({
 });
 export type BreakdownLine = typeof BreakdownLine.Type;
 
+export const SettlementPayment = Schema.Struct({
+  fromUserId: Schema.String,
+  toUserId: Schema.String,
+  amountMinor: Schema.Number,
+});
+export type SettlementPayment = typeof SettlementPayment.Type;
+
 export const MemberBalance = Schema.Struct({
   userId: Schema.String,
   name: Schema.String,
@@ -488,21 +495,24 @@ export const findEntry = (
 export const allEntriesSorted = (workspace: WorkspaceSnapshot): readonly LedgerEntry[] =>
   workspace.groups.flatMap((g) => g.entries).sort(compareIsoDesc);
 
-export const buildSettlementCommandArgs = (group: GroupSnapshot, currentUserId: string) => {
-  const other = group.members.find((m) => !m.isMe);
-  if (!other || group.yourNetMinor === 0) return null;
-  const amountMinor = Math.abs(group.yourNetMinor);
-  return group.yourNetMinor > 0
-    ? {
-        groupId: group.groupId,
-        fromUserId: other.userId,
-        toUserId: currentUserId,
-        amountMinor,
-      }
-    : {
-        groupId: group.groupId,
-        fromUserId: currentUserId,
-        toUserId: other.userId,
-        amountMinor,
-      };
+/** Your simplified debts in the group, optionally only those with one person. */
+export const debtsToSettle = (
+  group: GroupSnapshot,
+  withUserId: string | null = null,
+): readonly BreakdownLine[] =>
+  (group.members.find((m) => m.isMe)?.breakdown ?? []).filter(
+    (line) => withUserId === null || line.otherUserId === withUserId,
+  );
+
+export const settlementsForGroup = (
+  group: GroupSnapshot,
+  withUserId: string | null = null,
+): readonly SettlementPayment[] => {
+  const me = group.members.find((m) => m.isMe);
+  if (!me) return [];
+  return debtsToSettle(group, withUserId).map((line) =>
+    line.direction === "debt"
+      ? { fromUserId: me.userId, toUserId: line.otherUserId, amountMinor: line.amountMinor }
+      : { fromUserId: line.otherUserId, toUserId: me.userId, amountMinor: line.amountMinor },
+  );
 };

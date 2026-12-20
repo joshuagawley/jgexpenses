@@ -12,6 +12,7 @@ import {
   SplitSpec,
   WorkspaceSnapshot,
 } from "#/services/ExpenseSync.ts";
+import { SettlementPayment } from "#/state/ledgerSelectors.ts";
 
 export const ThemePreference = Schema.Literals(["system", "light", "dark"]);
 export type ThemePreference = typeof ThemePreference.Type;
@@ -125,7 +126,7 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   ConfirmedDeleteAccount: {},
   DeletedAccountSucceeded: { workspace: WorkspaceSnapshot },
   ClickedSignOut: {},
-  RequestedSettleGroup: { groupId: Schema.String },
+  RequestedSettleGroup: { groupId: Schema.String, withUserId: Schema.NullOr(Schema.String) },
   DismissedSettleWarning: {},
   ConfirmedSettleAnyway: {},
   ClickedSplitBank: { bankId: Schema.String },
@@ -326,9 +327,7 @@ export class RecordSettlement extends Command.Service<RecordSettlement>()(
   {
     args: {
       groupId: Schema.String,
-      fromUserId: Schema.String,
-      toUserId: Schema.String,
-      amountMinor: Schema.Number,
+      payments: Schema.Array(SettlementPayment),
     },
     success: GroupLedgerMessage,
     mode: "queue",

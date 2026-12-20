@@ -1,0 +1,17 @@
+# jgexpenses
+
+Shared expense tracking for small groups, usable offline, with a private bank inbox for each person.
+
+## Language
+
+**Net balance**:
+What one member is owed or owes across a whole group, in the group's base currency.
+_Avoid_: Total, position
+
+**Debt**:
+An amount one member owes another after the group's net balances have been simplified into the fewest practical payments.
+_Avoid_: IOU, transfer
+
+**Settlement**:
+A recorded payment from one member to another that clears a debt. Settling up with several people records one settlement for each.
+_Avoid_: Repayment, reimbursement

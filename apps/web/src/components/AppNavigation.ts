@@ -8,7 +8,8 @@ import { LoadingSidebarGroups } from "#/components/LoadingWorkspace.ts";
 import { ExpenseDetailCard } from "#/design/ExpenseDetailCard.ts";
 import {
   balancePresentation,
-  computeOverallPeopleSummary,
+  computeOverallBalances,
+  formatTotals,
   GroupBalanceCard,
   OverallBalancesCard,
 } from "#/design/GroupBalanceCard.ts";
@@ -304,7 +305,10 @@ export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSn
             touchTarget: "always",
             disabled: group.yourNetMinor === 0,
             className: "shrink-0 px-3.5",
-            onPress: GroupLedgerMessage.RequestedSettleGroup({ groupId: group.groupId }),
+            onPress: GroupLedgerMessage.RequestedSettleGroup({
+              groupId: group.groupId,
+              withUserId: null,
+            }),
             children: "Settle up",
           }),
         ],
@@ -324,7 +328,7 @@ export const MobileOverallSummaryCard = (
   h: Html.H<GroupLedgerMsg>,
   groups: readonly GroupSnapshot[],
 ) => {
-  const overall = computeOverallPeopleSummary(groups);
+  const { totals } = computeOverallBalances(groups);
   return Card(h, {
     padding: "none",
     overflowHidden: true,
@@ -338,13 +342,13 @@ export const MobileOverallSummaryCard = (
         children: [
           Stat(h, {
             label: "You are owed",
-            value: formatMinor(overall.owedToYouMinor, "GBP"),
+            value: formatTotals(totals, "owedToYouMinor"),
             size: "lg",
             tone: "credit",
           }),
           Stat(h, {
             label: "You owe",
-            value: formatMinor(overall.youOweMinor, "GBP"),
+            value: formatTotals(totals, "youOweMinor"),
             size: "lg",
             tone: "debt",
             align: "right",
@@ -474,7 +478,8 @@ const renderMobileDetailContent = <R = never>(
       OverallBalancesCard(h, {
         groups: props.groups,
         totalPendingCount: props.totalPendingCount,
-        onSettleGroup: (groupId) => GroupLedgerMessage.RequestedSettleGroup({ groupId }),
+        onSettlePerson: ({ groupId, userId }) =>
+          GroupLedgerMessage.RequestedSettleGroup({ groupId, withUserId: userId }),
       }),
     );
   }
@@ -485,6 +490,7 @@ const renderMobileDetailContent = <R = never>(
         group: props.activeGroup,
         onSettleUp: GroupLedgerMessage.RequestedSettleGroup({
           groupId: props.activeGroup.groupId,
+          withUserId: null,
         }),
       }),
     );

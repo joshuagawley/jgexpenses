@@ -36,6 +36,7 @@ import {
   projectGroupSnapshot,
   type ReceiptLineItem,
   type ReceiptPreview,
+  type SettlementPayment,
   type SplitSpec,
   WasmGroupSnapshotSchema,
   type WorkspaceSnapshot,
@@ -414,9 +415,7 @@ export class ExpenseSync extends Context.Service<
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
     recordSettlement(input: {
       readonly groupId: string;
-      readonly fromUserId: string;
-      readonly toUserId: string;
-      readonly amountMinor: number;
+      readonly payments: readonly SettlementPayment[];
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
     splitBankTransaction(input: {
       readonly bankId: string;
@@ -1035,18 +1034,23 @@ export class ExpenseSync extends Context.Service<
 
       const recordSettlement = (input: {
         readonly groupId: string;
-        readonly fromUserId: string;
-        readonly toUserId: string;
-        readonly amountMinor: number;
+        readonly payments: readonly SettlementPayment[];
       }) =>
         runAndSnapshot(
           withWasmLock(
             Effect.gen(function* () {
-              const amountMinor = yield* validatePositiveMinorAmount(input.amountMinor);
+              const payments = yield* Effect.forEach(input.payments, (p) =>
+                Effect.map(validatePositiveMinorAmount(p.amountMinor), (amount) => ({
+                  ...p,
+                  amount,
+                })),
+              );
               const uid = yield* currentUserIdEffect;
               const { client } = yield* getGroupAndClient(input.groupId);
               yield* trySync(() => {
-                client.record_settlement(uid, input.fromUserId, input.toUserId, amountMinor);
+                for (const p of payments) {
+                  client.record_settlement(uid, p.fromUserId, p.toUserId, p.amount);
+                }
               });
               yield* invalidateGroupSnapshot(input.groupId);
               yield* persistGroupClient(uid, input.groupId);
