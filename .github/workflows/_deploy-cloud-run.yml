@@ -23,6 +23,11 @@ on:
         description: "Human-readable environment name for summaries"
         required: true
         type: string
+      allow_destroy:
+        description: "Apply even if the plan deletes or replaces resources"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -80,8 +85,10 @@ jobs:
           echo "DEPLOY_TAG=${TAG}" >> "$GITHUB_ENV"
 
       - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false # keep stdout clean for `terraform show -json | jq`
 
-      - name: Terraform Init, Validate & Apply
+      - name: Terraform Plan
         env:
           TF_DIR: ${{ inputs.tf_dir }}
           TF_VAR_project_id: ${{ vars.GCP_PROJECT_ID }}
@@ -97,14 +104,42 @@ jobs:
           TF_VAR_receipt_parser_api_url: ${{ vars.RECEIPT_PARSER_API_URL }}
           TF_VAR_receipt_parser_model: ${{ vars.RECEIPT_PARSER_MODEL }}
           CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
+          DISPLAY_NAME: ${{ inputs.display_name }}
         run: |
           terraform -chdir="${TF_DIR}" init
           terraform -chdir="${TF_DIR}" validate
-          ARGS=(-auto-approve)
+          ARGS=(-input=false -out=tfplan)
           if [[ -n "${CUSTOM_DOMAIN}" ]]; then
             ARGS+=(-var="custom_domain=${CUSTOM_DOMAIN}")
           fi
-          terraform -chdir="${TF_DIR}" apply "${ARGS[@]}"
+          terraform -chdir="${TF_DIR}" plan "${ARGS[@]}"
+          {
+            echo "### ${DISPLAY_NAME} Terraform plan"
+            echo ""
+            echo '```'
+            terraform -chdir="${TF_DIR}" show -no-color tfplan
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Block deletes and replacements
+        if: ${{ !inputs.allow_destroy }}
+        env:
+          TF_DIR: ${{ inputs.tf_dir }}
+        run: |
+          set -o pipefail
+          DESTROYED="$(terraform -chdir="${TF_DIR}" show -json tfplan \
+            | jq -r '.resource_changes[]? | select(.change.actions | index("delete")) | .address')"
+          if [[ -n "${DESTROYED}" ]]; then
+            echo "::error::Plan deletes or replaces resources. Review it in the job summary, then re-run CI manually with allow_destroy."
+            echo "${DESTROYED}"
+            exit 1
+          fi
+
+      - name: Terraform Apply
+        env:
+          TF_DIR: ${{ inputs.tf_dir }}
+        run: |
+          terraform -chdir="${TF_DIR}" apply -input=false tfplan
           SERVICE_URL="$(terraform -chdir="${TF_DIR}" output -raw service_url)"
           echo "SERVICE_URL=${SERVICE_URL}" >> "$GITHUB_ENV"
 

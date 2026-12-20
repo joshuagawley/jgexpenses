@@ -58,6 +58,7 @@ Or publish a release in the GitHub UI. When published:
 2. `deploy` packages them in [Dockerfile.runtime](../Dockerfile.runtime) (~15s container build), tags the image with the release tag, pushes it to Artifact Registry, validates and applies Terraform against `gs://jgexpenses-prod-jg-tfstate`, and smoke-tests `/healthz`.
 3. Marking a release as a **pre-release** skips the production deploy.
 4. Manual `workflow_dispatch` remains available as a fallback (with an optional `image_tag` input, defaulting to the commit SHA).
+5. The Terraform plan is written to the job summary, and the deploy stops before applying if it deletes or replaces any resource. After reviewing it, run the CI workflow manually from the release tag with `allow_destroy` enabled.
 
 To configure [deploy-prod.yml](../.github/workflows/deploy-prod.yml) in GitHub:
 - **Secrets:** `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT`

@@ -21,6 +21,11 @@ on:
         description: "Optional container image tag (defaults to release tag or commit SHA)"
         required: false
         default: ""
+      allow_destroy:
+        description: "Allow Terraform to delete or replace resources"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -389,6 +394,7 @@ jobs:
       image_name: app-dev
       image_tag: ${{ inputs.image_tag || github.sha }}
       display_name: Dev
+      allow_destroy: ${{ inputs.allow_destroy || false }}
     secrets: inherit
 
   deploy-prod:
@@ -404,4 +410,5 @@ jobs:
       image_name: app
       image_tag: ${{ inputs.image_tag || github.event.release.tag_name || github.sha }}
       display_name: Production
+      allow_destroy: ${{ inputs.allow_destroy || false }}
     secrets: inherit
