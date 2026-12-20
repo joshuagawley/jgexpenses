@@ -50,6 +50,9 @@ updates:
       interval: monthly
 
   - package-ecosystem: terraform
-    directories: ["/infra/terraform/envs/prod", "/infra/terraform/modules/cloud_run"]
+    directories: ["/infra/terraform/envs/dev", "/infra/terraform/envs/prod", "/infra/terraform/modules/cloud_run"]
     schedule:
       interval: monthly
+    groups:
+      terraform:
+        patterns: ["*"]
