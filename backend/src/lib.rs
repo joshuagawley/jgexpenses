@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod bank_import;
 pub mod cloud_logging;
 pub mod config;
 pub mod error;

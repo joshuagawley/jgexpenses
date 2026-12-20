@@ -49,6 +49,11 @@ fn migrator() -> Migrator {
             "account management",
             include_str!("../migrations/0005_account_management.sql"),
         ),
+        migration(
+            6,
+            "bank inbox source",
+            include_str!("../migrations/0006_bank_inbox_source.sql"),
+        ),
     ])
 }
 
