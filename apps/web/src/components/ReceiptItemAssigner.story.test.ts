@@ -7,6 +7,7 @@ import {
   GroupLedgerMessage,
   LoadReceiptPreview,
   LoadWorkspace,
+  ReparseReceipt,
   UploadReceipt,
 } from "#/commands/WorkspaceCommands.ts";
 import { GroupLedgerNoDeps } from "#/components/GroupLedger.ts";
@@ -199,8 +200,15 @@ describe("ReceiptItemAssigner", () => {
         });
 
         yield* play.expect(Locator.text("Apples £2.00")).toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Re-parse" }));
+        expect(play.root.emitted).toEqual([
+          ReceiptAssignerEvents.RequestedReparse({ receiptId: "rec-2" }),
+        ]);
         yield* play.click(HtmlLocator.role("button", { name: "Hide receipt" }));
-        expect(play.root.emitted).toEqual([ReceiptAssignerEvents.ClearedPreview()]);
+        expect(play.root.emitted).toEqual([
+          ReceiptAssignerEvents.RequestedReparse({ receiptId: "rec-2" }),
+          ReceiptAssignerEvents.ClearedPreview(),
+        ]);
 
         yield* play.type(HtmlLocator.role("textbox", { name: "Item name" }), "Coffee");
         yield* play.type(HtmlLocator.label("Item price"), "3.50");
@@ -251,6 +259,14 @@ describe("ReceiptItemAssigner", () => {
             }),
           );
           expect(s.model.receiptPreview?.receiptId).toBe("rec-1");
+
+          s.send(
+            GroupLedgerMessage.RequestedReparseReceipt({
+              groupId: GROUP_TWINS,
+              receiptId: "rec-1",
+            }),
+          ).expectExact(ReparseReceipt);
+          s.resolve(ReparseReceipt, GroupLedgerMessage.SucceededWorkspace({ workspace }));
 
           s.send(
             GroupLedgerMessage.SubmittedReceiptSplit({

@@ -135,6 +135,7 @@ export const BankTransaction = Schema.Struct({
   merchant: Schema.String,
   bank: Schema.String,
   amountMinor: Schema.Number,
+  currency: Schema.String,
 });
 export type BankTransaction = typeof BankTransaction.Type;
 

@@ -15,6 +15,7 @@ import {
   ExportAccountData,
   GroupLedgerMessage,
   type GroupLedgerMsg,
+  ImportBankStatement,
   JoinGroupByInvite,
   LedgerCommandsLayer,
   ListGroupInvites,
@@ -25,6 +26,7 @@ import {
   RecordSettlement,
   RemoveGroupMember,
   RenameGroup,
+  ReparseReceipt,
   RevokeGroupInvite,
   SendEmailOtp,
   SignOut,
@@ -247,6 +249,8 @@ const renderRouteBody = (
     case "Inbox":
       return BankInboxList(h, {
         transactions: model.workspace.bankInbox,
+        importing: h.isRunning(ImportBankStatement),
+        onImportFile: (file) => GroupLedgerMessage.RequestedImportBankStatement({ file }),
         onDismiss: (bankId) => GroupLedgerMessage.ClickedDismissBank({ bankId }),
         onSplit: (bankId) => GroupLedgerMessage.ClickedSplitBank({ bankId }),
       });
@@ -396,6 +400,7 @@ const renderEntryReceiptSlot = (
       group: entryGroup,
       entry,
       uploading: h.isRunning(UploadReceipt),
+      reparsing: h.isRunning(ReparseReceipt),
       loadingPreview: h.isRunning(LoadReceiptPreview),
       preview:
         entry.receipt && model.receiptPreview?.receiptId === entry.receipt.receiptId
@@ -416,6 +421,11 @@ const renderEntryReceiptSlot = (
           receiptId,
         }),
       ClearedPreview: () => GroupLedgerMessage.ClearedReceiptPreview(),
+      RequestedReparse: ({ receiptId }) =>
+        GroupLedgerMessage.RequestedReparseReceipt({
+          groupId: entry.groupId,
+          receiptId,
+        }),
       OpenedManual: () => GroupLedgerMessage.OpenedManualItemizer({ entryId: entry.id }),
       Applied: ({ receiptId, merchant, items, taxMinor, tipMinor, discountMinor }) =>
         GroupLedgerMessage.SubmittedReceiptSplit({
@@ -930,6 +940,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       $.evolve({ error: null, receiptPreview: null }).run(
         UploadReceipt.make({ groupId, expenseId, file }),
       ),
+    RequestedReparseReceipt: ($, { groupId, receiptId }) =>
+      $.evolve({ error: null }).run(ReparseReceipt.make({ groupId, receiptId })),
     RequestedLoadReceiptPreview: ($, { groupId, receiptId }) =>
       $.evolve({ error: null }).run(LoadReceiptPreview.make({ groupId, receiptId })),
     LoadedReceiptPreview: ($, { preview }) => $.evolve({ receiptPreview: preview, error: null }),
@@ -1107,6 +1119,25 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       ),
     ClickedDismissBank: ($, { bankId }) =>
       $.evolve({ error: null }).run(DismissBankTx.make({ bankId })),
+    RequestedImportBankStatement: ($, { file }) =>
+      $.evolve({ error: null }).run(ImportBankStatement.make({ file })),
+    ImportedBankStatementSucceeded: (
+      $,
+      { workspace, bankName, importedCount, duplicateCount, skippedCount },
+    ) => {
+      const parts = [`${importedCount} imported from ${bankName}`];
+      if (duplicateCount > 0) parts.push(`${duplicateCount} already in inbox`);
+      if (skippedCount > 0) parts.push(`${skippedCount} credits/transfers skipped`);
+      const next = $.evolve({ workspace, error: null }).send(ToastProvider, {
+        _tag: "RequestedAdd",
+        toast: {
+          id: "bank-import-result",
+          title: parts.join(" · "),
+          type: "success",
+        },
+      });
+      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+    },
     ClickedDismissFailedSync: ($, { groupId, eventId }) =>
       $.evolve({ error: null }).run(DismissFailedSync.make({ groupId, eventId })),
     ClickedSync: ($) => {

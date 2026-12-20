@@ -88,6 +88,64 @@
         ]
       }
     },
+    "/v1/bank-inbox/import": {
+      "post": {
+        "tags": [
+          "Bank inbox"
+        ],
+        "operationId": "import_bank_statement",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportBankStatementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Statement parsed and imported idempotently into caller's private bank inbox",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportBankStatementResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unsupported or invalid statement file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/v1/bank-inbox/{tx_id}/dismiss": {
       "post": {
         "tags": [
@@ -1160,6 +1218,86 @@
         ]
       }
     },
+    "/v1/groups/{group_id}/receipts/{receipt_id}/reparse": {
+      "post": {
+        "tags": [
+          "Receipts"
+        ],
+        "operationId": "reparse_receipt",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "description": "Receipt identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Receipt re-parsed and appended to event log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a group member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Receipt not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/v1/groups/{group_id}/sync": {
       "post": {
         "tags": [
@@ -1244,6 +1382,41 @@
           {
             "dev_user_id": []
           },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/internal/fx/refresh": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "refresh_fx_rates",
+        "responses": {
+          "200": {
+            "description": "Fetched and upserted latest daily ECB/Frankfurter FX rates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FxRefreshResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
           {
             "bearer_auth": []
           }
@@ -2150,6 +2323,30 @@
           }
         }
       },
+      "FxRefreshResponse": {
+        "type": "object",
+        "required": [
+          "rate_date",
+          "base_currencies",
+          "rates_upserted"
+        ],
+        "properties": {
+          "base_currencies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rate_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "rates_upserted": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "FxSnapshot": {
         "type": "object",
         "required": [
@@ -2297,6 +2494,64 @@
         "properties": {
           "status": {
             "type": "string"
+          }
+        }
+      },
+      "ImportBankStatementRequest": {
+        "type": "object",
+        "required": [
+          "filename",
+          "content"
+        ],
+        "properties": {
+          "bank_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          }
+        }
+      },
+      "ImportBankStatementResponse": {
+        "type": "object",
+        "required": [
+          "detected_format",
+          "bank_name",
+          "imported_count",
+          "duplicate_count",
+          "skipped_count",
+          "transactions"
+        ],
+        "properties": {
+          "bank_name": {
+            "type": "string"
+          },
+          "detected_format": {
+            "type": "string"
+          },
+          "duplicate_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "imported_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "skipped_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "transactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BankInboxItem"
+            }
           }
         }
       },

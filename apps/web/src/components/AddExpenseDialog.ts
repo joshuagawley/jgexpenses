@@ -88,17 +88,31 @@ const validateAmount = (
   return null;
 };
 
+const COMMON_CURRENCIES = ["GBP", "EUR", "USD"] as const;
+
 const buildCurrencyOptions = (
   group: GroupSnapshot,
   initialEntry: LedgerEntry | undefined,
 ): ReadonlyArray<{ readonly value: string; readonly label: string }> => {
   const seen = new Set<string>();
   const codes: string[] = [];
-  for (const code of [group.baseCurrency, initialEntry?.currency, ...Object.keys(group.fxRates)]) {
+  const pushUnique = (code: string | undefined) => {
     if (code && !seen.has(code)) {
       seen.add(code);
       codes.push(code);
     }
+  };
+
+  pushUnique(group.baseCurrency);
+  pushUnique(initialEntry?.currency);
+  const available = Object.keys(group.fxRates).sort();
+  for (const code of COMMON_CURRENCIES) {
+    if (code in group.fxRates) {
+      pushUnique(code);
+    }
+  }
+  for (const code of available) {
+    pushUnique(code);
   }
   return codes.map((code) => ({ value: code, label: code }));
 };

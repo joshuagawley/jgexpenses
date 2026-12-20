@@ -67,6 +67,10 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
     expenseId: Schema.String,
     file: Schema.instanceOf(File),
   },
+  RequestedReparseReceipt: {
+    groupId: Schema.String,
+    receiptId: Schema.String,
+  },
   RequestedLoadReceiptPreview: { groupId: Schema.String, receiptId: Schema.String },
   LoadedReceiptPreview: { preview: ReceiptPreview },
   ClearedReceiptPreview: {},
@@ -128,6 +132,14 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   ClosedSplitModal: {},
   SubmittedSplitBank: { bankId: Schema.String, groupId: Schema.String },
   ClickedDismissBank: { bankId: Schema.String },
+  RequestedImportBankStatement: { file: Schema.instanceOf(File) },
+  ImportedBankStatementSucceeded: {
+    workspace: WorkspaceSnapshot,
+    bankName: Schema.String,
+    importedCount: Schema.Number,
+    duplicateCount: Schema.Number,
+    skippedCount: Schema.Number,
+  },
   ClickedDismissFailedSync: { groupId: Schema.String, eventId: Schema.String },
   ClickedSync: {},
   PressedEscape: {},
@@ -253,6 +265,19 @@ export class UploadReceipt extends Command.Service<UploadReceipt>()("ledger/Uplo
   );
 }
 
+export class ReparseReceipt extends Command.Service<ReparseReceipt>()("ledger/ReparseReceipt", {
+  args: {
+    groupId: Schema.String,
+    receiptId: Schema.String,
+  },
+  success: GroupLedgerMessage,
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    syncCmd((sync) => (args) => matchSnapshot(sync.reparseReceipt(args))),
+  );
+}
+
 export class LoadReceiptPreview extends Command.Service<LoadReceiptPreview>()(
   "ledger/LoadReceiptPreview",
   {
@@ -336,6 +361,26 @@ export class DismissBankTx extends Command.Service<DismissBankTx>()("ledger/Dism
 }) {
   static readonly layer = this.toLayer(
     syncCmd((sync) => (args) => matchSnapshot(sync.dismissBankTransaction(args))),
+  );
+}
+
+export class ImportBankStatement extends Command.Service<ImportBankStatement>()(
+  "ledger/ImportBankStatement",
+  {
+    args: {
+      file: Schema.instanceOf(File),
+    },
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    syncCmd(
+      (sync) => (args) =>
+        matchWorkspace(sync.importBankStatement(args), (res) =>
+          GroupLedgerMessage.ImportedBankStatementSucceeded(res),
+        ),
+    ),
   );
 }
 
@@ -696,11 +741,13 @@ export const LedgerCommandsLayer = Layer.mergeAll(
   UpdateOfflineExpense.layer,
   DeleteOfflineExpense.layer,
   UploadReceipt.layer,
+  ReparseReceipt.layer,
   LoadReceiptPreview.layer,
   ApplyReceiptSplit.layer,
   RecordSettlement.layer,
   SplitBankTx.layer,
   DismissBankTx.layer,
+  ImportBankStatement.layer,
   SyncGroup.layer,
   SyncAllGroups.layer,
   DismissFailedSync.layer,

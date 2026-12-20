@@ -29,6 +29,22 @@ export type UnauthorizedBody = { readonly "code": UnauthorizedCode, readonly "er
 
 export const UnauthorizedBody = Schema.StructWithRest(Schema.Struct({ "code": UnauthorizedCode, "error": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "UnauthorizedBody" })
 
+export type ImportBankStatementRequest = { readonly "bank_name"?: string | null, readonly "content": string, readonly "filename": string } & { readonly [x: string]: Schema.Json }
+
+export const ImportBankStatementRequest = Schema.StructWithRest(Schema.Struct({ "bank_name": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "content": Schema.String, "filename": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ImportBankStatementRequest" })
+
+export type ImportBankStatementResponse = { readonly "bank_name": string, readonly "detected_format": string, readonly "duplicate_count": number, readonly "imported_count": number, readonly "skipped_count": number, readonly "transactions": globalThis.ReadonlyArray<BankInboxItem> } & { readonly [x: string]: Schema.Json }
+
+export const ImportBankStatementResponse = Schema.StructWithRest(Schema.Struct({ "bank_name": Schema.String, "detected_format": Schema.String, "duplicate_count": Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), "imported_count": Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), "skipped_count": Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), "transactions": Schema.Array(BankInboxItem) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ImportBankStatementResponse" })
+
+export type BadRequestCode = "bad_request"
+
+export const BadRequestCode = Schema.Literal("bad_request").annotate({ "identifier": "BadRequestCode" })
+
+export type BadRequestBody = { readonly "code": BadRequestCode, readonly "error": string } & { readonly [x: string]: Schema.Json }
+
+export const BadRequestBody = Schema.StructWithRest(Schema.Struct({ "code": BadRequestCode, "error": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "BadRequestBody" })
+
 export type NotFoundCode = "not_found"
 
 export const NotFoundCode = Schema.Literal("not_found").annotate({ "identifier": "NotFoundCode" })
@@ -60,14 +76,6 @@ export const CreateGroupRequest = Schema.StructWithRest(Schema.Struct({ "base_cu
 export type CreateGroupResponse = { readonly "base_currency": string, readonly "group_id": string, readonly "members": globalThis.ReadonlyArray<MemberSummary>, readonly "name": string } & { readonly [x: string]: Schema.Json }
 
 export const CreateGroupResponse = Schema.StructWithRest(Schema.Struct({ "base_currency": Schema.String.annotate({ "examples": ["GBP"] }), "group_id": Schema.String.annotate({ "format": "uuid" }), "members": Schema.Array(MemberSummary), "name": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "CreateGroupResponse" })
-
-export type BadRequestCode = "bad_request"
-
-export const BadRequestCode = Schema.Literal("bad_request").annotate({ "identifier": "BadRequestCode" })
-
-export type BadRequestBody = { readonly "code": BadRequestCode, readonly "error": string } & { readonly [x: string]: Schema.Json }
-
-export const BadRequestBody = Schema.StructWithRest(Schema.Struct({ "code": BadRequestCode, "error": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "BadRequestBody" })
 
 export type ForbiddenCode = "forbidden"
 
@@ -173,6 +181,10 @@ export type SyncResponse = { readonly "events": globalThis.ReadonlyArray<GroupEv
 
 export const SyncResponse = Schema.StructWithRest(Schema.Struct({ "events": Schema.Array(GroupEvent), "fx_rates": Schema.Array(FxRate), "group_id": Schema.String.annotate({ "format": "uuid" }), "has_more": Schema.Boolean, "new_seq": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "results": Schema.Array(CommandResult) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Wire payload returned by `POST /v1/groups/{group_id}/sync`.", "identifier": "SyncResponse" })
 
+export type FxRefreshResponse = { readonly "base_currencies": globalThis.ReadonlyArray<string>, readonly "rate_date": string, readonly "rates_upserted": number } & { readonly [x: string]: Schema.Json }
+
+export const FxRefreshResponse = Schema.StructWithRest(Schema.Struct({ "base_currencies": Schema.Array(Schema.String), "rate_date": Schema.String.annotate({ "format": "date" }), "rates_upserted": Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "FxRefreshResponse" })
+
 export type UpdateProfileRequest = { readonly "display_name": string } & { readonly [x: string]: Schema.Json }
 
 export const UpdateProfileRequest = Schema.StructWithRest(Schema.Struct({ "display_name": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "UpdateProfileRequest" })
@@ -200,6 +212,22 @@ export const ListBankInbox200 = BankInboxResponse
 export type ListBankInbox401 = UnauthorizedBody
 
 export const ListBankInbox401 = UnauthorizedBody
+
+export type ImportBankStatementRequestJson = ImportBankStatementRequest
+
+export const ImportBankStatementRequestJson = ImportBankStatementRequest
+
+export type ImportBankStatement200 = ImportBankStatementResponse
+
+export const ImportBankStatement200 = ImportBankStatementResponse
+
+export type ImportBankStatement400 = BadRequestBody
+
+export const ImportBankStatement400 = BadRequestBody
+
+export type ImportBankStatement401 = UnauthorizedBody
+
+export const ImportBankStatement401 = UnauthorizedBody
 
 export type DismissBankTransactionPathParams = { readonly "tx_id": string }
 
@@ -489,6 +517,26 @@ export type GetReceiptImage404 = NotFoundBody
 
 export const GetReceiptImage404 = NotFoundBody
 
+export type ReparseReceiptPathParams = { readonly "group_id": string, readonly "receipt_id": string }
+
+export const ReparseReceiptPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }), "receipt_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type ReparseReceipt200 = ReceiptResponse
+
+export const ReparseReceipt200 = ReceiptResponse
+
+export type ReparseReceipt401 = UnauthorizedBody
+
+export const ReparseReceipt401 = UnauthorizedBody
+
+export type ReparseReceipt403 = ForbiddenBody
+
+export const ReparseReceipt403 = ForbiddenBody
+
+export type ReparseReceipt404 = NotFoundBody
+
+export const ReparseReceipt404 = NotFoundBody
+
 export type SyncGroupPathParams = { readonly "group_id": string }
 
 export const SyncGroupPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }) })
@@ -516,6 +564,14 @@ export const SyncGroup403 = ForbiddenBody
 export type SyncGroup404 = NotFoundBody
 
 export const SyncGroup404 = NotFoundBody
+
+export type RefreshFxRates200 = FxRefreshResponse
+
+export const RefreshFxRates200 = FxRefreshResponse
+
+export type RefreshFxRates401 = UnauthorizedBody
+
+export const RefreshFxRates401 = UnauthorizedBody
 
 export type JoinGroupInvitePathParams = { readonly "code": string }
 
@@ -583,9 +639,14 @@ export const DevUserIdSecurity = HttpApiSecurity.apiKey({ key: "x-dev-user-id", 
 
 export class BearerAuthOrDevUserIdSecurityMiddleware extends HttpApiMiddleware.Service<BearerAuthOrDevUserIdSecurityMiddleware>()("bearer_auth | dev_user_id security", { security: { "bearer_auth": BearerAuthSecurity, "dev_user_id": DevUserIdSecurity } }) {}
 
+export class BearerAuthSecurityMiddleware extends HttpApiMiddleware.Service<BearerAuthSecurityMiddleware>()("bearer_auth security", { security: { "bearer_auth": BearerAuthSecurity } }) {}
+
 class SystemGroup extends HttpApiGroup.make("System")
   .add(HttpApiEndpoint.get("healthz", "/healthz", { success: Healthz200 })
-      .annotate(OpenApi.Identifier, "healthz"))
+      .annotate(OpenApi.Identifier, "healthz"), 
+    HttpApiEndpoint.post("refreshFxRates", "/v1/internal/fx/refresh", { success: RefreshFxRates200, error: RefreshFxRates401.pipe(HttpApiSchema.status(401)) })
+      .middleware(BearerAuthSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "refresh_fx_rates"))
   .annotate(OpenApi.Description, "Service health endpoints") {}
 
 class AuthGroup extends HttpApiGroup.make("Auth")
@@ -609,6 +670,9 @@ class BankInboxGroup extends HttpApiGroup.make("Bank inbox")
   .add(HttpApiEndpoint.get("listBankInbox", "/v1/bank-inbox", { success: ListBankInbox200, error: ListBankInbox401.pipe(HttpApiSchema.status(401)) })
       .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
       .annotate(OpenApi.Identifier, "list_bank_inbox"), 
+    HttpApiEndpoint.post("importBankStatement", "/v1/bank-inbox/import", { payload: ImportBankStatementRequestJson, success: ImportBankStatement200, error: [ImportBankStatement400.pipe(HttpApiSchema.status(400)), ImportBankStatement401.pipe(HttpApiSchema.status(401))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "import_bank_statement"), 
     HttpApiEndpoint.post("dismissBankTransaction", "/v1/bank-inbox/:tx_id/dismiss", { params: DismissBankTransactionPathParams, success: HttpApiSchema.Empty(204).annotate({ description: "Bank transaction dismissed" }), error: [DismissBankTransaction401.pipe(HttpApiSchema.status(401)), DismissBankTransaction404.pipe(HttpApiSchema.status(404))] })
       .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
       .annotate(OpenApi.Identifier, "dismiss_bank_transaction"), 
@@ -668,7 +732,10 @@ class ReceiptsGroup extends HttpApiGroup.make("Receipts")
       .annotate(OpenApi.Identifier, "get_receipt"), 
     HttpApiEndpoint.get("getReceiptImage", "/v1/groups/:group_id/receipts/:receipt_id/image", { params: GetReceiptImagePathParams, success: GetReceiptImage200, error: [GetReceiptImage401.pipe(HttpApiSchema.status(401)), GetReceiptImage403.pipe(HttpApiSchema.status(403)), GetReceiptImage404.pipe(HttpApiSchema.status(404))] })
       .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
-      .annotate(OpenApi.Identifier, "get_receipt_image"))
+      .annotate(OpenApi.Identifier, "get_receipt_image"), 
+    HttpApiEndpoint.post("reparseReceipt", "/v1/groups/:group_id/receipts/:receipt_id/reparse", { params: ReparseReceiptPathParams, success: ReparseReceipt200, error: [ReparseReceipt401.pipe(HttpApiSchema.status(401)), ReparseReceipt403.pipe(HttpApiSchema.status(403)), ReparseReceipt404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "reparse_receipt"))
   .annotate(OpenApi.Description, "Receipt image/text upload, parsing, and retrieval") {}
 
 export class Api extends HttpApi.make("Api")

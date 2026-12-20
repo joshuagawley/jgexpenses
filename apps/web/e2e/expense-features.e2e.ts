@@ -37,6 +37,8 @@ test("supports custom exact splits, editing, deleting, and itemized receipt spli
     buffer: Buffer.from("Tesco\nMilk £4.00\nBread £6.00\nTotal £10.00\n"),
   });
   await expect(rail.getByText("Milk")).toBeVisible();
+  await rail.getByRole("button", { name: "Re-parse" }).click();
+  await expect(rail.getByText("Milk")).toBeVisible();
   await rail.getByRole("button", { name: "All for Milk" }).click();
   await rail.getByRole("button", { name: "All for Bread" }).click();
   await rail.getByRole("button", { name: "Apply itemized split" }).click();

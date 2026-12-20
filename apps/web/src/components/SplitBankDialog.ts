@@ -50,7 +50,7 @@ export const SplitBankDialog = Html.component({
   view: (h, model) =>
     ModalDialog(h, {
       title: "Split transaction",
-      description: `${h.props.item.merchant} · ${formatMinor(h.props.item.amountMinor, "GBP")}`,
+      description: `${h.props.item.merchant} · ${formatMinor(h.props.item.amountMinor, h.props.item.currency)}`,
       onClose: SplitBankMessage.Cancelled(),
       children: () =>
         FormSurface(h, {

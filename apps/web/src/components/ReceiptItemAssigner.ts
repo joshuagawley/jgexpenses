@@ -51,6 +51,7 @@ const decodeBase64Utf8 = (b64: string): string => {
 const ReceiptAssignerMessage = UiSchema.TaggedEnum({
   PickedFile: { file: Schema.instanceOf(File) },
   ClickedTogglePreview: {},
+  ClickedReparse: {},
   ClickedOpenManual: {},
   ToggledAssignee: { index: Schema.Number, userId: Schema.String },
   ToggledAllAssignees: { index: Schema.Number },
@@ -70,6 +71,7 @@ export const ReceiptAssignerEvents = UiSchema.TaggedEnum({
   UploadedFile: { file: Schema.instanceOf(File) },
   RequestedPreview: { receiptId: Schema.String },
   ClearedPreview: {},
+  RequestedReparse: { receiptId: Schema.String },
   OpenedManual: {},
   Applied: {
     receiptId: Schema.String,
@@ -213,6 +215,57 @@ const previewToggleLabel = (loadingPreview: boolean, previewOpen: boolean): stri
   return previewOpen ? "Hide receipt" : "View receipt";
 };
 
+const renderReceiptHeader = (
+  h: Html.H<ReceiptAssignerMsg>,
+  opts: {
+    readonly merchant: string | null | undefined;
+    readonly hasReceipt: boolean;
+    readonly uploading: boolean;
+    readonly reparsing: boolean;
+    readonly loadingPreview: boolean;
+    readonly previewOpen: boolean;
+  },
+) =>
+  Inline(h, {
+    justify: "between",
+    align: "center",
+    gap: "sm",
+    children: [
+      Text(h, {
+        variant: "small",
+        weight: "semibold",
+        children: opts.merchant ? `Receipt · ${opts.merchant}` : "Receipt items",
+      }),
+      Inline(h, {
+        align: "center",
+        gap: "xs",
+        children: [
+          opts.hasReceipt &&
+            Button(h, {
+              variant: "link",
+              size: "sm",
+              disabled: opts.loadingPreview,
+              onPress: ReceiptAssignerMessage.ClickedTogglePreview(),
+              children: previewToggleLabel(opts.loadingPreview, opts.previewOpen),
+            }),
+          opts.hasReceipt &&
+            Button(h, {
+              variant: "ghost",
+              size: "sm",
+              disabled: opts.uploading || opts.reparsing,
+              onPress: ReceiptAssignerMessage.ClickedReparse(),
+              children: opts.reparsing ? "Re-parsing…" : "Re-parse",
+            }),
+          renderUploadControl(
+            h,
+            opts.hasReceipt ? "Replace receipt" : "Upload receipt",
+            opts.uploading,
+          ),
+        ],
+      }),
+    ],
+  });
+
 const renderSplitSummaryCard = (
   h: Html.H<ReceiptAssignerMsg>,
   opts: {
@@ -339,6 +392,7 @@ export const ReceiptItemAssigner = Html.component({
     group: GroupSnapshot,
     entry: LedgerEntry,
     uploading: Schema.Boolean,
+    reparsing: Schema.optional(Schema.Boolean),
     loadingPreview: Schema.Boolean,
     preview: Schema.NullOr(ReceiptPreview),
     startOpen: Schema.Boolean,
@@ -375,6 +429,11 @@ export const ReceiptItemAssigner = Html.component({
         return $.emit(ReceiptAssignerEvents.ClearedPreview());
       }
       return $.emit(ReceiptAssignerEvents.RequestedPreview({ receiptId }));
+    },
+    ClickedReparse: ($) => {
+      const receiptId = $.props.entry.receipt?.receiptId;
+      if (!receiptId || $.props.uploading || $.props.reparsing) return $;
+      return $.emit(ReceiptAssignerEvents.RequestedReparse({ receiptId }));
     },
     ClickedOpenManual: ($) => $.emit(ReceiptAssignerEvents.OpenedManual()),
     ToggledAssignee: ($, { index, userId }) => {
@@ -496,36 +555,13 @@ export const ReceiptItemAssigner = Html.component({
     const canAddNewItem = model.newItemName.trim().length > 0 && model.newItemAmount !== null;
 
     return h.div.class("mt-4 space-y-3 border-t border-surface-hairline pt-3").children(
-      Inline(h, {
-        justify: "between",
-        align: "center",
-        gap: "sm",
-        children: [
-          Text(h, {
-            variant: "small",
-            weight: "semibold",
-            children: receipt?.merchant ? `Receipt · ${receipt.merchant}` : "Receipt items",
-          }),
-          Inline(h, {
-            align: "center",
-            gap: "xs",
-            children: [
-              receipt !== null &&
-                Button(h, {
-                  variant: "link",
-                  size: "sm",
-                  disabled: h.props.loadingPreview,
-                  onPress: ReceiptAssignerMessage.ClickedTogglePreview(),
-                  children: previewToggleLabel(h.props.loadingPreview, previewOpen),
-                }),
-              renderUploadControl(
-                h,
-                receipt ? "Replace receipt" : "Upload receipt",
-                h.props.uploading,
-              ),
-            ],
-          }),
-        ],
+      renderReceiptHeader(h, {
+        merchant: receipt?.merchant,
+        hasReceipt: receipt !== null,
+        uploading: h.props.uploading,
+        reparsing: h.props.reparsing ?? false,
+        loadingPreview: h.props.loadingPreview,
+        previewOpen,
       }),
       previewOpen && h.props.preview !== null && renderPreviewBody(h, h.props.preview),
       receipt?.needsReview &&

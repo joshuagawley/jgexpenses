@@ -1,13 +1,67 @@
 import type { Html } from "@effect/ui/html";
 import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
 import type { BankTransaction } from "#/services/ExpenseSync.ts";
-import { Button, EmptyState, Inline, Text } from "#/ui/index.ts";
+import { Button, EmptyState, FOCUS_RING_CLS, Inline, Text } from "#/ui/index.ts";
 
 export interface BankInboxListProps<M> {
   readonly transactions: readonly BankTransaction[];
+  readonly importing?: boolean | undefined;
+  readonly onImportFile?: ((file: File) => M) | undefined;
   readonly onDismiss: (bankId: string) => M;
   readonly onSplit: (bankId: string) => M;
 }
+
+const renderImportControl = <M>(
+  h: Html.H<M>,
+  importing: boolean,
+  onImportFile: (file: File) => M,
+) =>
+  h.label
+    .class(
+      "inline-flex min-h-[36px] shrink-0 cursor-pointer items-center justify-center rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-1.5 text-small font-semibold text-text-primary transition-colors hover:bg-surface-canvas",
+      FOCUS_RING_CLS,
+      importing ? "pointer-events-none opacity-50" : "",
+    )
+    .children(
+      h.input
+        .attr("type", "file")
+        .attr("accept", ".csv,.ofx,.qfx,text/csv,application/x-ofx,text/plain")
+        .attr("aria-label", "Import bank statement")
+        .disabled(importing)
+        .class("sr-only")
+        .value("")
+        .on("change", ({ files }) => {
+          const file = files[0];
+          return file ? onImportFile(file) : undefined;
+        }),
+      h.span.children(importing ? "Importing…" : "Import statement"),
+    );
+
+const renderImportHeader = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => {
+  if (!props.onImportFile) return false;
+  return h.div
+    .class(
+      "flex flex-col gap-2 border-b border-surface-hairline px-4 py-3 sm:flex-row sm:items-center sm:justify-between lg:px-6",
+    )
+    .children(
+      h.div.class("min-w-0").children(
+        Text(h, {
+          as: "div",
+          variant: "small",
+          weight: "semibold",
+          children: "Owner-private statement import",
+        }),
+        Text(h, {
+          as: "div",
+          variant: "small",
+          tone: "secondary",
+          children:
+            "Monzo, Starling, Barclays, HSBC, Lloyds, Amex, Revolut, or OFX/QFX. Stays private until split.",
+        }),
+      ),
+      renderImportControl(h, props.importing ?? false, props.onImportFile),
+    );
+};
 
 /**
  * Owner-private UK Bank inbox list (`BankInboxRow` in `design/DESIGN.md`).
@@ -15,12 +69,16 @@ export interface BankInboxListProps<M> {
  */
 export const BankInboxList = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => {
   if (props.transactions.length === 0) {
-    return EmptyState(h, {
-      message: "Unsplit bank transactions will appear here.",
-    });
+    return h.div.children(
+      renderImportHeader(h, props),
+      EmptyState(h, {
+        message: "Unsplit bank transactions will appear here.",
+      }),
+    );
   }
 
   return h.div.children(
+    renderImportHeader(h, props),
     ...props.transactions.map((tx) => {
       const { day, monthShort } = formatDateParts(tx.isoDate);
       return h.div
@@ -50,7 +108,7 @@ export const BankInboxList = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => 
               as: "div",
               weight: "semibold",
               tabular: true,
-              children: formatMinor(tx.amountMinor, "GBP"),
+              children: formatMinor(tx.amountMinor, tx.currency),
             }),
           ),
           Inline(h, {

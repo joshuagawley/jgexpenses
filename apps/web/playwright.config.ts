@@ -32,6 +32,7 @@ export default defineConfig({
       PORT: String(port),
       STATIC_DIR: "dist",
       ALLOW_DEV_AUTH: "true",
+      FX_INGEST_ENABLED: "false",
       RUST_LOG: "warn",
     },
   },

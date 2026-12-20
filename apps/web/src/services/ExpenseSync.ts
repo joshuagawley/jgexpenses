@@ -27,7 +27,7 @@ import {
 } from "#/api/generated.ts";
 import { AuthService, DEV_DEFAULT_USER_ID } from "#/services/AuthService.ts";
 import {
-  BankTransaction,
+  type BankTransaction,
   type GroupConfig,
   GroupConfigSchema,
   type GroupInviteInfo,
@@ -147,8 +147,17 @@ const decodeWasmRecordedEvent = Schema.decodeUnknownEffect(
   Schema.fromJsonString(WasmRecordedEventSchema),
 );
 
+const MAX_STATEMENT_UPLOAD_BYTES = 5 * 1024 * 1024;
 const GroupListSchema = Schema.Array(GroupConfigSchema);
-const BankInboxSchema = Schema.Array(BankTransaction);
+const CachedBankTransactionSchema = Schema.Struct({
+  id: Schema.String,
+  isoDate: Schema.String,
+  merchant: Schema.String,
+  bank: Schema.String,
+  amountMinor: Schema.Number,
+  currency: Schema.optional(Schema.String),
+});
+const BankInboxSchema = Schema.Array(CachedBankTransactionSchema);
 
 export const CURRENT_USER_ID = DEV_DEFAULT_USER_ID;
 
@@ -416,6 +425,16 @@ export class ExpenseSync extends Context.Service<
     dismissBankTransaction(input: {
       readonly bankId: string;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    importBankStatement(input: { readonly file: File }): Effect.Effect<
+      {
+        readonly workspace: WorkspaceSnapshot;
+        readonly bankName: string;
+        readonly importedCount: number;
+        readonly duplicateCount: number;
+        readonly skippedCount: number;
+      },
+      ExpenseSyncError
+    >;
     syncGroup(input: {
       readonly groupId: string;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
@@ -470,6 +489,10 @@ export class ExpenseSync extends Context.Service<
       readonly groupId: string;
       readonly expenseId: string;
       readonly file: File;
+    }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    reparseReceipt(input: {
+      readonly groupId: string;
+      readonly receiptId: string;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
     loadReceiptImage(input: {
       readonly groupId: string;
@@ -656,7 +679,12 @@ export class ExpenseSync extends Context.Service<
             );
             yield* Ref.update(stateRef, (s) => ({
               ...s,
-              bankInbox: Option.isSome(inboxOpt) ? [...inboxOpt.value] : [],
+              bankInbox: Option.isSome(inboxOpt)
+                ? inboxOpt.value.map((t) => ({
+                    ...t,
+                    currency: t.currency ?? "GBP",
+                  }))
+                : [],
             }));
           }
           yield* loadGroupConfigs(userId, keys, serverGroups);
@@ -779,6 +807,7 @@ export class ExpenseSync extends Context.Service<
                 merchant: t.merchant,
                 bank: t.bank,
                 amountMinor: t.amount_minor,
+                currency: t.currency,
               })),
             })).pipe(
               Effect.andThen(currentUserIdEffect),
@@ -1045,7 +1074,7 @@ export class ExpenseSync extends Context.Service<
                     uid,
                     item.merchant,
                     BigInt(item.amountMinor),
-                    "GBP",
+                    item.currency,
                     JSON.stringify(cfg.members.map((m) => m.userId)),
                   ),
                 );
@@ -1090,6 +1119,56 @@ export class ExpenseSync extends Context.Service<
               .dismissBankTransaction({ params: { tx_id: input.bankId } })
               .pipe(ignoreWithWarning(`Failed to dismiss bank transaction ${input.bankId}`));
           }),
+        );
+
+      const importBankStatement = (input: { readonly file: File }) =>
+        ensureInitialized.pipe(
+          Effect.andThen(
+            Effect.gen(function* () {
+              if (input.file.size === 0 || input.file.size > MAX_STATEMENT_UPLOAD_BYTES) {
+                return yield* new ExpenseSyncError({
+                  reason: new LocalStateError({
+                    message: "Bank statement must be between 1 byte and 5 MB.",
+                  }),
+                });
+              }
+              const content = yield* Effect.tryPromise({
+                try: () => input.file.text(),
+                catch: (e) =>
+                  new ExpenseSyncError({
+                    reason: new LocalStateError({
+                      message: `Failed to read statement file: ${String(e)}`,
+                      cause: e,
+                    }),
+                  }),
+              });
+              const res = yield* authedApi["Bank inbox"]
+                .importBankStatement({
+                  payload: { filename: input.file.name || "statement.csv", content },
+                })
+                .pipe(Effect.mapError(toSyncError));
+              const uid = yield* currentUserIdEffect;
+              yield* Ref.update(stateRef, (s) => ({
+                ...s,
+                bankInbox: res.transactions.map((t) => ({
+                  id: t.id,
+                  isoDate: t.iso_date,
+                  merchant: t.merchant,
+                  bank: t.bank,
+                  amountMinor: t.amount_minor,
+                  currency: t.currency,
+                })),
+              }));
+              yield* persistBankInbox(uid);
+              return {
+                workspace: yield* buildSnapshotOnly,
+                bankName: res.bank_name,
+                importedCount: res.imported_count,
+                duplicateCount: res.duplicate_count,
+                skippedCount: res.skipped_count,
+              };
+            }),
+          ),
         );
 
       const syncGroup = (input: { readonly groupId: string }) =>
@@ -1362,6 +1441,16 @@ export class ExpenseSync extends Context.Service<
           }),
         );
 
+      const reparseReceipt = (input: { readonly groupId: string; readonly receiptId: string }) =>
+        runAndSnapshot(
+          Effect.gen(function* () {
+            yield* authedApi.Receipts.reparseReceipt({
+              params: { group_id: input.groupId, receipt_id: input.receiptId },
+            }).pipe(Effect.mapError(toSyncError));
+            yield* syncOneGroup(input.groupId);
+          }),
+        );
+
       const loadReceiptImage = (input: { readonly groupId: string; readonly receiptId: string }) =>
         ensureInitialized.pipe(
           Effect.andThen(
@@ -1497,6 +1586,7 @@ export class ExpenseSync extends Context.Service<
           guarded("splitBankTransaction")(splitBankTransaction(input)),
         dismissBankTransaction: (input) =>
           guarded("dismissBankTransaction")(dismissBankTransaction(input)),
+        importBankStatement: (input) => guarded("importBankStatement")(importBankStatement(input)),
         syncGroup: (input) => guarded("syncGroup")(syncGroup(input)),
         syncAllGroups: guarded("syncAllGroups")(syncAllGroups),
         dismissFailedSync: (input) => guarded("dismissFailedSync")(dismissFailedSync(input)),
@@ -1510,6 +1600,7 @@ export class ExpenseSync extends Context.Service<
         addMemberByEmail: (input) => guarded("addMemberByEmail")(addMemberByEmail(input)),
         joinByInvite: (input) => guarded("joinByInvite")(joinByInvite(input)),
         uploadReceipt: (input) => guarded("uploadReceipt")(uploadReceipt(input)),
+        reparseReceipt: (input) => guarded("reparseReceipt")(reparseReceipt(input)),
         loadReceiptImage: (input) => guarded("loadReceiptImage")(loadReceiptImage(input)),
         applyReceiptSplit: (input) => guarded("applyReceiptSplit")(applyReceiptSplit(input)),
         updateDisplayName: (input) => guarded("updateDisplayName")(updateDisplayName(input)),

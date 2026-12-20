@@ -14,6 +14,7 @@ import {
   DismissBankTx,
   DismissFailedSync,
   GroupLedgerMessage,
+  ImportBankStatement,
   JoinGroupByInvite,
   LedgerCommandsLayer,
   LoadWorkspace,
@@ -115,6 +116,7 @@ const makeWorkspace = (overrides?: Partial<WorkspaceSnapshot>): WorkspaceSnapsho
       merchant: "Sainsbury's Local",
       bank: "Monzo",
       amountMinor: 1640,
+      currency: "GBP",
     },
   ],
   totalPendingCount: 0,
@@ -249,6 +251,7 @@ describe("SplitBankDialog", () => {
         });
 
         yield* play.expect(HtmlLocator.role("dialog", { name: "Split transaction" })).toExist();
+        yield* play.expect(Locator.text("Sainsbury's Local · £16.40")).toExist();
         yield* play
           .expect(HtmlLocator.role("dialog", { name: "Split transaction" }))
           .toHaveAttribute("aria-labelledby");
@@ -428,6 +431,49 @@ describe("GroupLedger", () => {
               workspace: makeWorkspace({ bankInbox: [] }),
             }),
           );
+
+          const csvFile = new File(
+            ["Date,Description,Amount\n2026-12-18,Cafe,-12.50\n"],
+            "revolut.csv",
+            {
+              type: "text/csv",
+            },
+          );
+          s.send(GroupLedgerMessage.RequestedImportBankStatement({ file: csvFile })).expectExact(
+            ImportBankStatement,
+          );
+          const importedWorkspace = makeWorkspace({
+            bankInbox: [
+              {
+                id: "bank-2",
+                isoDate: "2026-12-18T12:00:00Z",
+                merchant: "Cafe",
+                bank: "Revolut",
+                amountMinor: 1250,
+                currency: "EUR",
+              },
+            ],
+          });
+          s.resolve(
+            ImportBankStatement,
+            GroupLedgerMessage.ImportedBankStatementSucceeded({
+              workspace: importedWorkspace,
+              bankName: "Revolut",
+              importedCount: 1,
+              duplicateCount: 0,
+              skippedCount: 1,
+            }),
+          );
+          s.sent(ToastProvider, {
+            _tag: "RequestedAdd",
+            toast: {
+              id: "bank-import-result",
+              title: "1 imported from Revolut · 1 credits/transfers skipped",
+              type: "success",
+            },
+          });
+          expect(s.model.workspace.bankInbox).toHaveLength(1);
+          expect(s.model.workspace.bankInbox[0]?.currency).toBe("EUR");
         }),
       ),
     );
