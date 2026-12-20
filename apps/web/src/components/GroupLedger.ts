@@ -107,18 +107,20 @@ const isNonGroupRoute = (route: AppRoute): boolean =>
 
 const SESSION_RESET_STATE = {
   selectedEntryId: null,
-  editingEntryId: null,
-  deletingEntryId: null,
-  deletingAccountOpen: false,
   receiptPreview: null,
   manualItemizerEntryId: null,
   mobileBalancesOpen: false,
-  manageGroupId: null,
-  groupInvites: [],
+  dialog: null,
   lastUsedGroupId: "",
   pendingSignInEmail: null,
   error: null,
 } as const;
+
+/** Closes the `tag` dialog when its request succeeds, leaving any other that has opened since. */
+const closeIf = (
+  dialog: GroupLedgerModel["dialog"],
+  tag: NonNullable<GroupLedgerModel["dialog"]>["_tag"],
+) => (dialog?._tag === tag ? null : dialog);
 
 const groupTransition = (workspace: WorkspaceSnapshot, groupId: string) => ({
   workspace,
@@ -146,6 +148,19 @@ const pageTitleFor = (route: AppRoute, activeGroup: GroupSnapshot | undefined): 
   }
 };
 
+/** The modal dialog on screen. Data that only matters while a dialog is open lives in it. */
+const OpenDialog = UiSchema.TaggedEnum({
+  AddExpense: {},
+  EditExpense: { entryId: Schema.String },
+  DeleteExpense: { entryId: Schema.String },
+  CreateGroup: {},
+  Invite: { groupId: Schema.String, code: Schema.NullOr(Schema.String) },
+  ManageGroup: { groupId: Schema.String, invites: Schema.Array(GroupInviteInfo) },
+  SplitBank: { bankId: Schema.String },
+  SettleUp: { groupId: Schema.String, withUserId: Schema.NullOr(Schema.String) },
+  DeleteAccount: {},
+});
+
 const GroupLedgerModel = Schema.Struct({
   route: AppRoute,
   theme: ThemePreference,
@@ -153,21 +168,9 @@ const GroupLedgerModel = Schema.Struct({
   lastUsedGroupId: Schema.String,
   mobileBalancesOpen: Schema.Boolean,
   selectedEntryId: Schema.NullOr(Schema.String),
-  editingEntryId: Schema.NullOr(Schema.String),
-  deletingEntryId: Schema.NullOr(Schema.String),
-  deletingAccountOpen: Schema.Boolean,
+  dialog: Schema.NullOr(OpenDialog),
   receiptPreview: Schema.NullOr(ReceiptPreview),
   manualItemizerEntryId: Schema.NullOr(Schema.String),
-  addModalOpen: Schema.Boolean,
-  createGroupModalOpen: Schema.Boolean,
-  inviteGroupId: Schema.NullOr(Schema.String),
-  activeInviteCode: Schema.NullOr(Schema.String),
-  manageGroupId: Schema.NullOr(Schema.String),
-  groupInvites: Schema.Array(GroupInviteInfo),
-  splitBankId: Schema.NullOr(Schema.String),
-  settleRequest: Schema.NullOr(
-    Schema.Struct({ groupId: Schema.String, withUserId: Schema.NullOr(Schema.String) }),
-  ),
   workspace: WorkspaceSnapshot,
   workspaceLoaded: Schema.Boolean,
   pendingSignInEmail: Schema.NullOr(Schema.String),
@@ -515,214 +518,184 @@ const renderRightRail = (
     .children(content as Parameters<Html.H<GroupLedgerMsg>["aside"]["children"]>[number]);
 };
 
-const renderGroupModals = (
-  h: Html.H<GroupLedgerMsg>,
-  model: GroupLedgerModel,
-  dialogBusy: {
-    readonly invite: boolean;
-    readonly manage: boolean;
-    readonly loadingInvites: boolean;
-  },
-) => {
-  const inviteGroup = model.inviteGroupId
-    ? findGroup(model.workspace, model.inviteGroupId)
-    : undefined;
-  const manageGroup = model.manageGroupId
-    ? findGroup(model.workspace, model.manageGroupId)
-    : undefined;
-
-  return [
-    model.createGroupModalOpen &&
-      CreateGroupDialog(h, {
-        key: "create-group",
-        props: {
-          busy: h.isRunning(CreateGroup),
-          error: model.error,
-        },
-        onEmit: {
-          Submitted: ({ name, baseCurrency }) =>
-            GroupLedgerMessage.SubmittedCreateGroup({ name, baseCurrency }),
-          Cancelled: () => GroupLedgerMessage.ClosedCreateGroupModal(),
-        },
-      }),
-
-    inviteGroup !== undefined &&
-      InviteMembersDialog(h, {
-        key: inviteGroup.groupId,
-        props: {
-          group: inviteGroup,
-          inviteCode: model.activeInviteCode,
-          error: model.error,
-          busy: dialogBusy.invite,
-        },
-        onEmit: {
-          RequestedInvite: ({ groupId }) => GroupLedgerMessage.RequestedCreateInvite({ groupId }),
-          RequestedAddEmail: ({ groupId, email }) =>
-            GroupLedgerMessage.RequestedAddMemberByEmail({ groupId, email }),
-          Closed: () => GroupLedgerMessage.ClosedInviteModal(),
-        },
-      }),
-
-    manageGroup !== undefined &&
-      GroupSettingsDialog(h, {
-        key: `${manageGroup.groupId}:${manageGroup.name}`,
-        props: {
-          group: manageGroup,
-          invites: model.groupInvites,
-          loadingInvites: dialogBusy.loadingInvites,
-          busy: dialogBusy.manage,
-          error: model.error,
-        },
-        onEmit: {
-          RequestedRename: ({ groupId, name }) =>
-            GroupLedgerMessage.SubmittedRenameGroup({ groupId, name }),
-          RequestedRemoveMember: ({ groupId, userId }) =>
-            GroupLedgerMessage.RequestedRemoveMember({ groupId, userId }),
-          RequestedRevokeInvite: ({ groupId, code }) =>
-            GroupLedgerMessage.RequestedRevokeInvite({ groupId, code }),
-          RequestedDeleteGroup: ({ groupId }) =>
-            GroupLedgerMessage.RequestedDeleteGroup({ groupId }),
-          Closed: () => GroupLedgerMessage.ClosedGroupSettingsModal(),
-        },
-      }),
-  ];
-};
-
-const renderActiveDialogs = (
+const renderDialog = (
   h: Html.H<GroupLedgerMsg>,
   model: GroupLedgerModel,
   activeGroup: GroupSnapshot | undefined,
-  selectedEntry: LedgerEntry | undefined,
-  dialogBusy: {
-    readonly invite: boolean;
-    readonly manage: boolean;
-    readonly loadingInvites: boolean;
-  },
 ) => {
-  const { settleRequest } = model;
-  const settleGroup = settleRequest
-    ? model.workspace.groups.find((g) => g.groupId === settleRequest.groupId)
-    : undefined;
-  const splitBankItem = model.splitBankId
-    ? model.workspace.bankInbox.find((b) => b.id === model.splitBankId)
-    : undefined;
-  const editingEntry = findEntry(model.workspace, model.editingEntryId);
-  const editingGroup = editingEntry
-    ? resolveGroup(model.workspace, editingEntry.groupId, activeGroup)
-    : undefined;
-  const deletingEntry = findEntry(model.workspace, model.deletingEntryId);
+  const { dialog, workspace, error } = model;
+  if (dialog === null) return false;
+  const closed = GroupLedgerMessage.ClosedDialog();
+  const groupById = (groupId: string) => workspace.groups.find((g) => g.groupId === groupId);
 
-  return [
-    (selectedEntry !== undefined || model.mobileBalancesOpen) &&
-      MobileDetailSheet(h, {
-        route: model.route,
-        selectedEntry,
-        activeGroup,
-        groups: model.workspace.groups,
-        totalPendingCount: model.workspace.totalPendingCount,
-        receiptSlot:
-          selectedEntry !== undefined
-            ? renderEntryReceiptSlot(h, model, selectedEntry, activeGroup, "mobile")
-            : undefined,
-      }),
-
-    model.addModalOpen &&
-      activeGroup !== undefined &&
-      AddExpenseDialog(h, {
-        key: activeGroup.groupId,
-        props: {
-          group: activeGroup,
-          defaultPayerId: model.workspace.currentUserId,
-        },
+  switch (dialog._tag) {
+    case "AddExpense":
+      return (
+        activeGroup !== undefined &&
+        AddExpenseDialog(h, {
+          key: activeGroup.groupId,
+          props: { group: activeGroup, defaultPayerId: workspace.currentUserId },
+          onEmit: {
+            Submitted: (payload) =>
+              GroupLedgerMessage.SubmittedAddExpense({
+                groupId: payload.groupId,
+                paidBy: payload.paidBy,
+                description: payload.description,
+                amountMinor: payload.amountMinor,
+                currency: payload.currency,
+                split: payload.split,
+              }),
+            Cancelled: () => closed,
+          },
+        })
+      );
+    case "EditExpense": {
+      const entry = findEntry(workspace, dialog.entryId);
+      const group = entry && resolveGroup(workspace, entry.groupId, activeGroup);
+      return (
+        entry !== undefined &&
+        group !== undefined &&
+        AddExpenseDialog(h, {
+          key: `edit:${entry.id}`,
+          props: { group, defaultPayerId: workspace.currentUserId, initialEntry: entry },
+          onEmit: {
+            Submitted: (payload) =>
+              GroupLedgerMessage.SubmittedEditExpense({
+                groupId: payload.groupId,
+                expenseId: payload.expenseId ?? entry.id,
+                paidBy: payload.paidBy,
+                description: payload.description,
+                amountMinor: payload.amountMinor,
+                currency: payload.currency,
+                split: payload.split,
+              }),
+            Cancelled: () => closed,
+          },
+        })
+      );
+    }
+    case "DeleteExpense": {
+      const entry = findEntry(workspace, dialog.entryId);
+      return (
+        entry !== undefined &&
+        ConfirmDialog(h, {
+          title: "Delete expense?",
+          description: `Remove "${entry.title}" from the group ledger? This queues an offline deletion that syncs to all members.`,
+          cancelLabel: "Cancel",
+          confirmLabel: "Delete expense",
+          confirmVariant: "danger",
+          onCancel: closed,
+          onConfirm: GroupLedgerMessage.ConfirmedDeleteExpense(),
+        })
+      );
+    }
+    case "CreateGroup":
+      return CreateGroupDialog(h, {
+        key: "create-group",
+        props: { busy: h.isRunning(CreateGroup), error },
         onEmit: {
-          Submitted: (payload) =>
-            GroupLedgerMessage.SubmittedAddExpense({
-              groupId: payload.groupId,
-              paidBy: payload.paidBy,
-              description: payload.description,
-              amountMinor: payload.amountMinor,
-              currency: payload.currency,
-              split: payload.split,
-            }),
-          Cancelled: () => GroupLedgerMessage.ClosedAddModal(),
+          Submitted: ({ name, baseCurrency }) =>
+            GroupLedgerMessage.SubmittedCreateGroup({ name, baseCurrency }),
+          Cancelled: () => closed,
         },
-      }),
-
-    editingEntry !== undefined &&
-      editingGroup !== undefined &&
-      AddExpenseDialog(h, {
-        key: `edit:${editingEntry.id}`,
-        props: {
-          group: editingGroup,
-          defaultPayerId: model.workspace.currentUserId,
-          initialEntry: editingEntry,
-        },
-        onEmit: {
-          Submitted: (payload) =>
-            GroupLedgerMessage.SubmittedEditExpense({
-              groupId: payload.groupId,
-              expenseId: payload.expenseId ?? editingEntry.id,
-              paidBy: payload.paidBy,
-              description: payload.description,
-              amountMinor: payload.amountMinor,
-              currency: payload.currency,
-              split: payload.split,
-            }),
-          Cancelled: () => GroupLedgerMessage.ClosedEditModal(),
-        },
-      }),
-
-    deletingEntry !== undefined &&
-      ConfirmDialog(h, {
-        title: "Delete expense?",
-        description: `Remove "${deletingEntry.title}" from the group ledger? This queues an offline deletion that syncs to all members.`,
-        cancelLabel: "Cancel",
-        confirmLabel: "Delete expense",
-        confirmVariant: "danger",
-        onCancel: GroupLedgerMessage.CancelledDeleteExpense(),
-        onConfirm: GroupLedgerMessage.ConfirmedDeleteExpense(),
-      }),
-
-    ...renderGroupModals(h, model, dialogBusy),
-
-    splitBankItem !== undefined &&
-      SplitBankDialog(h, {
-        key: splitBankItem.id,
-        props: {
-          item: splitBankItem,
-          groups: model.workspace.groups,
-          defaultGroupId: model.lastUsedGroupId || activeGroup?.groupId || "",
-        },
-        onEmit: {
-          Submitted: ({ bankId, groupId }) =>
-            GroupLedgerMessage.SubmittedSplitBank({ bankId, groupId }),
-          Cancelled: () => GroupLedgerMessage.ClosedSplitModal(),
-        },
-      }),
-
-    settleRequest !== null &&
-      settleGroup !== undefined &&
-      SettleWarningDialog(h, {
-        key: settleGroup.groupId,
-        props: { group: settleGroup, withUserId: settleRequest.withUserId },
-        onEmit: {
-          Confirmed: () => GroupLedgerMessage.ConfirmedSettleAnyway(),
-          Dismissed: () => GroupLedgerMessage.DismissedSettleWarning(),
-        },
-      }),
-
-    model.deletingAccountOpen &&
-      ConfirmDialog(h, {
+      });
+    case "Invite": {
+      const group = groupById(dialog.groupId);
+      return (
+        group !== undefined &&
+        InviteMembersDialog(h, {
+          key: group.groupId,
+          props: {
+            group,
+            inviteCode: dialog.code,
+            error,
+            busy: h.isRunning(CreateGroupInvite) || h.isRunning(AddMemberByEmail),
+          },
+          onEmit: {
+            RequestedInvite: ({ groupId }) => GroupLedgerMessage.RequestedCreateInvite({ groupId }),
+            RequestedAddEmail: ({ groupId, email }) =>
+              GroupLedgerMessage.RequestedAddMemberByEmail({ groupId, email }),
+            Closed: () => closed,
+          },
+        })
+      );
+    }
+    case "ManageGroup": {
+      const group = groupById(dialog.groupId);
+      return (
+        group !== undefined &&
+        GroupSettingsDialog(h, {
+          key: `${group.groupId}:${group.name}`,
+          props: {
+            group,
+            invites: dialog.invites,
+            loadingInvites: h.isRunning(ListGroupInvites),
+            busy:
+              h.isRunning(RenameGroup) ||
+              h.isRunning(RemoveGroupMember) ||
+              h.isRunning(RevokeGroupInvite) ||
+              h.isRunning(DeleteGroup),
+            error,
+          },
+          onEmit: {
+            RequestedRename: ({ groupId, name }) =>
+              GroupLedgerMessage.SubmittedRenameGroup({ groupId, name }),
+            RequestedRemoveMember: ({ groupId, userId }) =>
+              GroupLedgerMessage.RequestedRemoveMember({ groupId, userId }),
+            RequestedRevokeInvite: ({ groupId, code }) =>
+              GroupLedgerMessage.RequestedRevokeInvite({ groupId, code }),
+            RequestedDeleteGroup: ({ groupId }) =>
+              GroupLedgerMessage.RequestedDeleteGroup({ groupId }),
+            Closed: () => closed,
+          },
+        })
+      );
+    }
+    case "SplitBank": {
+      const item = workspace.bankInbox.find((b) => b.id === dialog.bankId);
+      return (
+        item !== undefined &&
+        SplitBankDialog(h, {
+          key: item.id,
+          props: {
+            item,
+            groups: workspace.groups,
+            defaultGroupId: model.lastUsedGroupId || activeGroup?.groupId || "",
+          },
+          onEmit: {
+            Submitted: ({ bankId, groupId }) =>
+              GroupLedgerMessage.SubmittedSplitBank({ bankId, groupId }),
+            Cancelled: () => closed,
+          },
+        })
+      );
+    }
+    case "SettleUp": {
+      const group = groupById(dialog.groupId);
+      return (
+        group !== undefined &&
+        SettleWarningDialog(h, {
+          key: group.groupId,
+          props: { group, withUserId: dialog.withUserId },
+          onEmit: {
+            Confirmed: () => GroupLedgerMessage.ConfirmedSettleAnyway(),
+            Dismissed: () => closed,
+          },
+        })
+      );
+    }
+    case "DeleteAccount":
+      return ConfirmDialog(h, {
         title: "Delete your account?",
         description:
           'Your profile and private bank inbox will be permanently deleted. Historical expenses you participated in will remain in shared groups under "Deleted user".',
         cancelLabel: "Cancel",
         confirmLabel: "Delete my account",
         confirmVariant: "danger",
-        onCancel: GroupLedgerMessage.CancelledDeleteAccount(),
+        onCancel: closed,
         onConfirm: GroupLedgerMessage.ConfirmedDeleteAccount(),
-      }),
-  ];
+      });
+  }
 };
 
 const renderSignInView = (h: Html.H<GroupLedgerMsg>, model: GroupLedgerModel) =>
@@ -805,17 +778,21 @@ const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedgerModel
         inboxCount,
       }),
 
-      ...(model.workspaceLoaded
-        ? renderActiveDialogs(h, model, activeGroup, selectedEntry, {
-            invite: h.isRunning(CreateGroupInvite) || h.isRunning(AddMemberByEmail),
-            manage:
-              h.isRunning(RenameGroup) ||
-              h.isRunning(RemoveGroupMember) ||
-              h.isRunning(RevokeGroupInvite) ||
-              h.isRunning(DeleteGroup),
-            loadingInvites: h.isRunning(ListGroupInvites),
-          })
-        : []),
+      model.workspaceLoaded &&
+        (selectedEntry !== undefined || model.mobileBalancesOpen) &&
+        MobileDetailSheet(h, {
+          route: model.route,
+          selectedEntry,
+          activeGroup,
+          groups: model.workspace.groups,
+          totalPendingCount: model.workspace.totalPendingCount,
+          receiptSlot:
+            selectedEntry !== undefined
+              ? renderEntryReceiptSlot(h, model, selectedEntry, activeGroup, "mobile")
+              : undefined,
+        }),
+
+      model.workspaceLoaded && renderDialog(h, model, activeGroup),
     );
 };
 
@@ -847,19 +824,9 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       lastUsedGroupId: $.props.route._tag === "Group" ? $.props.route.params.groupId : "",
       mobileBalancesOpen: false,
       selectedEntryId: null,
-      editingEntryId: null,
-      deletingEntryId: null,
-      deletingAccountOpen: false,
+      dialog: null,
       receiptPreview: null,
       manualItemizerEntryId: null,
-      addModalOpen: false,
-      createGroupModalOpen: false,
-      inviteGroupId: null,
-      activeInviteCode: null,
-      manageGroupId: null,
-      groupInvites: [],
-      splitBankId: null,
-      settleRequest: null,
       workspace: emptyWorkspace,
       workspaceLoaded: false,
       pendingSignInEmail: null,
@@ -929,6 +896,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     ToggledMobileBalancesSheet: ($, { open }) => $.evolve({ mobileBalancesOpen: open }),
     OpenedAddModal: ($) => {
       if (
+        // The "n" shortcut also fires while another dialog is open.
+        $.model.dialog !== null ||
         !$.model.workspaceLoaded ||
         $.model.workspace.auth.mode === "unauthenticated" ||
         $.model.workspace.groups.length === 0 ||
@@ -936,25 +905,27 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       ) {
         return $;
       }
-      return $.evolve({ addModalOpen: true, error: null });
+      return $.evolve({ dialog: OpenDialog.AddExpense(), error: null });
     },
-    ClosedAddModal: ($) => $.evolve({ addModalOpen: false, error: null }),
+    ClosedDialog: ($) => $.evolve({ dialog: null, error: null }),
     SubmittedAddExpense: ($, payload) =>
-      $.evolve({ addModalOpen: false, error: null }).run(
+      $.evolve({ dialog: null, error: null }).run(
         RecordOfflineExpense.make(payload),
         AppNavigation.Group.push({ params: { groupId: payload.groupId } }).pipe(Command.asNoop),
       ),
-    OpenedEditModal: ($, { entryId }) => $.evolve({ editingEntryId: entryId, error: null }),
-    ClosedEditModal: ($) => $.evolve({ editingEntryId: null, error: null }),
+    OpenedEditModal: ($, { entryId }) =>
+      $.evolve({ dialog: OpenDialog.EditExpense({ entryId }), error: null }),
     SubmittedEditExpense: ($, payload) =>
-      $.evolve({ editingEntryId: null, error: null }).run(UpdateOfflineExpense.make(payload)),
-    RequestedDeleteExpense: ($, { entryId }) => $.evolve({ deletingEntryId: entryId, error: null }),
-    CancelledDeleteExpense: ($) => $.evolve({ deletingEntryId: null }),
+      $.evolve({ dialog: null, error: null }).run(UpdateOfflineExpense.make(payload)),
+    RequestedDeleteExpense: ($, { entryId }) =>
+      $.evolve({ dialog: OpenDialog.DeleteExpense({ entryId }), error: null }),
     ConfirmedDeleteExpense: ($) => {
-      const target = findEntry($.model.workspace, $.model.deletingEntryId);
-      if (!target) return $.evolve({ deletingEntryId: null });
+      const { dialog } = $.model;
+      if (dialog?._tag !== "DeleteExpense") return $;
+      const target = findEntry($.model.workspace, dialog.entryId);
+      if (!target) return $.evolve({ dialog: null });
       return $.evolve({
-        deletingEntryId: null,
+        dialog: null,
         selectedEntryId: $.model.selectedEntryId === target.id ? null : $.model.selectedEntryId,
         error: null,
       }).run(DeleteOfflineExpense.make({ groupId: target.groupId, expenseId: target.id }));
@@ -972,29 +943,28 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     OpenedManualItemizer: ($, { entryId }) => $.evolve({ manualItemizerEntryId: entryId }),
     SubmittedReceiptSplit: ($, payload) =>
       $.evolve({ manualItemizerEntryId: null, error: null }).run(ApplyReceiptSplit.make(payload)),
-    OpenedCreateGroupModal: ($) => $.evolve({ createGroupModalOpen: true, error: null }),
-    ClosedCreateGroupModal: ($) => $.evolve({ createGroupModalOpen: false, error: null }),
+    OpenedCreateGroupModal: ($) => $.evolve({ dialog: OpenDialog.CreateGroup(), error: null }),
     SubmittedCreateGroup: ($, { name, baseCurrency }) =>
       $.evolve({ error: null }).run(CreateGroup.make({ name, baseCurrency })),
     CreatedGroupSucceeded: ($, { workspace, groupId }) => {
       const next = $.evolve({
         ...groupTransition(workspace, groupId),
-        createGroupModalOpen: false,
+        dialog: closeIf($.model.dialog, "CreateGroup"),
       }).run(pushGroupCommand(groupId));
       return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
     },
     OpenedInviteModal: ($, { groupId }) =>
-      $.evolve({ inviteGroupId: groupId, activeInviteCode: null, error: null }),
-    ClosedInviteModal: ($) =>
-      $.evolve({ inviteGroupId: null, activeInviteCode: null, error: null }),
+      $.evolve({ dialog: OpenDialog.Invite({ groupId, code: null }), error: null }),
     OpenedGroupSettingsModal: ($, { groupId }) =>
-      $.evolve({ manageGroupId: groupId, groupInvites: [], error: null }).run(
+      $.evolve({ dialog: OpenDialog.ManageGroup({ groupId, invites: [] }), error: null }).run(
         ListGroupInvites.make({ groupId }),
       ),
-    ClosedGroupSettingsModal: ($) =>
-      $.evolve({ manageGroupId: null, groupInvites: [], error: null }),
-    LoadedGroupInvites: ($, { groupId, invites }) =>
-      $.model.manageGroupId === groupId ? $.evolve({ groupInvites: invites }) : $,
+    LoadedGroupInvites: ($, { groupId, invites }) => {
+      const { dialog } = $.model;
+      return dialog?._tag === "ManageGroup" && dialog.groupId === groupId
+        ? $.evolve({ dialog: { ...dialog, invites } })
+        : $;
+    },
     SubmittedRenameGroup: ($, { groupId, name }) =>
       $.evolve({ error: null }).run(RenameGroup.make({ groupId, name })),
     RequestedRemoveMember: ($, { groupId, userId }) =>
@@ -1004,8 +974,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         const nextGroupId = workspace.groups[0]?.groupId ?? "";
         const next = $.evolve({
           ...groupTransition(workspace, nextGroupId),
-          manageGroupId: null,
-          groupInvites: [],
+          dialog: closeIf($.model.dialog, "ManageGroup"),
           selectedEntryId:
             $.model.selectedEntryId &&
             workspace.groups.some((g) => g.entries.some((e) => e.id === $.model.selectedEntryId))
@@ -1024,9 +993,10 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     RequestedRevokeInvite: ($, { groupId, code }) =>
       $.evolve({ error: null }).run(RevokeGroupInvite.make({ groupId, code })),
     RevokedInviteSucceeded: ($, { groupId, code }) => {
-      if ($.model.manageGroupId !== groupId) return $;
+      const { dialog } = $.model;
+      if (dialog?._tag !== "ManageGroup" || dialog.groupId !== groupId) return $;
       const next = $.evolve({
-        groupInvites: $.model.groupInvites.filter((inv) => inv.code !== code),
+        dialog: { ...dialog, invites: dialog.invites.filter((inv) => inv.code !== code) },
         error: null,
       });
       return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
@@ -1037,8 +1007,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       const nextGroupId = workspace.groups[0]?.groupId ?? "";
       const next = $.evolve({
         ...groupTransition(workspace, nextGroupId),
-        manageGroupId: null,
-        groupInvites: [],
+        dialog: closeIf($.model.dialog, "ManageGroup"),
         selectedEntryId: null,
       }).run(
         nextGroupId ? pushGroupCommand(nextGroupId) : AppNavigation.All.push().pipe(Command.asNoop),
@@ -1047,12 +1016,16 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     },
     RequestedCreateInvite: ($, { groupId }) =>
       $.evolve({ error: null }).run(CreateGroupInvite.make({ groupId })),
-    CreatedInviteSucceeded: ($, { invite }) =>
-      $.evolve({
-        activeInviteCode:
-          $.model.inviteGroupId === invite.groupId ? invite.code : $.model.activeInviteCode,
+    CreatedInviteSucceeded: ($, { invite }) => {
+      const { dialog } = $.model;
+      return $.evolve({
+        dialog:
+          dialog?._tag === "Invite" && dialog.groupId === invite.groupId
+            ? { ...dialog, code: invite.code }
+            : dialog,
         error: null,
-      }),
+      });
+    },
     RequestedAddMemberByEmail: ($, { groupId, email }) =>
       $.evolve({ error: null }).run(AddMemberByEmail.make({ groupId, email })),
     RequestedJoinInvite: ($, { code }) =>
@@ -1062,11 +1035,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
     },
     SelectedDevUser: ($, { userId }) =>
-      $.evolve({
-        ...SESSION_RESET_STATE,
-        inviteGroupId: null,
-        activeInviteCode: null,
-      }).run(SwitchDevUser.make({ userId })),
+      $.evolve(SESSION_RESET_STATE).run(SwitchDevUser.make({ userId })),
     ClickedSignIn: ($) => {
       if ($.model.workspace.auth.neonAuthEnabled) {
         return $.evolve(SESSION_RESET_STATE).run(SignOut.make());
@@ -1091,10 +1060,9 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
           type: "success",
         },
       }),
-    RequestedDeleteAccount: ($) => $.evolve({ deletingAccountOpen: true, error: null }),
-    CancelledDeleteAccount: ($) => $.evolve({ deletingAccountOpen: false }),
+    RequestedDeleteAccount: ($) => $.evolve({ dialog: OpenDialog.DeleteAccount(), error: null }),
     ConfirmedDeleteAccount: ($) =>
-      $.evolve({ deletingAccountOpen: false, error: null }).run(DeleteAccount.make()),
+      $.evolve({ dialog: null, error: null }).run(DeleteAccount.make()),
     DeletedAccountSucceeded: ($, { workspace }) =>
       $.evolve({
         ...SESSION_RESET_STATE,
@@ -1115,26 +1083,29 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       const payments = group ? settlementsForGroup(group, withUserId) : [];
       if (!group || payments.length === 0) return $;
       if (group.pendingCount > 0 || payments.length > 1) {
-        return $.evolve({ settleRequest: { groupId, withUserId }, mobileBalancesOpen: false });
+        return $.evolve({
+          dialog: OpenDialog.SettleUp({ groupId, withUserId }),
+          mobileBalancesOpen: false,
+        });
       }
       return $.evolve({ mobileBalancesOpen: false, error: null }).run(
         RecordSettlement.make({ groupId, payments }),
       );
     },
-    DismissedSettleWarning: ($) => $.evolve({ settleRequest: null }),
     ConfirmedSettleAnyway: ($) => {
-      const request = $.model.settleRequest;
-      const group = $.model.workspace.groups.find((g) => g.groupId === request?.groupId);
-      const payments = group && request ? settlementsForGroup(group, request.withUserId) : [];
-      if (!group || payments.length === 0) return $.evolve({ settleRequest: null });
-      return $.evolve({ settleRequest: null, error: null }).run(
+      const { dialog } = $.model;
+      if (dialog?._tag !== "SettleUp") return $;
+      const group = $.model.workspace.groups.find((g) => g.groupId === dialog.groupId);
+      const payments = group ? settlementsForGroup(group, dialog.withUserId) : [];
+      if (!group || payments.length === 0) return $.evolve({ dialog: null });
+      return $.evolve({ dialog: null, error: null }).run(
         RecordSettlement.make({ groupId: group.groupId, payments }),
       );
     },
-    ClickedSplitBank: ($, { bankId }) => $.evolve({ splitBankId: bankId, error: null }),
-    ClosedSplitModal: ($) => $.evolve({ splitBankId: null }),
+    ClickedSplitBank: ($, { bankId }) =>
+      $.evolve({ dialog: OpenDialog.SplitBank({ bankId }), error: null }),
     SubmittedSplitBank: ($, { bankId, groupId }) =>
-      $.evolve({ splitBankId: null, lastUsedGroupId: groupId, error: null }).run(
+      $.evolve({ dialog: null, lastUsedGroupId: groupId, error: null }).run(
         SplitBankTx.make({ bankId, groupId }),
         AppNavigation.Group.push({ params: { groupId } }).pipe(Command.asNoop),
       ),
@@ -1199,8 +1170,6 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     SessionExpired: ($, { reason }) =>
       $.evolve({
         ...SESSION_RESET_STATE,
-        inviteGroupId: null,
-        activeInviteCode: null,
         workspace: {
           ...emptyWorkspace,
           auth: {

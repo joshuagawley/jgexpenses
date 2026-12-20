@@ -202,9 +202,9 @@ describe("Settings account management commands", () => {
           });
 
           s.send(GroupLedgerMessage.RequestedDeleteAccount());
-          expect(s.model.deletingAccountOpen).toBe(true);
+          expect(s.model.dialog?._tag).toBe("DeleteAccount");
           s.send(GroupLedgerMessage.ConfirmedDeleteAccount()).expectExact(DeleteAccount);
-          expect(s.model.deletingAccountOpen).toBe(false);
+          expect(s.model.dialog).toBeNull();
           s.resolve(
             DeleteAccount,
             GroupLedgerMessage.DeletedAccountSucceeded({ workspace: afterDelete }),

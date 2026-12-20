@@ -203,7 +203,7 @@ describe("GroupSettingsDialog", () => {
           s.send(GroupLedgerMessage.OpenedGroupSettingsModal({ groupId: GROUP_TWINS })).expectExact(
             ListGroupInvites,
           );
-          expect(s.model.manageGroupId).toBe(GROUP_TWINS);
+          expect(s.model.dialog).toMatchObject({ _tag: "ManageGroup", groupId: GROUP_TWINS });
           s.resolve(
             ListGroupInvites,
             GroupLedgerMessage.LoadedGroupInvites({
@@ -211,7 +211,7 @@ describe("GroupSettingsDialog", () => {
               invites: [SAMPLE_INVITE],
             }),
           );
-          expect(s.model.groupInvites).toEqual([SAMPLE_INVITE]);
+          expect(s.model.dialog).toMatchObject({ invites: [SAMPLE_INVITE] });
 
           s.send(
             GroupLedgerMessage.SubmittedRenameGroup({ groupId: GROUP_TWINS, name: "Flatmates" }),
@@ -237,7 +237,7 @@ describe("GroupSettingsDialog", () => {
               code: "jg-abc123",
             }),
           );
-          expect(s.model.groupInvites).toHaveLength(0);
+          expect(s.model.dialog).toMatchObject({ _tag: "ManageGroup", invites: [] });
 
           s.send(
             GroupLedgerMessage.RequestedRemoveMember({
@@ -268,7 +268,7 @@ describe("GroupSettingsDialog", () => {
             }),
           );
           s.resolve(Router.Push, "navigated");
-          expect(s.model.manageGroupId).toBeNull();
+          expect(s.model.dialog).toBeNull();
           expect(s.model.workspace.groups).toHaveLength(0);
         }),
       ),

@@ -275,8 +275,12 @@ describe("SettleWarningDialog with several debts", () => {
           s.send(
             GroupLedgerMessage.RequestedSettleGroup({ groupId: GROUP_TWINS, withUserId: null }),
           );
-          expect(s.model.settleRequest).toEqual({ groupId: GROUP_TWINS, withUserId: null });
-          s.send(GroupLedgerMessage.DismissedSettleWarning());
+          expect(s.model.dialog).toEqual({
+            _tag: "SettleUp",
+            groupId: GROUP_TWINS,
+            withUserId: null,
+          });
+          s.send(GroupLedgerMessage.ClosedDialog());
 
           const megan = { fromUserId: CURRENT_USER_ID, toUserId: THIRD_USER, amountMinor: 3_000 };
           s.send(
@@ -393,7 +397,7 @@ describe("GroupLedger", () => {
           expect(s.model.workspaceLoaded).toBe(true);
 
           s.send(GroupLedgerMessage.OpenedAddModal());
-          expect(s.model.addModalOpen).toBe(true);
+          expect(s.model.dialog?._tag).toBe("AddExpense");
 
           s.send(
             GroupLedgerMessage.SubmittedAddExpense({
@@ -412,7 +416,7 @@ describe("GroupLedger", () => {
           );
           s.resolve(Router.Push, "navigated");
 
-          expect(s.model.addModalOpen).toBe(false);
+          expect(s.model.dialog).toBeNull();
           expect(s.model.workspace.totalPendingCount).toBe(1);
         }),
       ),
@@ -440,10 +444,10 @@ describe("GroupLedger", () => {
           s.send(
             GroupLedgerMessage.RequestedSettleGroup({ groupId: GROUP_TWINS, withUserId: null }),
           );
-          expect(s.model.settleRequest?.groupId).toBe(GROUP_TWINS);
+          expect(s.model.dialog).toMatchObject({ _tag: "SettleUp", groupId: GROUP_TWINS });
 
           s.send(GroupLedgerMessage.ConfirmedSettleAnyway()).expectExact(RecordSettlement);
-          expect(s.model.settleRequest).toBeNull();
+          expect(s.model.dialog).toBeNull();
           const settled: WorkspaceSnapshot = {
             ...withPending,
             groups: withPending.groups.map((g, idx) => (idx === 0 ? { ...g, yourNetMinor: 0 } : g)),
@@ -524,7 +528,7 @@ describe("GroupLedger", () => {
           );
 
           s.send(GroupLedgerMessage.ClickedSplitBank({ bankId: "bank-1" }));
-          expect(s.model.splitBankId).toBe("bank-1");
+          expect(s.model.dialog).toEqual({ _tag: "SplitBank", bankId: "bank-1" });
 
           s.send(GroupLedgerMessage.SubmittedSplitBank({ bankId: "bank-1", groupId: GROUP_TWINS }));
           s.resolve(
@@ -607,12 +611,12 @@ describe("GroupLedger", () => {
           expect(s.model.workspaceLoaded).toBe(true);
 
           s.send(GroupLedgerMessage.OpenedCreateGroupModal());
-          expect(s.model.createGroupModalOpen).toBe(true);
+          expect(s.model.dialog?._tag).toBe("CreateGroup");
 
           s.send(
             GroupLedgerMessage.SubmittedCreateGroup({ name: "Lisbon trip", baseCurrency: "GBP" }),
           ).expectExact(CreateGroup);
-          expect(s.model.createGroupModalOpen).toBe(true);
+          expect(s.model.dialog?._tag).toBe("CreateGroup");
 
           const withLisbon = makeWorkspace({
             groups: [
@@ -640,7 +644,7 @@ describe("GroupLedger", () => {
             }),
           );
           s.resolve(Router.Push, "navigated");
-          expect(s.model.createGroupModalOpen).toBe(false);
+          expect(s.model.dialog).toBeNull();
           expect(s.model.lastUsedGroupId).toBe(GROUP_LISBON);
 
           s.send(GroupLedgerMessage.OpenedInviteModal({ groupId: GROUP_LISBON }));
@@ -657,8 +661,8 @@ describe("GroupLedger", () => {
               },
             }),
           );
-          expect(s.model.activeInviteCode).toBe("jg-abc123456789");
-          s.send(GroupLedgerMessage.ClosedInviteModal());
+          expect(s.model.dialog).toMatchObject({ _tag: "Invite", code: "jg-abc123456789" });
+          s.send(GroupLedgerMessage.ClosedDialog());
 
           s.send(GroupLedgerMessage.SelectedDevUser({ userId: OTHER_USER })).expectExact(
             SwitchDevUser,
@@ -1064,6 +1068,38 @@ describe("GroupLedger", () => {
         Effect.scoped,
         Effect.provide(TestHost.layer()),
         Effect.provide(Router.memory({ routes: AppRoute, url: "/" })),
+      ),
+    );
+  });
+
+  it("shows one dialog at a time and none after the session expires", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const workspace = makeWorkspace();
+          const s = yield* Story.make(GroupLedgerNoDeps, {
+            route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
+          });
+          s.resolve(LoadWorkspace, GroupLedgerMessage.SucceededWorkspace({ workspace }));
+
+          // The "n" shortcut must not cover, or discard, a dialog that is already open.
+          s.send(GroupLedgerMessage.OpenedCreateGroupModal());
+          s.send(GroupLedgerMessage.OpenedAddModal());
+          expect(s.model.dialog).toEqual({ _tag: "CreateGroup" });
+
+          s.send(GroupLedgerMessage.SessionExpired({ reason: "Please sign in again." }));
+          expect(s.model.dialog).toBeNull();
+          s.sent(ToastProvider, {
+            _tag: "RequestedAdd",
+            toast: {
+              id: "workspace-error",
+              title: "Please sign in again.",
+              type: "error",
+              priority: "high",
+            },
+          });
+          s.resolve(SignOut, GroupLedgerMessage.SucceededWorkspace({ workspace }));
+        }),
       ),
     );
   });
