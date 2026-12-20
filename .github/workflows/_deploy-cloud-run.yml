@@ -93,6 +93,9 @@ jobs:
           TF_VAR_oidc_audience: ${{ vars.OIDC_AUDIENCE }}
           TF_VAR_oidc_jwks_uri: ${{ vars.OIDC_JWKS_URI }}
           TF_VAR_cors_origins: ${{ vars.CORS_ORIGINS }}
+          TF_VAR_receipt_parser_enabled: ${{ vars.RECEIPT_PARSER_ENABLED || 'false' }}
+          TF_VAR_receipt_parser_api_url: ${{ vars.RECEIPT_PARSER_API_URL }}
+          TF_VAR_receipt_parser_model: ${{ vars.RECEIPT_PARSER_MODEL }}
           CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
         run: |
           terraform -chdir="${TF_DIR}" init

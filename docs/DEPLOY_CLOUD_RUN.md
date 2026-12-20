@@ -62,7 +62,20 @@ Or publish a release in the GitHub UI. When published:
 To configure [deploy-prod.yml](../.github/workflows/deploy-prod.yml) in GitHub:
 - **Secrets:** `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT`
 - **Variables (required):** `GCP_PROJECT_ID`, `NEON_AUTH_BASE_URL`
-- **Variables (optional):** `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_AUDIENCE`, `OIDC_JWKS_URI`, `CORS_ORIGINS`, `CUSTOM_DOMAIN`
+- **Variables (optional):** `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_AUDIENCE`, `OIDC_JWKS_URI`, `CORS_ORIGINS`, `CUSTOM_DOMAIN`, `RECEIPT_PARSER_ENABLED`, `RECEIPT_PARSER_API_URL`, `RECEIPT_PARSER_MODEL`
+
+---
+
+## 3a. Live Receipts, Daily FX & Bank Statement Ingestion
+
+- **Durable receipt storage (GCS):** Terraform provisions a private `europe-west2` GCS bucket (`<project>-<env>-receipts`) with `roles/storage.objectUser` granted to the Cloud Run service account and `RECEIPT_GCS_BUCKET` injected automatically (zero static keys).
+- **Gemini vision receipt parsing:** Terraform provisions a Secret Manager secret shell (`jgexpenses-<env>-receipt-parser-api-key`). Add a Gemini API key version before enabling it:
+  ```bash
+  printf '%s' "$GEMINI_API_KEY" | gcloud secrets versions add jgexpenses-prod-receipt-parser-api-key --data-file=-
+  ```
+  Then set `receipt_parser_enabled = true` (or GitHub variable `RECEIPT_PARSER_ENABLED=true`). Defaults target `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` with `gemini-2.5-flash`.
+- **Daily FX ingestion (Frankfurter / ECB):** Terraform creates a Cloud Scheduler job (`jgexpenses-<env>-fx-daily`) at `30 16 * * 1-5` (`Etc/UTC`) that `POST`s to `/v1/internal/fx/refresh` with an OIDC token verified against `FX_SCHEDULER_SERVICE_ACCOUNT` and `FX_SCHEDULER_AUDIENCE`. The backend also catches up missing/stale rates on startup and when creating a group in a new base currency.
+- **Bank statement inbox:** Users can import owner-private CSV (Monzo, Starling, Barclays, HSBC, Lloyds, Amex, Revolut, generic) and OFX/QFX statements directly in the Bank inbox UI via `POST /v1/bank-inbox/import`.
 
 ### Alternative: Local Cloud Build + Terraform
 

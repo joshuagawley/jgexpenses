@@ -2,4 +2,5 @@ project_id         = "jgexpenses-prod-jg"
 region             = "europe-west2"
 image_uri          = "europe-west2-docker.pkg.dev/jgexpenses-prod-jg/jgexpenses/app-dev:latest"
 neon_auth_base_url = "https://ep-dark-boat-bjwhmeqq.neonauth.c-3.eu-west-2.aws.neon.tech/neondb/auth"
-custom_domain      = null
+custom_domain          = null
+receipt_parser_enabled = false

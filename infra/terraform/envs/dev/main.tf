@@ -36,4 +36,7 @@ module "cloud_run" {
   custom_domain           = var.custom_domain
   manage_shared_resources = false
   service_account_id      = "${local.project_name}-${local.environment}-runner"
+  receipt_parser_enabled  = var.receipt_parser_enabled
+  receipt_parser_api_url  = var.receipt_parser_api_url
+  receipt_parser_model    = var.receipt_parser_model
 }

@@ -67,3 +67,21 @@ variable "custom_domain" {
   description = "Optional custom domain mapped to the Cloud Run service."
   default     = null
 }
+
+variable "receipt_parser_enabled" {
+  type        = bool
+  description = "When true, mounts the receipt-parser-api-key Secret Manager secret into Cloud Run."
+  default     = false
+}
+
+variable "receipt_parser_api_url" {
+  type        = string
+  description = "Optional override for the vision receipt parser chat-completions URL."
+  default     = ""
+}
+
+variable "receipt_parser_model" {
+  type        = string
+  description = "Optional override for the vision receipt parser model ID."
+  default     = ""
+}

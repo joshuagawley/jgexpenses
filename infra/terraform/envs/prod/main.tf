@@ -22,16 +22,19 @@ locals {
 module "cloud_run" {
   source = "../../modules/cloud_run"
 
-  project_id         = var.project_id
-  project_name       = local.project_name
-  environment        = local.environment
-  region             = var.region
-  image_uri          = var.image_uri
-  neon_auth_base_url = var.neon_auth_base_url
-  oidc_issuer        = var.oidc_issuer
-  oidc_audience      = var.oidc_audience
-  oidc_jwks_uri      = var.oidc_jwks_uri
-  oidc_client_id     = var.oidc_client_id
-  cors_origins       = var.cors_origins
-  custom_domain      = var.custom_domain
+  project_id             = var.project_id
+  project_name           = local.project_name
+  environment            = local.environment
+  region                 = var.region
+  image_uri              = var.image_uri
+  neon_auth_base_url     = var.neon_auth_base_url
+  oidc_issuer            = var.oidc_issuer
+  oidc_audience          = var.oidc_audience
+  oidc_jwks_uri          = var.oidc_jwks_uri
+  oidc_client_id         = var.oidc_client_id
+  cors_origins           = var.cors_origins
+  custom_domain          = var.custom_domain
+  receipt_parser_enabled = var.receipt_parser_enabled
+  receipt_parser_api_url = var.receipt_parser_api_url
+  receipt_parser_model   = var.receipt_parser_model
 }

@@ -4,9 +4,12 @@ locals {
     "artifactregistry.googleapis.com",
     "secretmanager.googleapis.com",
     "cloudbuild.googleapis.com",
+    "storage.googleapis.com",
+    "cloudscheduler.googleapis.com",
   ])
-  service_name      = "${var.project_name}-${var.environment}"
-  runner_account_id = var.service_account_id != "" ? var.service_account_id : "${var.project_name}-runner"
+  service_name          = "${var.project_name}-${var.environment}"
+  runner_account_id     = var.service_account_id != "" ? var.service_account_id : "${var.project_name}-runner"
+  fx_scheduler_audience = "https://fx-scheduler.${var.project_name}.${var.environment}.internal"
 }
 
 resource "google_project_service" "enabled" {
@@ -64,6 +67,47 @@ resource "google_secret_manager_secret_iam_member" "runner_access" {
   member    = "serviceAccount:${google_service_account.runner.email}"
 }
 
+resource "google_storage_bucket" "receipts" {
+  project                     = var.project_id
+  name                        = "${var.project_id}-${var.environment}-receipts"
+  location                    = var.region
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  force_destroy               = false
+
+  depends_on = [google_project_service.enabled]
+}
+
+resource "google_storage_bucket_iam_member" "runner_receipts" {
+  bucket = google_storage_bucket.receipts.name
+  role   = "roles/storage.objectUser"
+  member = "serviceAccount:${google_service_account.runner.email}"
+}
+
+resource "google_secret_manager_secret" "receipt_parser_api_key" {
+  project   = var.project_id
+  secret_id = "${var.project_name}-${var.environment}-receipt-parser-api-key"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.enabled]
+}
+
+resource "google_secret_manager_secret_iam_member" "runner_receipt_parser_access" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.receipt_parser_api_key.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runner.email}"
+}
+
+resource "google_service_account" "scheduler" {
+  project      = var.project_id
+  account_id   = "${var.project_name}-${var.environment}-scheduler"
+  display_name = "JGExpenses FX Scheduler (${var.environment})"
+}
+
 resource "google_cloud_run_v2_service" "app" {
   project  = var.project_id
   name     = local.service_name
@@ -102,6 +146,50 @@ resource "google_cloud_run_v2_service" "app" {
       env {
         name  = "ALLOW_DEV_AUTH"
         value = "false"
+      }
+
+      env {
+        name  = "RECEIPT_GCS_BUCKET"
+        value = google_storage_bucket.receipts.name
+      }
+
+      env {
+        name  = "FX_SCHEDULER_SERVICE_ACCOUNT"
+        value = google_service_account.scheduler.email
+      }
+
+      env {
+        name  = "FX_SCHEDULER_AUDIENCE"
+        value = local.fx_scheduler_audience
+      }
+
+      dynamic "env" {
+        for_each = var.receipt_parser_api_url != "" ? [var.receipt_parser_api_url] : []
+        content {
+          name  = "RECEIPT_PARSER_API_URL"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.receipt_parser_model != "" ? [var.receipt_parser_model] : []
+        content {
+          name  = "RECEIPT_PARSER_MODEL"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.receipt_parser_enabled ? [1] : []
+        content {
+          name = "RECEIPT_PARSER_API_KEY"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.receipt_parser_api_key.secret_id
+              version = "latest"
+            }
+          }
+        }
       }
 
       dynamic "env" {
@@ -185,6 +273,32 @@ resource "google_cloud_run_v2_service" "app" {
   depends_on = [
     google_project_service.enabled,
     google_secret_manager_secret_iam_member.runner_access,
+    google_secret_manager_secret_iam_member.runner_receipt_parser_access,
+    google_storage_bucket_iam_member.runner_receipts,
+  ]
+}
+
+resource "google_cloud_scheduler_job" "fx_daily" {
+  project     = var.project_id
+  region      = var.region
+  name        = "${var.project_name}-${var.environment}-fx-daily"
+  description = "Refresh daily ECB/Frankfurter FX rates into Postgres on weekdays"
+  schedule    = "30 16 * * 1-5"
+  time_zone   = "Etc/UTC"
+
+  http_target {
+    http_method = "POST"
+    uri         = "${google_cloud_run_v2_service.app.uri}/v1/internal/fx/refresh"
+
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+      audience              = local.fx_scheduler_audience
+    }
+  }
+
+  depends_on = [
+    google_project_service.enabled,
+    google_cloud_run_v2_service_iam_member.public_invoker,
   ]
 }
 

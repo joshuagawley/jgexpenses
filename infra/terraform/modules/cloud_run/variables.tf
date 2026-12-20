@@ -79,3 +79,21 @@ variable "service_account_id" {
   description = "Optional override for the Cloud Run runtime service account ID (defaults to <project_name>-runner)."
   default     = ""
 }
+
+variable "receipt_parser_enabled" {
+  type        = bool
+  description = "When true, mounts the receipt-parser-api-key Secret Manager secret into Cloud Run."
+  default     = false
+}
+
+variable "receipt_parser_api_url" {
+  type        = string
+  description = "Optional override for the vision receipt parser chat-completions URL."
+  default     = ""
+}
+
+variable "receipt_parser_model" {
+  type        = string
+  description = "Optional override for the vision receipt parser model ID."
+  default     = ""
+}
