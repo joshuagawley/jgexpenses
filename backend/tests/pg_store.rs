@@ -29,17 +29,20 @@ async fn group_lifecycle_members_and_invites(pool: PgPool) {
     let store = PgLedgerStore::new(pool);
 
     let alice = store
-        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     let bob = store
-        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com")
+        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     let charlie = store
-        .upsert_oidc_user("oidc|charlie", "Charlie", "charlie@example.com")
+        .upsert_oidc_user("oidc|charlie", "Charlie", "charlie@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
 
     let group_id = Uuid::now_v7();
     let created = store
@@ -121,9 +124,10 @@ async fn sync_group_is_idempotent_and_decodes_fx_decimal(pool: PgPool) {
 
     let store = PgLedgerStore::new(pool);
     let alice = store
-        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
 
     let group_id = Uuid::now_v7();
     store
@@ -198,13 +202,15 @@ async fn sync_group_is_idempotent_and_decodes_fx_decimal(pool: PgPool) {
 async fn bank_inbox_enforces_owner_privacy(pool: PgPool) {
     let store = PgLedgerStore::new(pool.clone());
     let alice = store
-        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     let bob = store
-        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com")
+        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
 
     let tx1 = Uuid::now_v7();
     let tx2 = Uuid::now_v7();
@@ -302,19 +308,22 @@ async fn upsert_oidc_user_skips_unchanged_name_and_updates_on_change(pool: PgPoo
     let store = PgLedgerStore::new(pool);
 
     let first = store
-        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     let second = store
-        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     assert_eq!(second, first);
 
     let updated = store
-        .upsert_oidc_user("oidc|alice", "Alice Updated", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice Updated", "alice@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     assert_eq!(updated.user_id, first.user_id);
     assert_eq!(updated.display_name, "Alice Updated");
     assert_eq!(updated.email, "alice@example.com");
@@ -358,13 +367,15 @@ fn test_expense(
 async fn sync_group_rejects_invalid_domain_events(pool: PgPool) {
     let store = PgLedgerStore::new(pool);
     let alice = store
-        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     let bob = store
-        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com")
+        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     let outsider = Uuid::now_v7();
     let group_id = Uuid::now_v7();
     store
@@ -474,13 +485,15 @@ async fn sync_group_rejects_invalid_domain_events(pool: PgPool) {
 async fn sync_group_accepts_valid_commands_even_when_batch_contains_invalid_command(pool: PgPool) {
     let store = PgLedgerStore::new(pool);
     let alice = store
-        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     let bob = store
-        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com")
+        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     let outsider = Uuid::now_v7();
 
     let group_a = Uuid::now_v7();
@@ -596,13 +609,15 @@ async fn membership_events_enable_historical_replay_after_member_leaves_and_reje
 ) {
     let store = PgLedgerStore::new(pool);
     let alice = store
-        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     let bob = store
-        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com")
+        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     let outsider = Uuid::now_v7();
     let group_id = Uuid::now_v7();
     store
@@ -744,9 +759,10 @@ async fn membership_events_enable_historical_replay_after_member_leaves_and_reje
 async fn sync_group_paginates_delta_events_without_skipping_history(pool: PgPool) {
     let store = PgLedgerStore::new(pool);
     let alice = store
-        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     let group_id = Uuid::now_v7();
     store
         .create_group(
@@ -822,9 +838,10 @@ async fn sync_group_filters_fx_rates_by_base_currency_latest_date_and_watermark(
 
     let store = PgLedgerStore::new(pool.clone());
     let alice = store
-        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     let group_id = Uuid::now_v7();
     store
         .create_group(
@@ -872,9 +889,10 @@ async fn sync_group_filters_fx_rates_by_base_currency_latest_date_and_watermark(
 async fn custom_display_name_is_preserved_across_oidc_logins(pool: PgPool) {
     let store = PgLedgerStore::new(pool.clone());
     let alice = store
-        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     assert_eq!(alice.display_name, "Alice");
 
     let renamed = store
@@ -885,16 +903,18 @@ async fn custom_display_name_is_preserved_across_oidc_logins(pool: PgPool) {
 
     // Subsequent login on the same store (warm cache) and a fresh store (cold DB) preserves custom name.
     let same_store = store
-        .upsert_oidc_user("oidc|alice", "Alice From IdP", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice From IdP", "alice@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     assert_eq!(same_store.display_name, "Alice Custom");
 
     let fresh_store = PgLedgerStore::new(pool);
     let fresh_login = fresh_store
-        .upsert_oidc_user("oidc|alice", "Alice From IdP", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice From IdP", "alice@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     assert_eq!(fresh_login.display_name, "Alice Custom");
 }
 
@@ -902,13 +922,15 @@ async fn custom_display_name_is_preserved_across_oidc_logins(pool: PgPool) {
 async fn delete_account_requires_settled_balances_and_anonymizes_shared_history(pool: PgPool) {
     let store = PgLedgerStore::new(pool.clone());
     let alice = store
-        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
     let bob = store
-        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com")
+        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com", true)
         .await
-        .unwrap();
+        .unwrap()
+        .summary;
 
     let shared_group = Uuid::now_v7();
     let solo_group = Uuid::now_v7();
@@ -1026,14 +1048,16 @@ fn group_event(group_id: Uuid, actor_id: Uuid, kind: EventKind) -> GroupEvent {
 async fn old_expenses_cannot_reopen_the_balance_of_someone_who_left(pool: PgPool) {
     let store = PgLedgerStore::new(pool);
     let alice = store
-        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com")
+        .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com", true)
         .await
         .unwrap()
+        .summary
         .user_id;
     let bob = store
-        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com")
+        .upsert_oidc_user("oidc|bob", "Bob", "bob@example.com", true)
         .await
         .unwrap()
+        .summary
         .user_id;
     let group_id = Uuid::now_v7();
     store
@@ -1155,4 +1179,37 @@ async fn old_expenses_cannot_reopen_the_balance_of_someone_who_left(pool: PgPool
         response.results[0],
         CommandResult::Accepted { .. }
     ));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn oidc_user_without_idp_name_flags_onboarding_until_display_name_is_set(pool: PgPool) {
+    let store = PgLedgerStore::new(pool.clone());
+
+    let first = store
+        .upsert_oidc_user("oidc|otp-user", "otp.user", "otp.user@example.com", false)
+        .await
+        .unwrap();
+    assert_eq!(first.summary.display_name, "otp.user");
+    assert!(first.needs_display_name);
+
+    store
+        .update_display_name(first.summary.user_id, "OTP User".into())
+        .await
+        .unwrap();
+
+    // Warm cache + cold DB both clear needs_display_name and keep custom display_name.
+    let cached = store
+        .upsert_oidc_user("oidc|otp-user", "otp.user", "otp.user@example.com", false)
+        .await
+        .unwrap();
+    assert_eq!(cached.summary.display_name, "OTP User");
+    assert!(!cached.needs_display_name);
+
+    let fresh_store = PgLedgerStore::new(pool);
+    let cold = fresh_store
+        .upsert_oidc_user("oidc|otp-user", "otp.user", "otp.user@example.com", false)
+        .await
+        .unwrap();
+    assert_eq!(cold.summary.display_name, "OTP User");
+    assert!(!cold.needs_display_name);
 }

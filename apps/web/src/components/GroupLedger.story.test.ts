@@ -27,6 +27,7 @@ import {
   SwitchDevUser,
   SyncAllGroups,
   saveTheme,
+  UpdateDisplayName,
   UpdateOfflineExpense,
 } from "#/commands/WorkspaceCommands.ts";
 import { AddExpenseDialog, AddExpenseEvents } from "#/components/AddExpenseDialog.ts";
@@ -1005,6 +1006,98 @@ describe("GroupLedger", () => {
             inert: "",
           });
         }),
+      ),
+    );
+  });
+
+  it("requires setting a display name before entering the workspace when needsDisplayName is true", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const updateDeferred = yield* Deferred.make<typeof GroupLedgerMessage.Type>();
+        let updatedName: string | null = null;
+        const base = makeWorkspace();
+        const onboardingWorkspace = makeWorkspace({
+          currentUser: { ...base.currentUser, displayName: "megan", needsDisplayName: true },
+        });
+        const completedWorkspace = makeWorkspace({
+          currentUser: { ...base.currentUser, displayName: "Megan S", needsDisplayName: false },
+        });
+
+        const dummyHttp = HttpClient.make((req) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              req,
+              new Response(JSON.stringify({}), {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              }),
+            ),
+          ),
+        );
+        const baseCommands = LedgerCommandsLayer.pipe(
+          Layer.provide(
+            Layer.merge(Layer.succeed(HttpClient.HttpClient, dummyHttp), KeyValueStore.layerMemory),
+          ),
+        );
+        const testCommands = Layer.mergeAll(
+          baseCommands,
+          LoadWorkspace.toLayer(() =>
+            Effect.succeed(
+              GroupLedgerMessage.SucceededWorkspace({ workspace: onboardingWorkspace }),
+            ),
+          ),
+          SyncAllGroups.toLayer(() =>
+            Effect.succeed(
+              GroupLedgerMessage.SucceededWorkspace({ workspace: onboardingWorkspace }),
+            ),
+          ),
+          UpdateDisplayName.toLayer(({ displayName }) => {
+            updatedName = displayName;
+            return Deferred.await(updateDeferred);
+          }),
+        );
+
+        const TestShell = Html.component({
+          name: "TestOnboardingShell",
+          props: Schema.Struct({ route: AppRoute }),
+          model: Schema.Null,
+          message: Schema.Never,
+        }).make({
+          init: () => null,
+          update: ($) => $.model,
+          view: (h) =>
+            ToastProvider(h, {
+              props: { timeout: 6000 },
+              view: () => GroupLedgerNoDeps(h, { key: "ledger", props: h.props }),
+            }),
+        });
+
+        const play = yield* HtmlPlay.make(TestShell, { route: AppRoute.Home() }).pipe(
+          Effect.provide(testCommands),
+        );
+
+        yield* play
+          .expect(HtmlLocator.role("heading", { level: 1, name: "Set your display name" }))
+          .toExist();
+        yield* play.expect(Locator.attr("data-workspace-shell")).toBeAbsent();
+
+        yield* play.click(HtmlLocator.role("button", { name: "Continue" }));
+        yield* play.expect(Locator.text("Enter a display name.")).toExist();
+        expect(updatedName).toBeNull();
+
+        yield* play.type(HtmlLocator.label("Display name"), "  Megan S  ");
+        yield* play.click(HtmlLocator.role("button", { name: "Continue" }));
+        expect(updatedName).toBe("Megan S");
+
+        yield* Deferred.succeed(
+          updateDeferred,
+          GroupLedgerMessage.SucceededWorkspace({ workspace: completedWorkspace }),
+        );
+        yield* play.expect(Locator.attr("data-workspace-shell")).toExist();
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(TestHost.layer()),
+        Effect.provide(Router.memory({ routes: AppRoute, url: "/" })),
       ),
     );
   });

@@ -160,17 +160,35 @@ const computeInitials = (name: string): string => {
   return `${parts[0]?.[0] ?? ""}${parts[parts.length - 1]?.[0] ?? ""}`.toUpperCase();
 };
 
+const fallbackDisplayName = (displayName: string, email: string): string => {
+  const trimmed = displayName.trim();
+  if (trimmed.length > 0) return trimmed;
+  const localPart = (email.split("@")[0] ?? "").trim();
+  return localPart.length > 0 ? localPart : "Member";
+};
+
+const normalizeMemberProfile = (member: MemberProfile): MemberProfile => {
+  const safeName = fallbackDisplayName(member.fullName || member.name, member.email);
+  return {
+    ...member,
+    name: member.isMe ? "You" : safeName,
+    fullName: safeName,
+    initials: computeInitials(safeName),
+  };
+};
+
 const toMemberProfile = (
   member: { readonly user_id: string; readonly display_name: string; readonly email: string },
   currentUserId: string,
 ): MemberProfile => {
   const isMe = member.user_id === currentUserId;
+  const safeName = fallbackDisplayName(member.display_name, member.email);
   return {
     userId: member.user_id,
-    name: isMe ? "You" : member.display_name,
-    fullName: member.display_name,
+    name: isMe ? "You" : safeName,
+    fullName: safeName,
     email: member.email,
-    initials: computeInitials(member.display_name),
+    initials: computeInitials(safeName),
     isMe,
   };
 };
@@ -627,7 +645,12 @@ export class ExpenseSync extends Context.Service<
           );
           yield* Ref.update(stateRef, (s) => ({
             ...s,
-            activeGroups: Option.isSome(listOpt) ? [...listOpt.value] : [],
+            activeGroups: Option.isSome(listOpt)
+              ? listOpt.value.map((cfg) => ({
+                  ...cfg,
+                  members: cfg.members.map(normalizeMemberProfile),
+                }))
+              : [],
             snapshots: new Map(),
           }));
         });
@@ -1516,6 +1539,7 @@ export class ExpenseSync extends Context.Service<
               userId: updated.user_id,
               displayName: updated.display_name,
               email: updated.email,
+              needsDisplayName: updated.needs_display_name,
             };
             yield* auth.setProfile(profile);
             const initials = computeInitials(profile.displayName);

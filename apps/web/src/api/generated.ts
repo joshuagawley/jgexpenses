@@ -181,6 +181,10 @@ export type FxRefreshResponse = { readonly "base_currencies": globalThis.Readonl
 
 export const FxRefreshResponse = Schema.StructWithRest(Schema.Struct({ "base_currencies": Schema.Array(Schema.String), "rate_date": Schema.String.annotate({ "format": "date" }), "rates_upserted": Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "FxRefreshResponse" })
 
+export type UserProfileResponse = { readonly "display_name": string, readonly "email": string, readonly "needs_display_name": boolean, readonly "user_id": string } & { readonly [x: string]: Schema.Json }
+
+export const UserProfileResponse = Schema.StructWithRest(Schema.Struct({ "display_name": Schema.String, "email": Schema.String, "needs_display_name": Schema.Boolean, "user_id": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "UserProfileResponse" })
+
 export type UpdateProfileRequest = { readonly "display_name": string } & { readonly [x: string]: Schema.Json }
 
 export const UpdateProfileRequest = Schema.StructWithRest(Schema.Struct({ "display_name": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "UpdateProfileRequest" })
@@ -573,9 +577,9 @@ export type JoinGroupInvite404 = NotFoundBody
 
 export const JoinGroupInvite404 = NotFoundBody
 
-export type Me200 = MemberSummary
+export type Me200 = UserProfileResponse
 
-export const Me200 = MemberSummary
+export const Me200 = UserProfileResponse
 
 export type Me401 = UnauthorizedBody
 
@@ -593,9 +597,9 @@ export type UpdateMeRequestJson = UpdateProfileRequest
 
 export const UpdateMeRequestJson = UpdateProfileRequest
 
-export type UpdateMe200 = MemberSummary
+export type UpdateMe200 = UserProfileResponse
 
-export const UpdateMe200 = MemberSummary
+export const UpdateMe200 = UserProfileResponse
 
 export type UpdateMe400 = BadRequestBody
 

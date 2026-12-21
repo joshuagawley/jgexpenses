@@ -36,6 +36,12 @@ pub struct ReceiptRecord {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserAccount {
+    pub summary: MemberSummary,
+    pub needs_display_name: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UserLookup {
     Active(MemberSummary),
     Deleted,
@@ -87,6 +93,7 @@ struct CachedOidcUser {
     cached_at: Instant,
     summary: MemberSummary,
     custom_display_name: bool,
+    needs_display_name: bool,
 }
 
 #[derive(Clone)]
@@ -699,13 +706,20 @@ impl PgLedgerStore {
         &self,
         oidc_subject: &str,
         display_name: &str,
-    ) -> Option<MemberSummary> {
+        has_idp_name: bool,
+    ) -> Option<UserAccount> {
         let guard = self.oidc_cache.read().ok()?;
         let entry = guard.get(oidc_subject)?;
-        if entry.cached_at.elapsed() < OIDC_USER_CACHE_TTL
-            && (entry.custom_display_name || entry.summary.display_name == display_name)
-        {
-            return Some(entry.summary.clone());
+        let cache_valid = entry.custom_display_name
+            || (!has_idp_name && !entry.summary.display_name.trim().is_empty())
+            || (has_idp_name
+                && entry.summary.display_name == display_name
+                && !entry.needs_display_name);
+        if entry.cached_at.elapsed() < OIDC_USER_CACHE_TTL && cache_valid {
+            return Some(UserAccount {
+                summary: entry.summary.clone(),
+                needs_display_name: entry.needs_display_name,
+            });
         }
         None
     }
@@ -713,7 +727,7 @@ impl PgLedgerStore {
     fn store_cached_oidc_user(
         &self,
         oidc_subject: &str,
-        summary: &MemberSummary,
+        account: &UserAccount,
         custom_display_name: bool,
     ) {
         if let Ok(mut guard) = self.oidc_cache.write() {
@@ -724,8 +738,9 @@ impl PgLedgerStore {
                 oidc_subject.to_owned(),
                 CachedOidcUser {
                     cached_at: Instant::now(),
-                    summary: summary.clone(),
+                    summary: account.summary.clone(),
                     custom_display_name,
+                    needs_display_name: account.needs_display_name,
                 },
             );
         }
@@ -737,18 +752,127 @@ impl PgLedgerStore {
         }
     }
 
+    async fn resolve_existing_oidc_user(
+        &self,
+        existing: PgRow,
+        display_name: &str,
+        has_idp_name: bool,
+    ) -> Result<(UserAccount, bool), ApiError> {
+        let deleted_at: Option<DateTime<Utc>> = existing.try_get("deleted_at")?;
+        if deleted_at.is_some() {
+            return Err(ApiError::Unauthorized("account has been deleted".into()));
+        }
+        let id: Uuid = existing.try_get("id")?;
+        let existing_name: String = existing.try_get("display_name")?;
+        let existing_email: String = existing.try_get("email")?;
+        let custom_display_name: bool = existing.try_get("custom_display_name")?;
+        let existing_needs_name: bool = existing.try_get("needs_display_name")?;
+
+        let (resolved_name, needs_display_name) = if custom_display_name {
+            (existing_name, false)
+        } else if has_idp_name {
+            if existing_name != display_name || existing_needs_name {
+                sqlx::query(
+                    "UPDATE users SET display_name = $2, needs_display_name = FALSE WHERE id = $1",
+                )
+                .bind(id)
+                .bind(display_name)
+                .execute(&self.pool)
+                .await?;
+            }
+            (display_name.to_owned(), false)
+        } else if existing_name.trim().is_empty() {
+            sqlx::query(
+                "UPDATE users SET display_name = $2, needs_display_name = TRUE WHERE id = $1",
+            )
+            .bind(id)
+            .bind(display_name)
+            .execute(&self.pool)
+            .await?;
+            (display_name.to_owned(), true)
+        } else {
+            (existing_name, existing_needs_name)
+        };
+
+        Ok((
+            UserAccount {
+                summary: MemberSummary {
+                    user_id: id,
+                    display_name: resolved_name,
+                    email: existing_email,
+                },
+                needs_display_name,
+            },
+            custom_display_name,
+        ))
+    }
+
+    async fn insert_or_link_oidc_user(
+        &self,
+        oidc_subject: &str,
+        display_name: &str,
+        email: &str,
+        has_idp_name: bool,
+    ) -> Result<(UserAccount, bool), ApiError> {
+        let trimmed_email = email.trim();
+        let safe_email: Cow<'_, str> = if trimmed_email.is_empty() {
+            Cow::Owned(format!("{oidc_subject}@oidc.local"))
+        } else {
+            Cow::Borrowed(trimmed_email)
+        };
+
+        let user_id = Uuid::now_v7();
+        let row = sqlx::query(
+            "INSERT INTO users (id, oidc_subject, display_name, email, needs_display_name)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (email) DO UPDATE
+             SET oidc_subject = EXCLUDED.oidc_subject,
+                 display_name = CASE
+                     WHEN users.custom_display_name THEN users.display_name
+                     WHEN $6 OR BTRIM(users.display_name) = '' THEN EXCLUDED.display_name
+                     ELSE users.display_name
+                 END,
+                 needs_display_name = CASE
+                     WHEN users.custom_display_name OR $6 THEN FALSE
+                     WHEN BTRIM(users.display_name) = '' THEN TRUE
+                     ELSE users.needs_display_name
+                 END
+             RETURNING id, display_name, email, custom_display_name, needs_display_name",
+        )
+        .bind(user_id)
+        .bind(oidc_subject)
+        .bind(display_name)
+        .bind(safe_email.as_ref())
+        .bind(!has_idp_name)
+        .bind(has_idp_name)
+        .fetch_one(&self.pool)
+        .await?;
+
+        let custom_display_name: bool = row.try_get("custom_display_name")?;
+        let needs_display_name: bool = row.try_get("needs_display_name")?;
+        Ok((
+            UserAccount {
+                summary: member_from_row(&row)?,
+                needs_display_name,
+            },
+            custom_display_name,
+        ))
+    }
+
     pub async fn upsert_oidc_user(
         &self,
         oidc_subject: &str,
         display_name: &str,
         email: &str,
-    ) -> Result<MemberSummary, ApiError> {
-        if let Some(cached) = self.lookup_cached_oidc_user(oidc_subject, display_name) {
+        has_idp_name: bool,
+    ) -> Result<UserAccount, ApiError> {
+        if let Some(cached) = self.lookup_cached_oidc_user(oidc_subject, display_name, has_idp_name)
+        {
             return Ok(cached);
         }
 
-        let (summary, custom_display_name) = if let Some(existing) = sqlx::query(
-            "SELECT id, display_name, email, custom_display_name, deleted_at
+        let (account, custom_display_name) = if let Some(existing) = sqlx::query(
+            "SELECT id, display_name, email, custom_display_name, needs_display_name, deleted_at
              FROM users
              WHERE oidc_subject = $1",
         )
@@ -756,65 +880,15 @@ impl PgLedgerStore {
         .fetch_optional(&self.pool)
         .await?
         {
-            let deleted_at: Option<DateTime<Utc>> = existing.try_get("deleted_at")?;
-            if deleted_at.is_some() {
-                return Err(ApiError::Unauthorized("account has been deleted".into()));
-            }
-            let id: Uuid = existing.try_get("id")?;
-            let existing_name: String = existing.try_get("display_name")?;
-            let existing_email: String = existing.try_get("email")?;
-            let custom_display_name: bool = existing.try_get("custom_display_name")?;
-            let resolved_name = if custom_display_name || existing_name == display_name {
-                existing_name
-            } else {
-                sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1")
-                    .bind(id)
-                    .bind(display_name)
-                    .execute(&self.pool)
-                    .await?;
-                display_name.to_owned()
-            };
-            (
-                MemberSummary {
-                    user_id: id,
-                    display_name: resolved_name,
-                    email: existing_email,
-                },
-                custom_display_name,
-            )
+            self.resolve_existing_oidc_user(existing, display_name, has_idp_name)
+                .await?
         } else {
-            let trimmed_email = email.trim();
-            let safe_email: Cow<'_, str> = if trimmed_email.is_empty() {
-                Cow::Owned(format!("{oidc_subject}@oidc.local"))
-            } else {
-                Cow::Borrowed(trimmed_email)
-            };
-
-            let user_id = Uuid::now_v7();
-            let row = sqlx::query(
-                "INSERT INTO users (id, oidc_subject, display_name, email)
-                 VALUES ($1, $2, $3, $4)
-                 ON CONFLICT (email) DO UPDATE
-                 SET oidc_subject = EXCLUDED.oidc_subject,
-                     display_name = CASE
-                         WHEN users.custom_display_name THEN users.display_name
-                         ELSE EXCLUDED.display_name
-                     END
-                 RETURNING id, display_name, email, custom_display_name",
-            )
-            .bind(user_id)
-            .bind(oidc_subject)
-            .bind(display_name)
-            .bind(safe_email.as_ref())
-            .fetch_one(&self.pool)
-            .await?;
-
-            let custom_display_name: bool = row.try_get("custom_display_name")?;
-            (member_from_row(&row)?, custom_display_name)
+            self.insert_or_link_oidc_user(oidc_subject, display_name, email, has_idp_name)
+                .await?
         };
 
-        self.store_cached_oidc_user(oidc_subject, &summary, custom_display_name);
-        Ok(summary)
+        self.store_cached_oidc_user(oidc_subject, &account, custom_display_name);
+        Ok(account)
     }
 
     async fn fetch_group_summary(&self, group_id: Uuid) -> Result<GroupSummary, ApiError> {
@@ -1059,7 +1133,7 @@ impl PgLedgerStore {
 
         let row = sqlx::query(
             "UPDATE users
-             SET display_name = $2, custom_display_name = TRUE
+             SET display_name = $2, custom_display_name = TRUE, needs_display_name = FALSE
              WHERE id = $1
              RETURNING id, display_name, email",
         )

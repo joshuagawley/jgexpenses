@@ -12,6 +12,11 @@ pub struct AuthenticatedUser {
     pub user_id: Uuid,
     pub display_name: String,
     pub email: String,
+    pub needs_display_name: bool,
+}
+
+fn non_empty_trimmed(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|s| !s.is_empty())
 }
 
 async fn authenticate_bearer(
@@ -26,23 +31,23 @@ async fn authenticate_bearer(
         .as_ref()
         .ok_or_else(|| ApiError::Unauthorized("OIDC verifier not configured".into()))?;
     let claims = verifier.verify(token).await?;
-    let email = claims
-        .email
-        .unwrap_or_else(|| format!("{}@oidc.local", claims.sub));
-    let display_name: Cow<'_, str> = claims
-        .name
-        .or(claims.preferred_username)
-        .map(Cow::Owned)
-        .or_else(|| email.split('@').next().map(Cow::Borrowed))
-        .unwrap_or(Cow::Borrowed("User"));
-    let member = state
+    let email = non_empty_trimmed(claims.email.as_deref())
+        .map_or_else(|| format!("{}@oidc.local", claims.sub), str::to_owned);
+    let idp_display_name = non_empty_trimmed(claims.name.as_deref())
+        .or_else(|| non_empty_trimmed(claims.preferred_username.as_deref()));
+    let has_idp_name = idp_display_name.is_some();
+    let display_name: Cow<'_, str> = idp_display_name
+        .or_else(|| non_empty_trimmed(email.split('@').next()))
+        .map_or(Cow::Borrowed("User"), Cow::Borrowed);
+    let account = state
         .store
-        .upsert_oidc_user(&claims.sub, &display_name, &email)
+        .upsert_oidc_user(&claims.sub, &display_name, &email, has_idp_name)
         .await?;
     Ok(AuthenticatedUser {
-        user_id: member.user_id,
-        display_name: member.display_name,
-        email: member.email,
+        user_id: account.summary.user_id,
+        display_name: account.summary.display_name,
+        email: account.summary.email,
+        needs_display_name: account.needs_display_name,
     })
 }
 
@@ -61,6 +66,7 @@ async fn authenticate_dev(
                 user_id: member.user_id,
                 display_name: member.display_name,
                 email: member.email,
+                needs_display_name: false,
             });
         }
         UserLookup::Deleted => {
@@ -74,6 +80,7 @@ async fn authenticate_dev(
         user_id,
         display_name: format!("Member {prefix}"),
         email: format!("{user_id}@local.jgexpenses"),
+        needs_display_name: false,
     })
 }
 

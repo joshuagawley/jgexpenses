@@ -198,4 +198,66 @@ describe("ExpenseSync local data", () => {
         expect(server.dismissed).toBe(true);
       }),
     ));
+
+  it("falls back to the email prefix when a group member has an empty display_name", () =>
+    run((kv) =>
+      Effect.gen(function* () {
+        const blankMemberHttp = HttpClient.make((req) => {
+          if (req.url.endsWith("/v1/groups")) {
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(
+                req,
+                new Response(
+                  JSON.stringify({
+                    groups: [
+                      {
+                        group_id: GROUP,
+                        name: "Flat",
+                        base_currency: "GBP",
+                        current_seq: 0,
+                        members: [
+                          member(ME, "Me"),
+                          { user_id: BOB, display_name: "   ", email: "megan.s@example.com" },
+                        ],
+                      },
+                    ],
+                  }),
+                  { status: 200, headers: { "content-type": "application/json" } },
+                ),
+              ),
+            );
+          }
+          const [status, body] = respond(req.url);
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              req,
+              new Response(body === null ? null : JSON.stringify(body), {
+                status,
+                headers: { "content-type": "application/json" },
+              }),
+            ),
+          );
+        }).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("http://localhost")));
+
+        const workspace = yield* ExpenseSync.pipe(
+          Effect.flatMap((sync) => sync.loadWorkspace),
+          Effect.provide(
+            ExpenseSync.layerWasm.pipe(
+              Layer.provide(AuthService.layerLive),
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(HttpClient.HttpClient, blankMemberHttp),
+                  Layer.succeed(KeyValueStore.KeyValueStore, kv),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        const bob = workspace.groups[0]?.members.find((m) => m.userId === BOB);
+        expect(bob?.name).toBe("megan.s");
+        expect(bob?.fullName).toBe("megan.s");
+        expect(bob?.initials).toBe("ME");
+      }),
+    ));
 });

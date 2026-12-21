@@ -49,6 +49,7 @@ import {
   MobileTabBar,
   MobileTopBar,
 } from "#/components/AppNavigation.ts";
+import { CompleteProfileView } from "#/components/CompleteProfileView.ts";
 import { CreateGroupDialog } from "#/components/CreateGroupDialog.ts";
 import { GroupSettingsDialog } from "#/components/GroupSettingsDialog.ts";
 import { InviteMembersDialog } from "#/components/InviteMembersDialog.ts";
@@ -716,6 +717,20 @@ const renderSignInView = (h: Html.H<GroupLedgerMsg>, model: GroupLedgerModel) =>
     },
   });
 
+const renderCompleteProfileView = (h: Html.H<GroupLedgerMsg>, model: GroupLedgerModel) =>
+  CompleteProfileView(h, {
+    key: `complete-profile:${model.workspace.currentUser.userId}`,
+    props: {
+      email: model.workspace.currentUser.email,
+      busy: h.isRunning(UpdateDisplayName) || h.isRunning(SignOut),
+      error: model.error,
+    },
+    onEmit: {
+      Submitted: ({ displayName }) => GroupLedgerMessage.SubmittedDisplayName({ displayName }),
+      RequestedSignOut: () => GroupLedgerMessage.ClickedSignOut(),
+    },
+  });
+
 const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedgerModel) => {
   const activeGroup = activeGroupForRoute(model.workspace, model.route, model.lastUsedGroupId);
   const selectedEntry = findEntry(model.workspace, model.selectedEntryId);
@@ -802,6 +817,9 @@ const documentTitleFor = (
 ): string => {
   if (!model.workspaceLoaded) return "JGExpenses";
   if (model.workspace.auth.mode === "unauthenticated") return "Sign in · JGExpenses";
+  if (model.workspace.currentUser.needsDisplayName === true) {
+    return "Set display name · JGExpenses";
+  }
   return `${pageTitleFor(model.route, activeGroup)} · JGExpenses`;
 };
 
@@ -887,7 +905,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         visible &&
         $.model.online &&
         $.model.workspaceLoaded &&
-        $.model.workspace.auth.mode !== "unauthenticated"
+        $.model.workspace.auth.mode !== "unauthenticated" &&
+        $.model.workspace.currentUser.needsDisplayName !== true
       ) {
         return $.run(SyncAllGroups.make());
       }
@@ -908,6 +927,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         $.model.dialog !== null ||
         !$.model.workspaceLoaded ||
         $.model.workspace.auth.mode === "unauthenticated" ||
+        $.model.workspace.currentUser.needsDisplayName === true ||
         $.model.workspace.groups.length === 0 ||
         isNonGroupRoute($.model.route)
       ) {
@@ -1209,10 +1229,18 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         }),
   },
   view: (h, model) => {
-    const showSignIn = model.workspaceLoaded && model.workspace.auth.mode === "unauthenticated";
+    const renderScreen = () => {
+      if (model.workspaceLoaded && model.workspace.auth.mode === "unauthenticated") {
+        return renderSignInView(h, model);
+      }
+      if (model.workspaceLoaded && model.workspace.currentUser.needsDisplayName === true) {
+        return renderCompleteProfileView(h, model);
+      }
+      return renderWorkspaceShell(h, model);
+    };
 
     return h.div.children(
-      showSignIn ? renderSignInView(h, model) : renderWorkspaceShell(h, model),
+      renderScreen(),
       LoadingFrostOverlay(h, {
         loaded: model.workspaceLoaded,
         error: model.error,

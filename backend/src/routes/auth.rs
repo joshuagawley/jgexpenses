@@ -47,6 +47,14 @@ pub async fn auth_config(
     }))
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct UserProfileResponse {
+    pub user_id: uuid::Uuid,
+    pub display_name: String,
+    pub email: String,
+    pub needs_display_name: bool,
+}
+
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct UpdateProfileRequest {
     pub display_name: String,
@@ -72,15 +80,16 @@ pub struct AccountExportResponse {
     tag = "Auth",
     security(("dev_user_id" = []), ("bearer_auth" = [])),
     responses(
-        (status = 200, description = "Authenticated user profile", body = MemberSummary),
+        (status = 200, description = "Authenticated user profile", body = UserProfileResponse),
         (status = 401, description = "Unauthorized", body = UnauthorizedBody)
     )
 )]
-pub async fn me(user: AuthenticatedUser) -> Json<MemberSummary> {
-    Json(MemberSummary {
+pub async fn me(user: AuthenticatedUser) -> Json<UserProfileResponse> {
+    Json(UserProfileResponse {
         user_id: user.user_id,
         display_name: user.display_name,
         email: user.email,
+        needs_display_name: user.needs_display_name,
     })
 }
 
@@ -91,7 +100,7 @@ pub async fn me(user: AuthenticatedUser) -> Json<MemberSummary> {
     security(("dev_user_id" = []), ("bearer_auth" = [])),
     request_body = UpdateProfileRequest,
     responses(
-        (status = 200, description = "Display name updated", body = MemberSummary),
+        (status = 200, description = "Display name updated", body = UserProfileResponse),
         (status = 400, description = "Invalid display name", body = BadRequestBody),
         (status = 401, description = "Unauthorized", body = UnauthorizedBody)
     )
@@ -100,7 +109,7 @@ pub async fn update_me(
     State(state): State<AppState>,
     user: AuthenticatedUser,
     Json(req): Json<UpdateProfileRequest>,
-) -> Result<Json<MemberSummary>, ApiError> {
+) -> Result<Json<UserProfileResponse>, ApiError> {
     let display_name = req.display_name.trim().to_string();
     if display_name.is_empty() {
         return Err(ApiError::BadRequest(
@@ -116,7 +125,12 @@ pub async fn update_me(
         .store
         .update_display_name(user.user_id, display_name)
         .await?;
-    Ok(Json(updated))
+    Ok(Json(UserProfileResponse {
+        user_id: updated.user_id,
+        display_name: updated.display_name,
+        email: updated.email,
+        needs_display_name: false,
+    }))
 }
 
 #[utoipa::path(
@@ -185,13 +199,8 @@ mod tests {
     use sqlx::PgPool;
     use tower::ServiceExt;
 
-    use super::{AccountExportResponse, AuthConfigResponse};
-    use crate::{
-        oidc::OidcVerifier,
-        routes::build_router,
-        state::AppState,
-        store::{MemberSummary, dev_seed},
-    };
+    use super::{AccountExportResponse, AuthConfigResponse, UserProfileResponse};
+    use crate::{oidc::OidcVerifier, routes::build_router, state::AppState, store::dev_seed};
 
     const TEST_ED25519_PKCS8_DER: &[u8] = &[
         0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04,
@@ -300,8 +309,9 @@ mod tests {
             .unwrap();
         assert_eq!(me_resp.status(), StatusCode::OK);
         let me_bytes = me_resp.into_body().collect().await.unwrap().to_bytes();
-        let me: MemberSummary = serde_json::from_slice(&me_bytes).unwrap();
+        let me: UserProfileResponse = serde_json::from_slice(&me_bytes).unwrap();
         assert_eq!(me.display_name, "Joshua Gawley");
+        assert!(!me.needs_display_name);
 
         // OIDC mode provisions user via /v1/me using Bearer JWT.
         let jwks: JwkSet = serde_json::from_value(json!({
@@ -346,6 +356,7 @@ mod tests {
         .unwrap();
 
         let oidc_me = oidc_app
+            .clone()
             .oneshot(
                 Request::builder()
                     .method("GET")
@@ -358,9 +369,82 @@ mod tests {
             .unwrap();
         assert_eq!(oidc_me.status(), StatusCode::OK);
         let oidc_bytes = oidc_me.into_body().collect().await.unwrap().to_bytes();
-        let alice: MemberSummary = serde_json::from_slice(&oidc_bytes).unwrap();
+        let alice: UserProfileResponse = serde_json::from_slice(&oidc_bytes).unwrap();
         assert_eq!(alice.display_name, "Alice Smith");
         assert_eq!(alice.email, "alice@example.com");
+        assert!(!alice.needs_display_name);
+
+        // Blank-name OTP JWT falls back to email prefix and flags needs_display_name until updated.
+        let blank_token = jsonwebtoken::encode(
+            &header,
+            &Claims {
+                sub: "oidc|megan-otp",
+                iss: "https://auth.example.com",
+                aud: "jgexpenses-web",
+                exp: usize::try_from(Utc::now().timestamp() + 300).unwrap_or(0),
+                email: "megan.otp@example.com",
+                name: "",
+            },
+            &EncodingKey::from_ed_der(TEST_ED25519_PKCS8_DER),
+        )
+        .unwrap();
+
+        let blank_me = oidc_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/v1/me")
+                    .header("authorization", format!("Bearer {blank_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(blank_me.status(), StatusCode::OK);
+        let blank_profile: UserProfileResponse =
+            serde_json::from_slice(&blank_me.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(blank_profile.display_name, "megan.otp");
+        assert!(blank_profile.needs_display_name);
+
+        let completed = oidc_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri("/v1/me")
+                    .header("authorization", format!("Bearer {blank_token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"display_name":"Megan S"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(completed.status(), StatusCode::OK);
+        let completed_profile: UserProfileResponse =
+            serde_json::from_slice(&completed.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(completed_profile.display_name, "Megan S");
+        assert!(!completed_profile.needs_display_name);
+
+        let after_me = oidc_app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/v1/me")
+                    .header("authorization", format!("Bearer {blank_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(after_me.status(), StatusCode::OK);
+        let after_profile: UserProfileResponse =
+            serde_json::from_slice(&after_me.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(after_profile.display_name, "Megan S");
+        assert!(!after_profile.needs_display_name);
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -396,10 +480,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(rename_ok.status(), StatusCode::OK);
-        let updated: MemberSummary =
+        let updated: UserProfileResponse =
             serde_json::from_slice(&rename_ok.into_body().collect().await.unwrap().to_bytes())
                 .unwrap();
         assert_eq!(updated.display_name, "Splodge Renamed");
+        assert!(!updated.needs_display_name);
 
         let export_resp = app
             .clone()

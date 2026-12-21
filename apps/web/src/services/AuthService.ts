@@ -13,6 +13,7 @@ export const UserProfile = Schema.Struct({
   userId: Schema.String,
   displayName: Schema.String,
   email: Schema.String,
+  needsDisplayName: Schema.optional(Schema.Boolean),
 });
 export type UserProfile = typeof UserProfile.Type;
 
@@ -583,6 +584,7 @@ export class AuthService extends Context.Service<
               userId: u.user_id,
               displayName: u.display_name,
               email: u.email,
+              needsDisplayName: u.needs_display_name,
             }),
           ),
           Effect.option,

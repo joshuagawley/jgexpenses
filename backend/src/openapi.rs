@@ -10,6 +10,7 @@ use crate::error::{
 };
 use crate::routes::auth::{
     AccountExportResponse, AuthConfigResponse, ExportedGroup, UpdateProfileRequest,
+    UserProfileResponse,
 };
 use crate::routes::bank_inbox::{
     BankInboxResponse, ImportBankStatementRequest, ImportBankStatementResponse,
@@ -65,6 +66,7 @@ impl Modify for SecurityAddon {
         ConflictBody,
         InternalBody,
         AuthConfigResponse,
+        UserProfileResponse,
         UpdateProfileRequest,
         ExportedGroup,
         AccountExportResponse,

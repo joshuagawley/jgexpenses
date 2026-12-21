@@ -1441,7 +1441,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemberSummary"
+                  "$ref": "#/components/schemas/UserProfileResponse"
                 }
               }
             }
@@ -1526,7 +1526,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemberSummary"
+                  "$ref": "#/components/schemas/UserProfileResponse"
                 }
               }
             }
@@ -2899,6 +2899,30 @@
           },
           "data_base64": {
             "type": "string"
+          }
+        }
+      },
+      "UserProfileResponse": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "display_name",
+          "email",
+          "needs_display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "needs_display_name": {
+            "type": "boolean"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       }
