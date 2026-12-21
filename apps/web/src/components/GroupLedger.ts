@@ -7,9 +7,11 @@ import {
   ApplyReceiptSplit,
   CreateGroup,
   CreateGroupInvite,
+  CreateScheduledSettlement,
   DeleteAccount,
   DeleteGroup,
   DeleteOfflineExpense,
+  DeleteScheduledSettlement,
   DismissBankTx,
   DismissFailedSync,
   ExportAccountData,
@@ -19,6 +21,7 @@ import {
   JoinGroupByInvite,
   LedgerCommandsLayer,
   ListGroupInvites,
+  ListScheduledSettlements,
   LoadReceiptPreview,
   LoadWorkspace,
   PersistTheme,
@@ -37,6 +40,7 @@ import {
   ThemePreference,
   UpdateDisplayName,
   UpdateOfflineExpense,
+  UpdateScheduledSettlement,
   UploadReceipt,
   VerifyEmailOtp,
 } from "#/commands/WorkspaceCommands.ts";
@@ -61,6 +65,7 @@ import {
   LoadingRightRail,
 } from "#/components/LoadingWorkspace.ts";
 import { ReceiptItemAssigner } from "#/components/ReceiptItemAssigner.ts";
+import { ScheduledSettlementsDialog } from "#/components/ScheduledSettlementsDialog.ts";
 import { SettingsView } from "#/components/SettingsView.ts";
 import { SettleWarningDialog } from "#/components/SettleWarningDialog.ts";
 import { SignInView } from "#/components/SignInView.ts";
@@ -70,7 +75,12 @@ import { ExpenseDetailCard } from "#/design/ExpenseDetailCard.ts";
 import { ExpenseList } from "#/design/ExpenseRow.ts";
 import { GroupBalanceCard, OverallBalancesCard } from "#/design/GroupBalanceCard.ts";
 import { AppNavigation, AppRoute } from "#/routes.ts";
-import { GroupInviteInfo, type GroupSnapshot, WorkspaceSnapshot } from "#/services/ExpenseSync.ts";
+import {
+  GroupInviteInfo,
+  type GroupSnapshot,
+  ScheduledSettlementInfo,
+  WorkspaceSnapshot,
+} from "#/services/ExpenseSync.ts";
 import {
   allEntriesSorted,
   emptyWorkspace,
@@ -167,6 +177,10 @@ const OpenDialog = UiSchema.TaggedEnum({
   ManageGroup: { groupId: Schema.String, invites: Schema.Array(GroupInviteInfo) },
   SplitBank: { bankId: Schema.String },
   SettleUp: { groupId: Schema.String, withUserId: Schema.NullOr(Schema.String) },
+  ScheduledSettlements: {
+    groupId: Schema.String,
+    schedules: Schema.Array(ScheduledSettlementInfo),
+  },
   DeleteAccount: {},
 });
 
@@ -519,6 +533,9 @@ const renderRightRail = (
           groupId: activeGroup.groupId,
           withUserId: null,
         }),
+        onScheduled: GroupLedgerMessage.OpenedScheduledSettlementsModal({
+          groupId: activeGroup.groupId,
+        }),
         onInvite: GroupLedgerMessage.OpenedInviteModal({ groupId: activeGroup.groupId }),
         onManage: GroupLedgerMessage.OpenedGroupSettingsModal({ groupId: activeGroup.groupId }),
         onSyncNow: GroupLedgerMessage.ClickedSync(),
@@ -696,6 +713,41 @@ const renderDialog = (
           onEmit: {
             Confirmed: () => GroupLedgerMessage.ConfirmedSettleAnyway(),
             Dismissed: () => closed,
+          },
+        })
+      );
+    }
+    case "ScheduledSettlements": {
+      const group = groupById(dialog.groupId);
+      return (
+        group !== undefined &&
+        ScheduledSettlementsDialog(h, {
+          key: group.groupId,
+          props: {
+            group,
+            schedules: dialog.schedules,
+            loading: h.isRunning(ListScheduledSettlements),
+            busy:
+              h.isRunning(CreateScheduledSettlement) ||
+              h.isRunning(UpdateScheduledSettlement) ||
+              h.isRunning(DeleteScheduledSettlement),
+            online: model.online,
+            error,
+          },
+          onEmit: {
+            RequestedCreate: (payload) =>
+              GroupLedgerMessage.SubmittedCreateScheduledSettlement(payload),
+            RequestedUpdate: (payload) =>
+              GroupLedgerMessage.SubmittedUpdateScheduledSettlement(payload),
+            RequestedToggleStatus: ({ groupId, scheduleId, status }) =>
+              GroupLedgerMessage.SubmittedUpdateScheduledSettlement({
+                groupId,
+                scheduleId,
+                status,
+              }),
+            RequestedDelete: ({ groupId, scheduleId }) =>
+              GroupLedgerMessage.RequestedDeleteScheduledSettlement({ groupId, scheduleId }),
+            Closed: () => closed,
           },
         })
       );
@@ -1157,6 +1209,85 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       return $.evolve({ dialog: null, error: null }).run(
         RecordSettlement.make({ groupId: group.groupId, payments }),
       );
+    },
+    OpenedScheduledSettlementsModal: ($, { groupId }) =>
+      $.evolve({
+        dialog: OpenDialog.ScheduledSettlements({ groupId, schedules: [] }),
+        mobileBalancesOpen: false,
+        error: null,
+      }).run(ListScheduledSettlements.make({ groupId })),
+    LoadedScheduledSettlements: ($, { groupId, schedules }) => {
+      const { dialog } = $.model;
+      return dialog?._tag === "ScheduledSettlements" && dialog.groupId === groupId
+        ? $.evolve({ dialog: { ...dialog, schedules } })
+        : $;
+    },
+    SubmittedCreateScheduledSettlement: ($, payload) =>
+      $.evolve({ error: null }).run(CreateScheduledSettlement.make(payload)),
+    CreatedScheduledSettlementSucceeded: (
+      $,
+      { workspace, groupId, schedule, materializedCount },
+    ) => {
+      const { dialog } = $.model;
+      const nextDialog =
+        dialog?._tag === "ScheduledSettlements" && dialog.groupId === groupId
+          ? { ...dialog, schedules: [schedule, ...dialog.schedules] }
+          : dialog;
+      const evolved = $.evolve({ workspace, dialog: nextDialog, error: null });
+      const next =
+        materializedCount > 0
+          ? evolved.send(ToastProvider, {
+              _tag: "RequestedAdd",
+              toast: {
+                id: `sched-created-${schedule.id}`,
+                title: `Scheduled settlement saved · ${materializedCount} ${materializedCount === 1 ? "payment" : "payments"} recorded`,
+                type: "success",
+              },
+            })
+          : evolved;
+      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+    },
+    SubmittedUpdateScheduledSettlement: ($, payload) =>
+      $.evolve({ error: null }).run(UpdateScheduledSettlement.make(payload)),
+    UpdatedScheduledSettlementSucceeded: (
+      $,
+      { workspace, groupId, schedule, materializedCount },
+    ) => {
+      const { dialog } = $.model;
+      const nextDialog =
+        dialog?._tag === "ScheduledSettlements" && dialog.groupId === groupId
+          ? {
+              ...dialog,
+              schedules: dialog.schedules.map((s) => (s.id === schedule.id ? schedule : s)),
+            }
+          : dialog;
+      const evolved = $.evolve({ workspace, dialog: nextDialog, error: null });
+      const next =
+        materializedCount > 0
+          ? evolved.send(ToastProvider, {
+              _tag: "RequestedAdd",
+              toast: {
+                id: `sched-updated-${schedule.id}`,
+                title: `Scheduled settlement updated · ${materializedCount} ${materializedCount === 1 ? "payment" : "payments"} recorded`,
+                type: "success",
+              },
+            })
+          : evolved;
+      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+    },
+    RequestedDeleteScheduledSettlement: ($, { groupId, scheduleId }) =>
+      $.evolve({ error: null }).run(DeleteScheduledSettlement.make({ groupId, scheduleId })),
+    DeletedScheduledSettlementSucceeded: ($, { workspace, groupId, scheduleId }) => {
+      const { dialog } = $.model;
+      const nextDialog =
+        dialog?._tag === "ScheduledSettlements" && dialog.groupId === groupId
+          ? {
+              ...dialog,
+              schedules: dialog.schedules.filter((s) => s.id !== scheduleId),
+            }
+          : dialog;
+      const next = $.evolve({ workspace, dialog: nextDialog, error: null });
+      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
     },
     ClickedSplitBank: ($, { bankId }) =>
       $.evolve({ dialog: OpenDialog.SplitBank({ bankId }), error: null }),

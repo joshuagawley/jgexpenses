@@ -224,4 +224,41 @@ describe("projectGroupSnapshot", () => {
       },
     });
   });
+
+  it("projects scheduled settlement note, scheduledSettlementId, and activeScheduledCount", () => {
+    const raw: WasmGroupSnapshot = {
+      last_seq: 4,
+      expenses: {},
+      settlements: {
+        "sched-settle-1": {
+          from: USER_ME,
+          to: USER_OTHER,
+          amount_minor: 2000,
+          created_at: "2027-01-01T12:00:00Z",
+          note: "Rent transfer",
+          scheduled_settlement_id: "sched-1",
+        },
+      },
+      net_balances: { [USER_ME]: 2000, [USER_OTHER]: -2000 },
+      committed_balances: { [USER_ME]: 2000, [USER_OTHER]: -2000 },
+      debts: [{ from: USER_OTHER, to: USER_ME, amount_minor: 2000 }],
+      pending_ids: [],
+      pending_count: 0,
+      failed_commands: [],
+    };
+
+    const snapshot = projectGroupSnapshot(
+      { ...groupConfig, activeScheduledCount: 2 },
+      raw,
+      USER_ME,
+    );
+    expect(snapshot.activeScheduledCount).toBe(2);
+    expect(snapshot.entries[0]).toMatchObject({
+      id: "sched-settle-1",
+      kind: "settlement",
+      title: "You paid Bob",
+      note: "Rent transfer",
+      scheduledSettlementId: "sched-1",
+    });
+  });
 });

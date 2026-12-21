@@ -17,6 +17,7 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import {
   type AccountExportResponse,
   Api,
+  type ScheduledSettlement as ApiScheduledSettlement,
   type BadRequestBody,
   type BankInboxItem,
   type ClientErrorReport,
@@ -25,6 +26,7 @@ import {
   type NotFoundBody,
   SyncRequest,
   type UnauthorizedBody,
+  type UpdateScheduledSettlementRequest,
 } from "#/api/generated.ts";
 import { AuthService, DEV_DEFAULT_USER_ID } from "#/services/AuthService.ts";
 import { loadLedgerCore } from "#/state/ledgerCore.ts";
@@ -38,6 +40,9 @@ import {
   projectGroupSnapshot,
   type ReceiptLineItem,
   type ReceiptPreview,
+  type RecurrenceFrequency,
+  type ScheduledSettlementInfo,
+  type ScheduledSettlementStatus,
   type SettlementPayment,
   type SplitSpec,
   WasmGroupSnapshotSchema,
@@ -56,6 +61,9 @@ export {
   ReceiptDetails,
   ReceiptLineItem,
   ReceiptPreview,
+  RecurrenceFrequency,
+  ScheduledSettlementInfo,
+  ScheduledSettlementStatus,
   ShareSummary,
   SplitSpec,
   WorkspaceSnapshot,
@@ -199,6 +207,7 @@ const toGroupConfig = (
     readonly name: string;
     readonly base_currency: string;
     readonly current_seq?: number;
+    readonly active_scheduled_settlement_count?: number;
     readonly members: readonly {
       readonly user_id: string;
       readonly display_name: string;
@@ -212,6 +221,24 @@ const toGroupConfig = (
   baseCurrency: api.base_currency,
   serverSeq: api.current_seq ?? 0,
   members: api.members.map((m) => toMemberProfile(m, currentUserId)),
+  activeScheduledCount: api.active_scheduled_settlement_count ?? 0,
+});
+
+const toScheduledSettlementInfo = (s: ApiScheduledSettlement): ScheduledSettlementInfo => ({
+  id: s.id,
+  groupId: s.group_id,
+  fromUser: s.from_user,
+  toUser: s.to_user,
+  baseAmountMinor: s.base_amount_minor,
+  note: s.note ?? null,
+  frequency: s.frequency,
+  startDate: s.start_date,
+  endDate: s.end_date ?? null,
+  nextRunDate: s.next_run_date ?? null,
+  status: s.status,
+  createdBy: s.created_by,
+  createdAt: s.created_at,
+  updatedAt: s.updated_at,
 });
 
 const storageKeysFor = (userId: string) => ({
@@ -497,6 +524,53 @@ export class ExpenseSync extends Context.Service<
       readonly code: string;
     }): Effect.Effect<
       { readonly workspace: WorkspaceSnapshot; readonly groupId: string },
+      ExpenseSyncError
+    >;
+    listScheduledSettlements(input: {
+      readonly groupId: string;
+    }): Effect.Effect<readonly ScheduledSettlementInfo[], ExpenseSyncError>;
+    createScheduledSettlement(input: {
+      readonly groupId: string;
+      readonly fromUser: string;
+      readonly toUser: string;
+      readonly baseAmountMinor: number;
+      readonly note: string | null;
+      readonly frequency: RecurrenceFrequency;
+      readonly startDate: string;
+      readonly endDate: string | null;
+    }): Effect.Effect<
+      {
+        readonly workspace: WorkspaceSnapshot;
+        readonly schedule: ScheduledSettlementInfo;
+        readonly materializedCount: number;
+      },
+      ExpenseSyncError
+    >;
+    updateScheduledSettlement(input: {
+      readonly groupId: string;
+      readonly scheduleId: string;
+      readonly fromUser?: string | undefined;
+      readonly toUser?: string | undefined;
+      readonly baseAmountMinor?: number | undefined;
+      readonly note?: string | undefined;
+      readonly frequency?: RecurrenceFrequency | undefined;
+      readonly startDate?: string | undefined;
+      readonly endDate?: string | null | undefined;
+      readonly clearEndDate?: boolean | undefined;
+      readonly status?: ScheduledSettlementStatus | undefined;
+    }): Effect.Effect<
+      {
+        readonly workspace: WorkspaceSnapshot;
+        readonly schedule: ScheduledSettlementInfo;
+        readonly materializedCount: number;
+      },
+      ExpenseSyncError
+    >;
+    deleteScheduledSettlement(input: {
+      readonly groupId: string;
+      readonly scheduleId: string;
+    }): Effect.Effect<
+      { readonly workspace: WorkspaceSnapshot; readonly scheduleId: string },
       ExpenseSyncError
     >;
     uploadReceipt(input: {
@@ -1462,6 +1536,199 @@ export class ExpenseSync extends Context.Service<
           ),
         );
 
+      const activeScheduleIdsByGroup = new Map<string, Set<string>>();
+
+      const setGroupActiveScheduledCount = (groupId: string, count: number): Effect.Effect<void> =>
+        Effect.gen(function* () {
+          const uid = yield* currentUserIdEffect;
+          yield* Ref.update(stateRef, (s) => {
+            const snapshots = new Map(s.snapshots);
+            snapshots.delete(groupId);
+            return {
+              ...s,
+              activeGroups: s.activeGroups.map((cfg) =>
+                cfg.groupId === groupId ? { ...cfg, activeScheduledCount: count } : cfg,
+              ),
+              snapshots,
+            };
+          });
+          yield* persistGroupList(uid);
+        });
+
+      const syncActiveScheduleTracking = (
+        groupId: string,
+        schedules: readonly ScheduledSettlementInfo[],
+      ): Effect.Effect<void> => {
+        const activeIds = new Set(schedules.filter((s) => s.status === "active").map((s) => s.id));
+        activeScheduleIdsByGroup.set(groupId, activeIds);
+        return setGroupActiveScheduledCount(groupId, activeIds.size);
+      };
+
+      const applyScheduleStatusChange = (
+        groupId: string,
+        scheduleId: string,
+        status: ScheduledSettlementStatus | "deleted",
+      ): Effect.Effect<void> => {
+        const tracked = activeScheduleIdsByGroup.get(groupId);
+        if (tracked) {
+          if (status === "active") {
+            tracked.add(scheduleId);
+          } else {
+            tracked.delete(scheduleId);
+          }
+          return setGroupActiveScheduledCount(groupId, tracked.size);
+        }
+        if (status === "active") {
+          return Ref.get(stateRef).pipe(
+            Effect.flatMap((s) => {
+              const current =
+                s.activeGroups.find((g) => g.groupId === groupId)?.activeScheduledCount ?? 0;
+              return setGroupActiveScheduledCount(groupId, current + 1);
+            }),
+          );
+        }
+        return Effect.void;
+      };
+
+      const listScheduledSettlements = (input: { readonly groupId: string }) =>
+        ensureInitialized.pipe(
+          Effect.andThen(
+            authedApi.Groups.listScheduledSettlements({
+              params: { group_id: input.groupId },
+            }).pipe(Effect.mapError(toSyncError)),
+          ),
+          Effect.map((res) => res.scheduled_settlements.map(toScheduledSettlementInfo)),
+          Effect.tap((schedules) => syncActiveScheduleTracking(input.groupId, schedules)),
+        );
+
+      const createScheduledSettlement = (input: {
+        readonly groupId: string;
+        readonly fromUser: string;
+        readonly toUser: string;
+        readonly baseAmountMinor: number;
+        readonly note: string | null;
+        readonly frequency: RecurrenceFrequency;
+        readonly startDate: string;
+        readonly endDate: string | null;
+      }) =>
+        ensureInitialized.pipe(
+          Effect.andThen(validatePositiveMinorAmount(input.baseAmountMinor)),
+          Effect.flatMap((amountMinor) =>
+            Effect.gen(function* () {
+              const res = yield* authedApi.Groups.createScheduledSettlement({
+                params: { group_id: input.groupId },
+                payload: {
+                  from_user: input.fromUser,
+                  to_user: input.toUser,
+                  base_amount_minor: Number(amountMinor),
+                  note: input.note,
+                  frequency: input.frequency,
+                  start_date: input.startDate,
+                  end_date: input.endDate,
+                },
+              }).pipe(Effect.mapError(toSyncError));
+              const schedule = toScheduledSettlementInfo(res.scheduled_settlement);
+              yield* applyScheduleStatusChange(input.groupId, schedule.id, schedule.status);
+              if (res.materialized_count > 0) {
+                yield* syncOneGroup(input.groupId);
+              }
+              return {
+                workspace: yield* buildSnapshotOnly,
+                schedule,
+                materializedCount: res.materialized_count,
+              };
+            }),
+          ),
+        );
+
+      const buildUpdateSchedulePayload = (
+        input: {
+          readonly fromUser?: string | undefined;
+          readonly toUser?: string | undefined;
+          readonly note?: string | undefined;
+          readonly frequency?: RecurrenceFrequency | undefined;
+          readonly startDate?: string | undefined;
+          readonly endDate?: string | null | undefined;
+          readonly clearEndDate?: boolean | undefined;
+          readonly status?: ScheduledSettlementStatus | undefined;
+        },
+        amountMinor: number | undefined,
+      ): UpdateScheduledSettlementRequest => {
+        const entries: ReadonlyArray<readonly [string, Schema.Json | undefined]> = [
+          ["from_user", input.fromUser],
+          ["to_user", input.toUser],
+          ["base_amount_minor", amountMinor],
+          ["note", input.note],
+          ["frequency", input.frequency],
+          ["start_date", input.startDate],
+          ["end_date", input.endDate],
+          ["clear_end_date", input.clearEndDate],
+          ["status", input.status],
+        ];
+        return Object.fromEntries(
+          entries.filter(
+            (entry): entry is readonly [string, Schema.Json] => entry[1] !== undefined,
+          ),
+        );
+      };
+
+      const updateScheduledSettlement = (input: {
+        readonly groupId: string;
+        readonly scheduleId: string;
+        readonly fromUser?: string | undefined;
+        readonly toUser?: string | undefined;
+        readonly baseAmountMinor?: number | undefined;
+        readonly note?: string | undefined;
+        readonly frequency?: RecurrenceFrequency | undefined;
+        readonly startDate?: string | undefined;
+        readonly endDate?: string | null | undefined;
+        readonly clearEndDate?: boolean | undefined;
+        readonly status?: ScheduledSettlementStatus | undefined;
+      }) =>
+        ensureInitialized.pipe(
+          Effect.andThen(
+            input.baseAmountMinor !== undefined
+              ? Effect.map(validatePositiveMinorAmount(input.baseAmountMinor), Number)
+              : Effect.succeed(undefined),
+          ),
+          Effect.flatMap((amountMinor) =>
+            Effect.gen(function* () {
+              const res = yield* authedApi.Groups.updateScheduledSettlement({
+                params: { group_id: input.groupId, schedule_id: input.scheduleId },
+                payload: buildUpdateSchedulePayload(input, amountMinor),
+              }).pipe(Effect.mapError(toSyncError));
+              const schedule = toScheduledSettlementInfo(res.scheduled_settlement);
+              yield* applyScheduleStatusChange(input.groupId, schedule.id, schedule.status);
+              if (res.materialized_count > 0) {
+                yield* syncOneGroup(input.groupId);
+              }
+              return {
+                workspace: yield* buildSnapshotOnly,
+                schedule,
+                materializedCount: res.materialized_count,
+              };
+            }),
+          ),
+        );
+
+      const deleteScheduledSettlement = (input: {
+        readonly groupId: string;
+        readonly scheduleId: string;
+      }) =>
+        ensureInitialized.pipe(
+          Effect.andThen(
+            authedApi.Groups.deleteScheduledSettlement({
+              params: { group_id: input.groupId, schedule_id: input.scheduleId },
+            }).pipe(Effect.mapError(toSyncError)),
+          ),
+          Effect.andThen(applyScheduleStatusChange(input.groupId, input.scheduleId, "deleted")),
+          Effect.andThen(buildSnapshotOnly),
+          Effect.map((workspace) => ({
+            workspace,
+            scheduleId: input.scheduleId,
+          })),
+        );
+
       const uploadReceipt = (input: {
         readonly groupId: string;
         readonly expenseId: string;
@@ -1659,6 +1926,14 @@ export class ExpenseSync extends Context.Service<
         createInvite: (input) => guarded("createInvite")(createInvite(input)),
         addMemberByEmail: (input) => guarded("addMemberByEmail")(addMemberByEmail(input)),
         joinByInvite: (input) => guarded("joinByInvite")(joinByInvite(input)),
+        listScheduledSettlements: (input) =>
+          guarded("listScheduledSettlements")(listScheduledSettlements(input)),
+        createScheduledSettlement: (input) =>
+          guarded("createScheduledSettlement")(createScheduledSettlement(input)),
+        updateScheduledSettlement: (input) =>
+          guarded("updateScheduledSettlement")(updateScheduledSettlement(input)),
+        deleteScheduledSettlement: (input) =>
+          guarded("deleteScheduledSettlement")(deleteScheduledSettlement(input)),
         uploadReceipt: (input) => guarded("uploadReceipt")(uploadReceipt(input)),
         reparseReceipt: (input) => guarded("reparseReceipt")(reparseReceipt(input)),
         loadReceiptImage: (input) => guarded("loadReceiptImage")(loadReceiptImage(input)),

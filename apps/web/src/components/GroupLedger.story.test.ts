@@ -17,6 +17,7 @@ import {
   ImportBankStatement,
   JoinGroupByInvite,
   LedgerCommandsLayer,
+  ListScheduledSettlements,
   LoadWorkspace,
   PersistTheme,
   RecordOfflineExpense,
@@ -1551,6 +1552,158 @@ describe("GroupLedger", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Delete expense" }));
         expect(deletedPayload).toEqual({ groupId: GROUP_TWINS, expenseId: "exp-100" });
         yield* play.expect(deleteButton).toBeAbsent();
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(TestHost.layer()),
+        Effect.provide(Router.memory({ routes: AppRoute, url: `/groups/${GROUP_TWINS}` })),
+      ),
+    );
+  });
+
+  it("opens Scheduled settlements from GroupBalanceCard and displays scheduled settlement metadata", async () => {
+    const base = makeWorkspace();
+    const firstGroup = base.groups[0];
+    if (!firstGroup) throw new Error("Expected group fixture");
+
+    const scheduledWorkspace: WorkspaceSnapshot = {
+      ...base,
+      groups: [
+        {
+          ...firstGroup,
+          activeScheduledCount: 1,
+          entries: [
+            {
+              id: "sched-settle-1",
+              groupId: GROUP_TWINS,
+              groupName: "Twins",
+              kind: "settlement",
+              isoDate: "2027-01-01T12:00:00Z",
+              title: "You paid Nicholas",
+              payerId: CURRENT_USER_ID,
+              payerName: "You",
+              amountMinor: 2000,
+              currency: "GBP",
+              baseCurrency: "GBP",
+              baseAmountMinor: 2000,
+              fxRate: null,
+              fxIsEstimate: false,
+              impactType: "settled",
+              impactMinor: 2000,
+              unsynced: false,
+              concurrentEditFlagged: false,
+              shares: [],
+              receipt: null,
+              note: "Rent transfer",
+              scheduledSettlementId: "sched-1",
+            },
+          ],
+        },
+      ],
+    };
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const dummyHttp = HttpClient.make((req) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              req,
+              new Response(JSON.stringify({}), {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              }),
+            ),
+          ),
+        );
+        const baseCommands = LedgerCommandsLayer.pipe(
+          Layer.provide(
+            Layer.merge(Layer.succeed(HttpClient.HttpClient, dummyHttp), KeyValueStore.layerMemory),
+          ),
+        );
+        const testCommands = Layer.mergeAll(
+          baseCommands,
+          LoadWorkspace.toLayer(() =>
+            Effect.succeed(
+              GroupLedgerMessage.SucceededWorkspace({ workspace: scheduledWorkspace }),
+            ),
+          ),
+          SyncAllGroups.toLayer(() =>
+            Effect.succeed(
+              GroupLedgerMessage.SucceededWorkspace({ workspace: scheduledWorkspace }),
+            ),
+          ),
+          RefreshWorkspace.toLayer(() =>
+            Effect.succeed(
+              GroupLedgerMessage.SucceededWorkspace({ workspace: scheduledWorkspace }),
+            ),
+          ),
+          ListScheduledSettlements.toLayer(({ groupId }) =>
+            Effect.succeed(
+              GroupLedgerMessage.LoadedScheduledSettlements({
+                groupId,
+                schedules: [
+                  {
+                    id: "sched-1",
+                    groupId,
+                    fromUser: CURRENT_USER_ID,
+                    toUser: OTHER_USER,
+                    baseAmountMinor: 2000,
+                    note: "Rent transfer",
+                    frequency: "monthly",
+                    startDate: "2027-01-01",
+                    endDate: null,
+                    nextRunDate: "2027-02-01",
+                    status: "active",
+                    createdBy: CURRENT_USER_ID,
+                    createdAt: "2027-01-01T09:00:00Z",
+                    updatedAt: "2027-01-01T09:00:00Z",
+                  },
+                ],
+              }),
+            ),
+          ),
+        );
+
+        const TestShell = Html.component({
+          name: "TestScheduledShell",
+          props: Schema.Struct({ route: AppRoute }),
+          model: Schema.Null,
+          message: Schema.Never,
+        }).make({
+          init: () => null,
+          update: ($) => $.model,
+          view: (h) =>
+            ToastProvider(h, {
+              props: { timeout: 6000 },
+              view: () => GroupLedgerNoDeps(h, { key: "ledger", props: h.props }),
+            }),
+        });
+
+        const play = yield* HtmlPlay.make(TestShell, {
+          route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
+        }).pipe(Effect.provide(testCommands));
+
+        // Ledger row shows Scheduled · Rent transfer.
+        yield* play.expect(Locator.text("Scheduled · Rent transfer")).toExist();
+
+        // Clicking row opens ExpenseDetailCard with Schedule + Note rows.
+        yield* play.click(HtmlLocator.role("button", { name: /You paid Nicholas/ }));
+        const rightRail = Locator.attr("aria-label", "Balances and details");
+        yield* play
+          .expect(Locator.inside(rightRail, Locator.text("Scheduled settlement")))
+          .toExist();
+        yield* play.expect(Locator.inside(rightRail, Locator.text("Rent transfer"))).toExist();
+        yield* play.click(
+          Locator.inside(rightRail, HtmlLocator.role("button", { name: "← Balances" })),
+        );
+
+        // GroupBalanceCard shows "Scheduled settlements" with "1 active" badge and opens the modal.
+        yield* play.click(
+          Locator.inside(rightRail, HtmlLocator.role("button", { name: /Scheduled settlements/ })),
+        );
+        yield* play
+          .expect(HtmlLocator.role("dialog", { name: "Scheduled settlements · Twins" }))
+          .toExist();
+        yield* play.expect(Locator.text("Every month · Next 1 Feb 2027")).toExist();
       }).pipe(
         Effect.scoped,
         Effect.provide(TestHost.layer()),

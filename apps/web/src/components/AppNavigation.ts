@@ -320,6 +320,22 @@ export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSn
         )
         .on("click", GroupLedgerMessage.ToggledMobileBalancesSheet({ open: true }))
         .children(h.span.children("Group balances"), h.span.children("View all ›")),
+      h.button
+        .attr("type", "button")
+        .class(
+          "flex min-h-[44px] w-full items-center justify-between border-t border-surface-hairline px-4 text-small font-medium text-text-secondary hover:bg-surface-canvas hover:text-text-primary",
+        )
+        .on("click", GroupLedgerMessage.OpenedScheduledSettlementsModal({ groupId: group.groupId }))
+        .children(
+          h.span.children("Scheduled settlements"),
+          h.span
+            .class("tabular-nums text-text-link")
+            .children(
+              (group.activeScheduledCount ?? 0) > 0
+                ? `${group.activeScheduledCount ?? 0} active ›`
+                : "Set up ›",
+            ),
+        ),
     ],
   });
 };
@@ -491,6 +507,9 @@ const renderMobileDetailContent = <R = never>(
         onSettleUp: GroupLedgerMessage.RequestedSettleGroup({
           groupId: props.activeGroup.groupId,
           withUserId: null,
+        }),
+        onScheduled: GroupLedgerMessage.OpenedScheduledSettlementsModal({
+          groupId: props.activeGroup.groupId,
         }),
       }),
     );

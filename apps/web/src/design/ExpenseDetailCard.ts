@@ -27,6 +27,33 @@ export interface ExpenseDetailCardProps<M, R = never> {
  * Right-rail / mobile sheet expense detail panel showing explicit per-member shares
  * so odd-penny splits visibly sum to the total, plus FX rate details when foreign.
  */
+const renderScheduledMetaSection = <M>(h: Html.H<M>, entry: LedgerEntry) => {
+  if (entry.kind !== "settlement") return false;
+  if (!entry.scheduledSettlementId && !entry.note) return false;
+  return h.div.class("mt-4 border-t border-surface-hairline pt-3").children(
+    Stack(h, {
+      gap: "xs",
+      className: "gap-1.5",
+      children: [
+        entry.scheduledSettlementId &&
+          KeyValueRow(h, {
+            size: "sm",
+            boldValue: false,
+            label: "Schedule",
+            value: "Scheduled settlement",
+          }),
+        entry.note &&
+          KeyValueRow(h, {
+            size: "sm",
+            boldValue: false,
+            label: "Note",
+            value: entry.note,
+          }),
+      ],
+    }),
+  );
+};
+
 export const ExpenseDetailCard = <M, R = never>(
   h: Html.H<M>,
   props: ExpenseDetailCardProps<M, R>,
@@ -76,6 +103,7 @@ export const ExpenseDetailCard = <M, R = never>(
             ? `Settled · ${formatMinor(entry.amountMinor, entry.currency)}`
             : `${entry.payerName} paid ${paidDisplay}`,
       }),
+      renderScheduledMetaSection(h, entry),
       entry.concurrentEditFlagged &&
         Alert(h, {
           tone: "warning",

@@ -4,6 +4,7 @@ import type { BreakdownLine, GroupSnapshot, MemberBalance } from "#/services/Exp
 import { debtsToSettle } from "#/state/ledgerSelectors.ts";
 import {
   Avatar,
+  Badge,
   Button,
   Card,
   Divider,
@@ -176,6 +177,7 @@ const renderOtherMemberRow = <M>(h: Html.H<M>, member: MemberBalance, group: Gro
 export interface GroupBalanceCardProps<M> {
   readonly group: GroupSnapshot;
   readonly onSettleUp: M;
+  readonly onScheduled?: M;
   readonly onInvite?: M;
   readonly onManage?: M;
   readonly onSyncNow?: M;
@@ -253,6 +255,33 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
           children: "Settle up",
         }),
       ),
+      props.onScheduled !== undefined &&
+        (() => {
+          const activeCount = group.activeScheduledCount ?? 0;
+          return Button(h, {
+            variant: "ghost",
+            size: "sm",
+            fullWidth: true,
+            className: "mt-1.5 justify-between border border-surface-hairline px-3 py-1.5",
+            onPress: props.onScheduled,
+            children: [
+              h.span.children("Scheduled settlements"),
+              activeCount > 0
+                ? Badge(h, {
+                    tone: "neutral",
+                    size: "xs",
+                    tabular: true,
+                    children: `${activeCount} active`,
+                  })
+                : Text(h, {
+                    as: "span",
+                    variant: "small",
+                    tone: "secondary",
+                    children: "Set up ›",
+                  }),
+            ],
+          });
+        })(),
       Divider(h, { spacing: "lg" }),
       Stack(h, {
         gap: "xs",

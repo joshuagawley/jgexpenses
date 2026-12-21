@@ -78,9 +78,18 @@ const renderLedgerRowShell = <M>(
     .on("click", opts.onClick)
     .children(opts.dateBlock, opts.body, opts.trailing);
 
+const settlementMetaParts = (entry: LedgerEntry, showGroupName: boolean): string[] => {
+  const parts: string[] = [];
+  if (showGroupName) parts.push(entry.groupName);
+  if (entry.scheduledSettlementId) parts.push("Scheduled");
+  if (entry.note) parts.push(entry.note);
+  return parts;
+};
+
 const renderSettlementRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseListProps<M>) => {
   const { entry } = item;
-  const hasMeta = props.showGroupName || entry.unsynced;
+  const metaParts = settlementMetaParts(entry, props.showGroupName);
+  const hasMeta = metaParts.length > 0 || entry.unsynced;
   return renderLedgerRowShell(h, {
     isSelected: props.selectedEntryId === entry.id,
     onClick: props.onSelectEntry(entry),
@@ -93,7 +102,7 @@ const renderSettlementRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: Expen
           h.div
             .class("mt-0.5 flex flex-wrap items-center gap-x-1.5 text-small text-text-secondary")
             .children(
-              props.showGroupName && h.span.children(entry.groupName),
+              metaParts.length > 0 && h.span.children(metaParts.join(" · ")),
               renderUnsyncedBadge(h, entry.unsynced),
             ),
       ),

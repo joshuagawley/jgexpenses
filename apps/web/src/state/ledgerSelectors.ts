@@ -17,6 +17,30 @@ export const SettlementPayment = Schema.Struct({
 });
 export type SettlementPayment = typeof SettlementPayment.Type;
 
+export const RecurrenceFrequency = Schema.Literals(["weekly", "fortnightly", "monthly"]);
+export type RecurrenceFrequency = typeof RecurrenceFrequency.Type;
+
+export const ScheduledSettlementStatus = Schema.Literals(["active", "paused", "completed"]);
+export type ScheduledSettlementStatus = typeof ScheduledSettlementStatus.Type;
+
+export const ScheduledSettlementInfo = Schema.Struct({
+  id: Schema.String,
+  groupId: Schema.String,
+  fromUser: Schema.String,
+  toUser: Schema.String,
+  baseAmountMinor: Schema.Number,
+  note: Schema.NullOr(Schema.String),
+  frequency: RecurrenceFrequency,
+  startDate: Schema.String,
+  endDate: Schema.NullOr(Schema.String),
+  nextRunDate: Schema.NullOr(Schema.String),
+  status: ScheduledSettlementStatus,
+  createdBy: Schema.String,
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+});
+export type ScheduledSettlementInfo = typeof ScheduledSettlementInfo.Type;
+
 export const MemberBalance = Schema.Struct({
   userId: Schema.String,
   name: Schema.String,
@@ -108,6 +132,8 @@ export const LedgerEntry = Schema.Struct({
   concurrentEditFlagged: Schema.Boolean,
   shares: Schema.Array(ShareSummary),
   receipt: Schema.NullOr(ReceiptDetails),
+  note: Schema.optional(Schema.NullOr(Schema.String)),
+  scheduledSettlementId: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type LedgerEntry = typeof LedgerEntry.Type;
 
@@ -133,6 +159,7 @@ export const GroupSnapshot = Schema.Struct({
   members: Schema.Array(MemberBalance),
   entries: Schema.Array(LedgerEntry),
   failedItems: Schema.Array(FailedSyncItem),
+  activeScheduledCount: Schema.optional(Schema.Number),
 });
 export type GroupSnapshot = typeof GroupSnapshot.Type;
 
@@ -183,6 +210,7 @@ export const GroupConfigSchema = Schema.Struct({
   baseCurrency: Schema.String,
   serverSeq: Schema.Number,
   members: Schema.Array(MemberProfileSchema),
+  activeScheduledCount: Schema.optional(Schema.Number),
 });
 export type GroupConfig = typeof GroupConfigSchema.Type;
 
@@ -232,6 +260,8 @@ const WasmSettlementSchema = Schema.Struct({
   to: Schema.String,
   amount_minor: Schema.Number,
   created_at: Schema.String,
+  note: Schema.optional(Schema.NullOr(Schema.String)),
+  scheduled_settlement_id: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 const WasmDebtSchema = Schema.Struct({
@@ -426,6 +456,8 @@ export const projectGroupSnapshot = (
         concurrentEditFlagged: false,
         shares: [],
         receipt: null,
+        note: s.note ?? null,
+        scheduledSettlementId: s.scheduled_settlement_id ?? null,
       };
     },
   );
@@ -453,6 +485,7 @@ export const projectGroupSnapshot = (
     members,
     entries,
     failedItems,
+    activeScheduledCount: cfg.activeScheduledCount ?? 0,
   };
 };
 
