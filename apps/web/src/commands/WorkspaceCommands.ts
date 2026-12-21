@@ -135,6 +135,9 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   },
   ClickedDismissFailedSync: { groupId: Schema.String, eventId: Schema.String },
   ClickedSync: {},
+  FocusedWindow: {},
+  PolledWorkspace: {},
+  BackgroundRefreshFailed: {},
   RetriedWorkspaceLoad: {},
   ReloadedPage: {},
   PressedEscape: {},
@@ -162,6 +165,15 @@ const matchWorkspace = <A>(
 
 const matchSnapshot = (eff: Effect.Effect<WorkspaceSnapshot, WorkspaceCommandError>) =>
   matchWorkspace(eff, (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }));
+
+const matchBackgroundSnapshot = (eff: Effect.Effect<WorkspaceSnapshot, WorkspaceCommandError>) =>
+  eff.pipe(
+    Effect.map((workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace })),
+    Effect.catchReason("ExpenseSyncError", "UnauthenticatedError", (reason) =>
+      Effect.succeed(GroupLedgerMessage.SessionExpired({ reason: reason.message })),
+    ),
+    Effect.catch(() => Effect.succeed(GroupLedgerMessage.BackgroundRefreshFailed())),
+  );
 
 const syncCmd = <H>(make: (sync: Context.Service.Shape<typeof ExpenseSync>) => H) =>
   Effect.gen(function* () {
@@ -394,6 +406,18 @@ export class SyncAllGroups extends Command.Service<SyncAllGroups>()("ledger/Sync
   mode: "queue",
 }) {
   static readonly layer = this.toLayer(syncCmd((sync) => () => matchSnapshot(sync.syncAllGroups)));
+}
+
+export class RefreshWorkspace extends Command.Service<RefreshWorkspace>()(
+  "ledger/RefreshWorkspace",
+  {
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    syncCmd((sync) => () => matchBackgroundSnapshot(sync.refreshWorkspace)),
+  );
 }
 
 export class DismissFailedSync extends Command.Service<DismissFailedSync>()(
@@ -743,6 +767,7 @@ export const LedgerCommandsLayer = Layer.mergeAll(
   ImportBankStatement.layer,
   SyncGroup.layer,
   SyncAllGroups.layer,
+  RefreshWorkspace.layer,
   DismissFailedSync.layer,
   CreateGroup.layer,
   RenameGroup.layer,

@@ -103,6 +103,86 @@ const run = <A, E>(test: (kv: KeyValueStore.KeyValueStore) => Effect.Effect<A, E
     ),
   );
 
+const remoteSyncPayload = {
+  group_id: GROUP,
+  new_seq: 1,
+  has_more: false,
+  results: [],
+  fx_rates: [],
+  events: [
+    {
+      event_id: "0193b8a0-0000-7000-8000-00000000e001",
+      group_id: GROUP,
+      seq: 1,
+      actor_id: BOB,
+      created_at: "2026-12-21T12:00:00Z",
+      kind: {
+        type: "expense_created",
+        expense_id: "0193b8a0-0000-7000-8000-00000000e002",
+        description: "Remote brunch",
+        paid_by: BOB,
+        original_amount: { amount_minor: 2400, currency: "GBP" },
+        fx_snapshot: {
+          rate_date: "2026-12-21",
+          rate: "1",
+          source: "manual",
+          base_currency: "GBP",
+          base_amount_minor: 2400,
+        },
+        splits: [
+          { user_id: ME, amount_minor: 1200 },
+          { user_id: BOB, amount_minor: 1200 },
+        ],
+      },
+    },
+  ],
+};
+
+const makeRemoteRefreshHttp = (opts: {
+  readonly getServerSeq: () => number;
+  readonly getBobName: () => string;
+  readonly onSyncCommands: (cmds: readonly unknown[]) => void;
+}) =>
+  HttpClient.make((req) => {
+    let statusBody: readonly [number, unknown];
+    if (req.url.endsWith("/v1/groups")) {
+      statusBody = [
+        200,
+        {
+          groups: [
+            {
+              group_id: GROUP,
+              name: "Flat",
+              base_currency: "GBP",
+              current_seq: opts.getServerSeq(),
+              members: [member(ME, "Me"), member(BOB, opts.getBobName())],
+            },
+          ],
+        },
+      ];
+    } else if (req.url.endsWith(`/v1/groups/${GROUP}/sync`)) {
+      if (req.body._tag === "Uint8Array") {
+        const reqBody = JSON.parse(new TextDecoder().decode(req.body.body)) as {
+          readonly commands?: readonly unknown[];
+        };
+        opts.onSyncCommands(reqBody.commands ?? []);
+      }
+      statusBody = [200, remoteSyncPayload];
+    } else {
+      statusBody = respond(req.url);
+    }
+    const [status, body] = statusBody;
+    return Effect.succeed(
+      HttpClientResponse.fromWeb(
+        req,
+        new Response(body === null ? null : JSON.stringify(body), {
+          status,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+  }).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("http://localhost")));
+
 const dinner = {
   groupId: GROUP,
   paidBy: ME,
@@ -258,6 +338,53 @@ describe("ExpenseSync local data", () => {
         expect(bob?.name).toBe("megan.s");
         expect(bob?.fullName).toBe("megan.s");
         expect(bob?.initials).toBe("ME");
+      }),
+    ));
+
+  it("refreshWorkspace pulls remote expenses and member names without pushing local outbox items", () =>
+    run((kv) =>
+      Effect.gen(function* () {
+        let serverSeq = 0;
+        let bobName = "Bob";
+        const pushedCommands: unknown[] = [];
+
+        const syncHttp = makeRemoteRefreshHttp({
+          getServerSeq: () => serverSeq,
+          getBobName: () => bobName,
+          onSyncCommands: (cmds) => pushedCommands.push(...cmds),
+        });
+
+        const refreshed = yield* ExpenseSync.pipe(
+          Effect.flatMap((sync) =>
+            sync.recordExpense(dinner).pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  serverSeq = 1;
+                  bobName = "Bobby";
+                }),
+              ),
+              Effect.andThen(sync.refreshWorkspace),
+            ),
+          ),
+          Effect.provide(
+            ExpenseSync.layerWasm.pipe(
+              Layer.provide(AuthService.layerLive),
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(HttpClient.HttpClient, syncHttp),
+                  Layer.succeed(KeyValueStore.KeyValueStore, kv),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(pushedCommands).toEqual([]);
+        const group = refreshed.groups[0];
+        expect(group?.pendingCount).toBe(1);
+        expect(group?.lastSeq).toBe(1);
+        expect(group?.entries.map((e) => e.title)).toEqual(["Dinner", "Remote brunch"]);
+        expect(group?.members.find((m) => m.userId === BOB)?.name).toBe("Bobby");
       }),
     ));
 });

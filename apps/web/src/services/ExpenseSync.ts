@@ -452,6 +452,7 @@ export class ExpenseSync extends Context.Service<
       readonly groupId: string;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
     readonly syncAllGroups: Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    readonly refreshWorkspace: Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
     dismissFailedSync(input: {
       readonly groupId: string;
       readonly eventId: string;
@@ -850,10 +851,14 @@ export class ExpenseSync extends Context.Service<
         Effect.orElseSucceed(() => false),
       );
 
-      const syncOneGroup = (groupId: string): Effect.Effect<void, ExpenseSyncError> =>
+      const syncOneGroup = (
+        groupId: string,
+        opts?: { readonly pullOnly?: boolean },
+      ): Effect.Effect<void, ExpenseSyncError> =>
         withGroupSyncLock(
           groupId,
           Effect.gen(function* () {
+            const pullOnly = opts?.pullOnly === true;
             const { clients } = yield* Ref.get(stateRef);
             const client = clients.get(groupId);
             if (!client) {
@@ -862,11 +867,11 @@ export class ExpenseSync extends Context.Service<
               });
             }
             const uid = yield* currentUserIdEffect;
-            const splitsBankRows = client.pending_bank_tx_ids().length > 0;
+            const splitsBankRows = !pullOnly && client.pending_bank_tx_ids().length > 0;
             let dirty = false;
             yield* drainSyncPages(() =>
               Effect.gen(function* () {
-                const { prevSeq, payload } = yield* withWasmLock(
+                const { prevSeq, payload: decoded } = yield* withWasmLock(
                   trySync(() => ({
                     prevSeq: Number(client.last_seq()),
                     reqJson: client.build_sync_request_json(),
@@ -878,6 +883,7 @@ export class ExpenseSync extends Context.Service<
                     ),
                   ),
                 );
+                const payload = pullOnly ? { ...decoded, commands: [], bank_links: {} } : decoded;
                 const resp = yield* syncApi.Groups.syncGroup({
                   params: { group_id: groupId },
                   payload,
@@ -913,23 +919,32 @@ export class ExpenseSync extends Context.Service<
         ),
       );
 
-      const pullGroupsBehindServer = Effect.gen(function* () {
-        const { activeGroups, clients } = yield* Ref.get(stateRef);
-        const behind = activeGroups.filter((cfg) => {
-          const client = clients.get(cfg.groupId);
-          return (
-            client !== undefined && cfg.serverSeq > 0 && Number(client.last_seq()) < cfg.serverSeq
+      const pullGroupsBehindServer = (opts?: {
+        readonly pullOnly?: boolean;
+      }): Effect.Effect<void, ExpenseSyncError> =>
+        Effect.gen(function* () {
+          const { activeGroups, clients } = yield* Ref.get(stateRef);
+          const behind = activeGroups.filter((cfg) => {
+            const client = clients.get(cfg.groupId);
+            return (
+              client !== undefined && cfg.serverSeq > 0 && Number(client.last_seq()) < cfg.serverSeq
+            );
+          });
+          yield* Effect.forEach(
+            behind,
+            (cfg) =>
+              syncOneGroup(cfg.groupId, opts).pipe(
+                Effect.catchIf(
+                  (err) => err.reason._tag !== "UnauthenticatedError",
+                  (err) =>
+                    Effect.logWarning(
+                      `Failed to pull updates for group ${cfg.groupId}: ${String(err)}`,
+                    ),
+                ),
+              ),
+            { concurrency: 6, discard: true },
           );
         });
-        yield* Effect.forEach(
-          behind,
-          (cfg) =>
-            syncOneGroup(cfg.groupId).pipe(
-              ignoreWithWarning(`Failed to pull updates for group ${cfg.groupId}`),
-            ),
-          { concurrency: 6, discard: true },
-        );
-      });
 
       const bootstrapWorkspace: Effect.Effect<void, ExpenseSyncError> = Effect.gen(function* () {
         const [, session] = yield* Effect.all([ensureWasmReady, auth.bootstrap], {
@@ -952,7 +967,7 @@ export class ExpenseSync extends Context.Service<
         });
 
         if (serverGroups !== null) {
-          yield* pullGroupsBehindServer;
+          yield* pullGroupsBehindServer();
         }
       });
 
@@ -1236,6 +1251,29 @@ export class ExpenseSync extends Context.Service<
             concurrency: 6,
             discard: true,
           });
+        }),
+      );
+
+      const refreshWorkspace = runAndSnapshot(
+        Effect.gen(function* () {
+          const [serverGroups] = yield* Effect.all(
+            [
+              fetchServerGroups.pipe(
+                Effect.catchIf(
+                  (err) => err.reason._tag !== "UnauthenticatedError",
+                  (err) =>
+                    Effect.as(Effect.logWarning(`Failed to refresh groups: ${String(err)}`), null),
+                ),
+              ),
+              refreshBankInboxFromServer,
+            ],
+            { concurrency: "unbounded" },
+          );
+          if (serverGroups !== null) {
+            const uid = yield* currentUserIdEffect;
+            yield* hydrateLocalForUser(uid, serverGroups, { skipBankInbox: true });
+            yield* pullGroupsBehindServer({ pullOnly: true });
+          }
         }),
       );
 
@@ -1610,6 +1648,7 @@ export class ExpenseSync extends Context.Service<
         importBankStatement: (input) => guarded("importBankStatement")(importBankStatement(input)),
         syncGroup: (input) => guarded("syncGroup")(syncGroup(input)),
         syncAllGroups: guarded("syncAllGroups")(syncAllGroups),
+        refreshWorkspace: guarded("refreshWorkspace")(refreshWorkspace),
         dismissFailedSync: (input) => guarded("dismissFailedSync")(dismissFailedSync(input)),
         createGroup: (input) => guarded("createGroup")(createGroup(input)),
         renameGroup: (input) => guarded("renameGroup")(renameGroup(input)),

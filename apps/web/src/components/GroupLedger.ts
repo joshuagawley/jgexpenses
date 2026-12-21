@@ -1,7 +1,7 @@
-import { Command, Component, Head, Router, UiSchema } from "@effect/ui";
+import { Command, Component, Head, Router, Subscription, UiSchema } from "@effect/ui";
 import { Html, HtmlHead, HtmlSubscription } from "@effect/ui/html";
 import { Toaster, ToasterRelay, ToastProvider } from "@effect/ui-kit";
-import { Cause, Layer, Schema } from "effect";
+import { Cause, Layer, Schema, Stream } from "effect";
 import {
   AddMemberByEmail,
   ApplyReceiptSplit,
@@ -24,6 +24,7 @@ import {
   PersistTheme,
   RecordOfflineExpense,
   RecordSettlement,
+  RefreshWorkspace,
   RemoveGroupMember,
   RenameGroup,
   ReparseReceipt,
@@ -106,6 +107,13 @@ const activeGroupForRoute = (
 const isNonGroupRoute = (route: AppRoute): boolean =>
   route._tag === "Inbox" || route._tag === "Settings" || route._tag === "Join";
 
+const isDataRoute = (route: AppRoute): boolean =>
+  route._tag === "Home" ||
+  route._tag === "Groups" ||
+  route._tag === "Group" ||
+  route._tag === "All" ||
+  route._tag === "Inbox";
+
 const SESSION_RESET_STATE = {
   selectedEntryId: null,
   receiptPreview: null,
@@ -166,6 +174,7 @@ const GroupLedgerModel = Schema.Struct({
   route: AppRoute,
   theme: ThemePreference,
   online: Schema.Boolean,
+  visible: Schema.Boolean,
   lastUsedGroupId: Schema.String,
   mobileBalancesOpen: Schema.Boolean,
   selectedEntryId: Schema.NullOr(Schema.String),
@@ -178,6 +187,12 @@ const GroupLedgerModel = Schema.Struct({
   error: Schema.NullOr(Schema.String),
 });
 type GroupLedgerModel = typeof GroupLedgerModel.Type;
+
+const canBackgroundRefresh = (model: GroupLedgerModel): boolean =>
+  model.online &&
+  model.workspaceLoaded &&
+  model.workspace.auth.mode !== "unauthenticated" &&
+  model.workspace.currentUser.needsDisplayName !== true;
 
 const renderMainHeaderActions = (
   h: Html.H<GroupLedgerMsg>,
@@ -839,6 +854,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       route: $.props.route,
       theme: $.props.initialTheme ?? "system",
       online: true,
+      visible: true,
       lastUsedGroupId: $.props.route._tag === "Group" ? $.props.route.params.groupId : "",
       mobileBalancesOpen: false,
       selectedEntryId: null,
@@ -863,6 +879,18 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     ),
     HtmlSubscription.onConnectivity((online) => GroupLedgerMessage.ChangedConnectivity({ online })),
     HtmlSubscription.onVisibility((visible) => GroupLedgerMessage.ChangedVisibility({ visible })),
+    HtmlSubscription.onWindow("focus", () => GroupLedgerMessage.FocusedWindow()),
+    ...(canBackgroundRefresh(model) && model.visible
+      ? [
+          Subscription.make(
+            "workspace-poll",
+            Stream.tick("30 seconds").pipe(
+              Stream.drop(1),
+              Stream.as(GroupLedgerMessage.PolledWorkspace()),
+            ),
+          ),
+        ]
+      : []),
     HtmlSubscription.shortcuts([
       { key: "n", message: GroupLedgerMessage.OpenedAddModal() },
       { key: "Escape", message: GroupLedgerMessage.PressedEscape(), whileTyping: true },
@@ -870,7 +898,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
   ],
   update: {
     ChangedRoute: ($, { route }) => {
-      const next = $.evolve({
+      const evolved = $.evolve({
         route,
         lastUsedGroupId: route._tag === "Group" ? route.params.groupId : $.model.lastUsedGroupId,
         mobileBalancesOpen: false,
@@ -879,6 +907,10 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         manualItemizerEntryId: null,
         error: null,
       });
+      const next =
+        canBackgroundRefresh($.model) && isDataRoute(route)
+          ? evolved.run(RefreshWorkspace.make())
+          : evolved;
       return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
     },
     ChangedConnectivity: ($, { online }) => {
@@ -897,20 +929,16 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       return $.evolve({ online });
     },
     ChangedVisibility: ($, { visible }) => {
+      const evolved = $.evolve({ visible });
       if (visible && $.model.online && !$.model.workspaceLoaded && $.model.error !== null) {
-        const next = $.evolve({ error: null }).run(LoadWorkspace.make());
-        return next.send(ToastProvider, closeWorkspaceErrorToast);
+        return $.evolve({ visible, error: null })
+          .run(LoadWorkspace.make())
+          .send(ToastProvider, closeWorkspaceErrorToast);
       }
-      if (
-        visible &&
-        $.model.online &&
-        $.model.workspaceLoaded &&
-        $.model.workspace.auth.mode !== "unauthenticated" &&
-        $.model.workspace.currentUser.needsDisplayName !== true
-      ) {
-        return $.run(SyncAllGroups.make());
+      if (visible && canBackgroundRefresh($.model)) {
+        return evolved.run(SyncAllGroups.make());
       }
-      return $;
+      return evolved;
     },
     SelectedTheme: ($, { theme }) =>
       $.evolve({ theme }).run(PersistTheme.make({ theme }).pipe(Command.asNoop)),
@@ -1165,6 +1193,9 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       const next = $.evolve({ error: null }).run(SyncAllGroups.make());
       return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
     },
+    FocusedWindow: ($) => (canBackgroundRefresh($.model) ? $.run(RefreshWorkspace.make()) : $),
+    PolledWorkspace: ($) => (canBackgroundRefresh($.model) ? $.run(RefreshWorkspace.make()) : $),
+    BackgroundRefreshFailed: ($) => $,
     RetriedWorkspaceLoad: ($) => {
       const next = $.evolve({ error: null }).run(LoadWorkspace.make());
       return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;

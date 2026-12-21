@@ -21,6 +21,7 @@ import {
   PersistTheme,
   RecordOfflineExpense,
   RecordSettlement,
+  RefreshWorkspace,
   readSavedTheme,
   SignOut,
   SplitBankTx,
@@ -762,6 +763,63 @@ describe("GroupLedger", () => {
     );
   });
 
+  it("pulls remote updates on data-route navigation, window focus, and periodic poll while online", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* Story.make(GroupLedgerNoDeps, {
+            route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
+          });
+          s.expectExact(LoadWorkspace);
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+
+          // Navigating between Expenses and Bank inbox triggers pull-only refresh.
+          s.send(GroupLedgerMessage.ChangedRoute({ route: AppRoute.Inbox() })).expectExact(
+            RefreshWorkspace,
+          );
+          s.resolve(
+            RefreshWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+
+          s.send(
+            GroupLedgerMessage.ChangedRoute({
+              route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
+            }),
+          ).expectExact(RefreshWorkspace);
+          s.resolve(
+            RefreshWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+
+          // Navigating to Settings does not trigger a data refresh.
+          s.send(GroupLedgerMessage.ChangedRoute({ route: AppRoute.Settings() })).expectNone();
+
+          // Window focus and poll trigger refresh while online & signed in.
+          s.send(GroupLedgerMessage.FocusedWindow()).expectExact(RefreshWorkspace);
+          s.resolve(
+            RefreshWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+          s.send(GroupLedgerMessage.PolledWorkspace()).expectExact(RefreshWorkspace);
+          s.resolve(
+            RefreshWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+
+          // Offline suppresses background refreshes.
+          s.send(GroupLedgerMessage.ChangedConnectivity({ online: false }));
+          s.send(GroupLedgerMessage.ChangedRoute({ route: AppRoute.Inbox() })).expectNone();
+          s.send(GroupLedgerMessage.FocusedWindow()).expectNone();
+          s.send(GroupLedgerMessage.PolledWorkspace()).expectNone();
+        }),
+      ),
+    );
+  });
+
   it("reads and persists theme preference through KeyValueStore", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -1051,6 +1109,9 @@ describe("GroupLedger", () => {
               GroupLedgerMessage.SucceededWorkspace({ workspace: onboardingWorkspace }),
             ),
           ),
+          RefreshWorkspace.toLayer(() =>
+            Effect.succeed(GroupLedgerMessage.BackgroundRefreshFailed()),
+          ),
           UpdateDisplayName.toLayer(({ displayName }) => {
             updatedName = displayName;
             return Deferred.await(updateDeferred);
@@ -1124,12 +1185,13 @@ describe("GroupLedger", () => {
             Layer.merge(Layer.succeed(HttpClient.HttpClient, dummyHttp), KeyValueStore.layerMemory),
           ),
         );
-        const testCommands = Layer.merge(
+        const testCommands = Layer.mergeAll(
           baseCommands,
-          Layer.merge(
-            LoadWorkspace.toLayer(() => Deferred.await(loadDeferred)),
-            CreateGroup.toLayer(() => Deferred.await(createDeferred)),
+          LoadWorkspace.toLayer(() => Deferred.await(loadDeferred)),
+          RefreshWorkspace.toLayer(() =>
+            Effect.succeed(GroupLedgerMessage.BackgroundRefreshFailed()),
           ),
+          CreateGroup.toLayer(() => Deferred.await(createDeferred)),
         );
 
         const TestShell = Html.component({
@@ -1425,6 +1487,9 @@ describe("GroupLedger", () => {
             Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: withExpense })),
           ),
           SyncAllGroups.toLayer(() =>
+            Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: withExpense })),
+          ),
+          RefreshWorkspace.toLayer(() =>
             Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: withExpense })),
           ),
           UpdateOfflineExpense.toLayer((args) => {
