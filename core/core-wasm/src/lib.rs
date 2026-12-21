@@ -5,7 +5,9 @@ use jgexpenses_domain::{
     DebtTransfer, EventKind, Expense, FxRate, FxSource, LineItem, Money, ReceiptDetails,
     ReceiptSplitInput, Settlement, parse_currency, split_receipt, split_weighted_iter,
 };
-use jgexpenses_sync_core::{GroupSyncEngine, SplitSpec, SyncResponse, WeightedShare};
+use jgexpenses_sync_core::{
+    GroupSyncEngine, SplitSpec, SyncResponse, WeightedShare, parse_splitwise_csv,
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use wasm_bindgen::prelude::*;
@@ -74,6 +76,13 @@ struct UpdateExpenseInput {
     split: Option<SplitSpec>,
     #[serde(default)]
     occurred_on: Option<NaiveDate>,
+}
+
+#[derive(Deserialize)]
+struct ImportSplitwiseInput {
+    csv: String,
+    /// The group member standing for each Splitwise member column, in column order.
+    member_ids: Vec<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -346,6 +355,33 @@ impl WasmGroupClient {
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
         serde_json::to_string(events).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// What importing a Splitwise export would do: its members, balances and row counts.
+    pub fn preview_splitwise_json(&self, csv: &str) -> Result<String, JsValue> {
+        let export = parse_splitwise_csv(csv).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let preview = self
+            .engine
+            .preview_splitwise(&export)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        serde_json::to_string(&preview).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn import_splitwise_json(
+        &mut self,
+        actor_id: &str,
+        input_json: &str,
+    ) -> Result<String, JsValue> {
+        let actor_id = Uuid::parse_str(actor_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let input: ImportSplitwiseInput =
+            serde_json::from_str(input_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let export =
+            parse_splitwise_csv(&input.csv).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let summary = self
+            .engine
+            .import_splitwise(actor_id, &export, &input.member_ids, Utc::now())
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        serde_json::to_string(&summary).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     pub fn dismiss_failed(&mut self, event_id: &str) -> Result<bool, JsValue> {

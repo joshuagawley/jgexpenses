@@ -11,6 +11,12 @@ pub use jgexpenses_domain::{SyncRequest, SyncRequestRef, SyncResponse};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod splitwise;
+pub use splitwise::{
+    RowProblem, SplitwiseError, SplitwiseExport, SplitwiseImportSummary, SplitwisePreview,
+    SplitwiseRow, SplitwiseRowKind, parse_splitwise_csv,
+};
+
 /// An offline command rejected by the server during sync and removed from the outbox
 /// so it cannot block subsequent syncs for the group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +95,9 @@ pub enum SyncError {
 
     #[error("sync response group {actual} does not match engine group {expected}")]
     GroupMismatch { expected: Uuid, actual: Uuid },
+
+    #[error(transparent)]
+    Splitwise(#[from] SplitwiseError),
 }
 
 /// Sans-I/O offline sync engine for a single group.
