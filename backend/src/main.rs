@@ -22,6 +22,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     let state = AppState::from_config(config).await?;
     state.fx_ingestor.spawn_startup_catchup();
+    let scheduled_store = state.store.clone();
+    tokio::spawn(async move {
+        match scheduled_store
+            .materialize_all_due_scheduled_settlements(chrono::Utc::now())
+            .await
+        {
+            Ok((groups, recorded)) if recorded > 0 => {
+                tracing::info!(
+                    groups,
+                    recorded,
+                    "materialized due scheduled settlements on startup"
+                );
+            }
+            Ok(_) => {}
+            Err(err) => {
+                tracing::warn!(error = %err, "startup scheduled settlement catch-up failed");
+            }
+        }
+    });
 
     let app = build_router(state);
     let listener = tokio::net::TcpListener::bind(addr).await?;

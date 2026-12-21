@@ -54,6 +54,16 @@ fn migrator() -> Migrator {
             "bank inbox source",
             include_str!("../migrations/0006_bank_inbox_source.sql"),
         ),
+        migration(
+            7,
+            "display name onboarding",
+            include_str!("../migrations/0007_display_name_onboarding.sql"),
+        ),
+        migration(
+            8,
+            "scheduled settlements",
+            include_str!("../migrations/0008_scheduled_settlements.sql"),
+        ),
     ])
 }
 

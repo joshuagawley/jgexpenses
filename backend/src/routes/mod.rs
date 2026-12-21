@@ -4,6 +4,7 @@ pub mod client_errors;
 pub mod fx;
 pub mod health;
 pub mod receipts;
+pub mod scheduled_settlements;
 pub mod sync;
 
 use axum::body::Bytes;
@@ -62,12 +63,26 @@ fn groups_router() -> OpenApiRouter<AppState> {
         .routes(routes!(sync::join_group_invite))
 }
 
+fn scheduled_settlements_router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(
+            scheduled_settlements::list_scheduled_settlements,
+            scheduled_settlements::create_scheduled_settlement
+        ))
+        .routes(routes!(
+            scheduled_settlements::update_scheduled_settlement,
+            scheduled_settlements::delete_scheduled_settlement
+        ))
+}
+
 pub fn api_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health::healthz))
         .routes(routes!(fx::refresh_fx_rates))
+        .routes(routes!(scheduled_settlements::run_scheduled_settlements))
         .merge(auth_router())
         .merge(groups_router())
+        .merge(scheduled_settlements_router())
         .routes(routes!(bank_inbox::list_bank_inbox))
         .routes(routes!(bank_inbox::dismiss_bank_transaction))
         .merge(
@@ -196,6 +211,7 @@ mod tests {
         for expected in [
             "/healthz",
             "/v1/internal/fx/refresh",
+            "/v1/internal/scheduled-settlements/run",
             "/v1/auth/config",
             "/v1/me",
             "/v1/me/export",
@@ -206,6 +222,8 @@ mod tests {
             "/v1/groups/{group_id}/members/{user_id}",
             "/v1/groups/{group_id}/invites",
             "/v1/groups/{group_id}/invites/{code}",
+            "/v1/groups/{group_id}/scheduled-settlements",
+            "/v1/groups/{group_id}/scheduled-settlements/{schedule_id}",
             "/v1/invites/{code}/join",
             "/v1/groups/{group_id}/receipts/{receipt_id}/reparse",
             "/v1/bank-inbox",

@@ -57,9 +57,9 @@ export type ClientErrorReport = { readonly "kind": string, readonly "message": s
 
 export const ClientErrorReport = Schema.StructWithRest(Schema.Struct({ "kind": Schema.String.annotate({ "description": "Client-side error classification, e.g. `LocalStateError`." }), "message": Schema.String, "operation": Schema.String.annotate({ "description": "Client operation that failed, e.g. `syncGroup`." }), "status": Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), Schema.Null]).annotate({ "description": "HTTP status the API answered with, when the failure was an API rejection.", "format": "int32" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ClientErrorReport" })
 
-export type GroupSummary = { readonly "base_currency": string, readonly "current_seq": number, readonly "group_id": string, readonly "members": globalThis.ReadonlyArray<MemberSummary>, readonly "name": string } & { readonly [x: string]: Schema.Json }
+export type GroupSummary = { readonly "active_scheduled_settlement_count"?: number, readonly "base_currency": string, readonly "current_seq": number, readonly "group_id": string, readonly "members": globalThis.ReadonlyArray<MemberSummary>, readonly "name": string } & { readonly [x: string]: Schema.Json }
 
-export const GroupSummary = Schema.StructWithRest(Schema.Struct({ "base_currency": Schema.String.annotate({ "examples": ["GBP"] }), "current_seq": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "group_id": Schema.String.annotate({ "format": "uuid" }), "members": Schema.Array(MemberSummary), "name": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "GroupSummary" })
+export const GroupSummary = Schema.StructWithRest(Schema.Struct({ "active_scheduled_settlement_count": Schema.optionalKey(Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" }))), "base_currency": Schema.String.annotate({ "examples": ["GBP"] }), "current_seq": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "group_id": Schema.String.annotate({ "format": "uuid" }), "members": Schema.Array(MemberSummary), "name": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "GroupSummary" })
 
 export type ListGroupsResponse = { readonly "groups": globalThis.ReadonlyArray<GroupSummary> } & { readonly [x: string]: Schema.Json }
 
@@ -129,6 +129,38 @@ export type ReceiptImageResponse = { readonly "content_type": string, readonly "
 
 export const ReceiptImageResponse = Schema.StructWithRest(Schema.Struct({ "content_type": Schema.String, "data_base64": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ReceiptImageResponse" })
 
+export type RecurrenceFrequency = "weekly" | "fortnightly" | "monthly"
+
+export const RecurrenceFrequency = Schema.Literals(["weekly", "fortnightly", "monthly"]).annotate({ "description": "Recurrence cadence for a scheduled settlement.", "identifier": "RecurrenceFrequency" })
+
+export type ScheduledSettlementStatus = "active" | "paused" | "completed"
+
+export const ScheduledSettlementStatus = Schema.Literals(["active", "paused", "completed"]).annotate({ "description": "Lifecycle status of a scheduled settlement.", "identifier": "ScheduledSettlementStatus" })
+
+export type ScheduledSettlement = { readonly "base_amount_minor": number, readonly "created_at": string, readonly "created_by": string, readonly "end_date"?: string | null, readonly "frequency": RecurrenceFrequency, readonly "from_user": string, readonly "group_id": string, readonly "id": string, readonly "next_run_date"?: string | null, readonly "note"?: string | null, readonly "start_date": string, readonly "status": ScheduledSettlementStatus, readonly "to_user": string, readonly "updated_at": string } & { readonly [x: string]: Schema.Json }
+
+export const ScheduledSettlement = Schema.StructWithRest(Schema.Struct({ "base_amount_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "created_at": Schema.String.annotate({ "format": "date-time" }), "created_by": Schema.String.annotate({ "format": "uuid" }), "end_date": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "date" })), "frequency": RecurrenceFrequency, "from_user": Schema.String.annotate({ "format": "uuid" }), "group_id": Schema.String.annotate({ "format": "uuid" }), "id": Schema.String.annotate({ "format": "uuid" }), "next_run_date": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "date" })), "note": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "start_date": Schema.String.annotate({ "format": "date" }), "status": ScheduledSettlementStatus, "to_user": Schema.String.annotate({ "format": "uuid" }), "updated_at": Schema.String.annotate({ "format": "date-time" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ScheduledSettlement" })
+
+export type ListScheduledSettlementsResponse = { readonly "scheduled_settlements": globalThis.ReadonlyArray<ScheduledSettlement> } & { readonly [x: string]: Schema.Json }
+
+export const ListScheduledSettlementsResponse = Schema.StructWithRest(Schema.Struct({ "scheduled_settlements": Schema.Array(ScheduledSettlement) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ListScheduledSettlementsResponse" })
+
+export type CreateScheduledSettlementRequest = { readonly "base_amount_minor": number, readonly "end_date"?: string | null, readonly "frequency": RecurrenceFrequency, readonly "from_user": string, readonly "note"?: string | null, readonly "start_date"?: string | null, readonly "to_user": string } & { readonly [x: string]: Schema.Json }
+
+export const CreateScheduledSettlementRequest = Schema.StructWithRest(Schema.Struct({ "base_amount_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "end_date": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "date" })), "frequency": RecurrenceFrequency, "from_user": Schema.String.annotate({ "format": "uuid" }), "note": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "start_date": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "date" })), "to_user": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "CreateScheduledSettlementRequest" })
+
+export type CreateScheduledSettlementResponse = { readonly "materialized_count": number, readonly "scheduled_settlement": ScheduledSettlement } & { readonly [x: string]: Schema.Json }
+
+export const CreateScheduledSettlementResponse = Schema.StructWithRest(Schema.Struct({ "materialized_count": Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), "scheduled_settlement": ScheduledSettlement }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "CreateScheduledSettlementResponse" })
+
+export type UpdateScheduledSettlementRequest = { readonly "base_amount_minor"?: number | null, readonly "clear_end_date"?: boolean, readonly "end_date"?: string | null, readonly "frequency"?: RecurrenceFrequency | null, readonly "from_user"?: string | null, readonly "note"?: string | null, readonly "start_date"?: string | null, readonly "status"?: ScheduledSettlementStatus | null, readonly "to_user"?: string | null } & { readonly [x: string]: Schema.Json }
+
+export const UpdateScheduledSettlementRequest = Schema.StructWithRest(Schema.Struct({ "base_amount_minor": Schema.optionalKey(Schema.Union([Schema.Int, Schema.Null]).annotate({ "format": "int64" })), "clear_end_date": Schema.optionalKey(Schema.Boolean), "end_date": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "date" })), "frequency": Schema.optionalKey(Schema.Union([RecurrenceFrequency, Schema.Null], { mode: "oneOf" })), "from_user": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "uuid" })), "note": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "start_date": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "date" })), "status": Schema.optionalKey(Schema.Union([ScheduledSettlementStatus, Schema.Null], { mode: "oneOf" })), "to_user": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "uuid" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "UpdateScheduledSettlementRequest" })
+
+export type UpdateScheduledSettlementResponse = { readonly "materialized_count": number, readonly "scheduled_settlement": ScheduledSettlement } & { readonly [x: string]: Schema.Json }
+
+export const UpdateScheduledSettlementResponse = Schema.StructWithRest(Schema.Struct({ "materialized_count": Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), "scheduled_settlement": ScheduledSettlement }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "UpdateScheduledSettlementResponse" })
+
 export type FxSource = "cached_estimate" | "daily_official" | "bank_settled" | "manual"
 
 export const FxSource = Schema.Literals(["cached_estimate", "daily_official", "bank_settled", "manual"]).annotate({ "identifier": "FxSource" })
@@ -153,9 +185,9 @@ export type ExpensePatch = { readonly "description"?: string | null, readonly "f
 
 export const ExpensePatch = Schema.Struct({ "description": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "financial": Schema.optionalKey(Schema.Union([ExpenseAmountPatch, Schema.Null], { mode: "oneOf" })), "paid_by": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "uuid" })) }).annotate({ "identifier": "ExpensePatch" })
 
-export type EventKind = { readonly "description": string, readonly "expense_id": string, readonly "fx_snapshot": FxSnapshot, readonly "original_amount": Money, readonly "paid_by": string, readonly "splits": globalThis.ReadonlyArray<SplitShare>, readonly "type": "expense_created" } & { readonly [x: string]: Schema.Json } | { readonly "expense_id": string, readonly "patch": ExpensePatch, readonly "type": "expense_patched" } & { readonly [x: string]: Schema.Json } | { readonly "expense_id": string, readonly "type": "expense_deleted" } & { readonly [x: string]: Schema.Json } | { readonly "base_amount_minor": number, readonly "from_user": string, readonly "settlement_id": string, readonly "to_user": string, readonly "type": "settlement_recorded" } & { readonly [x: string]: Schema.Json } | { readonly "discount_minor": number, readonly "expense_id": string, readonly "items": globalThis.ReadonlyArray<LineItem>, readonly "merchant"?: string | null, readonly "needs_review": boolean, readonly "receipt_id": string, readonly "tax_minor": number, readonly "tip_minor": number, readonly "type": "receipt_parsed" } & { readonly [x: string]: Schema.Json } | { readonly "type": "member_joined", readonly "user_id": string } & { readonly [x: string]: Schema.Json } | { readonly "type": "member_left", readonly "user_id": string } & { readonly [x: string]: Schema.Json }
+export type EventKind = { readonly "description": string, readonly "expense_id": string, readonly "fx_snapshot": FxSnapshot, readonly "original_amount": Money, readonly "paid_by": string, readonly "splits": globalThis.ReadonlyArray<SplitShare>, readonly "type": "expense_created" } & { readonly [x: string]: Schema.Json } | { readonly "expense_id": string, readonly "patch": ExpensePatch, readonly "type": "expense_patched" } & { readonly [x: string]: Schema.Json } | { readonly "expense_id": string, readonly "type": "expense_deleted" } & { readonly [x: string]: Schema.Json } | { readonly "base_amount_minor": number, readonly "from_user": string, readonly "note"?: string | null, readonly "scheduled_settlement_id"?: string | null, readonly "settlement_id": string, readonly "to_user": string, readonly "type": "settlement_recorded" } & { readonly [x: string]: Schema.Json } | { readonly "discount_minor": number, readonly "expense_id": string, readonly "items": globalThis.ReadonlyArray<LineItem>, readonly "merchant"?: string | null, readonly "needs_review": boolean, readonly "receipt_id": string, readonly "tax_minor": number, readonly "tip_minor": number, readonly "type": "receipt_parsed" } & { readonly [x: string]: Schema.Json } | { readonly "type": "member_joined", readonly "user_id": string } & { readonly [x: string]: Schema.Json } | { readonly "type": "member_left", readonly "user_id": string } & { readonly [x: string]: Schema.Json }
 
-export const EventKind = Schema.Union([Schema.StructWithRest(Schema.Struct({ "description": Schema.String, "expense_id": Schema.String.annotate({ "format": "uuid" }), "fx_snapshot": FxSnapshot, "original_amount": Money, "paid_by": Schema.String.annotate({ "format": "uuid" }), "splits": Schema.Array(SplitShare), "type": Schema.Literal("expense_created") }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]), Schema.StructWithRest(Schema.Struct({ "expense_id": Schema.String.annotate({ "format": "uuid" }), "patch": ExpensePatch, "type": Schema.Literal("expense_patched") }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Field-level LWW patch so non-overlapping offline edits merge cleanly." }), Schema.StructWithRest(Schema.Struct({ "expense_id": Schema.String.annotate({ "format": "uuid" }), "type": Schema.Literal("expense_deleted") }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]), Schema.StructWithRest(Schema.Struct({ "base_amount_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "from_user": Schema.String.annotate({ "format": "uuid" }), "settlement_id": Schema.String.annotate({ "format": "uuid" }), "to_user": Schema.String.annotate({ "format": "uuid" }), "type": Schema.Literal("settlement_recorded") }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]), Schema.StructWithRest(Schema.Struct({ "discount_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "expense_id": Schema.String.annotate({ "format": "uuid" }), "items": Schema.Array(LineItem), "merchant": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "needs_review": Schema.Boolean, "receipt_id": Schema.String.annotate({ "format": "uuid" }), "tax_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "tip_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "type": Schema.Literal("receipt_parsed") }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]), Schema.StructWithRest(Schema.Struct({ "type": Schema.Literal("member_joined"), "user_id": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Server-authored event recording that a user joined the group." }), Schema.StructWithRest(Schema.Struct({ "type": Schema.Literal("member_left"), "user_id": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Server-authored event recording that a user left or was removed from the group." })], { mode: "oneOf" }).annotate({ "identifier": "EventKind" })
+export const EventKind = Schema.Union([Schema.StructWithRest(Schema.Struct({ "description": Schema.String, "expense_id": Schema.String.annotate({ "format": "uuid" }), "fx_snapshot": FxSnapshot, "original_amount": Money, "paid_by": Schema.String.annotate({ "format": "uuid" }), "splits": Schema.Array(SplitShare), "type": Schema.Literal("expense_created") }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]), Schema.StructWithRest(Schema.Struct({ "expense_id": Schema.String.annotate({ "format": "uuid" }), "patch": ExpensePatch, "type": Schema.Literal("expense_patched") }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Field-level LWW patch so non-overlapping offline edits merge cleanly." }), Schema.StructWithRest(Schema.Struct({ "expense_id": Schema.String.annotate({ "format": "uuid" }), "type": Schema.Literal("expense_deleted") }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]), Schema.StructWithRest(Schema.Struct({ "base_amount_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "from_user": Schema.String.annotate({ "format": "uuid" }), "note": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "scheduled_settlement_id": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "uuid" })), "settlement_id": Schema.String.annotate({ "format": "uuid" }), "to_user": Schema.String.annotate({ "format": "uuid" }), "type": Schema.Literal("settlement_recorded") }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]), Schema.StructWithRest(Schema.Struct({ "discount_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "expense_id": Schema.String.annotate({ "format": "uuid" }), "items": Schema.Array(LineItem), "merchant": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "needs_review": Schema.Boolean, "receipt_id": Schema.String.annotate({ "format": "uuid" }), "tax_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "tip_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "type": Schema.Literal("receipt_parsed") }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]), Schema.StructWithRest(Schema.Struct({ "type": Schema.Literal("member_joined"), "user_id": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Server-authored event recording that a user joined the group." }), Schema.StructWithRest(Schema.Struct({ "type": Schema.Literal("member_left"), "user_id": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Server-authored event recording that a user left or was removed from the group." })], { mode: "oneOf" }).annotate({ "identifier": "EventKind" })
 
 export type GroupEvent = { readonly "actor_id": string, readonly "created_at": string, readonly "event_id": string, readonly "group_id": string, readonly "kind": EventKind, readonly "seq"?: number | null } & { readonly [x: string]: Schema.Json }
 
@@ -180,6 +212,10 @@ export const SyncResponse = Schema.StructWithRest(Schema.Struct({ "events": Sche
 export type FxRefreshResponse = { readonly "base_currencies": globalThis.ReadonlyArray<string>, readonly "rate_date": string, readonly "rates_upserted": number } & { readonly [x: string]: Schema.Json }
 
 export const FxRefreshResponse = Schema.StructWithRest(Schema.Struct({ "base_currencies": Schema.Array(Schema.String), "rate_date": Schema.String.annotate({ "format": "date" }), "rates_upserted": Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "FxRefreshResponse" })
+
+export type RunScheduledSettlementsResponse = { readonly "groups_processed": number, readonly "settlements_recorded": number } & { readonly [x: string]: Schema.Json }
+
+export const RunScheduledSettlementsResponse = Schema.StructWithRest(Schema.Struct({ "groups_processed": Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), "settlements_recorded": Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "RunScheduledSettlementsResponse" })
 
 export type UserProfileResponse = { readonly "display_name": string, readonly "email": string, readonly "needs_display_name": boolean, readonly "user_id": string } & { readonly [x: string]: Schema.Json }
 
@@ -521,6 +557,98 @@ export type ReparseReceipt404 = NotFoundBody
 
 export const ReparseReceipt404 = NotFoundBody
 
+export type ListScheduledSettlementsPathParams = { readonly "group_id": string }
+
+export const ListScheduledSettlementsPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type ListScheduledSettlements200 = ListScheduledSettlementsResponse
+
+export const ListScheduledSettlements200 = ListScheduledSettlementsResponse
+
+export type ListScheduledSettlements401 = UnauthorizedBody
+
+export const ListScheduledSettlements401 = UnauthorizedBody
+
+export type ListScheduledSettlements403 = ForbiddenBody
+
+export const ListScheduledSettlements403 = ForbiddenBody
+
+export type ListScheduledSettlements404 = NotFoundBody
+
+export const ListScheduledSettlements404 = NotFoundBody
+
+export type CreateScheduledSettlementPathParams = { readonly "group_id": string }
+
+export const CreateScheduledSettlementPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type CreateScheduledSettlementRequestJson = CreateScheduledSettlementRequest
+
+export const CreateScheduledSettlementRequestJson = CreateScheduledSettlementRequest
+
+export type CreateScheduledSettlement201 = CreateScheduledSettlementResponse
+
+export const CreateScheduledSettlement201 = CreateScheduledSettlementResponse
+
+export type CreateScheduledSettlement400 = BadRequestBody
+
+export const CreateScheduledSettlement400 = BadRequestBody
+
+export type CreateScheduledSettlement401 = UnauthorizedBody
+
+export const CreateScheduledSettlement401 = UnauthorizedBody
+
+export type CreateScheduledSettlement403 = ForbiddenBody
+
+export const CreateScheduledSettlement403 = ForbiddenBody
+
+export type CreateScheduledSettlement404 = NotFoundBody
+
+export const CreateScheduledSettlement404 = NotFoundBody
+
+export type DeleteScheduledSettlementPathParams = { readonly "group_id": string, readonly "schedule_id": string }
+
+export const DeleteScheduledSettlementPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }), "schedule_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type DeleteScheduledSettlement401 = UnauthorizedBody
+
+export const DeleteScheduledSettlement401 = UnauthorizedBody
+
+export type DeleteScheduledSettlement403 = ForbiddenBody
+
+export const DeleteScheduledSettlement403 = ForbiddenBody
+
+export type DeleteScheduledSettlement404 = NotFoundBody
+
+export const DeleteScheduledSettlement404 = NotFoundBody
+
+export type UpdateScheduledSettlementPathParams = { readonly "group_id": string, readonly "schedule_id": string }
+
+export const UpdateScheduledSettlementPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }), "schedule_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type UpdateScheduledSettlementRequestJson = UpdateScheduledSettlementRequest
+
+export const UpdateScheduledSettlementRequestJson = UpdateScheduledSettlementRequest
+
+export type UpdateScheduledSettlement200 = UpdateScheduledSettlementResponse
+
+export const UpdateScheduledSettlement200 = UpdateScheduledSettlementResponse
+
+export type UpdateScheduledSettlement400 = BadRequestBody
+
+export const UpdateScheduledSettlement400 = BadRequestBody
+
+export type UpdateScheduledSettlement401 = UnauthorizedBody
+
+export const UpdateScheduledSettlement401 = UnauthorizedBody
+
+export type UpdateScheduledSettlement403 = ForbiddenBody
+
+export const UpdateScheduledSettlement403 = ForbiddenBody
+
+export type UpdateScheduledSettlement404 = NotFoundBody
+
+export const UpdateScheduledSettlement404 = NotFoundBody
+
 export type SyncGroupPathParams = { readonly "group_id": string }
 
 export const SyncGroupPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }) })
@@ -556,6 +684,14 @@ export const RefreshFxRates200 = FxRefreshResponse
 export type RefreshFxRates401 = UnauthorizedBody
 
 export const RefreshFxRates401 = UnauthorizedBody
+
+export type RunScheduledSettlements200 = RunScheduledSettlementsResponse
+
+export const RunScheduledSettlements200 = RunScheduledSettlementsResponse
+
+export type RunScheduledSettlements401 = UnauthorizedBody
+
+export const RunScheduledSettlements401 = UnauthorizedBody
 
 export type JoinGroupInvitePathParams = { readonly "code": string }
 
@@ -630,7 +766,10 @@ class SystemGroup extends HttpApiGroup.make("System")
       .annotate(OpenApi.Identifier, "healthz"), 
     HttpApiEndpoint.post("refreshFxRates", "/v1/internal/fx/refresh", { success: RefreshFxRates200, error: RefreshFxRates401.pipe(HttpApiSchema.status(401)) })
       .middleware(BearerAuthSecurityMiddleware)
-      .annotate(OpenApi.Identifier, "refresh_fx_rates"))
+      .annotate(OpenApi.Identifier, "refresh_fx_rates"), 
+    HttpApiEndpoint.post("runScheduledSettlements", "/v1/internal/scheduled-settlements/run", { success: RunScheduledSettlements200, error: RunScheduledSettlements401.pipe(HttpApiSchema.status(401)) })
+      .middleware(BearerAuthSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "run_scheduled_settlements"))
   .annotate(OpenApi.Description, "Service health endpoints") {}
 
 class AuthGroup extends HttpApiGroup.make("Auth")
@@ -696,6 +835,18 @@ class GroupsGroup extends HttpApiGroup.make("Groups")
     HttpApiEndpoint.delete("removeGroupMember", "/v1/groups/:group_id/members/:user_id", { params: RemoveGroupMemberPathParams, success: RemoveGroupMember200, error: [RemoveGroupMember401.pipe(HttpApiSchema.status(401)), RemoveGroupMember403.pipe(HttpApiSchema.status(403)), RemoveGroupMember404.pipe(HttpApiSchema.status(404)), RemoveGroupMember409.pipe(HttpApiSchema.status(409))] })
       .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
       .annotate(OpenApi.Identifier, "remove_group_member"), 
+    HttpApiEndpoint.get("listScheduledSettlements", "/v1/groups/:group_id/scheduled-settlements", { params: ListScheduledSettlementsPathParams, success: ListScheduledSettlements200, error: [ListScheduledSettlements401.pipe(HttpApiSchema.status(401)), ListScheduledSettlements403.pipe(HttpApiSchema.status(403)), ListScheduledSettlements404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "list_scheduled_settlements"), 
+    HttpApiEndpoint.post("createScheduledSettlement", "/v1/groups/:group_id/scheduled-settlements", { params: CreateScheduledSettlementPathParams, payload: CreateScheduledSettlementRequestJson, success: CreateScheduledSettlement201.pipe(HttpApiSchema.status(201)), error: [CreateScheduledSettlement400.pipe(HttpApiSchema.status(400)), CreateScheduledSettlement401.pipe(HttpApiSchema.status(401)), CreateScheduledSettlement403.pipe(HttpApiSchema.status(403)), CreateScheduledSettlement404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "create_scheduled_settlement"), 
+    HttpApiEndpoint.delete("deleteScheduledSettlement", "/v1/groups/:group_id/scheduled-settlements/:schedule_id", { params: DeleteScheduledSettlementPathParams, success: HttpApiSchema.Empty(204).annotate({ description: "Scheduled settlement deleted" }), error: [DeleteScheduledSettlement401.pipe(HttpApiSchema.status(401)), DeleteScheduledSettlement403.pipe(HttpApiSchema.status(403)), DeleteScheduledSettlement404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "delete_scheduled_settlement"), 
+    HttpApiEndpoint.patch("updateScheduledSettlement", "/v1/groups/:group_id/scheduled-settlements/:schedule_id", { params: UpdateScheduledSettlementPathParams, payload: UpdateScheduledSettlementRequestJson, success: UpdateScheduledSettlement200, error: [UpdateScheduledSettlement400.pipe(HttpApiSchema.status(400)), UpdateScheduledSettlement401.pipe(HttpApiSchema.status(401)), UpdateScheduledSettlement403.pipe(HttpApiSchema.status(403)), UpdateScheduledSettlement404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "update_scheduled_settlement"), 
     HttpApiEndpoint.post("syncGroup", "/v1/groups/:group_id/sync", { params: SyncGroupPathParams, payload: SyncGroupRequestJson, success: SyncGroup200, error: [SyncGroup400.pipe(HttpApiSchema.status(400)), SyncGroup401.pipe(HttpApiSchema.status(401)), SyncGroup403.pipe(HttpApiSchema.status(403)), SyncGroup404.pipe(HttpApiSchema.status(404))] })
       .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
       .annotate(OpenApi.Identifier, "sync_group"), 

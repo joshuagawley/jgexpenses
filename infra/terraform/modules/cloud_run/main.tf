@@ -302,6 +302,30 @@ resource "google_cloud_scheduler_job" "fx_daily" {
   ]
 }
 
+resource "google_cloud_scheduler_job" "scheduled_settlements_daily" {
+  project     = var.project_id
+  region      = var.region
+  name        = "${var.project_name}-${var.environment}-scheduled-settlements-daily"
+  description = "Materialize due recurring scheduled settlements into group ledgers daily"
+  schedule    = "0 6 * * *"
+  time_zone   = "Etc/UTC"
+
+  http_target {
+    http_method = "POST"
+    uri         = "${google_cloud_run_v2_service.app.uri}/v1/internal/scheduled-settlements/run"
+
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+      audience              = local.fx_scheduler_audience
+    }
+  }
+
+  depends_on = [
+    google_project_service.enabled,
+    google_cloud_run_v2_service_iam_member.public_invoker,
+  ]
+}
+
 resource "google_cloud_run_v2_service_iam_member" "public_invoker" {
   project  = google_cloud_run_v2_service.app.project
   location = google_cloud_run_v2_service.app.location

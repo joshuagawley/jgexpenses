@@ -25,7 +25,10 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-async fn authorize_fx_refresh(headers: &HeaderMap, state: &AppState) -> Result<(), ApiError> {
+pub(crate) async fn authorize_internal_scheduler(
+    headers: &HeaderMap,
+    state: &AppState,
+) -> Result<(), ApiError> {
     let bearer = headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -74,7 +77,7 @@ pub async fn refresh_fx_rates(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<FxRefreshResponse>, ApiError> {
-    authorize_fx_refresh(&headers, &state).await?;
+    authorize_internal_scheduler(&headers, &state).await?;
     let report = state.fx_ingestor.refresh_all_active().await?;
     Ok(Json(FxRefreshResponse {
         rate_date: report.rate_date,

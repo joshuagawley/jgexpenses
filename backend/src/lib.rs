@@ -11,5 +11,6 @@ pub mod pg_store;
 pub mod ports;
 pub mod receipts;
 pub mod routes;
+pub mod scheduled_settlements;
 pub mod state;
 pub mod store;

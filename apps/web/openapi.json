@@ -1235,6 +1235,335 @@
         ]
       }
     },
+    "/v1/groups/{group_id}/scheduled-settlements": {
+      "get": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "list_scheduled_settlements",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scheduled settlements configured for this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListScheduledSettlementsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "create_scheduled_settlement",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateScheduledSettlementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Scheduled settlement created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateScheduledSettlementResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid scheduled settlement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/groups/{group_id}/scheduled-settlements/{schedule_id}": {
+      "delete": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "delete_scheduled_settlement",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "description": "Scheduled settlement identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Scheduled settlement deleted"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group or scheduled settlement not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "update_scheduled_settlement",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "description": "Scheduled settlement identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateScheduledSettlementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Scheduled settlement updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateScheduledSettlementResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid scheduled settlement update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group or scheduled settlement not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/v1/groups/{group_id}/sync": {
       "post": {
         "tags": [
@@ -1338,6 +1667,41 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FxRefreshResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/internal/scheduled-settlements/run": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "run_scheduled_settlements",
+        "responses": {
+          "200": {
+            "description": "Materialized due scheduled settlements into group logs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunScheduledSettlementsResponse"
                 }
               }
             }
@@ -1920,6 +2284,68 @@
           }
         }
       },
+      "CreateScheduledSettlementRequest": {
+        "type": "object",
+        "required": [
+          "from_user",
+          "to_user",
+          "base_amount_minor",
+          "frequency"
+        ],
+        "properties": {
+          "base_amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "end_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/RecurrenceFrequency"
+          },
+          "from_user": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "to_user": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CreateScheduledSettlementResponse": {
+        "type": "object",
+        "required": [
+          "scheduled_settlement",
+          "materialized_count"
+        ],
+        "properties": {
+          "materialized_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "scheduled_settlement": {
+            "$ref": "#/components/schemas/ScheduledSettlement"
+          }
+        }
+      },
       "EventKind": {
         "oneOf": [
           {
@@ -2024,6 +2450,19 @@
               },
               "from_user": {
                 "type": "string",
+                "format": "uuid"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scheduled_settlement_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "format": "uuid"
               },
               "settlement_id": {
@@ -2400,6 +2839,10 @@
           "members"
         ],
         "properties": {
+          "active_scheduled_settlement_count": {
+            "type": "integer",
+            "format": "int64"
+          },
           "base_currency": {
             "type": "string",
             "example": "GBP"
@@ -2565,6 +3008,20 @@
           }
         }
       },
+      "ListScheduledSettlementsResponse": {
+        "type": "object",
+        "required": [
+          "scheduled_settlements"
+        ],
+        "properties": {
+          "scheduled_settlements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduledSettlement"
+            }
+          }
+        }
+      },
       "MemberSummary": {
         "type": "object",
         "required": [
@@ -2709,6 +3166,15 @@
           }
         }
       },
+      "RecurrenceFrequency": {
+        "type": "string",
+        "description": "Recurrence cadence for a scheduled settlement.",
+        "enum": [
+          "weekly",
+          "fortnightly",
+          "monthly"
+        ]
+      },
       "RemoveMemberResponse": {
         "type": "object",
         "required": [
@@ -2729,6 +3195,112 @@
             "type": "boolean"
           }
         }
+      },
+      "RunScheduledSettlementsResponse": {
+        "type": "object",
+        "required": [
+          "groups_processed",
+          "settlements_recorded"
+        ],
+        "properties": {
+          "groups_processed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "settlements_recorded": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "ScheduledSettlement": {
+        "type": "object",
+        "required": [
+          "id",
+          "group_id",
+          "from_user",
+          "to_user",
+          "base_amount_minor",
+          "frequency",
+          "start_date",
+          "status",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "base_amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "end_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/RecurrenceFrequency"
+          },
+          "from_user": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "group_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "next_run_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScheduledSettlementStatus"
+          },
+          "to_user": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ScheduledSettlementStatus": {
+        "type": "string",
+        "description": "Lifecycle status of a scheduled settlement.",
+        "enum": [
+          "active",
+          "paused",
+          "completed"
+        ]
       },
       "SplitShare": {
         "type": "object",
@@ -2884,6 +3456,91 @@
         "properties": {
           "display_name": {
             "type": "string"
+          }
+        }
+      },
+      "UpdateScheduledSettlementRequest": {
+        "type": "object",
+        "properties": {
+          "base_amount_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "clear_end_date": {
+            "type": "boolean"
+          },
+          "end_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "frequency": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecurrenceFrequency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from_user": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScheduledSettlementStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to_user": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "UpdateScheduledSettlementResponse": {
+        "type": "object",
+        "required": [
+          "scheduled_settlement",
+          "materialized_count"
+        ],
+        "properties": {
+          "materialized_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "scheduled_settlement": {
+            "$ref": "#/components/schemas/ScheduledSettlement"
           }
         }
       },

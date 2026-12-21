@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
-use jgexpenses_domain::Currency;
+use chrono::{DateTime, NaiveDate, Utc};
+use jgexpenses_domain::{Currency, RecurrenceFrequency, ScheduledSettlementStatus};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -18,6 +18,26 @@ pub struct GroupSummary {
     pub base_currency: Currency,
     pub current_seq: i64,
     pub members: Vec<MemberSummary>,
+    #[serde(default)]
+    pub active_scheduled_settlement_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct ScheduledSettlement {
+    pub id: Uuid,
+    pub group_id: Uuid,
+    pub from_user: Uuid,
+    pub to_user: Uuid,
+    pub base_amount_minor: i64,
+    pub note: Option<String>,
+    pub frequency: RecurrenceFrequency,
+    pub start_date: NaiveDate,
+    pub end_date: Option<NaiveDate>,
+    pub next_run_date: Option<NaiveDate>,
+    pub status: ScheduledSettlementStatus,
+    pub created_by: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]

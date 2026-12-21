@@ -110,6 +110,10 @@ impl PgLedgerStore {
         }
     }
 
+    pub(crate) const fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
     /// Idempotently seeds dev users, groups, UK FX rates, and owner-private bank inbox rows
     /// when `ALLOW_DEV_AUTH` is enabled so Docker Postgres works immediately with `apps/web`.
     pub async fn seed_dev_fixtures_if_empty(&self) -> Result<(), sqlx::Error> {
@@ -280,6 +284,17 @@ impl PgLedgerStore {
                 .push(member_from_row(row)?);
         }
 
+        let active_counts: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT group_id, COUNT(*)
+             FROM scheduled_settlements
+             WHERE group_id = ANY($1) AND status = 'active'
+             GROUP BY group_id",
+        )
+        .bind(&group_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut active_count_by_group: HashMap<Uuid, i64> = active_counts.into_iter().collect();
+
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
             let group_id: Uuid = row.try_get("id")?;
@@ -293,6 +308,9 @@ impl PgLedgerStore {
                 base_currency,
                 current_seq,
                 members: members_by_group.remove(&group_id).unwrap_or_default(),
+                active_scheduled_settlement_count: active_count_by_group
+                    .remove(&group_id)
+                    .unwrap_or(0),
             });
         }
         Ok(out)
@@ -356,6 +374,7 @@ impl PgLedgerStore {
             base_currency,
             current_seq: log.head(),
             members,
+            active_scheduled_settlement_count: 0,
         })
     }
 
@@ -364,6 +383,9 @@ impl PgLedgerStore {
         actor_id: Uuid,
         req: SyncRequest,
     ) -> Result<SyncResponse, ApiError> {
+        self.materialize_due_for_group_if_needed(req.group_id, Utc::now())
+            .await?;
+
         let page_limit = req
             .limit
             .unwrap_or(DEFAULT_SYNC_PAGE_LIMIT)
@@ -902,12 +924,19 @@ impl PgLedgerStore {
         let base_raw: String = row.try_get("base_currency")?;
         let base_currency = parse_db_currency(&base_raw, "invalid currency in db")?;
         let members = self.fetch_members(group_id).await?;
+        let active_scheduled_settlement_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM scheduled_settlements WHERE group_id = $1 AND status = 'active'",
+        )
+        .bind(group_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(GroupSummary {
             group_id,
             name: row.try_get("name")?,
             base_currency,
             current_seq: row.try_get("current_seq")?,
             members,
+            active_scheduled_settlement_count,
         })
     }
 

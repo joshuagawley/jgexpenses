@@ -1,6 +1,7 @@
 use jgexpenses_domain::{
     CommandResult, EventKind, ExpenseAmountPatch, ExpensePatch, FxRate, FxSnapshot, FxSource,
-    GroupEvent, LineItem, Money, SplitShare, SyncRequest, SyncResponse,
+    GroupEvent, LineItem, Money, RecurrenceFrequency, ScheduledSettlementStatus, SplitShare,
+    SyncRequest, SyncResponse,
 };
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
@@ -18,11 +19,16 @@ use crate::routes::bank_inbox::{
 use crate::routes::fx::FxRefreshResponse;
 use crate::routes::health::HealthResponse;
 use crate::routes::receipts::{ReceiptImageResponse, ReceiptResponse, UploadReceiptRequest};
+use crate::routes::scheduled_settlements::{
+    CreateScheduledSettlementRequest, CreateScheduledSettlementResponse,
+    ListScheduledSettlementsResponse, RunScheduledSettlementsResponse,
+    UpdateScheduledSettlementRequest, UpdateScheduledSettlementResponse,
+};
 use crate::routes::sync::{
     AddMemberRequest, CreateGroupRequest, CreateGroupResponse, CreateInviteRequest,
     ListGroupsResponse, ListInvitesResponse, RemoveMemberResponse, UpdateGroupRequest,
 };
-use crate::store::{BankInboxItem, GroupInvite, GroupSummary, MemberSummary};
+use crate::store::{BankInboxItem, GroupInvite, GroupSummary, MemberSummary, ScheduledSettlement};
 
 struct SecurityAddon;
 
@@ -81,6 +87,15 @@ impl Modify for SecurityAddon {
         RemoveMemberResponse,
         CreateInviteRequest,
         ListInvitesResponse,
+        RecurrenceFrequency,
+        ScheduledSettlementStatus,
+        ScheduledSettlement,
+        ListScheduledSettlementsResponse,
+        CreateScheduledSettlementRequest,
+        CreateScheduledSettlementResponse,
+        UpdateScheduledSettlementRequest,
+        UpdateScheduledSettlementResponse,
+        RunScheduledSettlementsResponse,
         BankInboxItem,
         BankInboxResponse,
         ImportBankStatementRequest,

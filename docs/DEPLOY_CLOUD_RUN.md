@@ -76,6 +76,7 @@ To configure [deploy-prod.yml](../.github/workflows/deploy-prod.yml) in GitHub:
   ```
   Then set `receipt_parser_enabled = true` (or GitHub variable `RECEIPT_PARSER_ENABLED=true`). Defaults target `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` with `gemini-2.5-flash`.
 - **Daily FX ingestion (Frankfurter / ECB):** Terraform creates a Cloud Scheduler job (`jgexpenses-<env>-fx-daily`) at `30 16 * * 1-5` (`Etc/UTC`) that `POST`s to `/v1/internal/fx/refresh` with an OIDC token verified against `FX_SCHEDULER_SERVICE_ACCOUNT` and `FX_SCHEDULER_AUDIENCE`. The backend also catches up missing/stale rates on startup and when creating a group in a new base currency.
+- **Daily scheduled settlements:** Terraform creates a Cloud Scheduler job (`jgexpenses-<env>-scheduled-settlements-daily`) at `0 6 * * *` (`Etc/UTC`) that `POST`s to `/v1/internal/scheduled-settlements/run` with the same scheduler OIDC identity. The backend also materializes due scheduled settlements on startup and during group syncs.
 - **Bank statement inbox:** Users can import owner-private CSV (Monzo, Starling, Barclays, HSBC, Lloyds, Amex, Revolut, generic) and OFX/QFX statements directly in the Bank inbox UI via `POST /v1/bank-inbox/import`.
 
 ### Alternative: Local Cloud Build + Terraform

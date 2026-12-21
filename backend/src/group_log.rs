@@ -56,6 +56,10 @@ impl GroupLog {
         })
     }
 
+    pub const fn group_id(&self) -> Uuid {
+        self.group_id
+    }
+
     pub const fn base_currency(&self) -> Currency {
         self.base_currency
     }
@@ -153,6 +157,15 @@ impl GroupLog {
         if deleted > 0 {
             return Ok(false);
         }
+        sqlx::query(
+            "UPDATE scheduled_settlements
+             SET status = 'paused', updated_at = NOW()
+             WHERE group_id = $1 AND status = 'active' AND (from_user = $2 OR to_user = $2)",
+        )
+        .bind(self.group_id)
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
         self.append(tx, actor_id, EventKind::MemberLeft { user_id })
             .await?;
         Ok(true)
@@ -173,7 +186,27 @@ impl GroupLog {
             created_at: Utc::now(),
             kind,
         };
-        self.insert(tx, actor_id, &[event]).await
+        self.insert(tx, &[event]).await
+    }
+
+    /// Appends a batch of events idempotently, skipping any `event_id` already in the log.
+    pub async fn append_idempotent_batch(
+        &mut self,
+        tx: &mut Tx<'_>,
+        events: &[GroupEvent],
+    ) -> Result<usize, ApiError> {
+        if events.is_empty() {
+            return Ok(0);
+        }
+        let known = Self::known_events(tx, events).await?;
+        let fresh: Vec<GroupEvent> = events
+            .iter()
+            .filter(|e| !known.contains_key(&e.event_id))
+            .cloned()
+            .collect();
+        let count = fresh.len();
+        self.insert(tx, &fresh).await?;
+        Ok(count)
     }
 
     /// Validates each client command and appends the accepted ones. Resubmitting a command
@@ -234,7 +267,7 @@ impl GroupLog {
                 Err(reason) => results.push(CommandResult::Rejected { event_id, reason }),
             }
         }
-        self.insert(tx, actor_id, &accepted).await?;
+        self.insert(tx, &accepted).await?;
         Ok(results)
     }
 
@@ -298,17 +331,13 @@ impl GroupLog {
             .collect())
     }
 
-    async fn insert(
-        &mut self,
-        tx: &mut Tx<'_>,
-        actor_id: Uuid,
-        events: &[GroupEvent],
-    ) -> Result<(), ApiError> {
+    async fn insert(&mut self, tx: &mut Tx<'_>, events: &[GroupEvent]) -> Result<(), ApiError> {
         if events.is_empty() {
             return Ok(());
         }
         let first = self.head + 1;
         let event_ids: Vec<Uuid> = events.iter().map(|e| e.event_id).collect();
+        let actor_ids: Vec<Uuid> = events.iter().map(|e| e.actor_id).collect();
         let kinds: Vec<&str> = events.iter().map(|e| event_kind_tag(&e.kind)).collect();
         let payloads: Vec<Json<&EventKind>> = events.iter().map(|e| Json(&e.kind)).collect();
         let created_ats: Vec<DateTime<Utc>> = events.iter().map(|e| e.created_at).collect();
@@ -316,9 +345,9 @@ impl GroupLog {
             "WITH inserted AS (
                  INSERT INTO group_events
                      (group_id, seq, event_id, actor_id, kind, payload, created_at)
-                 SELECT $1, $2 + t.ord - 1, t.event_id, $3, t.kind, t.payload, t.created_at
-                 FROM UNNEST($4::uuid[], $5::text[], $6::jsonb[], $7::timestamptz[])
-                   WITH ORDINALITY AS t(event_id, kind, payload, created_at, ord)
+                 SELECT $1, $2 + t.ord - 1, t.event_id, t.actor_id, t.kind, t.payload, t.created_at
+                 FROM UNNEST($3::uuid[], $4::uuid[], $5::text[], $6::jsonb[], $7::timestamptz[])
+                   WITH ORDINALITY AS t(event_id, actor_id, kind, payload, created_at, ord)
                  RETURNING seq
              )
              UPDATE groups SET current_seq = (SELECT MAX(seq) FROM inserted)
@@ -327,8 +356,8 @@ impl GroupLog {
         )
         .bind(self.group_id)
         .bind(first)
-        .bind(actor_id)
         .bind(&event_ids)
+        .bind(&actor_ids)
         .bind(&kinds)
         .bind(&payloads)
         .bind(&created_ats)
