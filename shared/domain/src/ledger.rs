@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -10,6 +10,7 @@ use crate::{
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "StoredExpense")]
 pub struct Expense {
     pub expense_id: Uuid,
     pub description: String,
@@ -20,6 +21,39 @@ pub struct Expense {
     pub deleted: bool,
     pub updated_at: DateTime<Utc>,
     pub concurrent_edit_flagged: bool,
+    pub occurred_on: NaiveDate,
+}
+
+/// `Expense` as saved in client snapshots, which predate `occurred_on`.
+#[derive(Deserialize)]
+struct StoredExpense {
+    expense_id: Uuid,
+    description: String,
+    paid_by: Uuid,
+    original_amount: Money,
+    fx_snapshot: FxSnapshot,
+    splits: Vec<SplitShare>,
+    deleted: bool,
+    updated_at: DateTime<Utc>,
+    concurrent_edit_flagged: bool,
+    occurred_on: Option<NaiveDate>,
+}
+
+impl From<StoredExpense> for Expense {
+    fn from(s: StoredExpense) -> Self {
+        Self {
+            occurred_on: s.occurred_on.unwrap_or_else(|| s.updated_at.date_naive()),
+            expense_id: s.expense_id,
+            description: s.description,
+            paid_by: s.paid_by,
+            original_amount: s.original_amount,
+            fx_snapshot: s.fx_snapshot,
+            splits: s.splits,
+            deleted: s.deleted,
+            updated_at: s.updated_at,
+            concurrent_edit_flagged: s.concurrent_edit_flagged,
+        }
+    }
 }
 
 impl Expense {
@@ -38,6 +72,9 @@ impl Expense {
             self.original_amount = fin.original_amount;
             self.fx_snapshot = fin.fx_snapshot;
             self.splits = fin.splits;
+        }
+        if let Some(occurred_on) = patch.occurred_on {
+            self.occurred_on = occurred_on;
         }
         if created_at > self.updated_at {
             self.updated_at = created_at;
@@ -103,6 +140,7 @@ impl GroupState {
         original_amount: Money,
         fx_snapshot: FxSnapshot,
         splits: Vec<SplitShare>,
+        occurred_on: Option<NaiveDate>,
         created_at: DateTime<Utc>,
     ) {
         self.expenses.insert(
@@ -117,6 +155,7 @@ impl GroupState {
                 deleted: false,
                 updated_at: created_at,
                 concurrent_edit_flagged: false,
+                occurred_on: occurred_on.unwrap_or_else(|| created_at.date_naive()),
             },
         );
     }
@@ -186,6 +225,7 @@ impl GroupState {
                 original_amount,
                 fx_snapshot,
                 splits,
+                occurred_on,
             } => self.insert_created_expense(
                 expense_id,
                 description,
@@ -193,6 +233,7 @@ impl GroupState {
                 original_amount,
                 fx_snapshot,
                 splits,
+                occurred_on,
                 event.created_at,
             ),
             EventKind::ExpensePatched { expense_id, patch } => {
@@ -377,6 +418,7 @@ mod tests {
             actor_id: alice,
             created_at: now,
             kind: EventKind::ExpenseCreated {
+                occurred_on: None,
                 expense_id,
                 description: "Tesco".into(),
                 paid_by: alice,
@@ -466,6 +508,7 @@ mod tests {
             actor_id: alice,
             created_at: now,
             kind: EventKind::ExpenseCreated {
+                occurred_on: None,
                 expense_id,
                 description: "Dinner".into(),
                 paid_by: alice,
@@ -547,6 +590,7 @@ mod tests {
                 seq,
                 alice,
                 EventKind::ExpenseCreated {
+                    occurred_on: None,
                     expense_id: Uuid::now_v7(),
                     description: "Dinner".into(),
                     paid_by: alice,
@@ -630,6 +674,83 @@ mod tests {
     }
 
     #[test]
+    fn expense_occurred_on_defaults_to_created_date_and_survives_later_edits() {
+        let group_id = Uuid::now_v7();
+        let alice = Uuid::from_u128(1);
+        let (dated, undated) = (Uuid::now_v7(), Uuid::now_v7());
+        let created_at = DateTime::parse_from_rfc3339("2026-12-10T14:30:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let june_5 = NaiveDate::from_ymd_opt(2026, 6, 5).unwrap();
+        let created = |seq, expense_id, occurred_on| GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: Some(seq),
+            actor_id: alice,
+            created_at,
+            kind: EventKind::ExpenseCreated {
+                expense_id,
+                description: "Dinner".into(),
+                paid_by: alice,
+                original_amount: Money::new(1000, Currency::GBP),
+                fx_snapshot: gbp_snapshot(1000),
+                splits: split_equal(1000, &[alice]).unwrap(),
+                occurred_on,
+            },
+        };
+
+        let mut state = GroupState::new(group_id, Currency::GBP);
+        state.apply(&created(1, dated, Some(june_5)));
+        state.apply(&created(2, undated, None));
+        assert_eq!(state.expenses[&dated].occurred_on, june_5);
+        assert_eq!(
+            state.expenses[&undated].occurred_on,
+            created_at.date_naive()
+        );
+
+        // A later edit moves `updated_at` but not the day the expense happened.
+        state.apply(&GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: Some(3),
+            actor_id: alice,
+            created_at: created_at + chrono::Duration::days(30),
+            kind: EventKind::ExpensePatched {
+                expense_id: dated,
+                patch: ExpensePatch {
+                    description: Some("Wine bar".into()),
+                    ..ExpensePatch::default()
+                },
+            },
+        });
+        assert_eq!(state.expenses[&dated].occurred_on, june_5);
+
+        let june_6 = june_5.succ_opt().unwrap();
+        state.apply(&GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id,
+            seq: Some(4),
+            actor_id: alice,
+            created_at: created_at + chrono::Duration::days(31),
+            kind: EventKind::ExpensePatched {
+                expense_id: dated,
+                patch: ExpensePatch {
+                    occurred_on: Some(june_6),
+                    ..ExpensePatch::default()
+                },
+            },
+        });
+        assert_eq!(state.expenses[&dated].occurred_on, june_6);
+        assert_eq!(state.expenses[&dated].description, "Wine bar");
+
+        // Snapshots saved before `occurred_on` existed fall back to the `updated_at` day.
+        let mut value = serde_json::to_value(&state.expenses[&undated]).unwrap();
+        value.as_object_mut().unwrap().remove("occurred_on");
+        let legacy: Expense = serde_json::from_value(value).unwrap();
+        assert_eq!(legacy.occurred_on, created_at.date_naive());
+    }
+
+    #[test]
     fn receipt_parsed_updates_receipts_and_legacy_json_deserializes() {
         let group_id = Uuid::now_v7();
         let alice = Uuid::from_u128(1);
@@ -700,6 +821,7 @@ mod tests {
             vec![s(alice, a), s(bob, b)]
         };
         let patch = ExpensePatch {
+            occurred_on: None,
             description: Some("Updated Dinner".into()),
             paid_by: Some(bob),
             financial: Some(ExpenseAmountPatch {
@@ -724,6 +846,7 @@ mod tests {
             needs_review: false,
         };
         let created = EventKind::ExpenseCreated {
+            occurred_on: None,
             expense_id,
             description: "Dinner".into(),
             paid_by: alice,

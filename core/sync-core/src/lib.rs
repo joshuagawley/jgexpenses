@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use jgexpenses_domain::{
     CommandResult, Currency, DomainError, EventKind, Expense, ExpenseAmountPatch, ExpensePatch,
     FxRate, FxSource, FxTable, GroupEvent, GroupState, Money, ReceiptSplitInput, SplitShare,
@@ -206,6 +206,7 @@ impl GroupSyncEngine {
             actor_id,
             created_at: now,
             kind: EventKind::ExpenseCreated {
+                occurred_on: None,
                 expense_id: Uuid::now_v7(),
                 description,
                 paid_by,
@@ -229,7 +230,7 @@ impl GroupSyncEngine {
     ) -> Result<(), SyncError> {
         let split = SplitSpec::Equal { participants };
         let event_id = self
-            .record_expense(actor_id, actor_id, merchant, amount, split, now)?
+            .record_expense(actor_id, actor_id, merchant, amount, split, None, now)?
             .event_id;
         self.bank_links.insert(event_id, bank_tx_id);
         Ok(())
@@ -272,6 +273,7 @@ impl GroupSyncEngine {
             actor_id,
             created_at: now,
             kind: EventKind::ExpenseCreated {
+                occurred_on: None,
                 expense_id: Uuid::now_v7(),
                 description,
                 paid_by,
@@ -332,6 +334,7 @@ impl GroupSyncEngine {
     }
 
     /// Records a new expense using a `SplitSpec` (equal, weighted, or exact) into the outbox.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_expense(
         &mut self,
         actor_id: Uuid,
@@ -339,6 +342,7 @@ impl GroupSyncEngine {
         description: impl Into<String>,
         original_amount: Money,
         split: SplitSpec,
+        occurred_on: Option<NaiveDate>,
         now: DateTime<Utc>,
     ) -> Result<&GroupEvent, SyncError> {
         let raw = description.into();
@@ -366,6 +370,7 @@ impl GroupSyncEngine {
             actor_id,
             created_at: now,
             kind: EventKind::ExpenseCreated {
+                occurred_on,
                 expense_id: Uuid::now_v7(),
                 description,
                 paid_by,
@@ -388,6 +393,7 @@ impl GroupSyncEngine {
         paid_by: Option<Uuid>,
         original_amount: Option<Money>,
         split: Option<SplitSpec>,
+        occurred_on: Option<NaiveDate>,
         now: DateTime<Utc>,
     ) -> Result<&GroupEvent, SyncError> {
         let existing = self
@@ -449,7 +455,13 @@ impl GroupSyncEngine {
             None
         };
 
-        if patch_description.is_none() && patch_paid_by.is_none() && patch_financial.is_none() {
+        let patch_occurred_on = occurred_on.filter(|&d| d != existing.occurred_on);
+
+        if patch_description.is_none()
+            && patch_paid_by.is_none()
+            && patch_financial.is_none()
+            && patch_occurred_on.is_none()
+        {
             return Err(DomainError::EmptyPatch.into());
         }
 
@@ -457,6 +469,7 @@ impl GroupSyncEngine {
             description: patch_description,
             paid_by: patch_paid_by,
             financial: patch_financial,
+            occurred_on: patch_occurred_on,
         };
         drop(existing);
         Ok(self.patch_expense(actor_id, expense_id, patch, now))
@@ -589,6 +602,7 @@ impl GroupSyncEngine {
             kind: EventKind::ExpensePatched {
                 expense_id,
                 patch: ExpensePatch {
+                    occurred_on: None,
                     description: None,
                     paid_by: None,
                     financial: Some(financial),
@@ -1087,6 +1101,7 @@ mod tests {
             actor_id: bob,
             created_at: now,
             kind: EventKind::ExpenseCreated {
+                occurred_on: None,
                 expense_id: Uuid::now_v7(),
                 description: desc.into(),
                 paid_by: bob,
@@ -1178,6 +1193,7 @@ mod tests {
                         },
                     ],
                 },
+                None,
                 now,
             )
             .unwrap();
@@ -1213,6 +1229,7 @@ mod tests {
                     },
                 ],
             },
+            None,
             now,
         );
         assert!(matches!(
@@ -1252,6 +1269,7 @@ mod tests {
                 SplitSpec::Equal {
                     participants: vec![alice, bob],
                 },
+                None,
                 now,
             )
             .unwrap();
@@ -1283,6 +1301,7 @@ mod tests {
                         },
                     ],
                 }),
+                None,
                 now,
             )
             .unwrap();
@@ -1300,12 +1319,63 @@ mod tests {
             None,
             None,
             None,
+            None,
             now,
         );
         assert!(matches!(
             noop,
             Err(SyncError::Domain(DomainError::EmptyPatch))
         ));
+    }
+
+    #[test]
+    fn update_expense_patches_occurred_on_only_when_it_changes() {
+        let alice = Uuid::from_u128(1);
+        let now = Utc::now();
+        let mut engine = GroupSyncEngine::new(Uuid::now_v7(), Currency::GBP);
+        let created = engine
+            .record_expense(
+                alice,
+                alice,
+                "Dinner",
+                Money::new(1000, Currency::GBP),
+                SplitSpec::Equal {
+                    participants: vec![alice],
+                },
+                None,
+                now,
+            )
+            .unwrap();
+        let (expense_id, _, _) = unwrap_created(created).unwrap();
+
+        let same_day = engine.update_expense(
+            alice,
+            expense_id,
+            None,
+            None,
+            None,
+            None,
+            Some(now.date_naive()),
+            now,
+        );
+        assert!(matches!(
+            same_day,
+            Err(SyncError::Domain(DomainError::EmptyPatch))
+        ));
+
+        let june_5 = NaiveDate::from_ymd_opt(2026, 6, 5).unwrap();
+        let redated = engine
+            .update_expense(alice, expense_id, None, None, None, None, Some(june_5), now)
+            .unwrap();
+        assert!(matches!(
+            &redated.kind,
+            EventKind::ExpensePatched { patch, .. }
+            if patch.occurred_on == Some(june_5) && patch.financial.is_none()
+        ));
+        assert_eq!(
+            engine.effective_state().expenses[&expense_id].occurred_on,
+            june_5
+        );
     }
 
     #[test]
@@ -1366,6 +1436,7 @@ mod tests {
                 SplitSpec::Equal {
                     participants: vec![alice, bob],
                 },
+                None,
                 now,
             )
             .unwrap();
@@ -1403,6 +1474,7 @@ mod tests {
                 SplitSpec::Equal {
                     participants: vec![alice, bob],
                 },
+                None,
                 now,
             )
             .unwrap();
@@ -1477,6 +1549,7 @@ mod tests {
                 SplitSpec::Equal {
                     participants: vec![alice, bob],
                 },
+                None,
                 now,
             )
             .unwrap();
@@ -1491,6 +1564,7 @@ mod tests {
                 SplitSpec::Equal {
                     participants: vec![alice, bob],
                 },
+                None,
                 now,
             )
             .unwrap();
@@ -1501,6 +1575,7 @@ mod tests {
                 alice,
                 first_id,
                 Some("First edited".into()),
+                None,
                 None,
                 None,
                 None,
@@ -1548,6 +1623,7 @@ mod tests {
                 SplitSpec::Equal {
                     participants: vec![alice],
                 },
+                None,
                 now,
             )
             .unwrap()

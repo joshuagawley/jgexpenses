@@ -28,11 +28,12 @@ export const createGroup = async (page: Page, name: string) => {
 
 export const addExpense = async (
   page: Page,
-  expense: { description: string; amount: string; paidBy?: string },
+  expense: { description: string; amount: string; paidBy?: string; date?: string },
 ) => {
   await page.getByRole("button", { name: "+ Add expense" }).click();
   const dialog = page.getByRole("dialog", { name: "Add expense" });
   await dialog.getByRole("textbox", { name: "Description" }).fill(expense.description);
+  if (expense.date) await dialog.getByLabel("Date").fill(expense.date);
   await dialog.getByRole("textbox", { name: "Amount" }).fill(expense.amount);
   if (expense.paidBy) {
     await dialog.getByRole("combobox", { name: "Paid by" }).click();

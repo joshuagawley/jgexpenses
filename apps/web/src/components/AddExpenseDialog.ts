@@ -53,11 +53,17 @@ const ExpenseForm = Validation.make(
     payerId: {
       required: "Select who paid.",
     },
+    occurredOn: {
+      required: "Pick a date.",
+    },
   },
   { mode: "onBlur" },
 );
 
 export const MAX_EXPENSE_AMOUNT = 1_000_000_000;
+
+/** Today as `YYYY-MM-DD` in the user's own time zone. */
+const localIsoDate = (): string => new Date().toLocaleDateString("en-CA");
 
 const toMinorUnits = (amount: number, currency: string): number =>
   Math.round(amount * 10 ** currencyExponent(currency));
@@ -287,6 +293,7 @@ const buildSplitSpec = (args: BuildSplitArgs): SplitBuildResult => {
 const AddExpenseMessage = UiSchema.TaggedEnum({
   ChangedDescription: { value: Schema.String },
   BlurredDescription: {},
+  ChangedDate: { value: Schema.String },
   ChangedAmount: { value: Schema.NullOr(Schema.Number) },
   BlurredAmount: {},
   RequestedOpenCurrency: {},
@@ -315,6 +322,7 @@ export const AddExpenseEvents = UiSchema.TaggedEnum({
     amountMinor: Schema.Number,
     currency: Schema.String,
     split: SplitSpec,
+    occurredOn: Schema.String,
   },
   Cancelled: {},
 });
@@ -528,6 +536,7 @@ export const AddExpenseDialog = Html.component({
         description: entry?.title ?? "",
         currency,
         payerId: entry?.payerId ?? $.props.defaultPayerId,
+        occurredOn: entry?.isoDate.slice(0, 10) ?? localIsoDate(),
       }),
       amount: entry !== undefined ? fromMinorUnits(entry.amountMinor, entry.currency) : null,
       amountTouched: false,
@@ -546,6 +555,8 @@ export const AddExpenseDialog = Html.component({
     ChangedDescription: ($, { value }) =>
       $.evolve({ form: ExpenseForm.change($.model.form, "description", value) }),
     BlurredDescription: ($) => $.evolve({ form: ExpenseForm.blur($.model.form, "description") }),
+    ChangedDate: ($, { value }) =>
+      $.evolve({ form: ExpenseForm.change($.model.form, "occurredOn", value) }),
     ChangedAmount: ($, { value }) => $.evolve({ amount: value, splitError: null }),
     BlurredAmount: ($) => $.evolve({ amountTouched: true }),
     RequestedOpenCurrency: ($) => $.evolve({ currencySelectOpen: true }),
@@ -597,7 +608,7 @@ export const AddExpenseDialog = Html.component({
       if (Option.isNone(validated.value) || !isSupportedAmount(amount, currency)) {
         return $.evolve({ form: submittedForm, submitted: true });
       }
-      const { description, payerId } = validated.value.value;
+      const { description, payerId, occurredOn } = validated.value.value;
       const targetBaseMinor = computeTargetBaseMinor(
         amount,
         currency,
@@ -638,6 +649,7 @@ export const AddExpenseDialog = Html.component({
           amountMinor: toMinorUnits(amount, currency),
           currency,
           split: built.split,
+          occurredOn,
         }),
       );
     },
@@ -647,6 +659,8 @@ export const AddExpenseDialog = Html.component({
     const validated = ExpenseForm.validate(model.form);
     const descField = validated.fields.description;
     const descError = descField._tag === "Invalid" ? descField.errors[0] : null;
+    const dateField = validated.fields.occurredOn;
+    const dateError = dateField._tag === "Invalid" ? dateField.errors[0] : null;
     const currency = model.form.values.currency;
     const amountError = validateAmount(
       model.amount,
@@ -698,6 +712,15 @@ export const AddExpenseDialog = Html.component({
                   initialFocusDialog: dialog,
                   onInput: (value) => AddExpenseMessage.ChangedDescription({ value }),
                   onBlur: AddExpenseMessage.BlurredDescription(),
+                }),
+                TextField(h, {
+                  key: "occurred-on",
+                  label: "Date",
+                  name: "occurredOn",
+                  type: "date",
+                  value: model.form.values.occurredOn,
+                  error: dateError,
+                  onInput: (value) => AddExpenseMessage.ChangedDate({ value }),
                 }),
                 h.div.class("grid grid-cols-[1fr_96px] gap-2").children(
                   NumberInputField(h, {

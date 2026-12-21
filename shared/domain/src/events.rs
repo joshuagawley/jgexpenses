@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::hash::BuildHasher;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -32,6 +32,9 @@ pub enum EventKind {
         original_amount: Money,
         fx_snapshot: FxSnapshot,
         splits: Vec<SplitShare>,
+        /// Day the expense happened; absent on older events, which fall back to `created_at`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        occurred_on: Option<NaiveDate>,
     },
     /// Field-level LWW patch so non-overlapping offline edits merge cleanly.
     ExpensePatched {
@@ -122,6 +125,8 @@ pub struct ExpensePatch {
     pub paid_by: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub financial: Option<ExpenseAmountPatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub occurred_on: Option<NaiveDate>,
 }
 
 fn validate_splits<M: MemberLookup>(
@@ -226,7 +231,11 @@ fn validate_expense_patch<M: MemberLookup>(
     group_base_currency: Currency,
     members: &M,
 ) -> Result<(), DomainError> {
-    if patch.description.is_none() && patch.paid_by.is_none() && patch.financial.is_none() {
+    if patch.description.is_none()
+        && patch.paid_by.is_none()
+        && patch.financial.is_none()
+        && patch.occurred_on.is_none()
+    {
         return Err(DomainError::EmptyPatch);
     }
     if let Some(desc) = &patch.description
@@ -418,6 +427,7 @@ mod tests {
             actor_id,
             created_at: Utc::now(),
             kind: EventKind::ExpenseCreated {
+                occurred_on: None,
                 expense_id: Uuid::now_v7(),
                 description: "Lunch".into(),
                 paid_by,
@@ -654,6 +664,7 @@ mod tests {
             actor_id: alice,
             created_at: Utc::now(),
             kind: EventKind::ExpenseCreated {
+                occurred_on: None,
                 expense_id: Uuid::now_v7(),
                 description: "Lunch".into(),
                 paid_by: alice,

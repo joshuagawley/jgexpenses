@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use jgexpenses_domain::{
     DebtTransfer, EventKind, Expense, FxRate, FxSource, LineItem, Money, ReceiptDetails,
     ReceiptSplitInput, Settlement, parse_currency, split_receipt, split_weighted_iter,
@@ -60,6 +60,8 @@ struct RecordExpenseInput {
     amount_minor: i64,
     currency_code: String,
     split: SplitSpec,
+    #[serde(default)]
+    occurred_on: Option<NaiveDate>,
 }
 
 #[derive(Deserialize)]
@@ -70,6 +72,8 @@ struct UpdateExpenseInput {
     amount_minor: Option<i64>,
     currency_code: Option<String>,
     split: Option<SplitSpec>,
+    #[serde(default)]
+    occurred_on: Option<NaiveDate>,
 }
 
 #[derive(Deserialize)]
@@ -253,6 +257,7 @@ impl WasmGroupClient {
                 input.description,
                 Money::new(input.amount_minor, currency),
                 input.split,
+                input.occurred_on,
                 Utc::now(),
             )
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
@@ -292,6 +297,7 @@ impl WasmGroupClient {
                 input.paid_by,
                 original_amount,
                 input.split,
+                input.occurred_on,
                 Utc::now(),
             )
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
@@ -444,6 +450,7 @@ mod tests {
                 SplitSpec::Equal {
                     participants: vec![alice],
                 },
+                None,
                 now,
             )
             .unwrap()
@@ -457,6 +464,7 @@ mod tests {
                 SplitSpec::Equal {
                     participants: vec![alice],
                 },
+                None,
                 now,
             )
             .unwrap()

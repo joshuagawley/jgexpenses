@@ -252,6 +252,7 @@ const WasmExpenseSchema = Schema.Struct({
   splits: Schema.Array(WasmSplitSchema),
   deleted: Schema.Boolean,
   updated_at: Schema.String,
+  occurred_on: Schema.String,
   concurrent_edit_flagged: Schema.optional(Schema.Boolean),
 });
 
@@ -382,7 +383,8 @@ const projectExpenseEntry = (
     groupId: cfg.groupId,
     groupName: cfg.name,
     kind: "expense",
-    isoDate: e.updated_at,
+    // The day it happened, with the last edit's time of day to order entries within a day.
+    isoDate: `${e.occurred_on}${e.updated_at.slice(10)}`,
     title: e.description,
     payerId: e.paid_by,
     payerName: shortName(payerProfile),

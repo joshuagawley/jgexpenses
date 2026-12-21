@@ -440,6 +440,7 @@ export class ExpenseSync extends Context.Service<
       readonly amountMinor: number;
       readonly currency: string;
       readonly split?: SplitSpec | undefined;
+      readonly occurredOn?: string | undefined;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
     updateExpense(input: {
       readonly groupId: string;
@@ -449,6 +450,7 @@ export class ExpenseSync extends Context.Service<
       readonly amountMinor: number;
       readonly currency: string;
       readonly split: SplitSpec;
+      readonly occurredOn?: string | undefined;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
     deleteExpense(input: {
       readonly groupId: string;
@@ -1139,6 +1141,7 @@ export class ExpenseSync extends Context.Service<
         readonly amountMinor: number;
         readonly currency: string;
         readonly split?: SplitSpec | undefined;
+        readonly occurredOn?: string | undefined;
       }) =>
         runAndSnapshot(
           validatePositiveMinorAmount(input.amountMinor).pipe(
@@ -1156,6 +1159,7 @@ export class ExpenseSync extends Context.Service<
                     amount_minor: Number(amountMinor),
                     currency_code: input.currency,
                     split,
+                    occurred_on: input.occurredOn,
                   }),
                 );
               }),
@@ -1171,6 +1175,7 @@ export class ExpenseSync extends Context.Service<
         readonly amountMinor: number;
         readonly currency: string;
         readonly split: SplitSpec;
+        readonly occurredOn?: string | undefined;
       }) =>
         runAndSnapshot(
           validatePositiveMinorAmount(input.amountMinor).pipe(
@@ -1185,6 +1190,7 @@ export class ExpenseSync extends Context.Service<
                     amount_minor: Number(amountMinor),
                     currency_code: input.currency,
                     split: input.split,
+                    occurred_on: input.occurredOn,
                   }),
                 );
               }),

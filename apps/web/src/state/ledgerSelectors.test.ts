@@ -56,6 +56,7 @@ describe("projectGroupSnapshot", () => {
           ],
           deleted: false,
           updated_at: "2026-12-15T10:00:00Z",
+          occurred_on: "2026-12-13",
         },
         "exp-deleted": {
           expense_id: "exp-deleted",
@@ -71,6 +72,7 @@ describe("projectGroupSnapshot", () => {
           splits: [{ user_id: USER_ME, amount_minor: 500 }],
           deleted: true,
           updated_at: "2026-12-15T11:00:00Z",
+          occurred_on: "2026-12-15",
         },
       },
       settlements: {
@@ -123,6 +125,7 @@ describe("projectGroupSnapshot", () => {
     });
     expect(expense).toMatchObject({
       id: "exp-1",
+      isoDate: "2026-12-13T10:00:00Z",
       kind: "expense",
       fxRate: "1 USD = €0.92",
       fxIsEstimate: true,
@@ -186,6 +189,7 @@ describe("projectGroupSnapshot", () => {
           ],
           deleted: false,
           updated_at: "2026-12-17T10:00:00Z",
+          occurred_on: "2026-12-17",
           concurrent_edit_flagged: true,
         },
       },

@@ -450,6 +450,7 @@ mod tests {
             actor_id: user_id,
             created_at: Utc::now(),
             kind: EventKind::ExpenseCreated {
+                occurred_on: None,
                 expense_id: Uuid::now_v7(),
                 description: "Sainsburys".into(),
                 paid_by: user_id,
@@ -692,6 +693,7 @@ mod tests {
             actor_id: joshua_id,
             created_at: Utc::now(),
             kind: EventKind::ExpenseCreated {
+                occurred_on: None,
                 expense_id: Uuid::now_v7(),
                 description: "Bad split".into(),
                 paid_by: joshua_id,
@@ -716,6 +718,7 @@ mod tests {
             actor_id: joshua_id,
             created_at: Utc::now(),
             kind: EventKind::ExpenseCreated {
+                occurred_on: None,
                 expense_id: Uuid::now_v7(),
                 description: "Valid coffee".into(),
                 paid_by: joshua_id,
@@ -957,6 +960,7 @@ mod tests {
             actor_id: joshua_id,
             created_at: Utc::now(),
             kind: EventKind::ExpenseCreated {
+                occurred_on: None,
                 expense_id: Uuid::now_v7(),
                 description: "Coffee".into(),
                 paid_by: joshua_id,

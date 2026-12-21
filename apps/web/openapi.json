@@ -2370,6 +2370,14 @@
               "fx_snapshot": {
                 "$ref": "#/components/schemas/FxSnapshot"
               },
+              "occurred_on": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "Day the expense happened; absent on older events, which fall back to `created_at`."
+              },
               "original_amount": {
                 "$ref": "#/components/schemas/Money"
               },
@@ -2621,6 +2629,13 @@
                 "type": "null"
               }
             ]
+          },
+          "occurred_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
           },
           "paid_by": {
             "type": [

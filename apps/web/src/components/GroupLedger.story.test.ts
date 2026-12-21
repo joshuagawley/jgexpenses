@@ -168,6 +168,7 @@ describe("AddExpenseDialog", () => {
             amountMinor: 175,
             currency: "EUR",
             split: { mode: "equal", participants: [CURRENT_USER_ID, OTHER_USER] },
+            occurredOn: new Date().toLocaleDateString("en-CA"),
           }),
         ]);
       }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
@@ -1388,6 +1389,7 @@ describe("GroupLedger", () => {
         });
 
         yield* play.type(HtmlLocator.label("Description"), "Hotel");
+        yield* play.type(HtmlLocator.label("Date"), "2026-06-05");
         yield* play.type(HtmlLocator.label("Amount"), "30.00");
 
         // Switch to Exact mode and validate mismatch before fixing
@@ -1415,6 +1417,7 @@ describe("GroupLedger", () => {
                 { user_id: OTHER_USER, amount_minor: 1000 },
               ],
             },
+            occurredOn: "2026-06-05",
           }),
         ]);
       }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
