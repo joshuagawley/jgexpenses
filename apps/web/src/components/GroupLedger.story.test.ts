@@ -918,6 +918,52 @@ describe("GroupLedger", () => {
             "aria-hidden": "true",
             inert: "",
           });
+
+          s.click(HtmlLocator.role("button", { name: "Try again" })).expectExact(LoadWorkspace);
+          s.sent(ToastProvider, { _tag: "RequestedClose", id: "workspace-error" });
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+          s.expect(Locator.attr("data-loading-frost", "cleared")).toHaveAttribute(
+            "aria-hidden",
+            "true",
+          );
+        }),
+      ),
+    );
+  });
+
+  it("retries initial workspace load when becoming visible or reconnecting after failure", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          s.expectExact(LoadWorkspace);
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.FailedWorkspace({ reason: "WASM init failed" }),
+          );
+          s.sent(ToastProvider, {
+            _tag: "RequestedAdd",
+            toast: {
+              id: "workspace-error",
+              title: "WASM init failed",
+              type: "error",
+              priority: "high",
+            },
+          });
+
+          s.send(GroupLedgerMessage.ChangedVisibility({ visible: true })).expectExact(
+            LoadWorkspace,
+          );
+          s.sent(ToastProvider, { _tag: "RequestedClose", id: "workspace-error" });
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+          expect(s.model.workspaceLoaded).toBe(true);
+          expect(s.model.error).toBeNull();
         }),
       ),
     );

@@ -135,6 +135,8 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   },
   ClickedDismissFailedSync: { groupId: Schema.String, eventId: Schema.String },
   ClickedSync: {},
+  RetriedWorkspaceLoad: {},
+  ReloadedPage: {},
   PressedEscape: {},
   SucceededWorkspace: { workspace: WorkspaceSnapshot },
   FailedWorkspace: { reason: Schema.String },

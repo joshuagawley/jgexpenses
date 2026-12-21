@@ -865,6 +865,10 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     },
     ChangedConnectivity: ($, { online }) => {
       const reconnected = !$.model.online && online;
+      if (reconnected && !$.model.workspaceLoaded && $.model.error !== null) {
+        const next = $.evolve({ online, error: null }).run(LoadWorkspace.make());
+        return next.send(ToastProvider, closeWorkspaceErrorToast);
+      }
       if (
         reconnected &&
         $.model.workspace.auth.mode !== "unauthenticated" &&
@@ -875,6 +879,10 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       return $.evolve({ online });
     },
     ChangedVisibility: ($, { visible }) => {
+      if (visible && $.model.online && !$.model.workspaceLoaded && $.model.error !== null) {
+        const next = $.evolve({ error: null }).run(LoadWorkspace.make());
+        return next.send(ToastProvider, closeWorkspaceErrorToast);
+      }
       if (
         visible &&
         $.model.online &&
@@ -1137,6 +1145,16 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       const next = $.evolve({ error: null }).run(SyncAllGroups.make());
       return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
     },
+    RetriedWorkspaceLoad: ($) => {
+      const next = $.evolve({ error: null }).run(LoadWorkspace.make());
+      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+    },
+    ReloadedPage: ($) => {
+      if (typeof globalThis.window !== "undefined") {
+        globalThis.window.location.reload();
+      }
+      return $;
+    },
     PressedEscape: ($) => {
       if ($.model.selectedEntryId !== null || $.model.mobileBalancesOpen) {
         return $.evolve({ selectedEntryId: null, mobileBalancesOpen: false });
@@ -1198,6 +1216,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       LoadingFrostOverlay(h, {
         loaded: model.workspaceLoaded,
         error: model.error,
+        onRetry: GroupLedgerMessage.RetriedWorkspaceLoad(),
+        onReload: GroupLedgerMessage.ReloadedPage(),
       }),
     );
   },

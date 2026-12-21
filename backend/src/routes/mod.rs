@@ -120,7 +120,10 @@ pub fn build_router(state: AppState) -> Router {
         .merge(Scalar::with_url("/docs", api));
 
     let router = if let Some(dir) = state.static_dir.as_deref() {
+        let assets_router: Router<AppState> =
+            Router::new().fallback_service(ServeDir::new(format!("{dir}/assets")));
         let static_router: Router<AppState> = Router::new()
+            .nest("/assets", assets_router)
             .fallback_service(
                 ServeDir::new(dir).fallback(ServeFile::new(format!("{dir}/index.html"))),
             )
@@ -324,6 +327,11 @@ mod tests {
             "console.log('cached');",
         )
         .unwrap();
+        std::fs::write(
+            dir.join("assets").join("core-abc123.wasm"),
+            b"\0asm\x01\0\0\0",
+        )
+        .unwrap();
 
         let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
         let mut state = AppState::for_tests_with_pool(pool);
@@ -389,6 +397,69 @@ mod tests {
                 .and_then(|v| v.to_str().ok()),
             Some("no-cache")
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn serves_wasm_assets_and_404s_missing_assets_without_spa_fallback() {
+        let dir = std::env::temp_dir().join(format!("jgexpenses_assets_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(
+            dir.join("index.html"),
+            "<!doctype html><html><body>SPA</body></html>",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("assets").join("core-abc123.wasm"),
+            b"\0asm\x01\0\0\0",
+        )
+        .unwrap();
+
+        let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
+        let mut state = AppState::for_tests_with_pool(pool);
+        state.inner_mut().static_dir = Some(dir.to_string_lossy().into_owned());
+        let app = build_router(state);
+
+        let wasm_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/assets/core-abc123.wasm")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(wasm_resp.status(), StatusCode::OK);
+        assert_eq!(
+            wasm_resp
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok()),
+            Some("application/wasm")
+        );
+        assert_eq!(
+            wasm_resp
+                .headers()
+                .get("cache-control")
+                .and_then(|v| v.to_str().ok()),
+            Some("public, max-age=31536000, immutable")
+        );
+
+        let missing_wasm_resp = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/assets/missing-old.wasm")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(missing_wasm_resp.status(), StatusCode::NOT_FOUND);
+        assert!(missing_wasm_resp.headers().get("cache-control").is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -1,5 +1,15 @@
 import type { Html } from "@effect/ui/html";
-import { Alert, Card, CardHeader, Divider, Heading, Inline, Stack, Text } from "#/ui/index.ts";
+import {
+  Alert,
+  Button,
+  Card,
+  CardHeader,
+  Divider,
+  Heading,
+  Inline,
+  Stack,
+  Text,
+} from "#/ui/index.ts";
 
 const SIDEBAR_GROUP_ROWS = ["w-24", "w-28", "w-20"] as const;
 
@@ -169,14 +179,41 @@ export const LoadingRightRail = <M>(h: Html.H<M>, props: LoadingRightRailProps) 
         }),
     );
 
-export interface LoadingFrostOverlayProps {
+export interface LoadingFrostOverlayProps<M = never> {
   readonly loaded: boolean;
   readonly error: string | null;
+  readonly onRetry?: M | undefined;
+  readonly onReload?: M | undefined;
 }
 
-const renderFrostBody = <M>(h: Html.H<M>, loaded: boolean, error: string | null) => {
-  if (!loaded && error !== null) {
-    return Alert(h, { tone: "danger", message: error });
+const renderFrostBody = <M>(h: Html.H<M>, props: LoadingFrostOverlayProps<M>) => {
+  if (!props.loaded && props.error !== null) {
+    return Stack(h, {
+      gap: "sm",
+      children: [
+        Alert(h, { tone: "danger", message: props.error }),
+        (props.onRetry !== undefined || props.onReload !== undefined) &&
+          Inline(h, {
+            gap: "sm",
+            children: [
+              props.onRetry !== undefined &&
+                Button(h, {
+                  variant: "primary",
+                  size: "sm",
+                  onPress: props.onRetry,
+                  children: "Try again",
+                }),
+              props.onReload !== undefined &&
+                Button(h, {
+                  variant: "secondary",
+                  size: "sm",
+                  onPress: props.onReload,
+                  children: "Reload page",
+                }),
+            ],
+          }),
+      ],
+    });
   }
   return Inline(h, {
     gap: "sm",
@@ -191,7 +228,7 @@ const renderFrostBody = <M>(h: Html.H<M>, loaded: boolean, error: string | null)
   });
 };
 
-export const LoadingFrostOverlay = <M>(h: Html.H<M>, props: LoadingFrostOverlayProps) => {
+export const LoadingFrostOverlay = <M>(h: Html.H<M>, props: LoadingFrostOverlayProps<M>) => {
   const active = !props.loaded;
   const showAlert = active && props.error !== null;
 
@@ -218,7 +255,7 @@ export const LoadingFrostOverlay = <M>(h: Html.H<M>, props: LoadingFrostOverlayP
         )
         .children(
           Text(h, { as: "div", variant: "title", weight: "bold", children: "JGExpenses" }),
-          renderFrostBody(h, props.loaded, props.error),
+          renderFrostBody(h, props),
         ),
     );
 };
