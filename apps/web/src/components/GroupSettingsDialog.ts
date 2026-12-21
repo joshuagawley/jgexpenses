@@ -54,6 +54,7 @@ const GroupSettingsMessage = UiSchema.TaggedEnum({
   ConfirmedAction: {},
   ClickedCopyInvite: { code: Schema.String },
   ClickedRevokeInvite: { code: Schema.String },
+  ClickedImportSplitwise: {},
   ClickedClose: {},
 });
 
@@ -62,6 +63,7 @@ export const GroupSettingsEvents = UiSchema.TaggedEnum({
   RequestedRemoveMember: { groupId: Schema.String, userId: Schema.String },
   RequestedRevokeInvite: { groupId: Schema.String, code: Schema.String },
   RequestedDeleteGroup: { groupId: Schema.String },
+  RequestedImportSplitwise: { groupId: Schema.String },
   Closed: {},
 });
 
@@ -364,6 +366,29 @@ const renderInvitesSection = (
     ],
   });
 
+const renderImportSection = (h: Html.H<GroupSettingsMsg>, busy: boolean) =>
+  Stack(h, {
+    gap: "sm",
+    children: [
+      Heading(h, { level: 4, children: "Import" }),
+      Text(h, {
+        as: "p",
+        variant: "small",
+        tone: "secondary",
+        children:
+          "Bring in the expenses and payments from a Splitwise group export. Rows already in this group are skipped.",
+      }),
+      h.div.children(
+        Button(h, {
+          variant: "secondary",
+          disabled: busy,
+          onPress: GroupSettingsMessage.ClickedImportSplitwise(),
+          children: "Import from Splitwise",
+        }),
+      ),
+    ],
+  });
+
 const renderDangerZone = (
   h: Html.H<GroupSettingsMsg>,
   group: GroupSnapshot,
@@ -506,6 +531,8 @@ export const GroupSettingsDialog = Html.component({
     },
     ClickedRevokeInvite: ($, { code }) =>
       $.emit(GroupSettingsEvents.RequestedRevokeInvite({ groupId: $.props.group.groupId, code })),
+    ClickedImportSplitwise: ($) =>
+      $.emit(GroupSettingsEvents.RequestedImportSplitwise({ groupId: $.props.group.groupId })),
     ClickedClose: ($) => $.emit(GroupSettingsEvents.Closed()),
   },
   view: (h, model) => {
@@ -543,6 +570,8 @@ export const GroupSettingsDialog = Html.component({
               model.copiedCode,
               busy,
             ),
+            Divider(h),
+            renderImportSection(h, busy),
             Divider(h),
             renderDangerZone(h, h.props.group, model.confirmAction, busy),
           ],

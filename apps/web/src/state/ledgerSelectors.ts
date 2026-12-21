@@ -173,6 +173,24 @@ export const BankTransaction = Schema.Struct({
 });
 export type BankTransaction = typeof BankTransaction.Type;
 
+/** What importing a Splitwise export would add; amounts are in the group's base currency. */
+export const SplitwisePreview = Schema.Struct({
+  members: Schema.Array(Schema.String),
+  net_minor: Schema.Array(Schema.Number),
+  expenses: Schema.Number,
+  settlements: Schema.Number,
+  no_effect: Schema.Number,
+  already_recorded: Schema.Number,
+});
+export type SplitwisePreview = typeof SplitwisePreview.Type;
+
+export const SplitwiseImportSummary = Schema.Struct({
+  expenses: Schema.Number,
+  settlements: Schema.Number,
+  already_recorded: Schema.Number,
+});
+export type SplitwiseImportSummary = typeof SplitwiseImportSummary.Type;
+
 export const WorkspaceSnapshot = Schema.Struct({
   currentUserId: Schema.String,
   currentUser: UserProfile,

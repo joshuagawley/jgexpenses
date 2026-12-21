@@ -45,6 +45,8 @@ import {
   type ScheduledSettlementStatus,
   type SettlementPayment,
   type SplitSpec,
+  SplitwiseImportSummary,
+  SplitwisePreview,
   WasmGroupSnapshotSchema,
   type WorkspaceSnapshot,
 } from "#/state/ledgerSelectors.ts";
@@ -66,6 +68,8 @@ export {
   ScheduledSettlementStatus,
   ShareSummary,
   SplitSpec,
+  SplitwiseImportSummary,
+  SplitwisePreview,
   WorkspaceSnapshot,
 } from "#/state/ledgerSelectors.ts";
 
@@ -119,6 +123,10 @@ const decodeWasmGroupSnapshot = Schema.decodeUnknownEffect(
   Schema.fromJsonString(WasmGroupSnapshotSchema),
 );
 const decodeSyncRequest = Schema.decodeUnknownEffect(Schema.fromJsonString(SyncRequest));
+const decodeSplitwisePreview = Schema.decodeUnknownEffect(Schema.fromJsonString(SplitwisePreview));
+const decodeSplitwiseImportSummary = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(SplitwiseImportSummary),
+);
 
 export const validatePositiveMinorAmount = (
   amountMinor: number,
@@ -467,6 +475,21 @@ export class ExpenseSync extends Context.Service<
     dismissBankTransaction(input: {
       readonly bankId: string;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    previewSplitwise(input: {
+      readonly groupId: string;
+      readonly file: File;
+    }): Effect.Effect<
+      { readonly csv: string; readonly preview: SplitwisePreview },
+      ExpenseSyncError
+    >;
+    importSplitwise(input: {
+      readonly groupId: string;
+      readonly csv: string;
+      readonly memberIds: readonly string[];
+    }): Effect.Effect<
+      { readonly workspace: WorkspaceSnapshot; readonly summary: SplitwiseImportSummary },
+      ExpenseSyncError
+    >;
     importBankStatement(input: { readonly file: File }): Effect.Effect<
       {
         readonly workspace: WorkspaceSnapshot;
@@ -1262,27 +1285,79 @@ export class ExpenseSync extends Context.Service<
           }),
         );
 
+      const readUploadText = (file: File, what: string) =>
+        file.size === 0 || file.size > MAX_STATEMENT_UPLOAD_BYTES
+          ? Effect.fail(
+              new ExpenseSyncError({
+                reason: new LocalStateError({
+                  message: `${what} must be between 1 byte and 5 MB.`,
+                }),
+              }),
+            )
+          : Effect.tryPromise({
+              try: () => file.text(),
+              catch: (e) =>
+                new ExpenseSyncError({
+                  reason: new LocalStateError({
+                    message: `Failed to read ${what.toLowerCase()} file: ${String(e)}`,
+                    cause: e,
+                  }),
+                }),
+            });
+
+      const invalidLocalResult = (err: Schema.SchemaError) =>
+        new ExpenseSyncError({
+          reason: new LocalStateError({
+            message: `Invalid local result: ${err.message}`,
+            cause: err,
+          }),
+        });
+
+      const previewSplitwise = (input: { readonly groupId: string; readonly file: File }) =>
+        ensureInitialized.pipe(
+          Effect.andThen(
+            Effect.gen(function* () {
+              const csv = yield* readUploadText(input.file, "Splitwise export");
+              const json = yield* withWasmLock(
+                getGroupAndClient(input.groupId).pipe(
+                  Effect.flatMap(({ client }) => trySync(() => client.preview_splitwise_json(csv))),
+                ),
+              );
+              const preview = yield* decodeSplitwisePreview(json).pipe(
+                Effect.mapError(invalidLocalResult),
+              );
+              return { csv, preview };
+            }),
+          ),
+        );
+
+      const importSplitwise = (input: {
+        readonly groupId: string;
+        readonly csv: string;
+        readonly memberIds: readonly string[];
+      }) =>
+        ensureInitialized.pipe(
+          Effect.andThen(
+            Effect.gen(function* () {
+              const json = yield* changeGroup(input.groupId, (client, uid) =>
+                client.import_splitwise_json(
+                  uid,
+                  JSON.stringify({ csv: input.csv, member_ids: input.memberIds }),
+                ),
+              );
+              const summary = yield* decodeSplitwiseImportSummary(json).pipe(
+                Effect.mapError(invalidLocalResult),
+              );
+              return { workspace: yield* buildSnapshotOnly, summary };
+            }),
+          ),
+        );
+
       const importBankStatement = (input: { readonly file: File }) =>
         ensureInitialized.pipe(
           Effect.andThen(
             Effect.gen(function* () {
-              if (input.file.size === 0 || input.file.size > MAX_STATEMENT_UPLOAD_BYTES) {
-                return yield* new ExpenseSyncError({
-                  reason: new LocalStateError({
-                    message: "Bank statement must be between 1 byte and 5 MB.",
-                  }),
-                });
-              }
-              const content = yield* Effect.tryPromise({
-                try: () => input.file.text(),
-                catch: (e) =>
-                  new ExpenseSyncError({
-                    reason: new LocalStateError({
-                      message: `Failed to read statement file: ${String(e)}`,
-                      cause: e,
-                    }),
-                  }),
-              });
+              const content = yield* readUploadText(input.file, "Bank statement");
               const res = yield* authedApi["Bank inbox"]
                 .importBankStatement({
                   payload: { filename: input.file.name || "statement.csv", content },
@@ -1919,6 +1994,8 @@ export class ExpenseSync extends Context.Service<
         dismissBankTransaction: (input) =>
           guarded("dismissBankTransaction")(dismissBankTransaction(input)),
         importBankStatement: (input) => guarded("importBankStatement")(importBankStatement(input)),
+        previewSplitwise: (input) => guarded("previewSplitwise")(previewSplitwise(input)),
+        importSplitwise: (input) => guarded("importSplitwise")(importSplitwise(input)),
         syncGroup: (input) => guarded("syncGroup")(syncGroup(input)),
         syncAllGroups: guarded("syncAllGroups")(syncAllGroups),
         refreshWorkspace: guarded("refreshWorkspace")(refreshWorkspace),

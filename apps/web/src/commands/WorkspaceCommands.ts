@@ -13,6 +13,8 @@ import {
   ScheduledSettlementInfo,
   ScheduledSettlementStatus,
   SplitSpec,
+  SplitwiseImportSummary,
+  SplitwisePreview,
   WorkspaceSnapshot,
 } from "#/services/ExpenseSync.ts";
 import { SettlementPayment } from "#/state/ledgerSelectors.ts";
@@ -177,6 +179,15 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   SubmittedSplitBank: { bankId: Schema.String, groupId: Schema.String },
   ClickedDismissBank: { bankId: Schema.String },
   RequestedImportBankStatement: { file: Schema.instanceOf(File) },
+  OpenedImportSplitwiseModal: { groupId: Schema.String },
+  RequestedPreviewSplitwise: { groupId: Schema.String, file: Schema.instanceOf(File) },
+  LoadedSplitwisePreview: { groupId: Schema.String, csv: Schema.String, preview: SplitwisePreview },
+  SubmittedImportSplitwise: { groupId: Schema.String, memberIds: Schema.Array(Schema.String) },
+  ImportedSplitwiseSucceeded: {
+    workspace: WorkspaceSnapshot,
+    groupId: Schema.String,
+    summary: SplitwiseImportSummary,
+  },
   ImportedBankStatementSucceeded: {
     workspace: WorkspaceSnapshot,
     bankName: Schema.String,
@@ -553,6 +564,47 @@ export class ImportBankStatement extends Command.Service<ImportBankStatement>()(
       (sync) => (args) =>
         matchWorkspace(sync.importBankStatement(args), (res) =>
           GroupLedgerMessage.ImportedBankStatementSucceeded(res),
+        ),
+    ),
+  );
+}
+
+export class PreviewSplitwise extends Command.Service<PreviewSplitwise>()(
+  "ledger/PreviewSplitwise",
+  {
+    args: { groupId: Schema.String, file: Schema.instanceOf(File) },
+    success: GroupLedgerMessage,
+    mode: "switch",
+  },
+) {
+  static readonly layer = this.toLayer(
+    syncCmd(
+      (sync) => (args) =>
+        matchWorkspace(sync.previewSplitwise(args), ({ csv, preview }) =>
+          GroupLedgerMessage.LoadedSplitwisePreview({ groupId: args.groupId, csv, preview }),
+        ),
+    ),
+  );
+}
+
+export class ImportSplitwise extends Command.Service<ImportSplitwise>()("ledger/ImportSplitwise", {
+  args: {
+    groupId: Schema.String,
+    csv: Schema.String,
+    memberIds: Schema.Array(Schema.String),
+  },
+  success: GroupLedgerMessage,
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    syncCmd(
+      (sync) => (args) =>
+        matchWorkspace(sync.importSplitwise(args), ({ workspace, summary }) =>
+          GroupLedgerMessage.ImportedSplitwiseSucceeded({
+            workspace,
+            groupId: args.groupId,
+            summary,
+          }),
         ),
     ),
   );
@@ -938,6 +990,8 @@ export const LedgerCommandsLayer = Layer.mergeAll(
   SplitBankTx.layer,
   DismissBankTx.layer,
   ImportBankStatement.layer,
+  PreviewSplitwise.layer,
+  ImportSplitwise.layer,
   SyncGroup.layer,
   SyncAllGroups.layer,
   RefreshWorkspace.layer,

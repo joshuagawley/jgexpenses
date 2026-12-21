@@ -1,33 +1,13 @@
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   addExpense,
-  createGroup,
+  balances,
   generateInviteLink,
+  groupWithTwoMembers,
   Persona,
   sync,
-  uniqueGroupName,
   usePersona,
 } from "#e2e/support.ts";
-
-const balances = (page: Page) => page.getByRole("complementary", { name: "Balances and details" });
-
-/** Joshua creates a group and Megan joins it via an invite link, each in their own browser. */
-const groupWithTwoMembers = async (page: Page, browser: Browser) => {
-  const group = uniqueGroupName();
-  await createGroup(page, group);
-  const link = await generateInviteLink(page);
-
-  const megan = await (await browser.newContext()).newPage();
-  await usePersona(megan, Persona.megan);
-  await megan.goto(link);
-  await megan.getByRole("button", { name: "Join group" }).click();
-  await expect(megan.getByRole("heading", { level: 1, name: group })).toBeVisible();
-
-  // Joshua must see Megan as a member before adding, or she won't be in the equal split.
-  await page.reload();
-  await expect(balances(page)).toContainText(Persona.megan);
-  return { group, megan };
-};
 
 test("an invited member sees shared expenses and the balance between them", async ({
   page,

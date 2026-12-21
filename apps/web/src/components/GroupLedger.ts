@@ -18,6 +18,7 @@ import {
   GroupLedgerMessage,
   type GroupLedgerMsg,
   ImportBankStatement,
+  ImportSplitwise,
   JoinGroupByInvite,
   LedgerCommandsLayer,
   ListGroupInvites,
@@ -25,6 +26,7 @@ import {
   LoadReceiptPreview,
   LoadWorkspace,
   PersistTheme,
+  PreviewSplitwise,
   RecordOfflineExpense,
   RecordSettlement,
   RefreshWorkspace,
@@ -57,6 +59,7 @@ import {
 import { CompleteProfileView } from "#/components/CompleteProfileView.ts";
 import { CreateGroupDialog } from "#/components/CreateGroupDialog.ts";
 import { GroupSettingsDialog } from "#/components/GroupSettingsDialog.ts";
+import { ImportSplitwiseDialog } from "#/components/ImportSplitwiseDialog.ts";
 import { InviteMembersDialog } from "#/components/InviteMembersDialog.ts";
 import { JoinGroupView } from "#/components/JoinGroupView.ts";
 import {
@@ -79,6 +82,7 @@ import {
   GroupInviteInfo,
   type GroupSnapshot,
   ScheduledSettlementInfo,
+  SplitwisePreview,
   WorkspaceSnapshot,
 } from "#/services/ExpenseSync.ts";
 import {
@@ -180,6 +184,11 @@ const OpenDialog = UiSchema.TaggedEnum({
   ScheduledSettlements: {
     groupId: Schema.String,
     schedules: Schema.Array(ScheduledSettlementInfo),
+  },
+  ImportSplitwise: {
+    groupId: Schema.String,
+    csv: Schema.NullOr(Schema.String),
+    preview: Schema.NullOr(SplitwisePreview),
   },
   DeleteAccount: {},
 });
@@ -551,6 +560,37 @@ const renderRightRail = (
     .children(content as Parameters<Html.H<GroupLedgerMsg>["aside"]["children"]>[number]);
 };
 
+type ImportSplitwiseDialogState = Extract<
+  NonNullable<GroupLedgerModel["dialog"]>,
+  { readonly _tag: "ImportSplitwise" }
+>;
+
+const renderImportSplitwiseDialog = (
+  h: Html.H<GroupLedgerMsg>,
+  group: GroupSnapshot | undefined,
+  dialog: ImportSplitwiseDialogState,
+  error: string | null,
+) =>
+  group !== undefined &&
+  ImportSplitwiseDialog(h, {
+    // A new preview starts the member matching afresh.
+    key: `${group.groupId}:${dialog.preview?.members.join("\u0000") ?? ""}:${dialog.csv?.length ?? 0}`,
+    props: {
+      group,
+      preview: dialog.preview,
+      loading: h.isRunning(PreviewSplitwise),
+      busy: h.isRunning(ImportSplitwise),
+      error,
+    },
+    onEmit: {
+      RequestedPreview: ({ groupId, file }) =>
+        GroupLedgerMessage.RequestedPreviewSplitwise({ groupId, file }),
+      Submitted: ({ groupId, memberIds }) =>
+        GroupLedgerMessage.SubmittedImportSplitwise({ groupId, memberIds }),
+      Cancelled: () => GroupLedgerMessage.ClosedDialog(),
+    },
+  });
+
 const renderDialog = (
   h: Html.H<GroupLedgerMsg>,
   model: GroupLedgerModel,
@@ -681,6 +721,8 @@ const renderDialog = (
               GroupLedgerMessage.RequestedRevokeInvite({ groupId, code }),
             RequestedDeleteGroup: ({ groupId }) =>
               GroupLedgerMessage.RequestedDeleteGroup({ groupId }),
+            RequestedImportSplitwise: ({ groupId }) =>
+              GroupLedgerMessage.OpenedImportSplitwiseModal({ groupId }),
             Closed: () => closed,
           },
         })
@@ -754,6 +796,8 @@ const renderDialog = (
         })
       );
     }
+    case "ImportSplitwise":
+      return renderImportSplitwiseDialog(h, groupById(dialog.groupId), dialog, error);
     case "DeleteAccount":
       return ConfirmDialog(h, {
         title: "Delete your account?",
@@ -1289,6 +1333,39 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
             }
           : dialog;
       const next = $.evolve({ workspace, dialog: nextDialog, error: null });
+      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+    },
+    OpenedImportSplitwiseModal: ($, { groupId }) =>
+      $.evolve({
+        dialog: OpenDialog.ImportSplitwise({ groupId, csv: null, preview: null }),
+        error: null,
+      }),
+    RequestedPreviewSplitwise: ($, { groupId, file }) =>
+      $.evolve({ error: null }).run(PreviewSplitwise.make({ groupId, file })),
+    LoadedSplitwisePreview: ($, { groupId, csv, preview }) => {
+      const { dialog } = $.model;
+      return dialog?._tag === "ImportSplitwise" && dialog.groupId === groupId
+        ? $.evolve({ dialog: { ...dialog, csv, preview } })
+        : $;
+    },
+    SubmittedImportSplitwise: ($, { groupId, memberIds }) => {
+      const { dialog } = $.model;
+      if (dialog?._tag !== "ImportSplitwise" || dialog.csv === null) return $;
+      return $.evolve({ error: null }).run(
+        ImportSplitwise.make({ groupId, csv: dialog.csv, memberIds }),
+      );
+    },
+    ImportedSplitwiseSucceeded: ($, { workspace, groupId, summary }) => {
+      const parts = [
+        `Imported ${summary.expenses} ${summary.expenses === 1 ? "expense" : "expenses"} and ${summary.settlements} ${summary.settlements === 1 ? "payment" : "payments"} from Splitwise`,
+      ];
+      if (summary.already_recorded > 0) parts.push(`${summary.already_recorded} already here`);
+      const next = $.evolve({ workspace, dialog: null, error: null })
+        .send(ToastProvider, {
+          _tag: "RequestedAdd",
+          toast: { id: "splitwise-import-result", title: parts.join(" · "), type: "success" },
+        })
+        .run(AppNavigation.Group.push({ params: { groupId } }).pipe(Command.asNoop));
       return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
     },
     ClickedSplitBank: ($, { bankId }) =>
