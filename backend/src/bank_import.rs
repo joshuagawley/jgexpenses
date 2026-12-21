@@ -268,58 +268,6 @@ fn parse_naive_time(raw: &str) -> Option<NaiveTime> {
     None
 }
 
-fn parse_rfc4180_csv(input: &str) -> Result<Vec<Vec<String>>, ApiError> {
-    let mut rows = Vec::new();
-    let mut row = Vec::new();
-    let mut field = String::new();
-    let mut chars = input.chars().peekable();
-    let mut in_quotes = false;
-
-    while let Some(ch) = chars.next() {
-        if in_quotes {
-            if ch == '"' {
-                if chars.peek() == Some(&'"') {
-                    chars.next();
-                    field.push('"');
-                } else {
-                    in_quotes = false;
-                }
-            } else {
-                field.push(ch);
-            }
-            continue;
-        }
-        match ch {
-            '"' if field.is_empty() => in_quotes = true,
-            ',' => row.push(std::mem::take(&mut field)),
-            '\r' => {
-                if chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                finish_csv_row(&mut rows, &mut row, &mut field);
-            }
-            '\n' => finish_csv_row(&mut rows, &mut row, &mut field),
-            other => field.push(other),
-        }
-    }
-    if in_quotes {
-        return Err(ApiError::BadRequest("unterminated quote in CSV".into()));
-    }
-    if !field.is_empty() || !row.is_empty() {
-        finish_csv_row(&mut rows, &mut row, &mut field);
-    }
-    Ok(rows)
-}
-
-fn finish_csv_row(rows: &mut Vec<Vec<String>>, row: &mut Vec<String>, field: &mut String) {
-    row.push(std::mem::take(field));
-    if row.iter().any(|cell| !cell.trim().is_empty()) {
-        rows.push(std::mem::take(row));
-    } else {
-        row.clear();
-    }
-}
-
 struct CsvColumns {
     date: usize,
     time: Option<usize>,
@@ -567,7 +515,8 @@ fn parse_csv_statement(
     content: &str,
     bank_name_override: Option<&str>,
 ) -> Result<StatementParseResult, ApiError> {
-    let rows = parse_rfc4180_csv(content)?;
+    let rows = jgexpenses_domain::csv::parse_rfc4180(content)
+        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
     let header_row = rows
         .first()
         .ok_or_else(|| ApiError::BadRequest("CSV statement has no header row".into()))?;
