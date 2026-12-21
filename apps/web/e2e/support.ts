@@ -41,10 +41,12 @@ export const addExpense = async (
   }
   await dialog.getByRole("button", { name: "Save offline" }).click();
   await expect(dialog).toBeHidden();
+  // The save is done once the row shows, so `sync` cannot pass before there is anything to send.
+  await expect(page.getByRole("button", { name: expense.description }).first()).toBeVisible();
 };
 
+/** Waits for local changes to reach the server, which they do on their own while online. */
 export const sync = async (page: Page) => {
-  await page.getByRole("button", { name: "Sync", exact: true }).click();
   await expect(page.getByText(/unsynced/i)).toHaveCount(0);
 };
 

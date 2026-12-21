@@ -45,8 +45,8 @@ test("expenses from both members net out, and settling up clears the balance for
   await expect(balances(megan)).toContainText("You owe £10.00");
 
   await megan.getByRole("button", { name: "Settle up" }).click();
-  await sync(megan);
   await expect(balances(megan)).toContainText("All settled up");
+  await sync(megan);
 
   await page.reload();
   await expect(balances(page)).toContainText("All settled up");
@@ -80,8 +80,8 @@ test("settling up in a three-person group pays the people who are owed", async (
   const confirm = page.getByRole("alertdialog", { name: "Record 2 payments?" });
   await expect(confirm).toContainText("You pay Megan S £40.00. You pay Rowan Browning £10.00.");
   await confirm.getByRole("button", { name: "Record payments" }).click();
-  await sync(page);
   await expect(balances(page)).toContainText("All settled up");
+  await sync(page);
 
   for (const other of [megan, rowan]) {
     await other.reload();

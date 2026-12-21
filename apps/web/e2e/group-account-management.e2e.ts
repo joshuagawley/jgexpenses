@@ -70,6 +70,9 @@ test("renames a group, revokes an active invite link, removes a settled member, 
   await megan.goto("/");
   await megan.getByRole("link", { name: renamed }).click();
   await megan.getByRole("button", { name: "Settle up" }).click();
+  await expect(megan.getByRole("complementary", { name: "Balances and details" })).toContainText(
+    "All settled up",
+  );
   await sync(megan);
 
   await page.reload();

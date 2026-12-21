@@ -5,6 +5,7 @@ import { Cause, Layer, Schema, Stream } from "effect";
 import {
   AddMemberByEmail,
   ApplyReceiptSplit,
+  AutoSyncGroups,
   CreateGroup,
   CreateGroupInvite,
   CreateScheduledSettlement,
@@ -216,6 +217,27 @@ const canBackgroundRefresh = (model: GroupLedgerModel): boolean =>
   model.workspaceLoaded &&
   model.workspace.auth.mode !== "unauthenticated" &&
   model.workspace.currentUser.needsDisplayName !== true;
+
+/** Online with local changes the server has not seen: send them without waiting for Sync. */
+const shouldAutoSync = (model: GroupLedgerModel, workspace: WorkspaceSnapshot): boolean =>
+  canBackgroundRefresh({ ...model, workspace, workspaceLoaded: true }) &&
+  workspace.totalPendingCount > 0;
+
+/** Pending changes are sent; otherwise only remote updates are pulled. */
+const backgroundRefresh = (workspace: WorkspaceSnapshot) =>
+  workspace.totalPendingCount > 0 ? AutoSyncGroups.make() : RefreshWorkspace.make();
+
+const loadedWorkspace = (model: GroupLedgerModel, workspace: WorkspaceSnapshot) => {
+  const keepExisting =
+    model.lastUsedGroupId && workspace.groups.some((g) => g.groupId === model.lastUsedGroupId);
+  return {
+    workspace,
+    workspaceLoaded: true,
+    lastUsedGroupId: keepExisting ? model.lastUsedGroupId : (workspace.groups[0]?.groupId ?? ""),
+    pendingSignInEmail: null,
+    error: null,
+  };
+};
 
 const renderMainHeaderActions = (
   h: Html.H<GroupLedgerMsg>,
@@ -1366,7 +1388,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
           toast: { id: "splitwise-import-result", title: parts.join(" · "), type: "success" },
         })
         .run(AppNavigation.Group.push({ params: { groupId } }).pipe(Command.asNoop));
-      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+      const synced = shouldAutoSync($.model, workspace) ? next.run(AutoSyncGroups.make()) : next;
+      return $.model.error !== null ? synced.send(ToastProvider, closeWorkspaceErrorToast) : synced;
     },
     ClickedSplitBank: ($, { bankId }) =>
       $.evolve({ dialog: OpenDialog.SplitBank({ bankId }), error: null }),
@@ -1403,8 +1426,10 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       const next = $.evolve({ error: null }).run(SyncAllGroups.make());
       return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
     },
-    FocusedWindow: ($) => (canBackgroundRefresh($.model) ? $.run(RefreshWorkspace.make()) : $),
-    PolledWorkspace: ($) => (canBackgroundRefresh($.model) ? $.run(RefreshWorkspace.make()) : $),
+    FocusedWindow: ($) =>
+      canBackgroundRefresh($.model) ? $.run(backgroundRefresh($.model.workspace)) : $,
+    PolledWorkspace: ($) =>
+      canBackgroundRefresh($.model) ? $.run(backgroundRefresh($.model.workspace)) : $,
     BackgroundRefreshFailed: ($) => $,
     RetriedWorkspaceLoad: ($) => {
       const next = $.evolve({ error: null }).run(LoadWorkspace.make());
@@ -1423,17 +1448,14 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       return $;
     },
     SucceededWorkspace: ($, { workspace }) => {
-      const firstId = workspace.groups[0]?.groupId ?? "";
-      const keepExisting =
-        $.model.lastUsedGroupId &&
-        workspace.groups.some((g) => g.groupId === $.model.lastUsedGroupId);
-      const next = $.evolve({
-        workspace,
-        workspaceLoaded: true,
-        lastUsedGroupId: keepExisting ? $.model.lastUsedGroupId : firstId,
-        pendingSignInEmail: null,
-        error: null,
-      });
+      const next = $.evolve(loadedWorkspace($.model, workspace));
+      const shown =
+        $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+      return shouldAutoSync($.model, workspace) ? shown.run(AutoSyncGroups.make()) : shown;
+    },
+    // Not chained into another sync: changes still pending wait for the next poll.
+    AutoSynced: ($, { workspace }) => {
+      const next = $.evolve(loadedWorkspace($.model, workspace));
       return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
     },
     FailedWorkspace: ($, { reason }) =>

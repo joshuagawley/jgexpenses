@@ -11,9 +11,7 @@ test("a new group's expense syncs to the server and survives a fresh device", as
   await addExpense(page, { description: "Dinner", amount: "30.00" });
   const row = page.getByRole("button", { name: /Dinner/ });
   await expect(row).toContainText("£30.00");
-  await expect(row).toContainText("Unsynced");
-
-  await sync(page);
+  // Online, it reaches the server without pressing Sync.
   await expect(row).not.toContainText("Unsynced");
 
   // A fresh context has no local state, so anything it shows came from the server.

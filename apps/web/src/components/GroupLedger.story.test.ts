@@ -8,6 +8,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { describe, expect, it } from "vitest";
 import {
+  AutoSyncGroups,
   CreateGroup,
   CreateGroupInvite,
   DeleteOfflineExpense,
@@ -422,6 +423,14 @@ describe("GroupLedger", () => {
 
           expect(s.model.dialog).toBeNull();
           expect(s.model.workspace.totalPendingCount).toBe(1);
+
+          // Online, so the new expense is sent without waiting for Sync.
+          s.expectExact(AutoSyncGroups);
+          s.resolve(
+            AutoSyncGroups,
+            GroupLedgerMessage.AutoSynced({ workspace: makeWorkspace({ totalPendingCount: 0 }) }),
+          );
+          expect(s.model.workspace.totalPendingCount).toBe(0);
         }),
       ),
     );
@@ -444,6 +453,8 @@ describe("GroupLedger", () => {
             LoadWorkspace,
             GroupLedgerMessage.SucceededWorkspace({ workspace: withPending }),
           );
+          // The automatic sync fails, so the group still has unsynced items.
+          s.resolve(AutoSyncGroups, GroupLedgerMessage.BackgroundRefreshFailed());
 
           s.send(
             GroupLedgerMessage.RequestedSettleGroup({ groupId: GROUP_TWINS, withUserId: null }),
@@ -460,6 +471,7 @@ describe("GroupLedger", () => {
             RecordSettlement,
             GroupLedgerMessage.SucceededWorkspace({ workspace: settled }),
           );
+          s.resolve(AutoSyncGroups, GroupLedgerMessage.BackgroundRefreshFailed());
           expect(s.model.workspace.groups[0]?.yourNetMinor).toBe(0);
         }),
       ),
@@ -714,6 +726,7 @@ describe("GroupLedger", () => {
               workspace: makeWorkspace({ totalPendingCount: 1 }),
             }),
           );
+          s.resolve(AutoSyncGroups, GroupLedgerMessage.BackgroundRefreshFailed());
 
           s.send(GroupLedgerMessage.SelectedTheme({ theme: "light" })).expectExact(PersistTheme);
           s.resolve(PersistTheme, undefined);
@@ -733,6 +746,43 @@ describe("GroupLedger", () => {
           );
           expect(s.model.online).toBe(true);
           expect(s.model.workspace.totalPendingCount).toBe(0);
+        }),
+      ),
+    );
+  });
+
+  it("sends pending changes automatically while online, quietly, retrying on the poll", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = yield* Story.make(GroupLedgerNoDeps, {
+            route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
+          });
+          s.expectExact(LoadWorkspace);
+          s.resolve(
+            LoadWorkspace,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+          s.expectNone();
+
+          const pending = makeWorkspace({ totalPendingCount: 1 });
+          s.send(GroupLedgerMessage.SucceededWorkspace({ workspace: pending })).expectExact(
+            AutoSyncGroups,
+          );
+          // A failed background sync leaves no error behind.
+          s.resolve(AutoSyncGroups, GroupLedgerMessage.BackgroundRefreshFailed());
+          expect(s.model.error).toBeNull();
+
+          // With changes still pending, the poll and focus send them rather than only pulling.
+          s.send(GroupLedgerMessage.PolledWorkspace()).expectExact(AutoSyncGroups);
+          // Changes that arrived during the sync wait for the next poll instead of looping.
+          s.resolve(AutoSyncGroups, GroupLedgerMessage.AutoSynced({ workspace: pending }));
+          s.expectNone();
+          s.send(GroupLedgerMessage.FocusedWindow()).expectExact(AutoSyncGroups);
+          s.resolve(AutoSyncGroups, GroupLedgerMessage.AutoSynced({ workspace: makeWorkspace() }));
+
+          s.send(GroupLedgerMessage.ChangedConnectivity({ online: false }));
+          s.send(GroupLedgerMessage.SucceededWorkspace({ workspace: pending })).expectNone();
         }),
       ),
     );

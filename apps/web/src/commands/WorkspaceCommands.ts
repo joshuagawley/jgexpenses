@@ -179,6 +179,7 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   SubmittedSplitBank: { bankId: Schema.String, groupId: Schema.String },
   ClickedDismissBank: { bankId: Schema.String },
   RequestedImportBankStatement: { file: Schema.instanceOf(File) },
+  AutoSynced: { workspace: WorkspaceSnapshot },
   OpenedImportSplitwiseModal: { groupId: Schema.String },
   RequestedPreviewSplitwise: { groupId: Schema.String, file: Schema.instanceOf(File) },
   LoadedSplitwisePreview: { groupId: Schema.String, csv: Schema.String, preview: SplitwisePreview },
@@ -629,6 +630,28 @@ export class SyncAllGroups extends Command.Service<SyncAllGroups>()("ledger/Sync
   static readonly layer = this.toLayer(syncCmd((sync) => () => matchSnapshot(sync.syncAllGroups)));
 }
 
+/**
+ * Sends pending local changes without being asked. Failures stay quiet so a flaky
+ * connection does not raise error toasts; the next poll tries again.
+ */
+export class AutoSyncGroups extends Command.Service<AutoSyncGroups>()("ledger/AutoSyncGroups", {
+  success: GroupLedgerMessage,
+  mode: "queue",
+}) {
+  static readonly layer = this.toLayer(
+    syncCmd(
+      (sync) => () =>
+        sync.syncAllGroups.pipe(
+          Effect.map((workspace) => GroupLedgerMessage.AutoSynced({ workspace })),
+          Effect.catchReason("ExpenseSyncError", "UnauthenticatedError", (reason) =>
+            Effect.succeed(GroupLedgerMessage.SessionExpired({ reason: reason.message })),
+          ),
+          Effect.catch(() => Effect.succeed(GroupLedgerMessage.BackgroundRefreshFailed())),
+        ),
+    ),
+  );
+}
+
 export class RefreshWorkspace extends Command.Service<RefreshWorkspace>()(
   "ledger/RefreshWorkspace",
   {
@@ -994,6 +1017,7 @@ export const LedgerCommandsLayer = Layer.mergeAll(
   ImportSplitwise.layer,
   SyncGroup.layer,
   SyncAllGroups.layer,
+  AutoSyncGroups.layer,
   RefreshWorkspace.layer,
   DismissFailedSync.layer,
   CreateGroup.layer,
