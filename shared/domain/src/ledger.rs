@@ -59,6 +59,10 @@ pub struct Settlement {
     pub amount_minor: i64,
     #[serde(default = "Utc::now")]
     pub created_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled_settlement_id: Option<Uuid>,
 }
 
 /// Parsed receipt items and adjustments linked to an expense.
@@ -113,6 +117,30 @@ impl GroupState {
                 deleted: false,
                 updated_at: created_at,
                 concurrent_edit_flagged: false,
+            },
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn insert_settlement(
+        &mut self,
+        settlement_id: Uuid,
+        from: Uuid,
+        to: Uuid,
+        amount_minor: i64,
+        created_at: DateTime<Utc>,
+        note: Option<String>,
+        scheduled_settlement_id: Option<Uuid>,
+    ) {
+        self.settlements.insert(
+            settlement_id,
+            Settlement {
+                from,
+                to,
+                amount_minor,
+                created_at,
+                note,
+                scheduled_settlement_id,
             },
         );
     }
@@ -183,17 +211,17 @@ impl GroupState {
                 from_user,
                 to_user,
                 base_amount_minor,
-            } => {
-                self.settlements.insert(
-                    settlement_id,
-                    Settlement {
-                        from: from_user,
-                        to: to_user,
-                        amount_minor: base_amount_minor,
-                        created_at: event.created_at,
-                    },
-                );
-            }
+                note,
+                scheduled_settlement_id,
+            } => self.insert_settlement(
+                settlement_id,
+                from_user,
+                to_user,
+                base_amount_minor,
+                event.created_at,
+                note,
+                scheduled_settlement_id,
+            ),
             EventKind::ReceiptParsed {
                 expense_id,
                 receipt_id,
@@ -567,6 +595,7 @@ mod tests {
             .with_timezone(&Utc);
 
         let mut state = GroupState::new(group_id, Currency::GBP);
+        let schedule_id = Uuid::now_v7();
         state.apply(&GroupEvent {
             event_id: Uuid::now_v7(),
             group_id,
@@ -578,6 +607,8 @@ mod tests {
                 from_user: bob,
                 to_user: alice,
                 base_amount_minor: 1500,
+                note: Some("Rent transfer".into()),
+                scheduled_settlement_id: Some(schedule_id),
             },
         });
 
@@ -586,6 +617,16 @@ mod tests {
         assert_eq!(settlement.to, alice);
         assert_eq!(settlement.amount_minor, 1500);
         assert_eq!(settlement.created_at, recorded_at);
+        assert_eq!(settlement.note.as_deref(), Some("Rent transfer"));
+        assert_eq!(settlement.scheduled_settlement_id, Some(schedule_id));
+
+        // Legacy GroupState / Settlement JSON without `note` or `scheduled_settlement_id` deserializes cleanly.
+        let legacy_json = format!(
+            r#"{{"from":"{bob}","to":"{alice}","amount_minor":1500,"created_at":"2026-12-10T14:30:00Z"}}"#
+        );
+        let legacy: Settlement = serde_json::from_str(&legacy_json).unwrap();
+        assert_eq!(legacy.note, None);
+        assert_eq!(legacy.scheduled_settlement_id, None);
     }
 
     #[test]
@@ -695,6 +736,8 @@ mod tests {
             from_user: bob,
             to_user: alice,
             base_amount_minor: 500,
+            note: Some("Monthly rent".into()),
+            scheduled_settlement_id: Some(Uuid::now_v7()),
         };
 
         vec![

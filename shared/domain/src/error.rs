@@ -51,6 +51,15 @@ pub enum DomainError {
     #[error("settlement from_user and to_user must differ ({0})")]
     SelfSettlement(Uuid),
 
+    #[error("settlement note must be non-empty and at most 120 characters")]
+    InvalidSettlementNote,
+
+    #[error("invalid recurrence frequency: {0}")]
+    InvalidRecurrenceFrequency(String),
+
+    #[error("invalid scheduled settlement status: {0}")]
+    InvalidScheduledSettlementStatus(String),
+
     #[error("expense patch must modify at least one field")]
     EmptyPatch,
 

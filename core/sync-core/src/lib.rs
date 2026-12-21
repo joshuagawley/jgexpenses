@@ -306,6 +306,8 @@ impl GroupSyncEngine {
                 from_user,
                 to_user,
                 base_amount_minor,
+                note: None,
+                scheduled_settlement_id: None,
             },
         };
         Ok(self.push_outbox_event(event))

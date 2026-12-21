@@ -1038,6 +1038,8 @@ mod tests {
                 from_user: megan_id,
                 to_user: joshua_id,
                 base_amount_minor: 300,
+                note: None,
+                scheduled_settlement_id: None,
             },
         };
         let settle_payload =

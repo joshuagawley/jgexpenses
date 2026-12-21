@@ -46,6 +46,10 @@ pub enum EventKind {
         from_user: Uuid,
         to_user: Uuid,
         base_amount_minor: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scheduled_settlement_id: Option<Uuid>,
     },
     ReceiptParsed {
         expense_id: Uuid,
@@ -251,6 +255,7 @@ fn validate_settlement<M: MemberLookup>(
     from_user: &Uuid,
     to_user: &Uuid,
     base_amount_minor: i64,
+    note: Option<&str>,
     members: &M,
 ) -> Result<(), DomainError> {
     if base_amount_minor <= 0 {
@@ -258,6 +263,11 @@ fn validate_settlement<M: MemberLookup>(
     }
     if from_user == to_user {
         return Err(DomainError::SelfSettlement(*from_user));
+    }
+    if let Some(n) = note
+        && (n.trim().is_empty() || n.chars().count() > 120)
+    {
+        return Err(DomainError::InvalidSettlementNote);
     }
     if !members.has_member(from_user) {
         return Err(DomainError::NonMemberUser(*from_user));
@@ -329,8 +339,15 @@ fn validate_ledger_kind<M: MemberLookup>(
             from_user,
             to_user,
             base_amount_minor,
+            note,
             ..
-        } => validate_settlement(from_user, to_user, *base_amount_minor, members),
+        } => validate_settlement(
+            from_user,
+            to_user,
+            *base_amount_minor,
+            note.as_deref(),
+            members,
+        ),
         EventKind::ExpenseDeleted { .. } => Ok(()),
         EventKind::ReceiptParsed {
             items,
@@ -489,7 +506,10 @@ mod tests {
         let bob = Uuid::from_u128(2);
         let members = HashSet::from([alice, bob]);
 
-        let make_settlement = |from_user: Uuid, to_user: Uuid, base_amount_minor: i64| GroupEvent {
+        let make_settlement = |from_user: Uuid,
+                               to_user: Uuid,
+                               base_amount_minor: i64,
+                               note: Option<String>| GroupEvent {
             event_id: Uuid::now_v7(),
             group_id: Uuid::now_v7(),
             seq: None,
@@ -500,21 +520,39 @@ mod tests {
                 from_user,
                 to_user,
                 base_amount_minor,
+                note,
+                scheduled_settlement_id: None,
             },
         };
 
         assert!(
-            make_settlement(alice, bob, 500)
+            make_settlement(alice, bob, 500, Some("Rent transfer".into()))
                 .validate(alice, Currency::GBP, &members)
                 .is_ok()
         );
         assert!(matches!(
-            make_settlement(alice, bob, 0).validate(alice, Currency::GBP, &members),
+            make_settlement(alice, bob, 0, None).validate(alice, Currency::GBP, &members),
             Err(DomainError::InvalidSettlementAmount(0))
         ));
         assert!(matches!(
-            make_settlement(alice, alice, 500).validate(alice, Currency::GBP, &members),
+            make_settlement(alice, alice, 500, None).validate(alice, Currency::GBP, &members),
             Err(DomainError::SelfSettlement(id)) if id == alice
+        ));
+        assert!(matches!(
+            make_settlement(alice, bob, 500, Some("   ".into())).validate(
+                alice,
+                Currency::GBP,
+                &members
+            ),
+            Err(DomainError::InvalidSettlementNote)
+        ));
+        assert!(matches!(
+            make_settlement(alice, bob, 500, Some("a".repeat(121))).validate(
+                alice,
+                Currency::GBP,
+                &members
+            ),
+            Err(DomainError::InvalidSettlementNote)
         ));
     }
 

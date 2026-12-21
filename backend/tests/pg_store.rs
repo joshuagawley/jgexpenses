@@ -448,6 +448,8 @@ async fn sync_group_rejects_invalid_domain_events(pool: PgPool) {
                 from_user: alice.user_id,
                 to_user: bob.user_id,
                 base_amount_minor: 0,
+                note: None,
+                scheduled_settlement_id: None,
             },
         },
         GroupEvent {
@@ -680,6 +682,8 @@ async fn membership_events_enable_historical_replay_after_member_leaves_and_reje
             from_user: bob.user_id,
             to_user: alice.user_id,
             base_amount_minor: 500,
+            note: None,
+            scheduled_settlement_id: None,
         },
     };
     let settled = store
@@ -995,6 +999,8 @@ async fn delete_account_requires_settled_balances_and_anonymizes_shared_history(
             from_user: bob.user_id,
             to_user: alice.user_id,
             base_amount_minor: 500,
+            note: None,
+            scheduled_settlement_id: None,
         },
     };
     store
@@ -1086,6 +1092,8 @@ async fn old_expenses_cannot_reopen_the_balance_of_someone_who_left(pool: PgPool
             from_user: bob,
             to_user: alice,
             base_amount_minor: 500,
+            note: None,
+            scheduled_settlement_id: None,
         },
     );
     store

@@ -4,6 +4,7 @@ pub mod fx;
 pub mod ledger;
 pub mod money;
 pub mod protocol;
+pub mod schedule;
 pub mod splits;
 
 pub use error::DomainError;
@@ -14,6 +15,10 @@ pub use money::{Currency, Money, parse_currency};
 pub use protocol::{
     CommandResult, DEFAULT_SYNC_PAGE_LIMIT, MAX_SYNC_PAGE_LIMIT, SyncRequest, SyncRequestRef,
     SyncResponse,
+};
+pub use schedule::{
+    RecurrenceFrequency, ScheduledSettlementStatus, advance_occurrence, due_occurrences,
+    first_occurrence_on_or_after,
 };
 pub use splits::{
     LineItem, ReceiptSplitInput, SplitShare, split_equal, split_equal_for_payer, split_receipt,
