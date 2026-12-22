@@ -1,0 +1,210 @@
+import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
+import { Locator, TestHost } from "@effect/ui/testing";
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
+import { AddExpenseDialog, AddExpenseEvents } from "#/components/AddExpenseDialog.ts";
+import { GROUP_TWINS, makeWorkspace, OTHER_USER } from "#/components/ledgerTestHelpers.ts";
+import { CURRENT_USER_ID } from "#/services/ExpenseSync.ts";
+
+describe("AddExpenseDialog", () => {
+  it("validates fields with @effect/ui Validation and emits typed Submitted event", async () => {
+    const group = makeWorkspace().groups[0];
+    if (!group) throw new Error("Expected group fixture");
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group,
+          defaultPayerId: CURRENT_USER_ID,
+        });
+
+        yield* play.expect(HtmlLocator.role("dialog", { name: "Add expense" })).toExist();
+        yield* play
+          .expect(HtmlLocator.role("dialog", { name: "Add expense" }))
+          .toHaveAttribute("aria-labelledby");
+        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        yield* play.expect(Locator.text("Enter a description.")).toExist();
+        yield* play.expect(Locator.text("Enter an amount.")).toExist();
+
+        yield* play.type(HtmlLocator.label("Description"), "Milk");
+        yield* play.type(HtmlLocator.label("Amount"), "500000000000000");
+        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        yield* play.expect(Locator.text("Enter an amount up to 1,000,000,000.")).toExist();
+        expect(play.root.emitted).toEqual([]);
+
+        yield* play.type(HtmlLocator.label("Amount"), "1.75");
+        yield* play.click(HtmlLocator.role("combobox", { name: "Currency" }));
+        yield* play.click(HtmlLocator.role("option", { name: "EUR" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.RequestedDayRate({
+            from: "EUR",
+            to: "GBP",
+            date: new Date().toLocaleDateString("en-CA"),
+          }),
+          AddExpenseEvents.Submitted({
+            groupId: GROUP_TWINS,
+            expenseId: null,
+            paidBy: CURRENT_USER_ID,
+            description: "Milk",
+            amountMinor: 175,
+            currency: "EUR",
+            split: { mode: "equal", participants: [CURRENT_USER_ID, OTHER_USER] },
+            occurredOn: new Date().toLocaleDateString("en-CA"),
+          }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+
+  it("supports custom exact and weighted splits", async () => {
+    const group = makeWorkspace().groups[0];
+    if (!group) throw new Error("Expected group fixture");
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group,
+          defaultPayerId: CURRENT_USER_ID,
+        });
+
+        yield* play.type(HtmlLocator.label("Description"), "Hotel");
+        yield* play.type(HtmlLocator.label("Date"), "2026-06-05");
+        yield* play.type(HtmlLocator.label("Amount"), "30.00");
+
+        // Switch to Exact mode and validate mismatch before fixing
+        yield* play.click(HtmlLocator.role("button", { name: "Exact" }));
+        yield* play.type(HtmlLocator.label("You (GBP)"), "20");
+        yield* play.type(HtmlLocator.label("Nicholas Gawley (GBP)"), "5");
+        yield* play.expect(Locator.text("£5.00 left to assign.")).toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        expect(play.root.emitted).toEqual([]);
+
+        yield* play.type(HtmlLocator.label("Nicholas Gawley (GBP)"), "10");
+        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.Submitted({
+            groupId: GROUP_TWINS,
+            expenseId: null,
+            paidBy: CURRENT_USER_ID,
+            description: "Hotel",
+            amountMinor: 3000,
+            currency: "GBP",
+            split: {
+              mode: "exact",
+              splits: [
+                { user_id: CURRENT_USER_ID, amount_minor: 2000 },
+                { user_id: OTHER_USER, amount_minor: 1000 },
+              ],
+            },
+            occurredOn: "2026-06-05",
+          }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+});
+
+describe("AddExpenseDialog for a bank transaction", () => {
+  it("starts from the merchant, amount and bank date, and allows an uneven split", async () => {
+    const ws = makeWorkspace();
+    const group = ws.groups[0];
+    if (!group) throw new Error("Expected group fixture");
+    const bankTransaction = {
+      id: "bank-1",
+      isoDate: "2026-11-03T12:00:00Z",
+      merchant: "Sainsbury's Local",
+      bank: "Monzo",
+      amountMinor: 1640,
+      currency: "GBP",
+    };
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group,
+          defaultPayerId: CURRENT_USER_ID,
+          bankTransaction,
+        });
+        yield* play.click(HtmlLocator.role("button", { name: "Exact" }));
+        yield* play.type(HtmlLocator.label("You (GBP)"), "6.40");
+        yield* play.type(HtmlLocator.label("Nicholas Gawley (GBP)"), "10");
+        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.Submitted({
+            groupId: GROUP_TWINS,
+            expenseId: null,
+            paidBy: CURRENT_USER_ID,
+            description: "Sainsbury's Local",
+            amountMinor: 1640,
+            currency: "GBP",
+            split: {
+              mode: "exact",
+              splits: [
+                { user_id: CURRENT_USER_ID, amount_minor: 640 },
+                { user_id: OTHER_USER, amount_minor: 1000 },
+              ],
+            },
+            occurredOn: "2026-11-03",
+          }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+});
+
+describe("AddExpenseDialog exchange rates", () => {
+  const eurRate = (date: string, rate: string) => ({
+    date,
+    from: "EUR",
+    to: "GBP",
+    rate,
+    rateDate: date,
+  });
+
+  it("asks for the rate of the chosen day and submits the one that fits", async () => {
+    const group = makeWorkspace().groups[0];
+    if (!group) throw new Error("Expected group fixture");
+    const fill = (dayRate: ReturnType<typeof eurRate>) =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group,
+          defaultPayerId: CURRENT_USER_ID,
+          dayRate,
+        });
+        yield* play.type(HtmlLocator.label("Description"), "Hotel");
+        yield* play.type(HtmlLocator.label("Amount"), "10");
+        yield* play.type(HtmlLocator.label("Date"), "2026-06-05");
+        yield* play.click(HtmlLocator.role("combobox", { name: "Currency" }));
+        yield* play.click(HtmlLocator.role("option", { name: "EUR" }));
+        return play;
+      });
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const june = eurRate("2026-06-05", "0.8");
+        const play = yield* fill(june);
+        yield* play
+          .expect(Locator.text("≈ £8.00 in group currency · ECB rate for 05 Jun"))
+          .toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        expect(play.root.emitted).toMatchObject([
+          { _tag: "RequestedDayRate", from: "EUR", to: "GBP", date: "2026-06-05" },
+          { _tag: "Submitted", amountMinor: 1000, dayRate: june },
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        // A rate left over from another day is not used: the cached 0.855 is, as an estimate.
+        const play = yield* fill(eurRate("2026-06-04", "0.5"));
+        yield* play.expect(Locator.text("≈ £8.55 in group currency · estimated rate")).toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        const submitted = play.root.emitted.at(-1);
+        expect(submitted).toMatchObject({ _tag: "Submitted", amountMinor: 1000 });
+        expect(submitted).not.toHaveProperty("dayRate.rate");
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+});
