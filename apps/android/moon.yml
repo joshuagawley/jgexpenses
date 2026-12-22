@@ -43,3 +43,13 @@ tasks:
       runFromWorkspaceRoot: true
       cache: false
       runInCI: false
+
+  install:
+    description: 'Install the debug app on a running emulator or device (needs android:build-core first)'
+    script: |
+      set -euo pipefail
+      cd apps/android && ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}" ./gradlew installDebug
+    options:
+      runFromWorkspaceRoot: true
+      cache: false
+      runInCI: false
