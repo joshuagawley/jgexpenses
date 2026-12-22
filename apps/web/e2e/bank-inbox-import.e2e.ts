@@ -36,6 +36,8 @@ const splitInto = async (page: Page, merchant: string, group: string) => {
   await expect(dialog.getByLabel("Date")).toHaveValue("2026-12-18");
   await dialog.getByRole("button", { name: "Save offline" }).click();
   await expect(page.getByRole("heading", { level: 1, name: group })).toBeVisible();
+  // The save is done once the row shows, so `sync` cannot pass before there is anything to send.
+  await expect(page.getByRole("button", { name: merchant }).first()).toBeVisible();
 };
 
 test("imports a CSV bank statement into the private inbox, deduplicates re-imports, and splits into a group", async ({

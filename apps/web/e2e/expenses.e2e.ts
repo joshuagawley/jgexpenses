@@ -37,6 +37,7 @@ test("a backdated expense keeps its date after syncing and editing", async ({ pa
   await expect(dialog.getByLabel("Date")).toHaveValue("2026-06-05");
   await dialog.getByRole("textbox", { name: "Description" }).fill("Plume wine bar");
   await dialog.getByRole("button", { name: "Save changes" }).click();
+  await expect(rail).toContainText("Plume wine bar");
   await rail.getByRole("button", { name: "← Balances" }).click();
   await sync(page);
 
