@@ -39,7 +39,8 @@ struct FailedCommandView<'a> {
     created_at: DateTime<Utc>,
 }
 
-fn event_summary(kind: &EventKind) -> &str {
+/// A short label for a command, for lists of failed ones.
+pub fn event_summary(kind: &EventKind) -> &str {
     match kind {
         EventKind::ExpenseCreated { description, .. } => description,
         EventKind::ExpensePatched { .. } => "Expense edit",

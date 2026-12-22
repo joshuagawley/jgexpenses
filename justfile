@@ -62,7 +62,7 @@ fmt-domain:
     cargo fmt -p jgexpenses-domain
 
 fmt-core:
-    cargo fmt -p jgexpenses-sync-core -p jgexpenses-core-wasm -p jgexpenses-core-uniffi
+    cargo fmt -p jgexpenses-sync-core -p jgexpenses-app-core -p jgexpenses-core-wasm -p jgexpenses-core-uniffi
 
 fmt-backend:
     cargo fmt -p jgexpenses-backend
@@ -79,7 +79,7 @@ fmt-check-domain:
     cargo fmt -p jgexpenses-domain -- --check
 
 fmt-check-core:
-    cargo fmt -p jgexpenses-sync-core -p jgexpenses-core-wasm -p jgexpenses-core-uniffi -- --check
+    cargo fmt -p jgexpenses-sync-core -p jgexpenses-app-core -p jgexpenses-core-wasm -p jgexpenses-core-uniffi -- --check
 
 fmt-check-backend:
     cargo fmt -p jgexpenses-backend -- --check
@@ -98,8 +98,8 @@ lint-domain:
     cargo clippy -p jgexpenses-domain --all-targets -- -D warnings
 
 lint-core:
-    cargo clippy -p jgexpenses-sync-core -p jgexpenses-core-wasm -p jgexpenses-core-uniffi --all-targets -- -D warnings
-    cargo check -p jgexpenses-core-wasm --target wasm32-unknown-unknown
+    cargo clippy -p jgexpenses-sync-core -p jgexpenses-app-core -p jgexpenses-core-wasm -p jgexpenses-core-uniffi --all-targets -- -D warnings
+    cargo clippy -p jgexpenses-core-wasm --target wasm32-unknown-unknown -- -D warnings
 
 lint-backend:
     cargo clippy -p jgexpenses-backend --all-targets -- -D warnings
@@ -119,7 +119,7 @@ test-domain:
     {{cargo_test}} -p jgexpenses-domain
 
 test-core:
-    {{cargo_test}} -p jgexpenses-sync-core -p jgexpenses-core-wasm -p jgexpenses-core-uniffi
+    {{cargo_test}} -p jgexpenses-sync-core -p jgexpenses-app-core -p jgexpenses-core-wasm -p jgexpenses-core-uniffi
 
 # sqlx tests create and drop a database per test. Through Neon's pooler, idle
 # pgbouncer sessions keep old test databases open and the drop fails, so prefer

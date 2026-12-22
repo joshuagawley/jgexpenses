@@ -13,16 +13,18 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY shared/domain/Cargo.toml ./shared/domain/Cargo.toml
 COPY core/sync-core/Cargo.toml ./core/sync-core/Cargo.toml
+COPY core/app-core/Cargo.toml ./core/app-core/Cargo.toml
 COPY core/core-wasm/Cargo.toml ./core/core-wasm/Cargo.toml
 COPY core/core-uniffi/Cargo.toml ./core/core-uniffi/Cargo.toml
 COPY backend/Cargo.toml ./backend/Cargo.toml
-RUN mkdir -p shared/domain/src core/sync-core/src core/core-wasm/src core/core-uniffi/src backend/src \
-    && touch shared/domain/src/lib.rs core/sync-core/src/lib.rs core/core-wasm/src/lib.rs core/core-uniffi/src/lib.rs backend/src/lib.rs \
+RUN mkdir -p shared/domain/src core/sync-core/src core/app-core/src core/core-wasm/src core/core-uniffi/src backend/src \
+    && touch shared/domain/src/lib.rs core/sync-core/src/lib.rs core/app-core/src/lib.rs core/core-wasm/src/lib.rs core/core-uniffi/src/lib.rs backend/src/lib.rs \
     && printf 'fn main() {}\n' > backend/src/main.rs \
     && cargo build --profile wasm-release --locked --target wasm32-unknown-unknown -p jgexpenses-core-wasm
 
 COPY shared/domain/src ./shared/domain/src
 COPY core/sync-core/src ./core/sync-core/src
+COPY core/app-core/src ./core/app-core/src
 COPY core/core-wasm/src ./core/core-wasm/src
 COPY core/core-uniffi/src ./core/core-uniffi/src
 RUN find shared/domain/src core -name "*.rs" -exec touch {} + \
@@ -49,11 +51,12 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY shared/domain/Cargo.toml ./shared/domain/Cargo.toml
 COPY core/sync-core/Cargo.toml ./core/sync-core/Cargo.toml
+COPY core/app-core/Cargo.toml ./core/app-core/Cargo.toml
 COPY core/core-wasm/Cargo.toml ./core/core-wasm/Cargo.toml
 COPY core/core-uniffi/Cargo.toml ./core/core-uniffi/Cargo.toml
 COPY backend/Cargo.toml ./backend/Cargo.toml
-RUN mkdir -p shared/domain/src core/sync-core/src core/core-wasm/src core/core-uniffi/src backend/src \
-    && touch shared/domain/src/lib.rs core/sync-core/src/lib.rs core/core-wasm/src/lib.rs core/core-uniffi/src/lib.rs backend/src/lib.rs \
+RUN mkdir -p shared/domain/src core/sync-core/src core/app-core/src core/core-wasm/src core/core-uniffi/src backend/src \
+    && touch shared/domain/src/lib.rs core/sync-core/src/lib.rs core/app-core/src/lib.rs core/core-wasm/src/lib.rs core/core-uniffi/src/lib.rs backend/src/lib.rs \
     && printf 'fn main() {}\n' > backend/src/main.rs \
     && cargo build -p jgexpenses-backend --release --locked
 
