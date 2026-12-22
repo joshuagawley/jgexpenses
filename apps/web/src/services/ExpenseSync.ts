@@ -449,6 +449,8 @@ export class ExpenseSync extends Context.Service<
       readonly currency: string;
       readonly split?: SplitSpec | undefined;
       readonly occurredOn?: string | undefined;
+      /** The inbox row this expense splits, which leaves the inbox. */
+      readonly bankId?: string | undefined;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
     updateExpense(input: {
       readonly groupId: string;
@@ -467,10 +469,6 @@ export class ExpenseSync extends Context.Service<
     recordSettlement(input: {
       readonly groupId: string;
       readonly payments: readonly SettlementPayment[];
-    }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
-    splitBankTransaction(input: {
-      readonly bankId: string;
-      readonly groupId: string;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
     dismissBankTransaction(input: {
       readonly bankId: string;
@@ -1157,6 +1155,25 @@ export class ExpenseSync extends Context.Service<
       const runAndSnapshot = <A>(eff: Effect.Effect<A, ExpenseSyncError>) =>
         ensureInitialized.pipe(Effect.andThen(eff), Effect.andThen(buildSnapshotOnly));
 
+      const removeBankRow = (bankId: string): Effect.Effect<void> =>
+        Ref.update(stateRef, (s) => ({
+          ...s,
+          bankInbox: s.bankInbox.filter((b) => b.id !== bankId),
+        })).pipe(Effect.andThen(currentUserIdEffect), Effect.flatMap(persistBankInbox));
+
+      const requireBankRow = (bankId: string) =>
+        Ref.get(stateRef).pipe(
+          Effect.flatMap(({ bankInbox }) =>
+            bankInbox.some((b) => b.id === bankId)
+              ? Effect.void
+              : Effect.fail(
+                  new ExpenseSyncError({
+                    reason: new LocalStateError({ message: "Bank transaction not found" }),
+                  }),
+                ),
+          ),
+        );
+
       const recordExpense = (input: {
         readonly groupId: string;
         readonly paidBy: string;
@@ -1165,29 +1182,32 @@ export class ExpenseSync extends Context.Service<
         readonly currency: string;
         readonly split?: SplitSpec | undefined;
         readonly occurredOn?: string | undefined;
+        readonly bankId?: string | undefined;
       }) =>
         runAndSnapshot(
-          validatePositiveMinorAmount(input.amountMinor).pipe(
-            Effect.flatMap((amountMinor) =>
-              changeGroup(input.groupId, (client, uid, cfg) => {
-                const split: SplitSpec = input.split ?? {
-                  mode: "equal",
-                  participants: cfg.members.map((m) => m.userId),
-                };
-                client.record_expense_json(
-                  uid,
-                  JSON.stringify({
-                    paid_by: input.paidBy,
-                    description: input.description,
-                    amount_minor: Number(amountMinor),
-                    currency_code: input.currency,
-                    split,
-                    occurred_on: input.occurredOn,
-                  }),
-                );
-              }),
-            ),
-          ),
+          Effect.gen(function* () {
+            const amountMinor = yield* validatePositiveMinorAmount(input.amountMinor);
+            if (input.bankId !== undefined) yield* requireBankRow(input.bankId);
+            yield* changeGroup(input.groupId, (client, uid, cfg) => {
+              const split: SplitSpec = input.split ?? {
+                mode: "equal",
+                participants: cfg.members.map((m) => m.userId),
+              };
+              client.record_expense_json(
+                uid,
+                JSON.stringify({
+                  paid_by: input.paidBy,
+                  description: input.description,
+                  amount_minor: Number(amountMinor),
+                  currency_code: input.currency,
+                  split,
+                  occurred_on: input.occurredOn,
+                  bank_tx_id: input.bankId,
+                }),
+              );
+            });
+            if (input.bankId !== undefined) yield* removeBankRow(input.bankId);
+          }),
         );
 
       const updateExpense = (input: {
@@ -1244,36 +1264,6 @@ export class ExpenseSync extends Context.Service<
               }),
             ),
           ),
-        );
-
-      const removeBankRow = (bankId: string): Effect.Effect<void> =>
-        Ref.update(stateRef, (s) => ({
-          ...s,
-          bankInbox: s.bankInbox.filter((b) => b.id !== bankId),
-        })).pipe(Effect.andThen(currentUserIdEffect), Effect.flatMap(persistBankInbox));
-
-      const splitBankTransaction = (input: { readonly bankId: string; readonly groupId: string }) =>
-        runAndSnapshot(
-          Effect.gen(function* () {
-            const { bankInbox } = yield* Ref.get(stateRef);
-            const item = bankInbox.find((b) => b.id === input.bankId);
-            if (!item) {
-              return yield* new ExpenseSyncError({
-                reason: new LocalStateError({ message: "Bank transaction not found" }),
-              });
-            }
-            yield* changeGroup(input.groupId, (client, uid, cfg) =>
-              client.split_bank_transaction(
-                uid,
-                item.id,
-                item.merchant,
-                BigInt(item.amountMinor),
-                item.currency,
-                JSON.stringify(cfg.members.map((m) => m.userId)),
-              ),
-            );
-            yield* removeBankRow(input.bankId);
-          }),
         );
 
       const dismissBankTransaction = (input: { readonly bankId: string }) =>
@@ -1989,8 +1979,6 @@ export class ExpenseSync extends Context.Service<
         updateExpense: (input) => guarded("updateExpense")(updateExpense(input)),
         deleteExpense: (input) => guarded("deleteExpense")(deleteExpense(input)),
         recordSettlement: (input) => guarded("recordSettlement")(recordSettlement(input)),
-        splitBankTransaction: (input) =>
-          guarded("splitBankTransaction")(splitBankTransaction(input)),
         dismissBankTransaction: (input) =>
           guarded("dismissBankTransaction")(dismissBankTransaction(input)),
         importBankStatement: (input) => guarded("importBankStatement")(importBankStatement(input)),

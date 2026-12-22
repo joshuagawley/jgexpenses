@@ -32,7 +32,9 @@ const splitInto = async (page: Page, merchant: string, group: string) => {
   const dialog = page.getByRole("dialog", { name: "Split transaction" });
   await dialog.getByRole("combobox", { name: "Group" }).click();
   await page.getByRole("option", { name: group, exact: true }).click();
-  await dialog.getByRole("button", { name: "Split equally" }).click();
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByLabel("Date")).toHaveValue("2026-12-18");
+  await dialog.getByRole("button", { name: "Save offline" }).click();
   await expect(page.getByRole("heading", { level: 1, name: group })).toBeVisible();
 };
 

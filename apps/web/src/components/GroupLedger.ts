@@ -37,7 +37,6 @@ import {
   RevokeGroupInvite,
   SendEmailOtp,
   SignOut,
-  SplitBankTx,
   SwitchDevUser,
   SyncAllGroups,
   ThemePreference,
@@ -80,6 +79,7 @@ import { ExpenseList } from "#/design/ExpenseRow.ts";
 import { GroupBalanceCard, OverallBalancesCard } from "#/design/GroupBalanceCard.ts";
 import { AppNavigation, AppRoute } from "#/routes.ts";
 import {
+  type BankTransaction,
   GroupInviteInfo,
   type GroupSnapshot,
   ScheduledSettlementInfo,
@@ -181,6 +181,7 @@ const OpenDialog = UiSchema.TaggedEnum({
   Invite: { groupId: Schema.String, code: Schema.NullOr(Schema.String) },
   ManageGroup: { groupId: Schema.String, invites: Schema.Array(GroupInviteInfo) },
   SplitBank: { bankId: Schema.String },
+  SplitBankExpense: { bankId: Schema.String, groupId: Schema.String },
   SettleUp: { groupId: Schema.String, withUserId: Schema.NullOr(Schema.String) },
   ScheduledSettlements: {
     groupId: Schema.String,
@@ -613,6 +614,41 @@ const renderImportSplitwiseDialog = (
     },
   });
 
+const renderNewExpenseDialog = (
+  h: Html.H<GroupLedgerMsg>,
+  workspace: WorkspaceSnapshot,
+  group: GroupSnapshot,
+  bankTransaction?: BankTransaction,
+) =>
+  AddExpenseDialog(h, {
+    key: `${group.groupId}:${bankTransaction?.id ?? "new"}`,
+    props: { group, defaultPayerId: workspace.currentUserId, bankTransaction },
+    onEmit: {
+      Submitted: (payload) =>
+        GroupLedgerMessage.SubmittedAddExpense({
+          groupId: payload.groupId,
+          paidBy: payload.paidBy,
+          description: payload.description,
+          amountMinor: payload.amountMinor,
+          currency: payload.currency,
+          split: payload.split,
+          occurredOn: payload.occurredOn,
+          bankId: bankTransaction?.id,
+        }),
+      Cancelled: () => GroupLedgerMessage.ClosedDialog(),
+    },
+  });
+
+const renderSplitBankExpense = (
+  h: Html.H<GroupLedgerMsg>,
+  workspace: WorkspaceSnapshot,
+  { bankId, groupId }: { readonly bankId: string; readonly groupId: string },
+) => {
+  const item = workspace.bankInbox.find((b) => b.id === bankId);
+  const group = workspace.groups.find((g) => g.groupId === groupId);
+  return item && group ? renderNewExpenseDialog(h, workspace, group, item) : false;
+};
+
 const renderDialog = (
   h: Html.H<GroupLedgerMsg>,
   model: GroupLedgerModel,
@@ -625,26 +661,7 @@ const renderDialog = (
 
   switch (dialog._tag) {
     case "AddExpense":
-      return (
-        activeGroup !== undefined &&
-        AddExpenseDialog(h, {
-          key: activeGroup.groupId,
-          props: { group: activeGroup, defaultPayerId: workspace.currentUserId },
-          onEmit: {
-            Submitted: (payload) =>
-              GroupLedgerMessage.SubmittedAddExpense({
-                groupId: payload.groupId,
-                paidBy: payload.paidBy,
-                description: payload.description,
-                amountMinor: payload.amountMinor,
-                currency: payload.currency,
-                split: payload.split,
-                occurredOn: payload.occurredOn,
-              }),
-            Cancelled: () => closed,
-          },
-        })
-      );
+      return activeGroup !== undefined && renderNewExpenseDialog(h, workspace, activeGroup);
     case "EditExpense": {
       const entry = findEntry(workspace, dialog.entryId);
       const group = entry && resolveGroup(workspace, entry.groupId, activeGroup);
@@ -763,12 +780,14 @@ const renderDialog = (
           },
           onEmit: {
             Submitted: ({ bankId, groupId }) =>
-              GroupLedgerMessage.SubmittedSplitBank({ bankId, groupId }),
+              GroupLedgerMessage.PickedSplitBankGroup({ bankId, groupId }),
             Cancelled: () => closed,
           },
         })
       );
     }
+    case "SplitBankExpense":
+      return renderSplitBankExpense(h, workspace, dialog);
     case "SettleUp": {
       const group = groupById(dialog.groupId);
       return (
@@ -1391,13 +1410,22 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       const synced = shouldAutoSync($.model, workspace) ? next.run(AutoSyncGroups.make()) : next;
       return $.model.error !== null ? synced.send(ToastProvider, closeWorkspaceErrorToast) : synced;
     },
-    ClickedSplitBank: ($, { bankId }) =>
-      $.evolve({ dialog: OpenDialog.SplitBank({ bankId }), error: null }),
-    SubmittedSplitBank: ($, { bankId, groupId }) =>
-      $.evolve({ dialog: null, lastUsedGroupId: groupId, error: null }).run(
-        SplitBankTx.make({ bankId, groupId }),
-        AppNavigation.Group.push({ params: { groupId } }).pipe(Command.asNoop),
-      ),
+    ClickedSplitBank: ($, { bankId }) => {
+      const [only, ...others] = $.model.workspace.groups;
+      return $.evolve({
+        dialog:
+          only !== undefined && others.length === 0
+            ? OpenDialog.SplitBankExpense({ bankId, groupId: only.groupId })
+            : OpenDialog.SplitBank({ bankId }),
+        error: null,
+      });
+    },
+    PickedSplitBankGroup: ($, { bankId, groupId }) =>
+      $.evolve({
+        dialog: OpenDialog.SplitBankExpense({ bankId, groupId }),
+        lastUsedGroupId: groupId,
+        error: null,
+      }),
     ClickedDismissBank: ($, { bankId }) =>
       $.evolve({ error: null }).run(DismissBankTx.make({ bankId })),
     RequestedImportBankStatement: ($, { file }) =>

@@ -3,6 +3,7 @@ import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
 import { formatMinor } from "#/design/MoneyText.ts";
 import {
+  BankTransaction,
   GroupSnapshot,
   LedgerEntry,
   type MemberBalance,
@@ -98,7 +99,7 @@ const COMMON_CURRENCIES = ["GBP", "EUR", "USD"] as const;
 
 const buildCurrencyOptions = (
   group: GroupSnapshot,
-  initialEntry: LedgerEntry | undefined,
+  initialCurrency: string | undefined,
 ): ReadonlyArray<{ readonly value: string; readonly label: string }> => {
   const seen = new Set<string>();
   const codes: string[] = [];
@@ -110,7 +111,7 @@ const buildCurrencyOptions = (
   };
 
   pushUnique(group.baseCurrency);
-  pushUnique(initialEntry?.currency);
+  pushUnique(initialCurrency);
   const available = Object.keys(group.fxRates).sort();
   for (const code of COMMON_CURRENCIES) {
     if (code in group.fxRates) {
@@ -485,12 +486,42 @@ const renderMemberSplitRow = (
   }
 };
 
+/** Starting field values: from the expense being edited, the bank row being split, or blank. */
+const initialFields = (
+  source: LedgerEntry | BankTransaction | undefined,
+  baseCurrency: string,
+  defaultPayerId: string,
+) => {
+  if (source === undefined) {
+    return {
+      values: {
+        description: "",
+        currency: baseCurrency,
+        payerId: defaultPayerId,
+        occurredOn: localIsoDate(),
+      },
+      amount: null,
+    };
+  }
+  return {
+    values: {
+      description: "merchant" in source ? source.merchant : source.title,
+      currency: source.currency,
+      payerId: "merchant" in source ? defaultPayerId : source.payerId,
+      occurredOn: source.isoDate.slice(0, 10),
+    },
+    amount: fromMinorUnits(source.amountMinor, source.currency),
+  };
+};
+
 export const AddExpenseDialog = Html.component({
   name: "AddExpenseDialog",
   props: Schema.Struct({
     group: GroupSnapshot,
     defaultPayerId: Schema.String,
     initialEntry: Schema.optional(LedgerEntry),
+    /** Prefills a new expense from the inbox row it splits. */
+    bankTransaction: Schema.optional(BankTransaction),
   }),
   model: Schema.Struct({
     form: ExpenseForm.State,
@@ -513,7 +544,11 @@ export const AddExpenseDialog = Html.component({
     const entry = $.props.initialEntry;
     const group = $.props.group;
     const memberIds = group.members.map((m) => m.userId);
-    const currency = entry?.currency ?? group.baseCurrency;
+    const { values, amount } = initialFields(
+      entry ?? $.props.bankTransaction,
+      group.baseCurrency,
+      $.props.defaultPayerId,
+    );
 
     const inferred =
       entry !== undefined
@@ -532,13 +567,8 @@ export const AddExpenseDialog = Html.component({
     }
 
     return {
-      form: ExpenseForm.init({
-        description: entry?.title ?? "",
-        currency,
-        payerId: entry?.payerId ?? $.props.defaultPayerId,
-        occurredOn: entry?.isoDate.slice(0, 10) ?? localIsoDate(),
-      }),
-      amount: entry !== undefined ? fromMinorUnits(entry.amountMinor, entry.currency) : null,
+      form: ExpenseForm.init(values),
+      amount,
       amountTouched: false,
       submitted: false,
       currencySelectOpen: false,
@@ -667,7 +697,10 @@ export const AddExpenseDialog = Html.component({
       currency,
       model.amountTouched || model.submitted,
     );
-    const currencyOptions = buildCurrencyOptions(h.props.group, h.props.initialEntry);
+    const currencyOptions = buildCurrencyOptions(
+      h.props.group,
+      (h.props.initialEntry ?? h.props.bankTransaction)?.currency,
+    );
     const targetBaseMinor = computeTargetBaseMinor(
       model.amount,
       currency,
@@ -690,8 +723,10 @@ export const AddExpenseDialog = Html.component({
     const origExp = currencyExponent(currency);
     const origStep = 1 / 10 ** origExp;
 
+    const newTitle = h.props.bankTransaction ? "Split transaction" : "Add expense";
+
     return ModalDialog(h, {
-      title: isEdit ? "Edit expense" : "Add expense",
+      title: isEdit ? "Edit expense" : newTitle,
       onClose: AddExpenseMessage.Cancelled(),
       children: (dialog) =>
         FormSurface(h, {

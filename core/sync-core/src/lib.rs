@@ -227,22 +227,9 @@ impl GroupSyncEngine {
         Ok(self.push_outbox_event(event))
     }
 
-    /// Splits one of the actor's bank transactions equally between `participants`.
-    pub fn split_bank_transaction(
-        &mut self,
-        actor_id: Uuid,
-        bank_tx_id: Uuid,
-        merchant: &str,
-        amount: Money,
-        participants: Vec<Uuid>,
-        now: DateTime<Utc>,
-    ) -> Result<(), SyncError> {
-        let split = SplitSpec::Equal { participants };
-        let event_id = self
-            .record_expense(actor_id, actor_id, merchant, amount, split, None, now)?
-            .event_id;
+    /// Marks a queued expense as splitting one of the actor's bank transactions.
+    pub fn link_bank_transaction(&mut self, event_id: Uuid, bank_tx_id: Uuid) {
         self.bank_links.insert(event_id, bank_tx_id);
-        Ok(())
     }
 
     /// Bank transactions whose split the server has not answered yet.
@@ -1664,22 +1651,23 @@ mod tests {
         let bank_tx = Uuid::from_u128(99);
         let mut engine = GroupSyncEngine::new(Uuid::now_v7(), Currency::GBP);
         let amount = Money::new(2450, Currency::GBP);
-        let split = |engine: &mut GroupSyncEngine| {
-            engine
-                .split_bank_transaction(
-                    alice,
-                    bank_tx,
-                    " Waitrose ",
-                    amount,
-                    vec![alice],
-                    Utc::now(),
-                )
-                .unwrap();
-        };
-        split(&mut engine);
+        let event_id = engine
+            .record_expense(
+                alice,
+                alice,
+                "Waitrose",
+                amount,
+                SplitSpec::Equal {
+                    participants: vec![alice],
+                },
+                None,
+                Utc::now(),
+            )
+            .unwrap()
+            .event_id;
+        engine.link_bank_transaction(event_id, bank_tx);
 
         let req = engine.build_sync_request();
-        let event_id = req.commands[0].event_id;
         assert_eq!(req.bank_links, BTreeMap::from([(event_id, bank_tx)]));
         // Other members read the event itself, so it must not name the bank row.
         let event_json = serde_json::to_string(&req.commands[0]).unwrap();

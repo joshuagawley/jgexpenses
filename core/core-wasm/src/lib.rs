@@ -64,6 +64,9 @@ struct RecordExpenseInput {
     split: SplitSpec,
     #[serde(default)]
     occurred_on: Option<NaiveDate>,
+    /// The actor's bank transaction that this expense splits.
+    #[serde(default)]
+    bank_tx_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -146,36 +149,6 @@ impl WasmGroupClient {
             serde_json::from_str(fx_rate_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
         self.engine.upsert_fx_rate(rate);
         Ok(())
-    }
-
-    /// Splits a bank transaction equally, linking it to the expense until the next sync.
-    pub fn split_bank_transaction(
-        &mut self,
-        actor_id: &str,
-        bank_tx_id: &str,
-        merchant: &str,
-        amount_minor: i64,
-        currency_code: &str,
-        participants_json: &str,
-    ) -> Result<(), JsValue> {
-        let actor_id = Uuid::parse_str(actor_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
-        let bank_tx_id =
-            Uuid::parse_str(bank_tx_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
-        let currency =
-            parse_currency(currency_code).map_err(|e| JsValue::from_str(&e.to_string()))?;
-        let participants: Vec<Uuid> = serde_json::from_str(participants_json)
-            .map_err(|e| JsValue::from_str(&e.to_string()))?;
-
-        self.engine
-            .split_bank_transaction(
-                actor_id,
-                bank_tx_id,
-                merchant,
-                Money::new(amount_minor, currency),
-                participants,
-                Utc::now(),
-            )
-            .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     /// Bank transactions whose split has not synced yet.
@@ -270,8 +243,13 @@ impl WasmGroupClient {
                 Utc::now(),
             )
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
-
-        serde_json::to_string(event).map_err(|e| JsValue::from_str(&e.to_string()))
+        let event_id = event.event_id;
+        let event_json =
+            serde_json::to_string(event).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        if let Some(bank_tx_id) = input.bank_tx_id {
+            self.engine.link_bank_transaction(event_id, bank_tx_id);
+        }
+        Ok(event_json)
     }
 
     pub fn update_expense_json(

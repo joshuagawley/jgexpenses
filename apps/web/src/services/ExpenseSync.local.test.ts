@@ -21,6 +21,7 @@ const member = (user_id: string, display_name: string) => ({
 const server = { online: true, dismissed: false };
 
 const ROW = "0193b8a0-0000-7000-8000-0000000000cc";
+const ROW_DATE = "2026-12-18";
 
 const respond = (url: string): readonly [status: number, body: unknown] => {
   if (url.endsWith("/v1/groups")) {
@@ -253,10 +254,11 @@ describe("ExpenseSync local data", () => {
       Effect.gen(function* () {
         server.online = false;
         const split = yield* openApp(kv, (sync) =>
-          sync.splitBankTransaction({ bankId: ROW, groupId: GROUP }),
+          sync.recordExpense({ ...dinner, occurredOn: ROW_DATE, bankId: ROW }),
         );
         expect(split.totalPendingCount).toBe(1);
         expect(split.bankInbox).toEqual([]);
+        expect(split.groups[0]?.entries[0]?.isoDate.slice(0, 10)).toBe(ROW_DATE);
 
         const reopened = yield* openApp(kv, (sync) => sync.loadWorkspace);
         expect(reopened.bankInbox).toEqual([]);

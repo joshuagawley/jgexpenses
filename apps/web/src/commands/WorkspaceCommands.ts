@@ -54,6 +54,7 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
     currency: Schema.String,
     split: Schema.optional(SplitSpec),
     occurredOn: Schema.optional(Schema.String),
+    bankId: Schema.optional(Schema.String),
   },
   OpenedEditModal: { entryId: Schema.String },
   SubmittedEditExpense: {
@@ -176,7 +177,7 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
     scheduleId: Schema.String,
   },
   ClickedSplitBank: { bankId: Schema.String },
-  SubmittedSplitBank: { bankId: Schema.String, groupId: Schema.String },
+  PickedSplitBankGroup: { bankId: Schema.String, groupId: Schema.String },
   ClickedDismissBank: { bankId: Schema.String },
   RequestedImportBankStatement: { file: Schema.instanceOf(File) },
   AutoSynced: { workspace: WorkspaceSnapshot },
@@ -275,6 +276,7 @@ export class RecordOfflineExpense extends Command.Service<RecordOfflineExpense>(
       currency: Schema.String,
       split: Schema.optional(SplitSpec),
       occurredOn: Schema.optional(Schema.String),
+      bankId: Schema.optional(Schema.String),
     },
     success: GroupLedgerMessage,
     mode: "queue",
@@ -522,19 +524,6 @@ export class DeleteScheduledSettlement extends Command.Service<DeleteScheduledSe
           }),
         ),
     ),
-  );
-}
-
-export class SplitBankTx extends Command.Service<SplitBankTx>()("ledger/SplitBankTx", {
-  args: {
-    bankId: Schema.String,
-    groupId: Schema.String,
-  },
-  success: GroupLedgerMessage,
-  mode: "queue",
-}) {
-  static readonly layer = this.toLayer(
-    syncCmd((sync) => (args) => matchSnapshot(sync.splitBankTransaction(args))),
   );
 }
 
@@ -1010,7 +999,6 @@ export const LedgerCommandsLayer = Layer.mergeAll(
   CreateScheduledSettlement.layer,
   UpdateScheduledSettlement.layer,
   DeleteScheduledSettlement.layer,
-  SplitBankTx.layer,
   DismissBankTx.layer,
   ImportBankStatement.layer,
   PreviewSplitwise.layer,

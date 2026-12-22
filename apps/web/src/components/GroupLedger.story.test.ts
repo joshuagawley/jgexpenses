@@ -26,7 +26,6 @@ import {
   RefreshWorkspace,
   readSavedTheme,
   SignOut,
-  SplitBankTx,
   SwitchDevUser,
   SyncAllGroups,
   saveTheme,
@@ -327,11 +326,59 @@ describe("SplitBankDialog", () => {
           .toHaveAttribute("aria-describedby");
         yield* play.click(HtmlLocator.role("combobox", { name: "Group" }));
         yield* play.click(HtmlLocator.role("option", { name: "Lisbon trip" }));
-        yield* play.click(HtmlLocator.role("button", { name: "Split equally" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Continue" }));
         expect(play.root.emitted).toEqual([
           SplitBankEvents.Submitted({
             bankId: item.id,
             groupId: GROUP_LISBON,
+          }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+});
+
+describe("AddExpenseDialog for a bank transaction", () => {
+  it("starts from the merchant, amount and bank date, and allows an uneven split", async () => {
+    const ws = makeWorkspace();
+    const group = ws.groups[0];
+    if (!group) throw new Error("Expected group fixture");
+    const bankTransaction = {
+      id: "bank-1",
+      isoDate: "2026-11-03T12:00:00Z",
+      merchant: "Sainsbury's Local",
+      bank: "Monzo",
+      amountMinor: 1640,
+      currency: "GBP",
+    };
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group,
+          defaultPayerId: CURRENT_USER_ID,
+          bankTransaction,
+        });
+        yield* play.click(HtmlLocator.role("button", { name: "Exact" }));
+        yield* play.type(HtmlLocator.label("You (GBP)"), "6.40");
+        yield* play.type(HtmlLocator.label("Nicholas Gawley (GBP)"), "10");
+        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.Submitted({
+            groupId: GROUP_TWINS,
+            expenseId: null,
+            paidBy: CURRENT_USER_ID,
+            description: "Sainsbury's Local",
+            amountMinor: 1640,
+            currency: "GBP",
+            split: {
+              mode: "exact",
+              splits: [
+                { user_id: CURRENT_USER_ID, amount_minor: 640 },
+                { user_id: OTHER_USER, amount_minor: 1000 },
+              ],
+            },
+            occurredOn: "2026-11-03",
           }),
         ]);
       }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
@@ -543,12 +590,29 @@ describe("GroupLedger", () => {
             GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
           );
 
+          // With a single group there is nothing to pick, so the expense form opens directly.
           s.send(GroupLedgerMessage.ClickedSplitBank({ bankId: "bank-1" }));
-          expect(s.model.dialog).toEqual({ _tag: "SplitBank", bankId: "bank-1" });
+          expect(s.model.dialog).toEqual({
+            _tag: "SplitBankExpense",
+            bankId: "bank-1",
+            groupId: GROUP_TWINS,
+          });
 
-          s.send(GroupLedgerMessage.SubmittedSplitBank({ bankId: "bank-1", groupId: GROUP_TWINS }));
+          const split = {
+            groupId: GROUP_TWINS,
+            paidBy: CURRENT_USER_ID,
+            description: "Sainsbury's Local",
+            amountMinor: 1640,
+            currency: "GBP",
+            occurredOn: "2026-12-18",
+            bankId: "bank-1",
+          };
+          s.send(GroupLedgerMessage.SubmittedAddExpense(split)).expectExact(
+            RecordOfflineExpense,
+            Router.Push,
+          );
           s.resolve(
-            SplitBankTx,
+            RecordOfflineExpense,
             GroupLedgerMessage.SucceededWorkspace({
               workspace: makeWorkspace({ bankInbox: [] }),
             }),

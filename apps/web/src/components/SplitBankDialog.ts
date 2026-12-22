@@ -73,7 +73,7 @@ export const SplitBankDialog = Html.component({
             DialogFooter(h, {
               cancelLabel: "Cancel",
               onCancel: SplitBankMessage.Cancelled(),
-              submitLabel: "Split equally",
+              submitLabel: "Continue",
             }),
           ],
         }),
