@@ -551,6 +551,33 @@ impl PgLedgerStore {
         Ok(date)
     }
 
+    /// The newest stored rate dated `day` or earlier.
+    pub async fn fx_rate_on_or_before(
+        &self,
+        from: Currency,
+        to: Currency,
+        day: NaiveDate,
+    ) -> Result<Option<FxRate>, ApiError> {
+        let row: Option<(NaiveDate, Decimal)> = sqlx::query_as(
+            "SELECT rate_date, rate
+             FROM fx_rates
+             WHERE from_currency = $1 AND to_currency = $2 AND rate_date <= $3
+             ORDER BY rate_date DESC
+             LIMIT 1",
+        )
+        .bind(from.code())
+        .bind(to.code())
+        .bind(day)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(rate_date, rate)| FxRate {
+            rate_date,
+            from,
+            to,
+            rate,
+        }))
+    }
+
     pub async fn upsert_fx_rates(&self, rates: &[FxRate]) -> Result<usize, ApiError> {
         if rates.is_empty() {
             return Ok(0);

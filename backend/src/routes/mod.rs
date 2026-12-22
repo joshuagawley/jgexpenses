@@ -79,6 +79,7 @@ pub fn api_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health::healthz))
         .routes(routes!(fx::refresh_fx_rates))
+        .routes(routes!(fx::get_fx_rate))
         .routes(routes!(scheduled_settlements::run_scheduled_settlements))
         .merge(auth_router())
         .merge(groups_router())

@@ -57,6 +57,10 @@ export type ClientErrorReport = { readonly "kind": string, readonly "message": s
 
 export const ClientErrorReport = Schema.StructWithRest(Schema.Struct({ "kind": Schema.String.annotate({ "description": "Client-side error classification, e.g. `LocalStateError`." }), "message": Schema.String, "operation": Schema.String.annotate({ "description": "Client operation that failed, e.g. `syncGroup`." }), "status": Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), Schema.Null]).annotate({ "description": "HTTP status the API answered with, when the failure was an API rejection.", "format": "int32" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ClientErrorReport" })
 
+export type FxRate = { readonly "from": string, readonly "rate": string, readonly "rate_date": string, readonly "to": string } & { readonly [x: string]: Schema.Json }
+
+export const FxRate = Schema.StructWithRest(Schema.Struct({ "from": Schema.String.annotate({ "examples": ["EUR"] }), "rate": Schema.String.annotate({ "description": "Exact decimal exchange rate: `1 major unit of from = rate major units of to`.", "examples": ["0.855"] }), "rate_date": Schema.String.annotate({ "format": "date" }), "to": Schema.String.annotate({ "examples": ["GBP"] }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "FxRate" })
+
 export type GroupSummary = { readonly "active_scheduled_settlement_count"?: number, readonly "base_currency": string, readonly "current_seq": number, readonly "group_id": string, readonly "members": globalThis.ReadonlyArray<MemberSummary>, readonly "name": string } & { readonly [x: string]: Schema.Json }
 
 export const GroupSummary = Schema.StructWithRest(Schema.Struct({ "active_scheduled_settlement_count": Schema.optionalKey(Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" }))), "base_currency": Schema.String.annotate({ "examples": ["GBP"] }), "current_seq": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "group_id": Schema.String.annotate({ "format": "uuid" }), "members": Schema.Array(MemberSummary), "name": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "GroupSummary" })
@@ -197,10 +201,6 @@ export type SyncRequest = { readonly "bank_links"?: { readonly [x: string]: stri
 
 export const SyncRequest = Schema.StructWithRest(Schema.Struct({ "bank_links": Schema.optionalKey(Schema.Record(Schema.String, Schema.String.annotate({ "format": "uuid" })).annotate({ "description": "Bank transaction that each command splits, keyed by `event_id`. Bank rows are private\nto their owner, so the link travels beside the event and never enters the group log." }).check(Schema.isPropertyNames(Schema.String.annotate({ "format": "uuid" })).annotate({ "expected": "an object with property names matching the schema" }))), "commands": Schema.Array(GroupEvent), "fx_since": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "description": "Optional FX watermark: only return rates strictly newer than this date.", "format": "date" })), "group_id": Schema.String.annotate({ "format": "uuid" }), "last_seq": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "limit": Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), Schema.Null]).annotate({ "description": "Optional maximum number of delta events to return per page (clamped to `1..=MAX_SYNC_PAGE_LIMIT`).", "format": "int32" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Wire payload pushed by offline clients to `POST /v1/groups/{group_id}/sync`.", "identifier": "SyncRequest" })
 
-export type FxRate = { readonly "from": string, readonly "rate": string, readonly "rate_date": string, readonly "to": string } & { readonly [x: string]: Schema.Json }
-
-export const FxRate = Schema.StructWithRest(Schema.Struct({ "from": Schema.String.annotate({ "examples": ["EUR"] }), "rate": Schema.String.annotate({ "description": "Exact decimal exchange rate: `1 major unit of from = rate major units of to`.", "examples": ["0.855"] }), "rate_date": Schema.String.annotate({ "format": "date" }), "to": Schema.String.annotate({ "examples": ["GBP"] }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "FxRate" })
-
 export type CommandResult = { readonly "event_id": string, readonly "seq": number, readonly "status": "accepted" } & { readonly [x: string]: Schema.Json } | { readonly "event_id": string, readonly "reason": string, readonly "status": "rejected" } & { readonly [x: string]: Schema.Json }
 
 export const CommandResult = Schema.Union([Schema.StructWithRest(Schema.Struct({ "event_id": Schema.String.annotate({ "format": "uuid" }), "seq": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "status": Schema.Literal("accepted") }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]), Schema.StructWithRest(Schema.Struct({ "event_id": Schema.String.annotate({ "format": "uuid" }), "reason": Schema.String, "status": Schema.Literal("rejected") }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))])], { mode: "oneOf" }).annotate({ "description": "Outcome for a single pushed command in `SyncResponse.results`.", "identifier": "CommandResult" })
@@ -284,6 +284,26 @@ export const ReportClientErrorRequestJson = ClientErrorReport
 export type ReportClientError401 = UnauthorizedBody
 
 export const ReportClientError401 = UnauthorizedBody
+
+export type GetFxRatePathParams = { readonly "from": string, readonly "to": string, readonly "date": string }
+
+export const GetFxRatePathParams = Schema.Struct({ "from": Schema.String, "to": Schema.String, "date": Schema.String.annotate({ "format": "date" }) })
+
+export type GetFxRate200 = FxRate
+
+export const GetFxRate200 = FxRate
+
+export type GetFxRate400 = BadRequestBody
+
+export const GetFxRate400 = BadRequestBody
+
+export type GetFxRate401 = UnauthorizedBody
+
+export const GetFxRate401 = UnauthorizedBody
+
+export type GetFxRate404 = NotFoundBody
+
+export const GetFxRate404 = NotFoundBody
 
 export type ListGroups200 = ListGroupsResponse
 
@@ -807,6 +827,12 @@ class DiagnosticsGroup extends HttpApiGroup.make("Diagnostics")
       .annotate(OpenApi.Identifier, "report_client_error"))
   .annotate(OpenApi.Description, "Client-side error reports, written to the server log") {}
 
+class ExchangeRatesGroup extends HttpApiGroup.make("Exchange rates")
+  .add(HttpApiEndpoint.get("getFxRate", "/v1/fx/:from/:to/:date", { params: GetFxRatePathParams, success: GetFxRate200, error: [GetFxRate400.pipe(HttpApiSchema.status(400)), GetFxRate401.pipe(HttpApiSchema.status(401)), GetFxRate404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "get_fx_rate"))
+  .annotate(OpenApi.Description, "Official daily currency conversion rates") {}
+
 class GroupsGroup extends HttpApiGroup.make("Groups")
   .add(HttpApiEndpoint.get("listGroups", "/v1/groups", { success: ListGroups200, error: ListGroups401.pipe(HttpApiSchema.status(401)) })
       .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
@@ -875,5 +901,5 @@ export class Api extends HttpApi.make("Api")
   .annotate(OpenApi.Version, "0.1.0")
   .annotate(OpenApi.Description, "Offline-first group expense ledger and owner-private UK bank inbox API. Import `/openapi.json` directly into Bruno or explore interactively at `/docs`.")
   .annotate(OpenApi.License, {"name":"MIT","identifier":"MIT"})
-  .add(SystemGroup, AuthGroup, BankInboxGroup, DiagnosticsGroup, GroupsGroup, ReceiptsGroup) {}
+  .add(SystemGroup, AuthGroup, BankInboxGroup, DiagnosticsGroup, ExchangeRatesGroup, GroupsGroup, ReceiptsGroup) {}
 

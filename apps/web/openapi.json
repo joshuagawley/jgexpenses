@@ -240,6 +240,94 @@
         ]
       }
     },
+    "/v1/fx/{from}/{to}/{date}": {
+      "get": {
+        "tags": [
+          "Exchange rates"
+        ],
+        "operationId": "get_fx_rate",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "path",
+            "description": "Currency to convert from (ISO 4217)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "path",
+            "description": "Currency to convert into (ISO 4217)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "in": "path",
+            "description": "Day to convert on",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Official ECB rate for the day, or the closest earlier one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FxRate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown currency",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No official rate for this pair and day",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "dev_user_id": []
+          },
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/v1/groups": {
       "get": {
         "tags": [
@@ -3678,6 +3766,10 @@
     {
       "name": "Bank inbox",
       "description": "Strictly owner-private UK Open Banking transaction inbox"
+    },
+    {
+      "name": "Exchange rates",
+      "description": "Official daily currency conversion rates"
     },
     {
       "name": "Diagnostics",

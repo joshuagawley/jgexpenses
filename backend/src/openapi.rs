@@ -124,6 +124,7 @@ impl Modify for SecurityAddon {
         (name = "Groups", description = "Dynamic group management, invites, and idempotent event sync"),
         (name = "Receipts", description = "Receipt image/text upload, parsing, and retrieval"),
         (name = "Bank inbox", description = "Strictly owner-private UK Open Banking transaction inbox"),
+        (name = "Exchange rates", description = "Official daily currency conversion rates"),
         (name = "Diagnostics", description = "Client-side error reports, written to the server log"),
     )
 )]

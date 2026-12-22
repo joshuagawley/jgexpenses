@@ -145,6 +145,21 @@ pub fn compute_cross_rates(
     out
 }
 
+/// The ECB has published reference rates since this day.
+const FIRST_ECB_DATE: NaiveDate = NaiveDate::from_ymd_opt(1999, 1, 4).unwrap();
+
+/// Longest run of days without a rate, such as Easter, plus some slack for a missed refresh.
+const MAX_RATE_GAP: chrono::Duration = chrono::Duration::days(7);
+
+fn last_weekday(date: NaiveDate) -> NaiveDate {
+    let weekend_days = match date.weekday() {
+        Weekday::Sat => 1,
+        Weekday::Sun => 2,
+        _ => 0,
+    };
+    date - chrono::Duration::days(weekend_days)
+}
+
 /// Returns the newest weekday ECB reference date expected to be available at `now`.
 /// ECB publishes weekday rates around 16:00 CET (~15:00 UTC); we check 16:00 UTC.
 pub fn latest_expected_ecb_date(now: DateTime<Utc>) -> NaiveDate {
@@ -207,6 +222,34 @@ impl FxIngestor {
             base_currencies,
             rates_upserted,
         })
+    }
+
+    /// The official rate for `date`: that weekday's, or the closest one before a day without any.
+    /// Days the store lacks are fetched and kept.
+    pub async fn rate_on(
+        &self,
+        from: Currency,
+        to: Currency,
+        date: NaiveDate,
+    ) -> Result<Option<FxRate>, ApiError> {
+        let day = last_weekday(date.min(latest_expected_ecb_date(Utc::now())));
+        if day < FIRST_ECB_DATE {
+            return Ok(None);
+        }
+        let stored = self.store.fx_rate_on_or_before(from, to, day).await?;
+        if stored.is_some_and(|r| r.rate_date == day) {
+            return Ok(stored);
+        }
+        if self.enabled {
+            match self.provider.fetch_daily_rates(day, to).await {
+                Ok(rates) => {
+                    self.store.upsert_fx_rates(&rates).await?;
+                    return Ok(rates.into_iter().find(|r| r.from == from));
+                }
+                Err(err) => tracing::warn!(error = %err, %day, "historical FX fetch failed"),
+            }
+        }
+        Ok(stored.filter(|r| day - r.rate_date <= MAX_RATE_GAP))
     }
 
     pub fn ensure_fresh_for_currency_bg(&self, base_currency: Currency) {
