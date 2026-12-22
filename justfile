@@ -35,6 +35,45 @@ dev-backend:
 build-wasm:
     wasm-pack build core/core-wasm --profile wasm-release --target web --out-dir ../../apps/web/src/wasm --no-pack
 
+# Build the Rust core and its Swift bindings for apps/ios
+build-ios-core:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export IPHONEOS_DEPLOYMENT_TARGET=18.0
+    rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+    cargo build --release -p jgexpenses-core-uniffi --lib --target aarch64-apple-ios --target aarch64-apple-ios-sim
+    lib=libjgexpenses_core_uniffi.a
+    out=apps/ios/Core
+    rm -rf "$out"
+    mkdir -p "$out/include"
+    cargo run --quiet -p jgexpenses-core-uniffi --features bindgen --bin uniffi-bindgen -- \
+        generate --language swift --no-format --out-dir "$out" "target/aarch64-apple-ios/release/$lib"
+    mv "$out/jgexpenses_core_uniffiFFI.h" "$out/include/"
+    mv "$out/jgexpenses_core_uniffiFFI.modulemap" "$out/include/module.modulemap"
+    xcodebuild -create-xcframework \
+        -library "target/aarch64-apple-ios/release/$lib" -headers "$out/include" \
+        -library "target/aarch64-apple-ios-sim/release/$lib" -headers "$out/include" \
+        -output "$out/JGExpensesCore.xcframework"
+    rm -r "$out/include"
+
+# Build the Rust core and its Kotlin bindings for apps/android (arm64 devices and emulators)
+build-android-core:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+    ndk="${ANDROID_NDK_HOME:-$(ls -d "$sdk"/ndk/* | sort -V | tail -1)}"
+    bin="$(echo "$ndk"/toolchains/llvm/prebuilt/*/bin)"
+    export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android28-clang"
+    rustup target add aarch64-linux-android
+    cargo build --release -p jgexpenses-core-uniffi --lib --target aarch64-linux-android
+    lib=libjgexpenses_core_uniffi.so
+    out=apps/android/app/core
+    rm -rf "$out"
+    mkdir -p "$out/jniLibs/arm64-v8a"
+    cargo run --quiet -p jgexpenses-core-uniffi --features bindgen --bin uniffi-bindgen -- \
+        generate --language kotlin --no-format --out-dir "$out/kotlin" "target/aarch64-linux-android/release/$lib"
+    "$bin/llvm-strip" -o "$out/jniLibs/arm64-v8a/$lib" "target/aarch64-linux-android/release/$lib"
+
 # Export backend OpenAPI 3.1 spec to apps/web/openapi.json
 export-openapi:
     cargo run --quiet -p jgexpenses-backend --bin export_openapi > apps/web/openapi.json

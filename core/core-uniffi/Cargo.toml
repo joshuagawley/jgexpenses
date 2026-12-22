@@ -7,6 +7,14 @@ license.workspace = true
 [lib]
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# Generates the Swift and Kotlin bindings; see `build-ios-core` and `build-android-core`.
+[[bin]]
+name = "uniffi-bindgen"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
 [dependencies]
 async-trait = "0.1"
 chrono.workspace = true
