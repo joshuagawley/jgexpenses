@@ -72,9 +72,17 @@ private val DarkScheme = darkColorScheme(
     error = DesignTokens.Dark.syncError,
 )
 
+enum class Appearance { System, Light, Dark }
+
 @Composable
-fun AppTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+fun Appearance.isDark() = when (this) {
+    Appearance.System -> isSystemInDarkTheme()
+    Appearance.Light -> false
+    Appearance.Dark -> true
+}
+
+@Composable
+fun AppTheme(dark: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalLedgerColors provides if (dark) Dark else Light) {
         MaterialTheme(colorScheme = if (dark) DarkScheme else LightScheme, content = content)
     }

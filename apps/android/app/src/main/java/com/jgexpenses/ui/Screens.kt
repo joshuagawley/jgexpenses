@@ -1,5 +1,7 @@
 package com.jgexpenses.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,8 +24,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.jgexpenses.design.generated.DesignTokens
@@ -38,6 +42,7 @@ import com.jgexpenses.model.Money
 import com.jgexpenses.model.Operation
 import com.jgexpenses.model.Workspace
 import com.jgexpenses.model.debts
+import com.jgexpenses.platform.write
 import kotlinx.coroutines.launch
 
 @Composable
@@ -202,25 +207,62 @@ fun AllExpensesScreen(
 }
 
 @Composable
-fun SettingsScreen(model: AppModel, state: AppState, workspace: Workspace) {
+fun SettingsScreen(
+    model: AppModel,
+    state: AppState,
+    workspace: Workspace,
+    appearance: Appearance,
+    onAppearance: (Appearance) -> Unit,
+) {
+    val user = workspace.currentUser
+    var name by rememberSaveable(user) { mutableStateOf(user.displayName) }
     var confirmsSignOut by remember { mutableStateOf(false) }
+    var confirmsDelete by remember { mutableStateOf(false) }
+    var isBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    fun run(work: suspend () -> Unit) {
+        isBusy = true
+        scope.launch {
+            work()
+            isBusy = false
+        }
+    }
+    val exporter = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            run {
+                val json = model.exportAccount() ?: return@run
+                if (!context.write(uri, json)) model.fail("The export could not be saved.")
+            }
+        }
+    }
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
+            SectionHeader("Appearance")
+            Column(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
+                Choice(Appearance.entries.map { it to it.name }, appearance, onAppearance)
+            }
             SectionHeader("Account")
-            LabeledRow("Display name") { Text(workspace.currentUser.displayName) }
-            LabeledRow("Email") { Text(workspace.currentUser.email) }
+            NameField("Display name", name, user.displayName, !isBusy, { name = it }) {
+                run { model.perform(Operation.UpdateDisplayName(it)) }
+            }
+            Hint(
+                "Your display name is shown to other members in your shared groups.",
+                Modifier.padding(horizontal = DesignTokens.spacingMd),
+            )
+            LabeledRow("Email") { Text(user.email) }
             SectionHeader("Sync")
             LabeledRow("Status") { SyncStatusPill(state, model::requestSync) }
         }
         if (workspace.auth.mode == AuthMode.Dev) {
             item { SectionHeader("Dev persona") }
-            items(workspace.auth.devUsers, key = { it.userId }) { user ->
+            items(workspace.auth.devUsers, key = { it.userId }) { persona ->
                 TextButton(
-                    { scope.launch { model.perform(Operation.SwitchDevUser(user.userId)) } },
-                    enabled = user.userId != workspace.currentUser.userId,
-                ) { Text(user.displayName) }
+                    { scope.launch { model.perform(Operation.SwitchDevUser(persona.userId)) } },
+                    enabled = persona.userId != user.userId,
+                ) { Text(persona.displayName) }
             }
         } else {
             item {
@@ -229,6 +271,35 @@ fun SettingsScreen(model: AppModel, state: AppState, workspace: Workspace) {
                 }
             }
         }
+        item {
+            SectionHeader("Your data")
+            val isBlocked = workspace.totalPendingCount > 0 || workspace.groups.any { it.yourNetMinor != 0L }
+            Column(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
+                Hint("Save your profile, shared group ledgers, and bank inbox as JSON.")
+                OutlinedButton({ exporter.launch("jgexpenses-export.json") }, enabled = !isBusy) {
+                    Text("Export data")
+                }
+                Hint(
+                    if (isBlocked) {
+                        "Settle all group balances and sync pending changes before deleting your account."
+                    } else {
+                        "Permanently delete your account and private bank data. " +
+                            "Historical shared expenses are anonymized."
+                    },
+                )
+                DangerButton("Delete account", !isBusy && !isBlocked) { confirmsDelete = true }
+            }
+        }
+    }
+
+    if (confirmsDelete) {
+        ConfirmDialog(
+            "Delete your account?",
+            "Delete my account",
+            "Your profile and private bank inbox will be permanently deleted. Historical expenses you " +
+                "participated in will remain in shared groups under “Deleted user”.",
+            onClose = { confirmsDelete = false },
+        ) { run { model.perform(Operation.DeleteAccount) } }
     }
 
     if (confirmsSignOut) {

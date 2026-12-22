@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -41,7 +43,7 @@ import com.jgexpenses.model.Workspace
 import kotlinx.coroutines.delay
 
 @Composable
-fun App(model: AppModel) {
+fun App(model: AppModel, appearance: Appearance, onAppearance: (Appearance) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
@@ -60,7 +62,7 @@ fun App(model: AppModel) {
             workspace == null -> Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             workspace.auth.mode == AuthMode.Unauthenticated -> SignInScreen(model, workspace.auth)
             workspace.currentUser.needsDisplayName == true -> CompleteProfileScreen(model)
-            else -> MainScreen(model, state, workspace)
+            else -> MainScreen(model, state, workspace, appearance, onAppearance)
         }
     }
 
@@ -79,6 +81,7 @@ private const val POLL_MILLIS = 30_000L
 private enum class Destination(val label: String, val icon: Int) {
     Groups("Groups", R.drawable.ic_group),
     AllExpenses("All expenses", R.drawable.ic_list),
+    Inbox("Bank inbox", R.drawable.ic_inbox),
     Settings("Settings", R.drawable.ic_settings),
 }
 
@@ -90,6 +93,8 @@ private fun MainScreen(
     model: AppModel,
     state: AppState,
     workspace: Workspace,
+    appearance: Appearance,
+    onAppearance: (Appearance) -> Unit,
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.Groups) }
     var openGroupId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -150,7 +155,12 @@ private fun MainScreen(
                             if (it == destination) openGroupId = null
                             destination = it
                         },
-                        icon = { Icon(painterResource(it.icon), null) },
+                        icon = {
+                            val badge = if (it == Destination.Inbox) workspace.bankInbox.size else 0
+                            BadgedBox({ if (badge > 0) Badge { Text("$badge") } }) {
+                                Icon(painterResource(it.icon), null)
+                            }
+                        },
                         label = { Text(it.label) },
                     )
                 }
@@ -187,7 +197,8 @@ private fun MainScreen(
                         settlingUserId = line.otherUserId
                     },
                 ) { openEntryId = it.id }
-                Destination.Settings -> SettingsScreen(model, state, workspace)
+                Destination.Inbox -> InboxScreen(model, workspace)
+                Destination.Settings -> SettingsScreen(model, state, workspace, appearance, onAppearance)
             }
         }
     }
