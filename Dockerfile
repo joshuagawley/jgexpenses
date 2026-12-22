@@ -1,13 +1,13 @@
 # Multi-stage production container for Cloud Run (single binary serving API + static Web/WASM SPA).
 
 FROM rust:1.100.1-slim-bookworm AS wasm-builder
-# Keep in sync with the wasm-pack-action `version` in .github/workflows/{ci,deploy-prod}.yml.
-ARG WASM_PACK_VERSION=0.15.1
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/* \
-    && rustup target add wasm32-unknown-unknown \
-    && curl -fsSL "https://github.com/wasm-bindgen/wasm-pack/releases/download/v${WASM_PACK_VERSION}/wasm-pack-v${WASM_PACK_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
-       | tar -xz --strip-components=1 -C /usr/local/bin "wasm-pack-v${WASM_PACK_VERSION}-x86_64-unknown-linux-musl/wasm-pack"
+COPY --from=ghcr.io/jdx/mise:2026.12.15 /usr/local/bin/mise /usr/local/bin/mise
+ENV PATH="/root/.local/share/mise/shims:$PATH"
 WORKDIR /app
+COPY mise.toml ./
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
+    && rustup target add wasm32-unknown-unknown \
+    && MISE_YES=1 mise trust && mise install aqua:wasm-bindgen/wasm-pack
 
 # Cache WASM dependency compilation separately from workspace source edits.
 COPY Cargo.toml Cargo.lock ./
@@ -42,10 +42,14 @@ COPY --from=wasm-builder /out/wasm ./src/wasm
 RUN pnpm run build
 
 FROM rust:1.100.1-slim-bookworm AS backend-builder
-RUN apt-get update && apt-get install -y --no-install-recommends mold && rm -rf /var/lib/apt/lists/*
-ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=mold" \
+COPY --from=ghcr.io/jdx/mise:2026.12.15 /usr/local/bin/mise /usr/local/bin/mise
+ENV PATH="/root/.local/share/mise/shims:$PATH" \
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=mold" \
     CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=mold"
 WORKDIR /app
+COPY mise.toml ./
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
+    && MISE_YES=1 mise trust && mise install mold
 
 # Cache backend dependency compilation separately from application source edits.
 COPY Cargo.toml Cargo.lock ./
