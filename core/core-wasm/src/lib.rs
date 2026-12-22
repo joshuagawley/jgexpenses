@@ -66,6 +66,9 @@ struct RecordExpenseInput {
     split: SplitSpec,
     #[serde(default)]
     occurred_on: Option<NaiveDate>,
+    /// Official exchange rate for the day the expense happened.
+    #[serde(default)]
+    day_rate: Option<FxRate>,
     /// The actor's bank transaction that this expense splits.
     #[serde(default)]
     bank_tx_id: Option<Uuid>,
@@ -81,6 +84,9 @@ struct UpdateExpenseInput {
     split: Option<SplitSpec>,
     #[serde(default)]
     occurred_on: Option<NaiveDate>,
+    /// Official exchange rate for the day the expense happened.
+    #[serde(default)]
+    day_rate: Option<FxRate>,
 }
 
 #[derive(Deserialize)]
@@ -271,6 +277,7 @@ impl WasmGroupClient {
                 Money::new(input.amount_minor, currency),
                 input.split,
                 input.occurred_on,
+                input.day_rate,
                 Utc::now(),
             )
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
@@ -316,6 +323,7 @@ impl WasmGroupClient {
                 original_amount,
                 input.split,
                 input.occurred_on,
+                input.day_rate,
                 Utc::now(),
             )
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
@@ -496,6 +504,7 @@ mod tests {
                     participants: vec![alice],
                 },
                 None,
+                None,
                 now,
             )
             .unwrap()
@@ -509,6 +518,7 @@ mod tests {
                 SplitSpec::Equal {
                     participants: vec![alice],
                 },
+                None,
                 None,
                 now,
             )

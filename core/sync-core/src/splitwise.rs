@@ -377,6 +377,7 @@ impl GroupSyncEngine {
                         Money::new(*cost_minor, row.currency),
                         SplitSpec::Exact { splits },
                         Some(row.date),
+                        None,
                         now,
                     )?;
                     summary.expenses += 1;

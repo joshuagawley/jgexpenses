@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use chrono::{DateTime, NaiveDate, Utc};
 use jgexpenses_domain::{
     CommandResult, Currency, DomainError, EventKind, Expense, ExpenseAmountPatch, ExpensePatch,
-    FxRate, FxSource, FxTable, GroupEvent, GroupState, Money, ReceiptSplitInput, SplitShare,
-    split_equal_for_payer, split_receipt, split_weighted_iter,
+    FxRate, FxSnapshot, FxSource, FxTable, GroupEvent, GroupState, Money, ReceiptSplitInput,
+    SplitShare, split_equal_for_payer, split_receipt, split_weighted_iter,
 };
 pub use jgexpenses_domain::{SyncRequest, SyncRequestRef, SyncResponse};
 use serde::{Deserialize, Serialize};
@@ -83,6 +83,18 @@ fn resolve_splits(
             Ok(splits)
         }
     }
+}
+
+/// Converts `amount`, in the expense's own currency, at the rate the expense already has.
+fn convert_at_existing_rate(expense: &Expense, amount: Money) -> Result<FxSnapshot, DomainError> {
+    let fx = expense.fx_snapshot;
+    FxRate {
+        rate_date: fx.rate_date,
+        from: expense.original_amount.currency,
+        to: fx.base_currency,
+        rate: fx.rate,
+    }
+    .convert(amount, fx.source)
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -391,7 +403,40 @@ impl GroupSyncEngine {
         ids
     }
 
+    /// Converts an expense amount at the official rate for its day if known, else at the rate
+    /// the expense already has, else at the latest cached rate.
+    fn convert_expense(
+        &self,
+        amount: Money,
+        day_rate: Option<FxRate>,
+        existing: Option<&Expense>,
+        now: DateTime<Utc>,
+    ) -> Result<FxSnapshot, DomainError> {
+        let base_currency = self.committed.base_currency;
+        if let Some(rate) = day_rate.filter(|_| amount.currency != base_currency) {
+            if rate.to != base_currency {
+                return Err(DomainError::CurrencyMismatch {
+                    expected: base_currency,
+                    actual: rate.to,
+                });
+            }
+            return rate.convert(amount, FxSource::DailyOfficial);
+        }
+        if let Some(expense) = existing
+            && expense.original_amount.currency == amount.currency
+        {
+            return convert_at_existing_rate(expense, amount);
+        }
+        self.fx_table.convert_to_base(
+            amount,
+            base_currency,
+            now.date_naive(),
+            FxSource::CachedEstimate,
+        )
+    }
+
     /// Records a new expense using a `SplitSpec` (equal, weighted, or exact) into the outbox.
+    /// `day_rate` is the official exchange rate for the day it happened, when known.
     #[allow(clippy::too_many_arguments)]
     pub fn record_expense(
         &mut self,
@@ -401,6 +446,7 @@ impl GroupSyncEngine {
         original_amount: Money,
         split: SplitSpec,
         occurred_on: Option<NaiveDate>,
+        day_rate: Option<FxRate>,
         now: DateTime<Utc>,
     ) -> Result<&GroupEvent, SyncError> {
         let raw = description.into();
@@ -413,12 +459,7 @@ impl GroupSyncEngine {
         } else {
             trimmed.to_owned()
         };
-        let fx_snapshot = self.fx_table.convert_to_base(
-            original_amount,
-            self.committed.base_currency,
-            now.date_naive(),
-            FxSource::CachedEstimate,
-        )?;
+        let fx_snapshot = self.convert_expense(original_amount, day_rate, None, now)?;
         let splits = resolve_splits(fx_snapshot.base_amount_minor, paid_by, split)?;
 
         let event = GroupEvent {
@@ -441,7 +482,8 @@ impl GroupSyncEngine {
     }
 
     /// Updates an existing non-deleted expense via a minimal field-level LWW `ExpensePatch`.
-    /// Preserves the expense's existing FX snapshot when only splits (not amount/currency) change.
+    /// Preserves the expense's existing FX snapshot when only splits (not amount/currency) change
+    /// and no different `day_rate` is given.
     #[allow(clippy::too_many_arguments)]
     pub fn update_expense(
         &mut self,
@@ -452,6 +494,7 @@ impl GroupSyncEngine {
         original_amount: Option<Money>,
         split: Option<SplitSpec>,
         occurred_on: Option<NaiveDate>,
+        day_rate: Option<FxRate>,
         now: DateTime<Utc>,
     ) -> Result<&GroupEvent, SyncError> {
         let existing = self
@@ -478,20 +521,13 @@ impl GroupSyncEngine {
         let patch_paid_by = paid_by.filter(|&p| p != existing.paid_by);
         let effective_paid_by = paid_by.unwrap_or(existing.paid_by);
 
-        let amount_changed = original_amount.is_some_and(|a| a != existing.original_amount);
-        let patch_financial = if amount_changed || split.is_some() {
-            let (new_amount, new_fx) = if let Some(next_amount) = original_amount
-                && next_amount != existing.original_amount
-            {
-                let fx = self.fx_table.convert_to_base(
-                    next_amount,
-                    self.committed.base_currency,
-                    now.date_naive(),
-                    FxSource::CachedEstimate,
-                )?;
-                (next_amount, fx)
+        let new_amount = original_amount.unwrap_or(existing.original_amount);
+        let reconvert = new_amount != existing.original_amount || day_rate.is_some();
+        let patch_financial = if reconvert || split.is_some() {
+            let new_fx = if reconvert {
+                self.convert_expense(new_amount, day_rate, Some(&existing), now)?
             } else {
-                (existing.original_amount, existing.fx_snapshot)
+                existing.fx_snapshot
             };
 
             let new_splits = if let Some(spec) = split {
@@ -555,37 +591,16 @@ impl GroupSyncEngine {
     }
 
     fn resolve_receipt_financial(
-        &self,
-        existing: &jgexpenses_domain::Expense,
+        existing: &Expense,
         orig_shares: Vec<SplitShare>,
         paid_by: Option<Uuid>,
-        now: DateTime<Utc>,
     ) -> Result<ExpenseAmountPatch, SyncError> {
         let grand_total: i64 = orig_shares.iter().map(|s| s.amount_minor).sum();
         let (new_amount, new_fx) = if grand_total == existing.original_amount.amount_minor {
             (existing.original_amount, existing.fx_snapshot)
         } else {
             let next_amount = Money::new(grand_total, existing.original_amount.currency);
-            let next_fx = match self.fx_table.convert_to_base(
-                next_amount,
-                self.committed.base_currency,
-                now.date_naive(),
-                FxSource::CachedEstimate,
-            ) {
-                Ok(fx) => fx,
-                Err(DomainError::MissingFxRate { .. })
-                    if existing.original_amount.currency != existing.fx_snapshot.base_currency =>
-                {
-                    FxRate {
-                        rate_date: existing.fx_snapshot.rate_date,
-                        from: existing.original_amount.currency,
-                        to: existing.fx_snapshot.base_currency,
-                        rate: existing.fx_snapshot.rate,
-                    }
-                    .convert(next_amount, existing.fx_snapshot.source)?
-                }
-                Err(err) => return Err(err.into()),
-            };
+            let next_fx = convert_at_existing_rate(existing, next_amount)?;
             (next_amount, next_fx)
         };
 
@@ -631,7 +646,7 @@ impl GroupSyncEngine {
         let paid_by = input.paid_by.or(Some(existing.paid_by));
         input.paid_by = paid_by;
         let orig_shares = split_receipt(&input)?;
-        let financial = self.resolve_receipt_financial(&existing, orig_shares, paid_by, now)?;
+        let financial = Self::resolve_receipt_financial(&existing, orig_shares, paid_by)?;
         drop(existing);
 
         let receipt_ev = GroupEvent {
@@ -812,7 +827,7 @@ mod tests {
     use chrono::NaiveDate;
 
     use super::*;
-    use jgexpenses_domain::{Decimal, FxSnapshot};
+    use jgexpenses_domain::Decimal;
 
     fn sync_against_log(engine: &mut GroupSyncEngine, server_log: &mut Vec<GroupEvent>) {
         let req = engine.build_sync_request();
@@ -1252,6 +1267,7 @@ mod tests {
                     ],
                 },
                 None,
+                None,
                 now,
             )
             .unwrap();
@@ -1288,6 +1304,7 @@ mod tests {
                 ],
             },
             None,
+            None,
             now,
         );
         assert!(matches!(
@@ -1301,12 +1318,11 @@ mod tests {
 
     #[test]
     fn update_and_delete_expense_preserve_fx_on_split_only_edits() {
-        let group_id = Uuid::now_v7();
         let alice = Uuid::from_u128(1);
         let bob = Uuid::from_u128(2);
         let now = Utc::now();
 
-        let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
+        let mut engine = GroupSyncEngine::new(Uuid::now_v7(), Currency::GBP);
         engine.upsert_fx_rate(FxRate {
             rate_date: NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(),
             from: Currency::EUR,
@@ -1327,6 +1343,7 @@ mod tests {
                 SplitSpec::Equal {
                     participants: vec![alice, bob],
                 },
+                None,
                 None,
                 now,
             )
@@ -1360,6 +1377,7 @@ mod tests {
                     ],
                 }),
                 None,
+                None,
                 now,
             )
             .unwrap();
@@ -1374,6 +1392,7 @@ mod tests {
             alice,
             expense_id,
             Some("Paris bistro".into()),
+            None,
             None,
             None,
             None,
@@ -1401,6 +1420,7 @@ mod tests {
                     participants: vec![alice],
                 },
                 None,
+                None,
                 now,
             )
             .unwrap();
@@ -1414,6 +1434,7 @@ mod tests {
             None,
             None,
             Some(now.date_naive()),
+            None,
             now,
         );
         assert!(matches!(
@@ -1423,7 +1444,17 @@ mod tests {
 
         let june_5 = NaiveDate::from_ymd_opt(2026, 6, 5).unwrap();
         let redated = engine
-            .update_expense(alice, expense_id, None, None, None, None, Some(june_5), now)
+            .update_expense(
+                alice,
+                expense_id,
+                None,
+                None,
+                None,
+                None,
+                Some(june_5),
+                None,
+                now,
+            )
             .unwrap();
         assert!(matches!(
             &redated.kind,
@@ -1495,6 +1526,7 @@ mod tests {
                     participants: vec![alice, bob],
                 },
                 None,
+                None,
                 now,
             )
             .unwrap();
@@ -1532,6 +1564,7 @@ mod tests {
                 SplitSpec::Equal {
                     participants: vec![alice, bob],
                 },
+                None,
                 None,
                 now,
             )
@@ -1608,6 +1641,7 @@ mod tests {
                     participants: vec![alice, bob],
                 },
                 None,
+                None,
                 now,
             )
             .unwrap();
@@ -1623,6 +1657,7 @@ mod tests {
                     participants: vec![alice, bob],
                 },
                 None,
+                None,
                 now,
             )
             .unwrap();
@@ -1633,6 +1668,7 @@ mod tests {
                 alice,
                 first_id,
                 Some("First edited".into()),
+                None,
                 None,
                 None,
                 None,
@@ -1682,6 +1718,7 @@ mod tests {
                     participants: vec![alice],
                 },
                 None,
+                None,
                 now,
             )
             .unwrap()
@@ -1705,6 +1742,80 @@ mod tests {
             .unwrap();
         assert_eq!(engine.pending_count(), 0);
         assert_eq!(engine.failed_count(), 1);
+    }
+
+    #[test]
+    fn foreign_expenses_use_the_rate_of_their_day_and_keep_it_when_edited() {
+        let alice = Uuid::from_u128(1);
+        let now = Utc::now();
+        let eur = |amount| Money::new(amount, Currency::EUR);
+        let alone = || SplitSpec::Equal {
+            participants: vec![alice],
+        };
+        let rate_on = |month, thousandths| FxRate {
+            rate_date: NaiveDate::from_ymd_opt(2026, month, 5).unwrap(),
+            from: Currency::EUR,
+            to: Currency::GBP,
+            rate: Decimal::new(thousandths, 3),
+        };
+        let mut engine = GroupSyncEngine::new(Uuid::now_v7(), Currency::GBP);
+        engine.upsert_fx_rate(rate_on(12, 900));
+        let (june, july) = (rate_on(6, 800), rate_on(7, 850));
+
+        let created = engine
+            .record_expense(
+                alice,
+                alice,
+                "Hotel",
+                eur(1000),
+                alone(),
+                None,
+                Some(june),
+                now,
+            )
+            .unwrap();
+        let (id, fx, _) = unwrap_created(created).unwrap();
+        assert_eq!((fx.base_amount_minor, fx.rate_date), (800, june.rate_date));
+        assert_eq!(fx.source, FxSource::DailyOfficial);
+
+        let mut edit = |amount, day_rate| {
+            engine
+                .update_expense(
+                    alice,
+                    id,
+                    None,
+                    None,
+                    Some(eur(amount)),
+                    Some(alone()),
+                    None,
+                    day_rate,
+                    now,
+                )
+                .unwrap();
+            engine.effective_state().expenses[&id].fx_snapshot
+        };
+        // Offline, a new amount keeps June's rate instead of taking December's.
+        assert_eq!(edit(2000, None).base_amount_minor, 1600);
+        // Moving the expense to July converts the same amount again.
+        assert_eq!(edit(2000, Some(july)).base_amount_minor, 1700);
+
+        let dollars = FxRate {
+            to: Currency::USD,
+            ..june
+        };
+        assert!(matches!(
+            engine.record_expense(
+                alice,
+                alice,
+                "Taxi",
+                eur(500),
+                alone(),
+                None,
+                Some(dollars),
+                now
+            ),
+            Err(SyncError::Domain(DomainError::CurrencyMismatch { .. }))
+        ));
     }
 
     #[test]
@@ -1747,6 +1858,7 @@ mod tests {
                 SplitSpec::Equal {
                     participants: vec![alice],
                 },
+                None,
                 None,
                 Utc::now(),
             )
