@@ -117,6 +117,7 @@ impl Device {
             return response;
         }
         match (request.method, request.path.as_str()) {
+            ("GET", "/v1/auth/config") => (200, auth_config(None, true, &[])),
             ("GET", "/v1/groups") => (200, json!({"groups": [group(0)]})),
             ("GET", "/v1/bank-inbox") => {
                 let rows = if self.dismissed.load(Ordering::SeqCst) {
@@ -700,6 +701,29 @@ fn without_a_session_production_stays_signed_out() {
     device.offline.store(true, Ordering::SeqCst);
     let offline = run(&device.open(), json!({"op": "loadWorkspace"}));
     assert_eq!(offline["auth"]["mode"], "unauthenticated");
+}
+
+#[test]
+fn a_first_launch_offline_is_signed_out_until_the_server_answers() {
+    let device = Device::new();
+    serve_auth(
+        &device,
+        auth_config(Some("https://auth.example"), false, &[]),
+    );
+    device.offline.store(true, Ordering::SeqCst);
+    let app = device.open();
+    let send = json!({"op": "sendEmailOtp", "email": "alice@prod.example"});
+    assert_eq!(
+        run(&app, json!({"op": "loadWorkspace"}))["auth"]["mode"],
+        "unauthenticated"
+    );
+    assert_eq!(
+        try_run(&app, send.clone()).unwrap_err().kind,
+        ErrorKind::Network
+    );
+
+    device.offline.store(false, Ordering::SeqCst);
+    try_run(&app, send).unwrap();
 }
 
 #[test]

@@ -24,6 +24,9 @@ const ROW = "0193b8a0-0000-7000-8000-0000000000cc";
 const ROW_DATE = "2026-12-18";
 
 const respond = (url: string): readonly [status: number, body: unknown] => {
+  if (url.endsWith("/v1/auth/config")) {
+    return [200, { oidc_enabled: false, neon_auth_url: null, allow_dev_auth: true, dev_users: [] }];
+  }
   if (url.endsWith("/v1/groups")) {
     return [
       200,

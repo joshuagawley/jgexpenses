@@ -66,24 +66,13 @@ pub struct AuthView {
     pub dev_users: Vec<UserProfile>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AuthConfig {
     oidc_enabled: bool,
     neon_auth_url: Option<String>,
     allow_dev_auth: bool,
     dev_users: Vec<UserProfile>,
-}
-
-impl Default for AuthConfig {
-    fn default() -> Self {
-        Self {
-            oidc_enabled: false,
-            neon_auth_url: None,
-            allow_dev_auth: true,
-            dev_users: Vec::new(),
-        }
-    }
 }
 
 impl From<AuthConfigBody> for AuthConfig {
@@ -266,35 +255,31 @@ impl Auth {
         api::decode::<AuthConfigBody>(&response).map(Into::into)
     }
 
-    /// The server's sign-in settings, else the last ones seen, else development defaults.
-    async fn load_config(&self) -> AuthConfig {
+    /// The server's sign-in settings, else the last ones seen.
+    async fn load_config(&self) -> Option<AuthConfig> {
         match self.fetch_config().await {
             Ok(config) => {
                 self.write(CONFIG_KEY, &config).await;
-                config
+                Some(config)
             }
             Err(e) => {
                 let cached = self.read::<AuthConfig>(CONFIG_KEY).await;
-                let used = if cached.is_some() {
-                    "cached"
-                } else {
-                    "default"
-                };
+                let used = if cached.is_some() { "cached" } else { "no" };
                 self.platform.warn(&format!(
                     "Failed to fetch auth config, using {used} config: {e}"
                 ));
-                cached.unwrap_or_default()
+                cached
             }
         }
     }
 
-    async fn ensure_config(&self) -> AuthConfig {
+    async fn ensure_config(&self) -> Option<AuthConfig> {
         let known = self.state().config.clone();
-        if let Some(config) = known {
-            return config;
+        if known.is_some() {
+            return known;
         }
         let config = self.load_config().await;
-        self.state().config = Some(config.clone());
+        self.state().config.clone_from(&config);
         config
     }
 
@@ -382,7 +367,8 @@ impl Auth {
 
     /// Works out who is signed in and returns how.
     pub async fn bootstrap(&self) -> AuthMode {
-        let config = self.load_config().await;
+        let known = self.load_config().await;
+        let config = known.clone().unwrap_or_default();
         let credential = self.resolve(&config).await;
         let user = if credential == Credential::Unauthenticated {
             UserProfile::default()
@@ -397,7 +383,7 @@ impl Auth {
         };
         let mode = credential.mode();
         *self.state() = AuthState {
-            config: Some(config),
+            config: known,
             credential,
             user,
         };
@@ -447,7 +433,13 @@ impl Auth {
     }
 
     async fn neon_url(&self) -> Result<String, AppError> {
-        self.ensure_config().await.neon_auth_url.ok_or_else(|| {
+        let config = self.ensure_config().await.ok_or_else(|| {
+            AppError::new(
+                ErrorKind::Network,
+                "Could not reach the server. Check your connection and try again.",
+            )
+        })?;
+        config.neon_auth_url.ok_or_else(|| {
             AppError::new(
                 ErrorKind::AuthNotConfigured,
                 "Email sign-in is not configured on this server.",

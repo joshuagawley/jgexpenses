@@ -309,7 +309,7 @@ mod tests {
     fn opens_offline() {
         let workspace = execute(Phone::default(), &json!({"op": "loadWorkspace"})).unwrap();
         let workspace: Value = serde_json::from_str(&workspace).unwrap();
-        assert_eq!(workspace["auth"]["mode"], "dev");
+        assert_eq!(workspace["auth"]["mode"], "unauthenticated");
     }
 
     #[test]
