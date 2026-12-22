@@ -19,7 +19,6 @@ pub struct AppConfig {
     pub receipt_gcs_bucket: Option<String>,
     pub receipt_gcs_api_base: String,
     pub receipt_gcs_token: Option<String>,
-    pub receipt_gcs_metadata_url: String,
     pub receipt_parser_api_key: Option<String>,
     pub receipt_parser_api_url: String,
     pub receipt_parser_model: String,
@@ -156,10 +155,6 @@ impl AppConfig {
             receipt_gcs_bucket: env_trimmed("RECEIPT_GCS_BUCKET"),
             receipt_gcs_api_base,
             receipt_gcs_token: env_trimmed("RECEIPT_GCS_TOKEN"),
-            receipt_gcs_metadata_url: env_trimmed_or(
-                "RECEIPT_GCS_METADATA_URL",
-                "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
-            ),
             receipt_parser_api_key: env_trimmed("RECEIPT_PARSER_API_KEY"),
             receipt_parser_api_url: env_trimmed_or(
                 "RECEIPT_PARSER_API_URL",

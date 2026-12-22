@@ -2,12 +2,32 @@ use std::{borrow::Cow, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use jgexpenses_domain::{Currency, LineItem, parse_currency};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-use crate::{
-    error::ApiError,
-    ports::{ParsedReceipt, ReceiptParser},
-};
+use crate::error::ApiError;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParsedReceipt {
+    pub merchant: Option<String>,
+    pub currency: Currency,
+    pub items: Vec<LineItem>,
+    pub tax_minor: i64,
+    pub tip_minor: i64,
+    pub discount_minor: i64,
+    pub total_minor: i64,
+}
+
+impl ParsedReceipt {
+    pub const EMPTY: Self = Self {
+        merchant: None,
+        currency: Currency::GBP,
+        items: Vec::new(),
+        tax_minor: 0,
+        tip_minor: 0,
+        discount_minor: 0,
+        total_minor: 0,
+    };
+}
 
 #[derive(Clone)]
 pub enum ConfiguredReceiptParser {
@@ -39,10 +59,8 @@ impl ConfiguredReceiptParser {
             _ => Self::Fallback,
         }
     }
-}
 
-impl ReceiptParser for ConfiguredReceiptParser {
-    async fn parse_receipt(
+    pub async fn parse_receipt(
         &self,
         bytes: &[u8],
         content_type: &str,
@@ -76,15 +94,7 @@ fn parse_fallback(bytes: &[u8], content_type: &str) -> ParsedReceipt {
         let text = String::from_utf8_lossy(bytes);
         return parse_text_receipt(&text);
     }
-    ParsedReceipt {
-        merchant: None,
-        currency: Currency::GBP,
-        items: Vec::new(),
-        tax_minor: 0,
-        tip_minor: 0,
-        discount_minor: 0,
-        total_minor: 0,
-    }
+    ParsedReceipt::EMPTY
 }
 
 fn parse_minor_token(token: &str) -> Option<(Option<Currency>, i64)> {

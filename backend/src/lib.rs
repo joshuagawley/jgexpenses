@@ -8,7 +8,6 @@ mod group_log;
 pub mod oidc;
 pub mod openapi;
 pub mod pg_store;
-pub mod ports;
 pub mod receipts;
 pub mod routes;
 pub mod scheduled_settlements;

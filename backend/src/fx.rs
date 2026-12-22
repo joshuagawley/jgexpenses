@@ -11,7 +11,7 @@ use rust_decimal::RoundingStrategy;
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
-use crate::{error::ApiError, pg_store::PgLedgerStore, ports::FxRateProvider};
+use crate::{error::ApiError, pg_store::PgLedgerStore};
 
 #[derive(Debug, Deserialize)]
 struct FrankfurterResponse {
@@ -88,9 +88,7 @@ impl FrankfurterFxProvider {
         }
         Ok((body.date, out))
     }
-}
 
-impl FxRateProvider for FrankfurterFxProvider {
     async fn fetch_daily_rates(
         &self,
         date: NaiveDate,
@@ -111,10 +109,7 @@ pub fn compute_cross_rates(
     let mut all_eur = eur_rates.clone();
     all_eur.insert(Currency::EUR, Decimal::ONE);
 
-    let mut targets = BTreeSet::new();
-    for &base in target_bases {
-        targets.insert(base);
-    }
+    let targets: BTreeSet<Currency> = target_bases.iter().copied().collect();
 
     let mut out = Vec::new();
     for to in targets {
@@ -200,18 +195,17 @@ impl FxIngestor {
         )
     }
 
+    async fn active_bases(&self) -> Result<Vec<Currency>, ApiError> {
+        let active = self.store.list_active_base_currencies().await?;
+        let common = [Currency::GBP, Currency::EUR, Currency::USD];
+        Ok(BTreeSet::from_iter(active.into_iter().chain(common))
+            .into_iter()
+            .collect())
+    }
+
     pub async fn refresh_all_active(&self) -> Result<FxRefreshReport, ApiError> {
         let _guard = self.refresh_lock.lock().await;
-        let mut bases: BTreeSet<Currency> = self
-            .store
-            .list_active_base_currencies()
-            .await?
-            .into_iter()
-            .collect();
-        bases.insert(Currency::GBP);
-        bases.insert(Currency::EUR);
-        bases.insert(Currency::USD);
-        let base_currencies: Vec<Currency> = bases.into_iter().collect();
+        let base_currencies = self.active_bases().await?;
 
         let (rate_date, eur_rates) = self.provider.fetch_latest_eur_rates().await?;
         let cross_rates = compute_cross_rates(rate_date, &eur_rates, &base_currencies);
@@ -292,20 +286,13 @@ impl FxIngestor {
         let ingestor = self.clone();
         tokio::spawn(async move {
             let expected = latest_expected_ecb_date(Utc::now());
-            let mut bases: BTreeSet<Currency> = match ingestor
-                .store
-                .list_active_base_currencies()
-                .await
-            {
-                Ok(list) => list.into_iter().collect(),
+            let bases = match ingestor.active_bases().await {
+                Ok(list) => list,
                 Err(err) => {
                     tracing::warn!(error = %err, "startup FX catch-up failed to list active currencies");
                     return;
                 }
             };
-            bases.insert(Currency::GBP);
-            bases.insert(Currency::EUR);
-            bases.insert(Currency::USD);
 
             let mut needs_refresh = false;
             for currency in bases {

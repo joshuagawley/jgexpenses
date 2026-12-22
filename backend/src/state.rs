@@ -18,52 +18,26 @@ use crate::{
 /// checksum covers the SQL alone, so already-applied `_sqlx_migrations` rows still match.
 /// Add new files here too: the test below fails until the list matches `migrations/`.
 fn migrator() -> Migrator {
-    let migration = |version, description: &'static str, sql: &'static str| {
-        Migration::new(
-            version,
-            description.into(),
-            MigrationType::Simple,
-            sql.into_sql_str(),
-            false,
-        )
-    };
-    Migrator::with_migrations(vec![
-        migration(1, "initial", include_str!("../migrations/0001_initial.sql")),
-        migration(
-            2,
-            "group invites",
-            include_str!("../migrations/0002_group_invites.sql"),
-        ),
-        migration(
-            3,
-            "backfill member joined",
-            include_str!("../migrations/0003_backfill_member_joined.sql"),
-        ),
-        migration(
-            4,
-            "perf indexes",
-            include_str!("../migrations/0004_perf_indexes.sql"),
-        ),
-        migration(
-            5,
-            "account management",
-            include_str!("../migrations/0005_account_management.sql"),
-        ),
-        migration(
-            6,
-            "bank inbox source",
-            include_str!("../migrations/0006_bank_inbox_source.sql"),
-        ),
-        migration(
-            7,
-            "display name onboarding",
-            include_str!("../migrations/0007_display_name_onboarding.sql"),
-        ),
-        migration(
-            8,
-            "scheduled settlements",
-            include_str!("../migrations/0008_scheduled_settlements.sql"),
-        ),
+    macro_rules! migrations {
+        ($($version:literal => $file:literal),* $(,)?) => {
+            vec![$(Migration::new(
+                $version,
+                $file[5..].replace('_', " ").into(),
+                MigrationType::Simple,
+                include_str!(concat!("../migrations/", $file, ".sql")).into_sql_str(),
+                false,
+            )),*]
+        };
+    }
+    Migrator::with_migrations(migrations![
+        1 => "0001_initial",
+        2 => "0002_group_invites",
+        3 => "0003_backfill_member_joined",
+        4 => "0004_perf_indexes",
+        5 => "0005_account_management",
+        6 => "0006_bank_inbox_source",
+        7 => "0007_display_name_onboarding",
+        8 => "0008_scheduled_settlements",
     ])
 }
 
@@ -125,14 +99,14 @@ impl AppState {
 
         let object_store = if let Some(bucket) = config.receipt_gcs_bucket {
             ReceiptObjectStore::gcs(
-                bucket,
+                &bucket,
                 &config.receipt_gcs_api_base,
                 config.receipt_gcs_token,
-                config.receipt_gcs_metadata_url,
             )
         } else {
             ReceiptObjectStore::local(config.receipt_storage_dir)
-        };
+        }
+        .map_err(|e| sqlx::Error::Configuration(e.into()))?;
         let receipt_parser = ConfiguredReceiptParser::from_optional_config(
             config.receipt_parser_api_key,
             config.receipt_parser_api_url,

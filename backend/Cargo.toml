@@ -12,6 +12,7 @@ chrono.workspace = true
 dotenvy = "0.15"
 jgexpenses-domain = { workspace = true, features = ["openapi"] }
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
+object_store = { version = "0.14", default-features = false, features = ["fs", "gcp"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 rust_decimal.workspace = true
 serde.workspace = true
@@ -32,6 +33,7 @@ uuid = { workspace = true, features = ["v4", "v5"] }
 http-body-util = "0.1"
 # `#[sqlx::test]` only; dev-dependency features do not leak into `cargo build`.
 sqlx = { version = "0.9", default-features = false, features = ["macros"] }
+temp-env = { version = "0.3", features = ["async_closure"] }
 tower = { version = "0.5", features = ["util"] }
 
 [lints]

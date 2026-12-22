@@ -3,7 +3,7 @@ use jgexpenses_domain::EventKind;
 use sqlx::{Row, types::Json};
 use uuid::Uuid;
 
-use crate::{error::ApiError, group_log::GroupLog, ports::ParsedReceipt};
+use crate::{error::ApiError, group_log::GroupLog, receipts::ParsedReceipt};
 
 use super::PgLedgerStore;
 

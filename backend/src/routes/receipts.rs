@@ -6,7 +6,7 @@ use axum::{
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use chrono::{DateTime, Utc};
-use jgexpenses_domain::{Currency, LineItem};
+use jgexpenses_domain::LineItem;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -14,8 +14,7 @@ use crate::{
     auth::AuthenticatedUser,
     error::{ApiError, BadRequestBody, ForbiddenBody, NotFoundBody, UnauthorizedBody},
     pg_store::ReceiptRecord,
-    ports::{ObjectStore, ParsedReceipt, ReceiptParser},
-    receipts::ConfiguredReceiptParser,
+    receipts::{ConfiguredReceiptParser, ParsedReceipt, RECEIPT_TYPES},
     state::AppState,
 };
 
@@ -53,27 +52,19 @@ pub struct ReceiptImageResponse {
 fn extension_for_content_type(
     content_type: &str,
 ) -> Result<(&'static str, &'static str), ApiError> {
-    match content_type {
-        "image/jpeg" => Ok(("jpg", "image/jpeg")),
-        "image/png" => Ok(("png", "image/png")),
-        "image/webp" => Ok(("webp", "image/webp")),
-        "text/plain" => Ok(("txt", "text/plain")),
-        other => Err(ApiError::BadRequest(format!(
-            "unsupported receipt content_type: {other}"
-        ))),
-    }
+    RECEIPT_TYPES
+        .into_iter()
+        .find(|(_, known)| *known == content_type)
+        .ok_or_else(|| {
+            ApiError::BadRequest(format!("unsupported receipt content_type: {content_type}"))
+        })
 }
 
 fn content_type_for_key(object_key: &str) -> &'static str {
-    match std::path::Path::new(object_key)
-        .extension()
-        .and_then(|e| e.to_str())
-    {
-        Some(ext) if ext.eq_ignore_ascii_case("png") => "image/png",
-        Some(ext) if ext.eq_ignore_ascii_case("webp") => "image/webp",
-        Some(ext) if ext.eq_ignore_ascii_case("txt") => "text/plain",
-        _ => "image/jpeg",
-    }
+    RECEIPT_TYPES
+        .into_iter()
+        .find(|(ext, _)| object_key.ends_with(ext))
+        .map_or("image/jpeg", |(_, content_type)| content_type)
 }
 
 async fn parse_receipt_or_fallback(
@@ -95,32 +86,13 @@ async fn parse_receipt_or_fallback(
         }
         Err(err) => {
             tracing::warn!(error = %err, %group_id, %receipt_id, "receipt parser failed; saving for manual review");
-            (
-                "failed",
-                ParsedReceipt {
-                    merchant: None,
-                    currency: Currency::GBP,
-                    items: Vec::new(),
-                    tax_minor: 0,
-                    tip_minor: 0,
-                    discount_minor: 0,
-                    total_minor: 0,
-                },
-            )
+            ("failed", ParsedReceipt::EMPTY)
         }
     }
 }
 
 fn receipt_response_from_record(rec: ReceiptRecord) -> ReceiptResponse {
-    let parsed = rec.parsed_payload.unwrap_or(ParsedReceipt {
-        merchant: None,
-        currency: Currency::GBP,
-        items: Vec::new(),
-        tax_minor: 0,
-        tip_minor: 0,
-        discount_minor: 0,
-        total_minor: 0,
-    });
+    let parsed = rec.parsed_payload.unwrap_or(ParsedReceipt::EMPTY);
     ReceiptResponse {
         receipt_id: rec.id,
         group_id: rec.group_id,
@@ -211,7 +183,7 @@ pub async fn upload_receipt(
     let object_key = format!("groups/{group_id}/receipts/{receipt_id}.{ext}");
     state
         .object_store
-        .put_object(&object_key, bytes.clone(), content_type)
+        .put_object(&object_key, bytes.clone())
         .await?;
 
     let (parse_status, parsed) = parse_receipt_or_fallback(
