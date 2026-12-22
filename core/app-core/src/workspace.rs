@@ -521,3 +521,226 @@ pub fn project(config: &GroupConfig, engine: &GroupSyncEngine, me: &str) -> Grou
         active_scheduled_count: config.active_scheduled_count,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    const ME: &str = "00000000-0000-0000-0000-000000000001";
+    const BOB: &str = "00000000-0000-0000-0000-000000000002";
+    const GROUP: &str = "00000000-0000-0000-0000-000000000010";
+    const EXPENSE: &str = "00000000-0000-0000-0000-0000000000e1";
+    const DELETED: &str = "00000000-0000-0000-0000-0000000000e2";
+    const SETTLEMENT: &str = "00000000-0000-0000-0000-0000000000f1";
+    const SCHEDULE: &str = "00000000-0000-0000-0000-0000000000f2";
+    const RECEIPT: &str = "00000000-0000-0000-0000-0000000000c1";
+
+    fn config() -> GroupConfig {
+        let member = |id: &str, name: &str, is_me| {
+            MemberProfile::new(id.to_owned(), name, format!("{name}@example.com"), is_me)
+        };
+        GroupConfig {
+            group_id: GROUP.to_owned(),
+            name: "Lisbon Trip".to_owned(),
+            base_currency: "EUR".to_owned(),
+            server_seq: 2,
+            members: vec![
+                member(ME, "Alice Example", true),
+                member(BOB, "Bob Example", false),
+            ],
+            active_scheduled_count: 2,
+        }
+    }
+
+    fn expense(id: &str, currency: &str, base_minor: i64, deleted: bool, day: &str) -> Value {
+        json!({
+            "expense_id": id,
+            "description": "Airport Coffee",
+            "paid_by": ME,
+            "original_amount": {"amount_minor": 1000, "currency": currency},
+            "fx_snapshot": {
+                "rate_date": day,
+                "rate": "0.92",
+                "source": "cached_estimate",
+                "base_currency": "EUR",
+                "base_amount_minor": base_minor,
+            },
+            "splits": [
+                {"user_id": ME, "amount_minor": base_minor / 2},
+                {"user_id": BOB, "amount_minor": base_minor / 2},
+            ],
+            "deleted": deleted,
+            "updated_at": "2026-12-15T10:00:00Z",
+            "concurrent_edit_flagged": true,
+            "occurred_on": day,
+        })
+    }
+
+    /// The view of a group saved with `state` and `outbox`, as JSON.
+    fn view(expenses: &Value, settlements: &Value, receipts: &Value, extra: &Value) -> Value {
+        let mut saved = json!({
+            "committed": {
+                "group_id": GROUP,
+                "base_currency": "EUR",
+                "last_seq": 2,
+                "members": [ME, BOB],
+                "expenses": expenses,
+                "settlements": settlements,
+                "receipts": receipts,
+            },
+            "outbox": [],
+            "fx_table": serde_json::to_value(jgexpenses_domain::FxTable::default()).unwrap(),
+            "failed": [],
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            saved[key] = value.clone();
+        }
+        let engine: GroupSyncEngine = serde_json::from_value(saved).unwrap();
+        serde_json::to_value(project(&config(), &engine, ME)).unwrap()
+    }
+
+    fn event(kind: &Value) -> Value {
+        json!({
+            "event_id": "00000000-0000-0000-0000-0000000000d1",
+            "group_id": GROUP,
+            "seq": null,
+            "actor_id": BOB,
+            "created_at": "2026-12-16T09:30:00Z",
+            "kind": kind,
+        })
+    }
+
+    /// A synced foreign expense, a deleted one, and a settlement still in the outbox.
+    fn trip() -> Value {
+        let pending = event(&json!({
+            "type": "settlement_recorded",
+            "settlement_id": SETTLEMENT,
+            "from_user": BOB,
+            "to_user": ME,
+            "base_amount_minor": 200,
+        }));
+        view(
+            &json!({
+                EXPENSE: expense(EXPENSE, "USD", 920, false, "2026-12-13"),
+                DELETED: expense(DELETED, "EUR", 500, true, "2026-12-15"),
+            }),
+            &json!({}),
+            &json!({}),
+            &json!({"outbox": [pending]}),
+        )
+    }
+
+    #[test]
+    fn shows_balances_with_and_without_unsynced_changes() {
+        let group = trip();
+        assert_eq!(group["yourNetMinor"], 260);
+        assert_eq!(group["yourSyncedNetMinor"], 460);
+        assert_eq!(group["pendingCount"], 1);
+        assert_eq!(
+            group["members"][0]["breakdown"],
+            json!([{
+                "otherUserId": BOB,
+                "otherName": "Bob Example",
+                "direction": "credit",
+                "amountMinor": 260,
+            }])
+        );
+        assert_eq!(group["members"][1]["breakdown"][0]["direction"], "debt");
+    }
+
+    #[test]
+    fn shows_rates_dates_and_unsynced_entries() {
+        let group = trip();
+        assert_eq!(group["entries"].as_array().unwrap().len(), 2);
+
+        let settlement = &group["entries"][0];
+        assert_eq!(settlement["isoDate"], "2026-12-16T09:30:00Z");
+        assert_eq!(settlement["title"], "Bob paid you");
+        assert_eq!(settlement["impactType"], "settled");
+        assert_eq!(settlement["unsynced"], true);
+
+        let coffee = &group["entries"][1];
+        assert_eq!(coffee["isoDate"], "2026-12-13T10:00:00Z");
+        assert_eq!(coffee["fxRateValue"], "0.92");
+        assert_eq!(coffee["fxIsEstimate"], true);
+        assert_eq!(coffee["impactType"], "credit");
+        assert_eq!(coffee["impactMinor"], 460);
+        assert_eq!(coffee["unsynced"], false);
+    }
+
+    #[test]
+    fn shows_failed_commands() {
+        let failed = json!({
+            "event": event(&json!({"type": "expense_deleted", "expense_id": EXPENSE})),
+            "reason": "user is not a member of this group",
+        });
+        let group = view(
+            &json!({}),
+            &json!({}),
+            &json!({}),
+            &json!({"failed": [failed]}),
+        );
+        assert_eq!(
+            group["failedItems"],
+            json!([{
+                "eventId": "00000000-0000-0000-0000-0000000000d1",
+                "groupId": GROUP,
+                "groupName": "Lisbon Trip",
+                "summary": "Expense deletion",
+                "reason": "user is not a member of this group",
+                "isoDate": "2026-12-16T09:30:00Z",
+            }])
+        );
+    }
+
+    #[test]
+    fn shows_receipts_and_scheduled_settlements() {
+        let group = view(
+            &json!({EXPENSE: expense(EXPENSE, "EUR", 1000, false, "2026-12-13")}),
+            &json!({SETTLEMENT: {
+                "from": ME,
+                "to": BOB,
+                "amount_minor": 2000,
+                "created_at": "2027-01-01T12:00:00Z",
+                "note": "Rent transfer",
+                "scheduled_settlement_id": SCHEDULE,
+            }}),
+            &json!({EXPENSE: {
+                "receipt_id": RECEIPT,
+                "merchant": "Pingo Doce",
+                "items": [{"name": "Wine", "total_minor": 600, "assigned_to": [ME]}],
+                "tax_minor": 0,
+                "tip_minor": 0,
+                "discount_minor": 0,
+                "needs_review": true,
+            }}),
+            &json!({}),
+        );
+        assert_eq!(group["activeScheduledCount"], 2);
+        let rent = &group["entries"][0];
+        assert_eq!(rent["title"], "You paid Bob");
+        assert_eq!(rent["note"], "Rent transfer");
+        assert_eq!(rent["scheduledSettlementId"], SCHEDULE);
+
+        let shop = &group["entries"][1];
+        assert_eq!(shop["concurrentEditFlagged"], true);
+        assert_eq!(shop.get("fxRateValue"), None);
+        assert_eq!(shop["fxIsEstimate"], false);
+        assert_eq!(shop["receipt"]["merchant"], "Pingo Doce");
+        assert_eq!(shop["receipt"]["needsReview"], true);
+        assert_eq!(
+            shop["receipt"]["items"],
+            json!([{"name": "Wine", "totalMinor": 600, "assignedTo": [ME]}])
+        );
+    }
+
+    #[test]
+    fn abbreviates_names() {
+        assert_eq!(initials("alice example"), "AE");
+        assert_eq!(initials("megan.s"), "ME");
+        assert_eq!(initials("Ana Maria da Silva"), "AS");
+        assert_eq!(initials("  "), "??");
+    }
+}
