@@ -1,48 +1,226 @@
-import { Context, Effect, Layer, Record } from "effect";
-import { makeAccountOps } from "#/services/expenseSync/accountOperations.ts";
-import type { ExpenseSyncError } from "#/services/expenseSync/errors.ts";
-import { makeGroupOps } from "#/services/expenseSync/groupOperations.ts";
-import { makeLedgerOps } from "#/services/expenseSync/ledgerOperations.ts";
-import { makeReceiptOps } from "#/services/expenseSync/receiptOperations.ts";
-import { makeSyncRuntime } from "#/services/expenseSync/runtime.ts";
-import { makeScheduledSettlementOps } from "#/services/expenseSync/scheduledSettlementOperations.ts";
-import { makeSyncEngineOps } from "#/services/expenseSync/syncEngine.ts";
+import { Context, Duration, Effect, Exit, Layer, Schema } from "effect";
+import { AccountExportResponse } from "#/api/generated.ts";
+import { makeAppHost } from "#/services/appHost.ts";
+import { type ExpenseSyncError, fromAppError, localError } from "#/services/expenseSync/errors.ts";
+import type { InputOf } from "#/services/expenseSync/inputs.ts";
+import { loadLedgerCore } from "#/state/ledgerCore.ts";
+import {
+  DayRate,
+  GroupInviteInfo,
+  ReceiptPreview,
+  ScheduledSettlementInfo,
+  SplitwiseImportSummary,
+  SplitwisePreview,
+  WorkspaceSnapshot,
+} from "#/state/ledgerSelectors.ts";
+import { check_upload, WasmApp } from "#/wasm/jgexpenses_core_wasm.js";
 
-type Operation =
-  | Effect.Effect<unknown, ExpenseSyncError>
-  | ((input: never) => Effect.Effect<unknown, ExpenseSyncError>);
+const workspace = { workspace: WorkspaceSnapshot };
+const InGroup = Schema.Struct({ ...workspace, groupId: Schema.String });
+const ScheduleSaved = Schema.Struct({
+  ...workspace,
+  schedule: ScheduledSettlementInfo,
+  materializedCount: Schema.Number,
+});
 
+const bytesToBase64 = (bytes: Uint8Array): string => {
+  const withNative = bytes as Uint8Array & { readonly toBase64?: () => string };
+  if (typeof withNative.toBase64 === "function") {
+    return withNative.toBase64();
+  }
+  const chunkSize = 0x8000;
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+  }
+  return btoa(chunks.join(""));
+};
+
+/**
+ * Typed access to the shared Rust app (`core/app-core`), which does the work. Operations and
+ * inputs are named as they are there.
+ */
 const makeExpenseSync = Effect.gen(function* () {
-  const rt = yield* makeSyncRuntime;
-  const syncOps = yield* makeSyncEngineOps(rt);
-  const { loadDayRate, ...ledgerOps } = makeLedgerOps(rt, syncOps);
-  const { reportError, ...accountOps } = yield* makeAccountOps(rt, syncOps);
+  const host = yield* makeAppHost;
+  const app = yield* Effect.cachedWithTTL(
+    Effect.tryPromise({
+      try: () => loadLedgerCore().then(() => new WasmApp(host)),
+      catch: (e) => localError(`WASM init failed: ${String(e)}`),
+    }),
+    (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+  );
 
-  /** Gives each operation a span and reports its failures, both under the operation's name. */
-  const guardAll = <Ops extends Record<string, Operation>>(ops: Ops): Ops =>
-    Record.map(ops, (op: Operation, name) => {
-      const guarded = <A>(eff: Effect.Effect<A, ExpenseSyncError>) =>
-        eff.pipe(
-          Effect.tapError((err) => Effect.forkDetach(reportError(name)(err))),
-          Effect.withSpan(`ExpenseSync.${name}`),
-        );
-      return Effect.isEffect(op) ? guarded(op) : (input: never) => guarded(op(input));
-    }) as Ops;
+  const execute = <S extends Schema.Decoder<unknown>>(
+    op: string,
+    result: S,
+    input: object = {},
+  ): Effect.Effect<S["Type"], ExpenseSyncError> =>
+    app.pipe(
+      Effect.flatMap((wasm) =>
+        Effect.tryPromise({
+          try: () => wasm.execute(JSON.stringify({ ...input, op })),
+          catch: fromAppError,
+        }),
+      ),
+      Effect.flatMap((json) =>
+        Schema.decodeUnknownEffect(Schema.fromJsonString(result))(json).pipe(
+          Effect.mapError((err) => localError(`Invalid local result: ${err.message}`)),
+        ),
+      ),
+      Effect.withSpan(`ExpenseSync.${op}`),
+    );
+
+  /** An operation whose input is passed on as it is. */
+  const operation =
+    <Input extends object>() =>
+    <S extends Schema.Decoder<unknown>>(op: string, result: S) =>
+    (input: Input) =>
+      execute(op, result, input);
+
+  /** Reads a file once the app has agreed to its type and size. */
+  const readFile = <A>(kind: string, file: File, read: () => Promise<A>) =>
+    app.pipe(
+      Effect.andThen(
+        Effect.try({
+          try: () => check_upload(kind, file.name, file.type, file.size),
+          catch: fromAppError,
+        }),
+      ),
+      Effect.andThen(
+        Effect.tryPromise({
+          try: read,
+          catch: (e) => localError(`Failed to read ${kind} file: ${String(e)}`),
+        }),
+      ),
+    );
 
   return {
-    ...guardAll({
-      loadWorkspace: syncOps.loadWorkspace,
-      resetAndReloadWorkspace: syncOps.resetAndReloadWorkspace,
-      syncAllGroups: syncOps.syncAllGroups,
-      refreshWorkspace: syncOps.refreshWorkspace,
-      dismissFailedSync: syncOps.dismissFailedSync,
-      ...ledgerOps,
-      ...makeGroupOps(rt, syncOps),
-      ...makeScheduledSettlementOps(rt, syncOps),
-      ...makeReceiptOps(rt, syncOps),
-      ...accountOps,
-    }),
-    loadDayRate,
+    loadWorkspace: execute("loadWorkspace", WorkspaceSnapshot),
+    syncAllGroups: execute("syncAllGroups", WorkspaceSnapshot),
+    refreshWorkspace: execute("refreshWorkspace", WorkspaceSnapshot),
+    dismissFailedSync: operation<InputOf<"dismissFailedSync">>()(
+      "dismissFailedSync",
+      WorkspaceSnapshot,
+    ),
+
+    switchDevUser: operation<{ readonly userId: string }>()("switchDevUser", WorkspaceSnapshot),
+    sendEmailOtp: operation<{ readonly email: string }>()("sendEmailOtp", Schema.Null),
+    verifyEmailOtp: operation<{ readonly email: string; readonly otp: string }>()(
+      "verifyEmailOtp",
+      WorkspaceSnapshot,
+    ),
+    signOut: execute("signOut", WorkspaceSnapshot),
+    updateDisplayName: operation<InputOf<"updateDisplayName">>()(
+      "updateDisplayName",
+      WorkspaceSnapshot,
+    ),
+    exportAccountData: execute("exportAccountData", AccountExportResponse),
+    deleteAccount: execute("deleteAccount", WorkspaceSnapshot),
+
+    recordExpense: operation<InputOf<"recordExpense">>()("recordExpense", WorkspaceSnapshot),
+    updateExpense: operation<InputOf<"updateExpense">>()("updateExpense", WorkspaceSnapshot),
+    deleteExpense: operation<InputOf<"deleteExpense">>()("deleteExpense", WorkspaceSnapshot),
+    loadDayRate: operation<InputOf<"loadDayRate">>()("loadDayRate", DayRate),
+    recordSettlement: operation<InputOf<"recordSettlement">>()(
+      "recordSettlement",
+      WorkspaceSnapshot,
+    ),
+    updateSettlement: operation<InputOf<"updateSettlement">>()(
+      "updateSettlement",
+      WorkspaceSnapshot,
+    ),
+    deleteSettlement: operation<InputOf<"deleteSettlement">>()(
+      "deleteSettlement",
+      WorkspaceSnapshot,
+    ),
+
+    dismissBankTransaction: operation<InputOf<"bankRow">>()(
+      "dismissBankTransaction",
+      WorkspaceSnapshot,
+    ),
+    importBankStatement: ({ file }: InputOf<"file">) =>
+      readFile("statement", file, () => file.text()).pipe(
+        Effect.flatMap((content) =>
+          execute(
+            "importBankStatement",
+            Schema.Struct({
+              ...workspace,
+              bankName: Schema.String,
+              importedCount: Schema.Number,
+              duplicateCount: Schema.Number,
+              skippedCount: Schema.Number,
+            }),
+            { fileName: file.name, content },
+          ),
+        ),
+      ),
+    previewSplitwise: ({ groupId, file }: InputOf<"previewSplitwise">) =>
+      readFile("splitwise", file, () => file.text()).pipe(
+        Effect.flatMap((csv) =>
+          execute("previewSplitwise", SplitwisePreview, { groupId, csv }).pipe(
+            Effect.map((preview) => ({ csv, preview })),
+          ),
+        ),
+      ),
+    importSplitwise: operation<InputOf<"importSplitwise">>()(
+      "importSplitwise",
+      Schema.Struct({ ...workspace, summary: SplitwiseImportSummary }),
+    ),
+
+    createGroup: operation<InputOf<"createGroup">>()("createGroup", InGroup),
+    renameGroup: operation<InputOf<"renameGroup">>()("renameGroup", WorkspaceSnapshot),
+    deleteGroup: operation<InputOf<"group">>()("deleteGroup", WorkspaceSnapshot),
+    removeMember: operation<InputOf<"removeMember">>()(
+      "removeMember",
+      Schema.Struct({
+        ...workspace,
+        removedSelf: Schema.Boolean,
+        groupDeleted: Schema.Boolean,
+      }),
+    ),
+    listInvites: operation<InputOf<"group">>()("listInvites", Schema.Array(GroupInviteInfo)),
+    createInvite: operation<InputOf<"group">>()("createInvite", GroupInviteInfo),
+    revokeInvite: operation<InputOf<"revokeInvite">>()("revokeInvite", Schema.Null),
+    addMemberByEmail: operation<InputOf<"addMemberByEmail">>()(
+      "addMemberByEmail",
+      WorkspaceSnapshot,
+    ),
+    joinByInvite: operation<InputOf<"joinByInvite">>()("joinByInvite", InGroup),
+
+    listScheduledSettlements: operation<InputOf<"group">>()(
+      "listScheduledSettlements",
+      Schema.Array(ScheduledSettlementInfo),
+    ),
+    createScheduledSettlement: operation<InputOf<"createScheduledSettlement">>()(
+      "createScheduledSettlement",
+      ScheduleSaved,
+    ),
+    updateScheduledSettlement: operation<InputOf<"updateScheduledSettlement">>()(
+      "updateScheduledSettlement",
+      ScheduleSaved,
+    ),
+    deleteScheduledSettlement: operation<InputOf<"deleteScheduledSettlement">>()(
+      "deleteScheduledSettlement",
+      Schema.Struct({ ...workspace, scheduleId: Schema.String }),
+    ),
+
+    uploadReceipt: ({ file, ...ids }: InputOf<"uploadReceipt">) =>
+      readFile("receipt", file, async () => new Uint8Array(await file.arrayBuffer())).pipe(
+        Effect.flatMap((bytes) =>
+          execute("uploadReceipt", WorkspaceSnapshot, {
+            ...ids,
+            fileName: file.name,
+            mimeType: file.type,
+            dataBase64: bytesToBase64(bytes),
+          }),
+        ),
+      ),
+    reparseReceipt: operation<InputOf<"receipt">>()("reparseReceipt", WorkspaceSnapshot),
+    loadReceiptImage: operation<InputOf<"receipt">>()("loadReceiptImage", ReceiptPreview),
+    applyReceiptSplit: operation<InputOf<"applyReceiptSplit">>()(
+      "applyReceiptSplit",
+      WorkspaceSnapshot,
+    ),
   };
 });
 

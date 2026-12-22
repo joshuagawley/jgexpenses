@@ -7,7 +7,7 @@ import {
   type GroupLedgerMsg,
   type ThemePreference,
 } from "#/commands/messages.ts";
-import type { AuthState, UserProfile } from "#/services/AuthService.ts";
+import type { AuthState, UserProfile } from "#/state/session.ts";
 import {
   Button,
   FIELD_ERROR_CLS,

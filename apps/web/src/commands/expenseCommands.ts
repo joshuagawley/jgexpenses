@@ -6,7 +6,7 @@ import { Inputs } from "#/services/expenseSync/inputs.ts";
 export const RecordOfflineExpense = ledgerCommand(
   "RecordOfflineExpense",
   Inputs.recordExpense,
-  ({ sync }, args) => sync.recordExpense(args),
+  (sync, args) => sync.recordExpense(args),
   succeeded,
 );
 
@@ -14,7 +14,7 @@ export const RecordOfflineExpense = ledgerCommand(
 export const LoadDayRate = ledgerCommand(
   "LoadDayRate",
   Inputs.loadDayRate,
-  ({ sync }, args) => sync.loadDayRate(args).pipe(Effect.orElseSucceed(() => null)),
+  (sync, args) => sync.loadDayRate(args).pipe(Effect.orElseSucceed(() => null)),
   (dayRate) => GroupLedgerMessage.LoadedDayRate({ dayRate }),
   { mode: "switch" },
 );
@@ -22,41 +22,41 @@ export const LoadDayRate = ledgerCommand(
 export const UpdateOfflineExpense = ledgerCommand(
   "UpdateOfflineExpense",
   Inputs.updateExpense,
-  ({ sync }, args) => sync.updateExpense(args),
+  (sync, args) => sync.updateExpense(args),
   succeeded,
 );
 
 export const DeleteOfflineExpense = ledgerCommand(
   "DeleteOfflineExpense",
   Inputs.deleteExpense,
-  ({ sync }, args) => sync.deleteExpense(args),
+  (sync, args) => sync.deleteExpense(args),
   succeeded,
 );
 
 export const UploadReceipt = ledgerCommand(
   "UploadReceipt",
   Inputs.uploadReceipt,
-  ({ sync }, args) => sync.uploadReceipt(args),
+  (sync, args) => sync.uploadReceipt(args),
   succeeded,
 );
 
 export const ReparseReceipt = ledgerCommand(
   "ReparseReceipt",
   Inputs.receipt,
-  ({ sync }, args) => sync.reparseReceipt(args),
+  (sync, args) => sync.reparseReceipt(args),
   succeeded,
 );
 
 export const LoadReceiptPreview = ledgerCommand(
   "LoadReceiptPreview",
   Inputs.receipt,
-  ({ sync }, args) => sync.loadReceiptImage(args),
+  (sync, args) => sync.loadReceiptImage(args),
   (preview) => GroupLedgerMessage.LoadedReceiptPreview({ preview }),
 );
 
 export const ApplyReceiptSplit = ledgerCommand(
   "ApplyReceiptSplit",
   Inputs.applyReceiptSplit,
-  ({ sync }, args) => sync.applyReceiptSplit(args),
+  (sync, args) => sync.applyReceiptSplit(args),
   succeeded,
 );

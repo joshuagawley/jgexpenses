@@ -8,23 +8,21 @@ import { Inputs } from "#/services/expenseSync/inputs.ts";
 export const SwitchDevUser = ledgerCommand(
   "SwitchDevUser",
   { userId: Schema.String },
-  ({ auth, sync }, { userId }) =>
-    auth.switchDevUser(userId).pipe(Effect.andThen(sync.resetAndReloadWorkspace)),
+  (sync, args) => sync.switchDevUser(args),
   succeeded,
 );
 
 export const SendEmailOtp = ledgerCommand(
   "SendEmailOtp",
   { email: Schema.String },
-  ({ auth }, { email }) => auth.sendEmailOtp(email),
+  (sync, args) => sync.sendEmailOtp(args),
   (_, { email }) => GroupLedgerMessage.SentEmailOtpSucceeded({ email: email.trim() }),
 );
 
 export const VerifyEmailOtp = ledgerCommand(
   "VerifyEmailOtp",
   { email: Schema.String, otp: Schema.String },
-  ({ auth, sync }, { email, otp }) =>
-    auth.verifyEmailOtp(email, otp).pipe(Effect.andThen(sync.resetAndReloadWorkspace)),
+  (sync, args) => sync.verifyEmailOtp(args),
   succeeded,
 );
 
@@ -44,14 +42,14 @@ const triggerJsonDownload = (filename: string, data: unknown): void => {
 export const UpdateDisplayName = ledgerCommand(
   "UpdateDisplayName",
   Inputs.updateDisplayName,
-  ({ sync }, args) => sync.updateDisplayName(args),
+  (sync, args) => sync.updateDisplayName(args),
   succeeded,
 );
 
 export const ExportAccountData = ledgerCommand(
   "ExportAccountData",
   {},
-  ({ sync }) => sync.exportAccountData,
+  (sync) => sync.exportAccountData,
   (res) => {
     triggerJsonDownload(`jgexpenses-export-${res.exported_at.slice(0, 10)}.json`, res);
     return GroupLedgerMessage.ExportedAccountSucceeded({ exportedAt: res.exported_at });
@@ -61,16 +59,11 @@ export const ExportAccountData = ledgerCommand(
 export const DeleteAccount = ledgerCommand(
   "DeleteAccount",
   {},
-  ({ sync }) => sync.deleteAccount,
+  (sync) => sync.deleteAccount,
   (workspace) => GroupLedgerMessage.DeletedAccountSucceeded({ workspace }),
 );
 
-export const SignOut = ledgerCommand(
-  "SignOut",
-  {},
-  ({ auth, sync }) => auth.signOut.pipe(Effect.andThen(sync.resetAndReloadWorkspace)),
-  succeeded,
-);
+export const SignOut = ledgerCommand("SignOut", {}, (sync) => sync.signOut, succeeded);
 
 export class PersistTheme extends Command.Service<PersistTheme>()("ledger/PersistTheme", {
   args: {

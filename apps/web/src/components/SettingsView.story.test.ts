@@ -15,8 +15,8 @@ import {
 import { GroupLedgerNoDeps } from "#/components/GroupLedger.ts";
 import { DisplayNameForm, DisplayNameFormEvents, SettingsView } from "#/components/SettingsView.ts";
 import { AppRoute } from "#/routes.ts";
-import { CURRENT_USER_ID } from "#/services/expenseSync/mappers.ts";
 import type { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
+import { CURRENT_USER_ID } from "#/state/session.ts";
 
 const OTHER_USER = "0193b8a0-0000-7000-8000-000000000020";
 const GROUP_TWINS = "0193b8a0-0000-7000-8000-000000000001";

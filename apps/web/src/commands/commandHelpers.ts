@@ -1,22 +1,19 @@
 import { Command } from "@effect/ui";
 import { type Context, Effect, type Schema } from "effect";
 import { GroupLedgerMessage, type GroupLedgerMsg } from "#/commands/messages.ts";
-import { type AuthError, AuthService } from "#/services/AuthService.ts";
 import { ExpenseSync } from "#/services/ExpenseSync.ts";
 import type { ExpenseSyncError } from "#/services/expenseSync/errors.ts";
 import type { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 
-type WorkspaceCommandError = AuthError | ExpenseSyncError;
 type Sync = Context.Service.Shape<typeof ExpenseSync>;
-type Auth = Context.Service.Shape<typeof AuthService>;
 
 export const succeeded = (workspace: WorkspaceSnapshot): GroupLedgerMsg =>
   GroupLedgerMessage.SucceededWorkspace({ workspace });
 
 const toMessage = <A>(
-  eff: Effect.Effect<A, WorkspaceCommandError>,
+  eff: Effect.Effect<A, ExpenseSyncError>,
   onSuccess: (value: A) => GroupLedgerMsg,
-  onFailure: (err: WorkspaceCommandError) => GroupLedgerMsg,
+  onFailure: (err: ExpenseSyncError) => GroupLedgerMsg,
 ): Effect.Effect<GroupLedgerMsg> =>
   eff.pipe(
     Effect.map(onSuccess),
@@ -39,17 +36,14 @@ export const ledgerCommand = <
 >(
   name: Name,
   fields: Fields,
-  run: (
-    services: { readonly sync: Sync; readonly auth: Auth },
-    args: Command.ArgsOf<Fields>,
-  ) => Effect.Effect<A, WorkspaceCommandError>,
+  run: (sync: Sync, args: Command.ArgsOf<Fields>) => Effect.Effect<A, ExpenseSyncError>,
   onSuccess: (value: A, args: Command.ArgsOf<Fields>) => GroupLedgerMsg,
   {
     mode = "queue",
     onFailure = (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.message }),
   }: {
     readonly mode?: Command.Mode;
-    readonly onFailure?: (err: WorkspaceCommandError) => GroupLedgerMsg;
+    readonly onFailure?: (err: ExpenseSyncError) => GroupLedgerMsg;
   } = {},
 ) => {
   const command = Command.Service<CommandId<Name>>()(`ledger/${name}`, {
@@ -59,8 +53,8 @@ export const ledgerCommand = <
   });
   const layer = command.toLayer(
     Effect.gen(function* () {
-      const services = { sync: yield* ExpenseSync, auth: yield* AuthService };
-      return (args) => toMessage(run(services, args), (value) => onSuccess(value, args), onFailure);
+      const sync = yield* ExpenseSync;
+      return (args) => toMessage(run(sync, args), (value) => onSuccess(value, args), onFailure);
     }),
   );
   return Object.assign(command, { layer });

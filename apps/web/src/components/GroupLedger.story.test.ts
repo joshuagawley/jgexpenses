@@ -35,8 +35,8 @@ import {
   runGroupLedgerPlay,
 } from "#/components/ledgerTestHelpers.ts";
 import { AppRoute } from "#/routes.ts";
-import { CURRENT_USER_ID } from "#/services/expenseSync/mappers.ts";
 import type { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
+import { CURRENT_USER_ID } from "#/state/session.ts";
 
 describe("settlement corrections", () => {
   it("edits and deletes a recorded payment", async () => {
@@ -56,7 +56,6 @@ describe("settlement corrections", () => {
       currency: "GBP",
       baseCurrency: "GBP",
       baseAmountMinor: 500,
-      fxRate: null,
       fxIsEstimate: false,
       impactType: "settled" as const,
       impactMinor: 500,
@@ -545,7 +544,6 @@ describe("GroupLedger", () => {
               currency: "GBP",
               baseCurrency: "GBP",
               baseAmountMinor: 2000,
-              fxRate: null,
               fxIsEstimate: false,
               impactType: "credit",
               impactMinor: 1000,
@@ -655,7 +653,6 @@ describe("GroupLedger", () => {
               currency: "GBP",
               baseCurrency: "GBP",
               baseAmountMinor: 2000,
-              fxRate: null,
               fxIsEstimate: false,
               impactType: "settled",
               impactMinor: 2000,

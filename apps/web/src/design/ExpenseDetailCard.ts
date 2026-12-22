@@ -1,6 +1,6 @@
 import type { Html } from "@effect/ui/html";
 import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
-import type { LedgerEntry } from "#/state/ledgerSelectors.ts";
+import { fxRateLabel, type LedgerEntry } from "#/state/ledgerSelectors.ts";
 import {
   Alert,
   Button,
@@ -59,6 +59,7 @@ export const ExpenseDetailCard = <M, R = never>(
   props: ExpenseDetailCardProps<M, R>,
 ) => {
   const { entry } = props;
+  const fxRate = fxRateLabel(entry);
   const { day, monthShort } = formatDateParts(entry.isoDate);
   const paidDisplay =
     entry.currency !== entry.baseCurrency
@@ -153,7 +154,7 @@ export const ExpenseDetailCard = <M, R = never>(
             tone: impactTone,
           }),
         ),
-      entry.fxRate !== null &&
+      fxRate !== null &&
         h.div
           .class("mt-3 space-y-1.5 rounded-md border border-surface-border bg-surface-canvas p-3")
           .children(
@@ -176,7 +177,7 @@ export const ExpenseDetailCard = <M, R = never>(
                 as: "strong",
                 variant: "small",
                 weight: "bold",
-                children: entry.fxRate,
+                children: fxRate,
               }),
             }),
             KeyValueRow(h, {

@@ -5,21 +5,21 @@ import { Inputs } from "#/services/expenseSync/inputs.ts";
 export const DismissBankTx = ledgerCommand(
   "DismissBankTx",
   Inputs.bankRow,
-  ({ sync }, args) => sync.dismissBankTransaction(args),
+  (sync, args) => sync.dismissBankTransaction(args),
   succeeded,
 );
 
 export const ImportBankStatement = ledgerCommand(
   "ImportBankStatement",
   Inputs.file,
-  ({ sync }, args) => sync.importBankStatement(args),
+  (sync, args) => sync.importBankStatement(args),
   (result) => GroupLedgerMessage.ImportedBankStatementSucceeded(result),
 );
 
 export const PreviewSplitwise = ledgerCommand(
   "PreviewSplitwise",
   Inputs.previewSplitwise,
-  ({ sync }, args) => sync.previewSplitwise(args),
+  (sync, args) => sync.previewSplitwise(args),
   (result, { groupId }) => GroupLedgerMessage.LoadedSplitwisePreview({ ...result, groupId }),
   { mode: "switch" },
 );
@@ -27,6 +27,6 @@ export const PreviewSplitwise = ledgerCommand(
 export const ImportSplitwise = ledgerCommand(
   "ImportSplitwise",
   Inputs.importSplitwise,
-  ({ sync }, args) => sync.importSplitwise(args),
+  (sync, args) => sync.importSplitwise(args),
   (result, { groupId }) => GroupLedgerMessage.ImportedSplitwiseSucceeded({ ...result, groupId }),
 );

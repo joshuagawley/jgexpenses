@@ -9,8 +9,8 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { LedgerCommandsLayer } from "#/commands/WorkspaceCommands.ts";
 import { GroupLedgerNoDeps } from "#/components/GroupLedger.ts";
 import { AppRoute } from "#/routes.ts";
-import { CURRENT_USER_ID } from "#/services/expenseSync/mappers.ts";
 import type { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
+import { CURRENT_USER_ID } from "#/state/session.ts";
 
 export const OTHER_USER = "0193b8a0-0000-7000-8000-000000000020";
 export const THIRD_USER = "0193b8a0-0000-7000-8000-000000000030";

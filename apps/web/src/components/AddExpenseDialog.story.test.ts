@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { AddExpenseDialog, AddExpenseEvents } from "#/components/AddExpenseDialog.ts";
 import { GROUP_TWINS, makeWorkspace, OTHER_USER } from "#/components/ledgerTestHelpers.ts";
-import { CURRENT_USER_ID } from "#/services/expenseSync/mappers.ts";
+import { CURRENT_USER_ID } from "#/state/session.ts";
 
 describe("AddExpenseDialog", () => {
   it("validates fields with @effect/ui Validation and emits typed Submitted event", async () => {

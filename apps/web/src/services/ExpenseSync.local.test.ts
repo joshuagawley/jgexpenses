@@ -2,10 +2,10 @@ import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { beforeEach, describe, expect, it } from "vitest";
-import { AuthService, DEV_DEFAULT_USER_ID } from "#/services/AuthService.ts";
 import { ExpenseSync } from "#/services/ExpenseSync.ts";
+import { CURRENT_USER_ID } from "#/state/session.ts";
 
-const ME = DEV_DEFAULT_USER_ID;
+const ME = CURRENT_USER_ID;
 const BOB = "00000000-0000-0000-0000-0000000000b0";
 const GROUP = "0193b8a0-0000-7000-8000-0000000000aa";
 const GROUP_KEY = `jgexpenses:v4:${ME}:group:${GROUP}`;
@@ -85,7 +85,6 @@ const openApp = <A, E>(
     Effect.flatMap(use),
     Effect.provide(
       ExpenseSync.layerWasm.pipe(
-        Layer.provide(AuthService.layerLive),
         Layer.provide(
           Layer.merge(
             Layer.succeed(HttpClient.HttpClient, http),
@@ -325,7 +324,6 @@ describe("ExpenseSync local data", () => {
           Effect.flatMap((sync) => sync.loadWorkspace),
           Effect.provide(
             ExpenseSync.layerWasm.pipe(
-              Layer.provide(AuthService.layerLive),
               Layer.provide(
                 Layer.merge(
                   Layer.succeed(HttpClient.HttpClient, blankMemberHttp),
@@ -370,7 +368,6 @@ describe("ExpenseSync local data", () => {
           ),
           Effect.provide(
             ExpenseSync.layerWasm.pipe(
-              Layer.provide(AuthService.layerLive),
               Layer.provide(
                 Layer.merge(
                   Layer.succeed(HttpClient.HttpClient, syncHttp),
