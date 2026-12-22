@@ -10,6 +10,9 @@ data class Workspace(
     val currentUser: UserProfile,
     val auth: AuthState,
     val groups: List<Group>,
+    val bankInbox: List<BankTransaction>,
+    /** Groups whose saved copy on this device could not be read. */
+    val unreadableGroupIds: List<String>,
     val totalPendingCount: Int,
     val totalFailedCount: Int,
 ) {
@@ -70,11 +73,16 @@ data class Group(
     val groupId: String,
     val name: String,
     val baseCurrency: String,
+    /** Latest cached rates into the base currency, by currency. */
+    val fxRates: Map<String, String>,
     val pendingCount: Int,
     val yourNetMinor: Long,
+    /** Your balance as other members see it, without unsynced changes. */
+    val yourSyncedNetMinor: Long,
     val members: List<Member>,
     val entries: List<LedgerEntry>,
     val failedItems: List<FailedItem>,
+    val activeScheduledCount: Int,
 ) {
     val me: Member? get() = members.find { it.isMe }
 }
@@ -83,13 +91,19 @@ data class Group(
 data class Member(
     val userId: String,
     val name: String,
+    val fullName: String,
     val isMe: Boolean,
     val netMinor: Long,
     val breakdown: List<BreakdownLine>,
 )
 
 @Serializable
-data class BreakdownLine(val otherUserId: String, val direction: Impact, val amountMinor: Long)
+data class BreakdownLine(
+    val otherUserId: String,
+    val otherName: String,
+    val direction: Impact,
+    val amountMinor: Long,
+)
 
 @Serializable
 enum class EntryKind {
@@ -105,18 +119,31 @@ data class LedgerEntry(
     val kind: EntryKind,
     val isoDate: String,
     val title: String,
+    val payerId: String,
     val payerName: String,
     val amountMinor: Long,
     val currency: String,
     val baseCurrency: String,
     val baseAmountMinor: Long,
+    /** Rate into the base currency, for entries in another one. */
+    val fxRateValue: String? = null,
     val fxIsEstimate: Boolean,
     val impactType: Impact,
     val impactMinor: Long,
     val unsynced: Boolean,
+    /** Offline edits by two people were merged into this entry. */
+    val concurrentEditFlagged: Boolean,
     val shares: List<Share>,
+    val receipt: Receipt? = null,
     val note: String? = null,
+    val scheduledSettlementId: String? = null,
 ) {
+    /** E.g. "1 USD = £0.79", for entries in another currency than their group's. */
+    val rateLabel: String?
+        get() = fxRateValue?.let {
+            "1 $currency = ${Money.format(0, baseCurrency).takeWhile { c -> !c.isDigit() }}$it"
+        }
+
     /** E.g. "Twins · You paid €10.00 (£8.55) · Est. rate". */
     fun detail(showsGroup: Boolean): String = buildList {
         if (showsGroup) add(groupName)
@@ -138,6 +165,162 @@ data class Share(val userId: String, val name: String, val amountMinor: Long)
 data class FailedItem(
     val eventId: String,
     val groupId: String,
+    val groupName: String,
     val summary: String,
     val reason: String,
 )
+
+@Serializable
+data class Receipt(
+    val receiptId: String,
+    val merchant: String? = null,
+    val items: List<ReceiptItem>,
+    val taxMinor: Long,
+    val tipMinor: Long,
+    val discountMinor: Long,
+    val needsReview: Boolean,
+)
+
+@Serializable
+data class ReceiptItem(val name: String, val totalMinor: Long, val assignedTo: List<String>)
+
+@Serializable
+data class BankTransaction(
+    val id: String,
+    val isoDate: String,
+    val merchant: String,
+    val bank: String,
+    val amountMinor: Long,
+    val currency: String,
+)
+
+@Serializable
+enum class Frequency(val label: String, val cadence: String) {
+    @SerialName("weekly") Weekly("Weekly", "Every week"),
+    @SerialName("fortnightly") Fortnightly("Fortnightly", "Every 2 weeks"),
+    @SerialName("monthly") Monthly("Monthly", "Every month"),
+}
+
+@Serializable
+enum class ScheduleStatus {
+    @SerialName("active") Active,
+    @SerialName("paused") Paused,
+    @SerialName("completed") Completed,
+}
+
+@Serializable
+data class Schedule(
+    val id: String,
+    val groupId: String,
+    val fromUser: String,
+    val toUser: String,
+    val baseAmountMinor: Long,
+    val note: String? = null,
+    val frequency: Frequency,
+    val startDate: String,
+    val endDate: String? = null,
+    val nextRunDate: String? = null,
+    val status: ScheduleStatus,
+) {
+    /** E.g. "Every month · Next 1 Jan 2027". */
+    val summary: String
+        get() = buildList {
+            add(frequency.cadence)
+            if (status == ScheduleStatus.Completed) {
+                add("Ended ${LedgerDate.of(endDate ?: startDate).short}")
+            } else {
+                nextRunDate?.let { add("Next ${LedgerDate.of(it).short}") }
+                endDate?.let { add("Ends ${LedgerDate.of(it).short}") }
+            }
+        }.joinToString(" · ")
+}
+
+@Serializable
+data class Invite(val code: String, val expiresAt: String, val useCount: Int)
+
+@Serializable
+data class ReceiptImage(val contentType: String, val dataBase64: String)
+
+/** What importing a Splitwise export would add, in the group's base currency. */
+@Serializable
+data class SplitwisePreview(
+    val members: List<String>,
+    @SerialName("net_minor") val netMinor: List<Long>,
+    val expenses: Int,
+    val settlements: Int,
+    @SerialName("no_effect") val noEffect: Int,
+    @SerialName("already_recorded") val alreadyRecorded: Int,
+) {
+    fun balance(index: Int, currency: String): String {
+        val net = netMinor.getOrElse(index) { 0 }
+        if (net == 0L) return "Settled up in Splitwise"
+        return "${if (net > 0) "Is owed" else "Owes"} ${Money.format(net, currency)}"
+    }
+
+    val summary: List<String>
+        get() = buildList {
+            if (expenses + settlements == 0) {
+                add("Everything in this export is already in the group.")
+            } else {
+                add("Adds ${countOf(expenses, "expense")} and ${countOf(settlements, "payment")}.")
+            }
+            if (alreadyRecorded > 0) add("${countOf(alreadyRecorded, "row")} already here will be skipped.")
+            if (noEffect > 0) add("${countOf(noEffect, "row")} with no effect on balances will be skipped.")
+        }
+}
+
+/** Results that carry the changed workspace. */
+sealed interface WorkspaceResult {
+    val workspace: Workspace
+}
+
+@Serializable
+data class InGroup(override val workspace: Workspace, val groupId: String) : WorkspaceResult
+
+@Serializable
+data class MemberRemoved(override val workspace: Workspace, val removedSelf: Boolean) : WorkspaceResult
+
+@Serializable
+data class StatementImported(
+    override val workspace: Workspace,
+    val bankName: String,
+    val importedCount: Int,
+    val duplicateCount: Int,
+    val skippedCount: Int,
+) : WorkspaceResult {
+    val summary: String
+        get() = buildList {
+            add("$importedCount imported from $bankName")
+            if (duplicateCount > 0) add("$duplicateCount already in inbox")
+            if (skippedCount > 0) add("$skippedCount credits/transfers skipped")
+        }.joinToString(" · ")
+}
+
+@Serializable
+data class SplitwiseSummary(
+    val expenses: Int,
+    val settlements: Int,
+    @SerialName("already_recorded") val alreadyRecorded: Int,
+) {
+    override fun toString(): String {
+        val imported =
+            "Imported ${countOf(expenses, "expense")} and ${countOf(settlements, "payment")} from Splitwise"
+        return if (alreadyRecorded > 0) "$imported · $alreadyRecorded already here" else imported
+    }
+}
+
+@Serializable
+data class SplitwiseImported(
+    override val workspace: Workspace,
+    val summary: SplitwiseSummary,
+) : WorkspaceResult
+
+@Serializable
+data class ScheduleSaved(
+    override val workspace: Workspace,
+    val schedule: Schedule,
+    val materializedCount: Int,
+) : WorkspaceResult
+
+@Serializable
+data class ScheduleDeleted(override val workspace: Workspace) : WorkspaceResult

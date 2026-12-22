@@ -54,12 +54,12 @@ fun App(model: AppModel) {
         }
     }
 
-    state.failure?.let { failure ->
+    (state.failure ?: state.notice)?.let { message ->
         AlertDialog(
-            onDismissRequest = model::dismissFailure,
-            confirmButton = { TextButton(model::dismissFailure) { Text("OK") } },
-            title = { Text("Something needs your attention") },
-            text = { Text(failure) },
+            onDismissRequest = model::dismissMessage,
+            confirmButton = { TextButton(model::dismissMessage) { Text("OK") } },
+            title = { Text(if (state.failure == null) "Done" else "Something needs your attention") },
+            text = { Text(message) },
         )
     }
 }
@@ -141,7 +141,7 @@ private fun MainScreen(model: AppModel, state: AppState, workspace: Workspace) {
         }
     }
 
-    if (isAdding && group != null) AddExpenseSheet(model, group) { isAdding = false }
+    if (isAdding && group != null) ExpenseSheet(model, group) { isAdding = false }
     workspace.entries.find { it.id == openEntryId }?.let {
         EntryDetailSheet(model, it) { openEntryId = null }
     }

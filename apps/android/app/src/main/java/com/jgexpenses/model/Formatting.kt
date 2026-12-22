@@ -29,20 +29,30 @@ object Money {
     }
 
     /** Minor units for a typed amount such as "16.40", or null when it is not a valid one. */
-    fun parse(text: String, exponent: Int): Long? {
+    fun parse(text: String, exponent: Int): Long? = parseOrZero(text, exponent)?.takeIf { it > 0 }
+
+    /** As [parse], but zero and an empty field are allowed. */
+    fun parseOrZero(text: String, exponent: Int): Long? {
+        if (text.isBlank()) return 0
         val match = AMOUNT.matchEntire(text.trim().replace(',', '.')) ?: return null
         val (whole, fraction) = match.destructured
         if (whole.isEmpty() && fraction.isEmpty() || fraction.length > exponent) return null
         val minor = (whole + fraction.padEnd(exponent, '0')).toLongOrNull() ?: return null
         val limit = BigDecimal.valueOf(MAX_MAJOR).movePointRight(exponent).toLong()
-        return minor.takeIf { it in 1..limit }
+        return minor.takeIf { it <= limit }
     }
+
+    /** Text for an amount field, which [parse] reads back. */
+    fun input(minor: Long, exponent: Int): String = BigDecimal.valueOf(minor, exponent).toPlainString()
 
     private val AMOUNT = Regex("""([0-9]*)(?:\.([0-9]*))?""")
 }
 
 /** Ledger dates are days, so they are read from the text rather than moved between time zones. */
 data class LedgerDate(val day: String, val month: String, val monthYear: String) {
+    /** E.g. "14 Dec 2026". */
+    val short get() = "$day $month ${monthYear.takeLast(4)}"
+
     companion object {
         private val MONTHS = listOf(
             "January", "February", "March", "April", "May", "June", "July", "August", "September",
@@ -57,3 +67,6 @@ data class LedgerDate(val day: String, val month: String, val monthYear: String)
         }
     }
 }
+
+/** E.g. "1 expense" or "2 expenses". */
+fun countOf(count: Int, noun: String) = "$count $noun${if (count == 1) "" else "s"}"

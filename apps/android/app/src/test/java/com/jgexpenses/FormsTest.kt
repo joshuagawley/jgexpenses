@@ -1,0 +1,233 @@
+package com.jgexpenses
+
+import com.jgexpenses.model.BreakdownLine
+import com.jgexpenses.model.CoreJson
+import com.jgexpenses.model.DayRate
+import com.jgexpenses.model.EntryKind
+import com.jgexpenses.model.ExactShare
+import com.jgexpenses.model.ExpenseFields
+import com.jgexpenses.model.ExpenseForm
+import com.jgexpenses.model.Group
+import com.jgexpenses.model.Impact
+import com.jgexpenses.model.InviteLink
+import com.jgexpenses.model.LedgerEntry
+import com.jgexpenses.model.Member
+import com.jgexpenses.model.Money
+import com.jgexpenses.model.Operation
+import com.jgexpenses.model.Payment
+import com.jgexpenses.model.ReceiptForm
+import com.jgexpenses.model.Share
+import com.jgexpenses.model.SplitMode
+import com.jgexpenses.model.SplitSpec
+import com.jgexpenses.model.payment
+import com.jgexpenses.model.suggestMembers
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private const val ME = "0193b8a0-0000-7000-8000-000000000010"
+private const val MEGAN = "0193b8a0-0000-7000-8000-000000000030"
+private const val DOM = "0193b8a0-0000-7000-8000-000000000050"
+
+private fun member(id: String, name: String, isMe: Boolean = false) =
+    Member(id, name, name, isMe, netMinor = 0, breakdown = emptyList())
+
+private val trip = Group(
+    groupId = "g",
+    name = "Trip",
+    baseCurrency = "GBP",
+    fxRates = mapOf("EUR" to "0.85", "JPY" to "0.005"),
+    pendingCount = 0,
+    yourNetMinor = 0,
+    yourSyncedNetMinor = 0,
+    members = listOf(member(ME, "You", isMe = true), member(MEGAN, "Megan")),
+    entries = emptyList(),
+    failedItems = emptyList(),
+    activeScheduledCount = 0,
+)
+
+private fun expense(
+    vararg shares: Pair<String, Long>,
+    amount: Long = 1000,
+    currency: String = "GBP",
+    base: Long = 1000,
+) = LedgerEntry(
+    id = "e",
+    groupId = "g",
+    groupName = "Trip",
+    kind = EntryKind.Expense,
+    isoDate = "2026-12-04T00:00:00Z",
+    title = "Lunch",
+    payerId = ME,
+    payerName = "You",
+    amountMinor = amount,
+    currency = currency,
+    baseCurrency = "GBP",
+    baseAmountMinor = base,
+    fxRateValue = "0.80".takeIf { currency != "GBP" },
+    fxIsEstimate = false,
+    impactType = Impact.Credit,
+    impactMinor = 0,
+    unsynced = false,
+    concurrentEditFlagged = false,
+    shares = shares.map { (id, minor) -> Share(id, "Someone", minor) },
+)
+
+/** These use the core's own sums through its Kotlin binding. */
+class FormsTest {
+    private fun form(
+        amount: String,
+        mode: SplitMode = SplitMode.Equal,
+        rate: DayRate? = null,
+        change: ExpenseFields.() -> ExpenseFields = { this },
+    ) = ExpenseForm(
+        trip, null, null,
+        ExpenseFields.of(trip).copy(title = " Lunch ", amount = amount, mode = mode).change(), rate,
+    )
+
+    private fun ExpenseForm.added() = operation as Operation.RecordExpense?
+
+    @Test
+    fun givesTheOddPennyToThePayer() {
+        val form = form("10.01")
+        assertEquals(mapOf(ME to 501L, MEGAN to 500L), form.split.amounts)
+        assertEquals("Lunch", form.added()?.description)
+        assertEquals(SplitSpec.Equal(listOf(ME, MEGAN)), form.added()?.split)
+    }
+
+    @Test
+    fun exactSharesMustAddUp() {
+        fun exact(vararg texts: Pair<String, String>) = form("10", SplitMode.Exact) { copy(exact = texts.toMap()) }
+        assertEquals("Enter at least one share.", exact().split.problem)
+        assertEquals("£6.00 left to assign.", exact(ME to "4").split.problem)
+        assertEquals("£1.00 over total.", exact(ME to "4", MEGAN to "7").split.problem)
+        assertNull(exact(ME to "4", MEGAN to "7").operation)
+        assertEquals(
+            SplitSpec.Exact(listOf(ExactShare(ME, 400), ExactShare(MEGAN, 600))),
+            exact(ME to "4", MEGAN to "6").added()?.split,
+        )
+    }
+
+    @Test
+    fun weighsSharesAndPercentages() {
+        fun shares(megan: String) = form("9", SplitMode.Shares) { copy(shares = shares + (MEGAN to megan)) }
+        assertEquals(mapOf(ME to 300L, MEGAN to 600L), shares("2").split.amounts)
+        assertNull(shares("1.5").operation)
+
+        assertEquals(mapOf(ME to 500L, MEGAN to 500L), form("10", SplitMode.Percent).split.amounts)
+        fun percent(mine: String, megans: String) =
+            form("10", SplitMode.Percent) { copy(percents = mapOf(ME to mine, MEGAN to megans)) }
+        assertEquals("16.66% left to reach 100%.", percent("33.34", "50").split.problem)
+        assertEquals(mapOf(ME to 333L, MEGAN to 667L), percent("33.34", "66.66").split.amounts)
+    }
+
+    @Test
+    fun convertsAtTheDaysRateOnlyForItsDay() {
+        val rate = DayRate("2026-12-04", "EUR", "GBP", "0.9", rateDate = "2026-12-03")
+        fun foreign(currency: String, day: String, rate: DayRate?) =
+            form("100", rate = rate) { copy(currency = currency, day = day) }
+
+        val estimated = foreign("EUR", "2026-12-04", null)
+        assertEquals(8500L, estimated.baseMinor)
+        assertTrue(estimated.conversionNote.orEmpty().endsWith("estimated rate"))
+        val official = foreign("EUR", "2026-12-04", rate)
+        assertEquals(9000L, official.baseMinor)
+        assertEquals("≈ £90.00 in group currency · ECB rate for 03 Dec", official.conversionNote)
+        assertNotNull(official.added()?.dayRate)
+        val otherDay = foreign("EUR", "2026-12-05", rate)
+        assertEquals(8500L, otherDay.baseMinor)
+        assertNull(otherDay.added()?.dayRate)
+        assertEquals(50L, foreign("JPY", "2026-12-05", rate).baseMinor)
+        assertNull(foreign("USD", "2026-12-05", rate).operation)
+    }
+
+    @Test
+    fun editingKeepsTheTotalUntilTheAmountChanges() {
+        val entry = expense(ME to 400, MEGAN to 400, amount = 1000, currency = "EUR", base = 800)
+        val rate = DayRate("2026-12-04", "EUR", "GBP", "0.9", rateDate = "2026-12-04")
+        val fields = ExpenseFields.of(trip, entry)
+        assertEquals(SplitMode.Equal, fields.mode)
+        val unchanged = ExpenseForm(trip, entry, null, fields, rate)
+        assertEquals(800L, unchanged.baseMinor)
+        assertNull((unchanged.operation as Operation.UpdateExpense).dayRate)
+        assertEquals(1800L, ExpenseForm(trip, entry, null, fields.copy(amount = "20"), rate).baseMinor)
+    }
+
+    @Test
+    fun editingKeepsUnequalAndFormerMembersShares() {
+        val unequal = ExpenseFields.of(trip, expense(ME to 300, MEGAN to 700))
+        assertEquals(SplitMode.Exact, unequal.mode)
+        assertEquals(mapOf(ME to "3.00", MEGAN to "7.00"), unequal.exact)
+
+        val entry = expense(ME to 500, DOM to 500)
+        val withFormer = ExpenseForm(trip, entry, null, ExpenseFields.of(trip, entry))
+        assertEquals(listOf(ME, MEGAN, DOM), withFormer.people.map { it.id })
+        assertEquals(SplitSpec.Equal(listOf(ME, DOM)), (withFormer.operation as Operation.UpdateExpense).split)
+    }
+
+    @Test
+    fun receiptsShareTaxAndConvertToTheGroupsCurrency() {
+        val entry = expense(ME to 1000, amount = 1250, currency = "EUR", base = 1000)
+        val empty = ReceiptForm.of(entry)
+        assertEquals("Add at least one receipt item.", empty.result(entry).exceptionOrNull()?.message)
+        assertNull(empty.adding("Pizza", "-1", entry, trip.members))
+        val items = empty.adding(" Pizza ", "10", entry, trip.members)!!
+            .adding("Wine", "10", entry, trip.members)!!
+            .items
+        val form = empty.copy(items = listOf(items[0], items[1].copy(assignedTo = listOf(MEGAN))), tax = "5")
+        val result = form.result(entry).getOrThrow()
+        assertEquals(2500L, result.totalMinor)
+        assertEquals(mapOf(ME to 500L, MEGAN to 1500L), result.shares)
+        assertEquals(listOf("Pizza", "Wine"), result.operation.items.map { it.name })
+
+        assertTrue(form.copy(discount = "100").result(entry).isFailure)
+        assertTrue(form.copy(items = items.map { it.copy(assignedTo = emptyList()) }).result(entry).isFailure)
+    }
+
+    @Test
+    fun readsInviteLinksAndCodes() {
+        assertEquals("AB-12", InviteLink.code(" https://x.example/#/join/AB-12 "))
+        assertEquals("AB12", InviteLink.code("AB12"))
+        listOf("", "https://x.example/", "two words").forEach { assertNull(it, InviteLink.code(it)) }
+    }
+
+    @Test
+    fun matchesSplitwiseNames() {
+        val members = listOf(member(ME, "Joshua Gawley"), member(MEGAN, "Megan S"), member(DOM, "Dom K"))
+        val names = listOf("megan jones", "Joshua Gawley", "D")
+        assertEquals(listOf(MEGAN, ME, DOM), suggestMembers(names, members))
+        assertEquals(listOf(null, null), suggestMembers(listOf("A", "B"), members))
+    }
+
+    @Test
+    fun paysInTheDirectionOfTheDebt() {
+        val owe = BreakdownLine(MEGAN, "Megan", Impact.Debt, 5)
+        assertEquals(Payment(ME, MEGAN, 5), trip.payment(owe, 5))
+        assertEquals(Payment(MEGAN, ME, 5), trip.payment(owe.copy(direction = Impact.Credit), 5))
+    }
+
+    @Test
+    fun amountFieldsReadBackWhatTheyShow() {
+        listOf(Triple(5L, 2, "0.05"), Triple(1640L, 0, "1640"), Triple(1234L, 3, "1.234")).forEach { (minor, exponent, text) ->
+            assertEquals(text, Money.input(minor, exponent))
+            assertEquals(minor, Money.parse(text, exponent))
+        }
+        assertEquals(0L, Money.parseOrZero("", 2))
+        assertNull(Money.parseOrZero("x", 2))
+    }
+
+    @Test
+    fun encodesOperationsAsTheCoreReadsThem() {
+        fun json(operation: Operation) = CoreJson.encodeToString(Operation.serializer(), operation)
+        val expense = form("10") { copy(day = "2026-12-04") }.operation!!
+        assertEquals(
+            """{"op":"recordExpense","groupId":"g","paidBy":"$ME","description":"Lunch","amountMinor":1000,""" +
+                """"currency":"GBP","occurredOn":"2026-12-04",""" +
+                """"split":{"mode":"equal","participants":["$ME","$MEGAN"]}}""",
+            json(expense),
+        )
+        assertEquals("""{"op":"exportAccountData"}""", json(Operation.ExportAccountData))
+    }
+}

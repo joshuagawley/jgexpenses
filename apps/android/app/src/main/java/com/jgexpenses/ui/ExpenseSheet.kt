@@ -1,170 +1,102 @@
 package com.jgexpenses.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
-import com.jgexpenses.model.EqualSplit
+import com.jgexpenses.model.BankTransaction
+import com.jgexpenses.model.DayRate
+import com.jgexpenses.model.ExpenseFields
+import com.jgexpenses.model.ExpenseForm
 import com.jgexpenses.model.Group
-import com.jgexpenses.model.LedgerDate
+import com.jgexpenses.model.LedgerEntry
 import com.jgexpenses.model.Money
-import com.jgexpenses.model.Operation
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneOffset
-import kotlinx.coroutines.launch
+import com.jgexpenses.model.SplitMode
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Adds an expense, edits [entry], or splits [bank]. */
 @Composable
-fun AddExpenseSheet(model: AppModel, group: Group, onClose: () -> Unit) {
-    var title by rememberSaveable { mutableStateOf("") }
-    var amount by rememberSaveable { mutableStateOf("") }
-    var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
-    var paidBy by rememberSaveable { mutableStateOf(group.me?.userId.orEmpty()) }
-    var excluded by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var picksDate by remember { mutableStateOf(false) }
-    var isSaving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-
-    val exponent = remember(group.baseCurrency) { Money.exponent(group.baseCurrency) }
-    val amountMinor = Money.parse(amount, exponent)
-    val participants = group.members.map { it.userId } - excluded.toSet()
-
-    fun save() {
-        val expense = Operation.RecordExpense(
-            groupId = group.groupId,
-            paidBy = paidBy,
-            description = title.trim(),
-            amountMinor = amountMinor ?: return,
-            currency = group.baseCurrency,
-            occurredOn = day,
-            split = EqualSplit(participants),
-        )
-        isSaving = true
-        scope.launch {
-            if (model.change(expense)) onClose()
-            isSaving = false
-        }
+fun ExpenseSheet(
+    model: AppModel,
+    group: Group,
+    entry: LedgerEntry? = null,
+    bank: BankTransaction? = null,
+    onClose: () -> Unit,
+) {
+    var fields by rememberForm { ExpenseFields.of(group, entry, bank) }
+    var dayRate by remember { mutableStateOf<DayRate?>(null) }
+    val form = remember(group, entry, bank, fields, dayRate) {
+        ExpenseForm(group, entry, bank, fields, dayRate)
+    }
+    LaunchedEffect(form.rateQuery) {
+        form.rateQuery?.let { query -> model.dayRate(query)?.let { dayRate = it } }
     }
 
-    // Without a half-open stop, so the whole form shows at once.
-    val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    ModalBottomSheet(onClose, sheetState = sheet) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = DesignTokens.spacingMd),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
-        ) {
-            Text("Add expense", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(
-                title,
-                { title = it },
-                Modifier.fillMaxWidth(),
-                label = { Text("Description") },
-                keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
-                singleLine = true,
-            )
-            val invalid = amount.isNotEmpty() && amountMinor == null
-            OutlinedTextField(
-                amount,
-                { amount = it },
-                Modifier.fillMaxWidth(),
-                label = { Text("Amount (${group.baseCurrency})") },
-                textStyle = MaterialTheme.typography.bodyLarge.tabular,
-                isError = invalid,
-                supportingText = if (invalid) {
-                    { Text("Enter a positive amount (e.g. ${if (exponent == 0) "1640" else "16.40"}).") }
-                } else {
-                    null
-                },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = if (exponent == 0) KeyboardType.Number else KeyboardType.Decimal,
-                ),
-                singleLine = true,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Date", Modifier.weight(1f))
-                val date = LedgerDate.of(day)
-                TextButton({ picksDate = true }) { Text("${date.day} ${date.monthYear}") }
-            }
-            Text("Paid by", style = MaterialTheme.typography.titleSmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm)) {
-                group.members.forEach {
-                    FilterChip(it.userId == paidBy, { paidBy = it.userId }, { Text(it.name) })
-                }
-            }
-            Text("Split equally between", style = MaterialTheme.typography.titleSmall)
-            group.members.forEach { member ->
-                val isIn = member.userId !in excluded
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(isIn, role = Role.Checkbox) {
-                        excluded = if (it) excluded - member.userId else excluded + member.userId
-                    },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(member.name, Modifier.weight(1f))
-                    Checkbox(isIn, onCheckedChange = null)
-                }
-            }
-            Button(
-                ::save,
-                Modifier.fillMaxWidth().padding(vertical = DesignTokens.spacingMd),
-                enabled = !isSaving && title.isNotBlank() && amountMinor != null && participants.isNotEmpty(),
-            ) { Text("Save") }
-        }
+    val title = when {
+        entry != null -> "Edit expense"
+        bank != null -> "Split transaction"
+        else -> "Add expense"
     }
-
-    if (picksDate) {
-        // The picker works in UTC midnights, whatever the device's time zone.
-        val picker = rememberDatePickerState(
-            LocalDate.parse(day).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+    val operation = form.operation
+    FormSheet(title, "Save", operation != null, { operation != null && model.change(operation) }, onClose) {
+        OutlinedTextField(
+            fields.title,
+            { fields = fields.copy(title = it) },
+            Modifier.fillMaxWidth(),
+            label = { Text("Description") },
+            keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
+            singleLine = true,
         )
-        DatePickerDialog(
-            onDismissRequest = { picksDate = false },
-            confirmButton = {
-                TextButton({
-                    picker.selectedDateMillis?.let {
-                        day = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString()
-                    }
-                    picksDate = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton({ picksDate = false }) { Text("Cancel") } },
-        ) { DatePicker(picker) }
+        Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm)) {
+            val isInvalid = fields.amount.isNotEmpty() && form.amountMinor == null
+            AmountField(
+                "Amount",
+                fields.amount,
+                form.exponent,
+                Modifier.weight(1f),
+                note = form.conversionNote,
+                isError = isInvalid,
+            ) { fields = fields.copy(amount = it) }
+            Dropdown("Currency", form.currencies.map { it to it }, fields.currency, Modifier.width(120.dp)) {
+                fields = fields.copy(currency = it)
+            }
+        }
+        DateRow("Date", fields.day) { fields = fields.copy(day = it) }
+        FormLabel("Paid by")
+        Choice(form.people.map { it.id to it.name }, fields.paidBy) { fields = fields.copy(paidBy = it) }
+        FormLabel("Split")
+        Choice(SplitMode.entries.map { it to it.label }, fields.mode) { fields = fields.copy(mode = it) }
+        form.people.forEach { person ->
+            val id = person.id
+            val share = form.split.amounts[id]?.let { Money.format(it, group.baseCurrency) }
+            when (fields.mode) {
+                SplitMode.Equal -> CheckRow(person.name, id in fields.included, share) {
+                    fields = fields.copy(included = if (it) fields.included + id else fields.included - id)
+                }
+                SplitMode.Exact -> AmountField(
+                    "${person.name} (${group.baseCurrency})", fields.exact[id].orEmpty(), form.baseExponent,
+                ) { fields = fields.copy(exact = fields.exact + (id to it)) }
+                SplitMode.Shares -> AmountField(
+                    "${person.name} (shares)", fields.shares[id].orEmpty(), exponent = 0, note = share,
+                ) { fields = fields.copy(shares = fields.shares + (id to it)) }
+                SplitMode.Percent -> AmountField(
+                    "${person.name} (%)", fields.percents[id].orEmpty(), exponent = 2, note = share,
+                ) { fields = fields.copy(percents = fields.percents + (id to it)) }
+            }
+        }
+        form.split.problem?.let { Problem(it) }
     }
 }

@@ -9,7 +9,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 import uniffi.jgexpenses_core_uniffi.MobileAppException
 import uniffi.jgexpenses_core_uniffi.MobileAppInterface
 
@@ -19,6 +22,8 @@ data class AppState(
     val isOffline: Boolean = false,
     /** A failure to show the user, cleared when they dismiss it. */
     val failure: String? = null,
+    /** Good news to show the user, cleared the same way. */
+    val notice: String? = null,
 ) {
     val isSignedIn get() = workspace != null && workspace.auth.mode != AuthMode.Unauthenticated
 }
@@ -51,6 +56,18 @@ class AppModel(private val app: MobileAppInterface) : ViewModel() {
         }
     }
 
+    /** Picks up other members' changes while the app is open. The next poll covers a failure. */
+    suspend fun poll() {
+        val state = state.value
+        if (state.isSyncing || !state.isSignedIn || state.workspace?.currentUser?.needsDisplayName == true) return
+        if (state.isOffline || state.workspace?.totalPendingCount != 0) return sync()
+        try {
+            val workspace = run(Operation.RefreshWorkspace)
+            mutableState.update { it.copy(workspace = workspace) }
+        } catch (_: MobileAppException.Failed) {
+        }
+    }
+
     fun requestSync() {
         viewModelScope.launch { sync() }
     }
@@ -64,9 +81,45 @@ class AppModel(private val app: MobileAppInterface) : ViewModel() {
     /** Saves a ledger change on the device, then sends it without making the caller wait. */
     suspend fun change(operation: Operation): Boolean = perform(operation).also { if (it) requestSync() }
 
-    suspend fun sendCode(email: String): Boolean = attempt { execute(Operation.SendEmailOtp(email)) }
+    /** Runs an operation whose result also carries the workspace. */
+    suspend inline fun <reified T : WorkspaceResult> update(operation: Operation): T? =
+        load<T>(operation)?.also { show(it.workspace) }
 
-    fun dismissFailure() = mutableState.update { it.copy(failure = null) }
+    /** Runs an operation that returns something other than the workspace. */
+    suspend inline fun <reified T> load(operation: Operation): T? = load(operation, serializer<T>())
+
+    suspend fun <T> load(operation: Operation, result: DeserializationStrategy<T>): T? {
+        var loaded: T? = null
+        attempt { loaded = decode(result, execute(operation)) }
+        return loaded
+    }
+
+    /** The official rate for a day. Without one the expense keeps an estimate, so failing is fine. */
+    suspend fun dayRate(query: Operation.LoadDayRate): DayRate? = try {
+        decode(DayRate.serializer().nullable, execute(query))
+    } catch (_: MobileAppException.Failed) {
+        null
+    }
+
+    /** Everything the server holds about the user, as JSON. */
+    suspend fun exportAccount(): String? {
+        var json: String? = null
+        attempt { json = execute(Operation.ExportAccountData) }
+        return json
+    }
+
+    /** Runs an operation that returns nothing, and says whether it worked. */
+    suspend fun send(operation: Operation): Boolean = attempt { execute(operation) }
+
+    suspend fun sendCode(email: String): Boolean = send(Operation.SendEmailOtp(email))
+
+    fun show(workspace: Workspace) = mutableState.update { it.copy(workspace = workspace) }
+
+    fun fail(message: String) = mutableState.update { it.copy(failure = message) }
+
+    fun announce(message: String) = mutableState.update { it.copy(notice = message) }
+
+    fun dismissMessage() = mutableState.update { it.copy(failure = null, notice = null) }
 
     private suspend fun attempt(work: suspend () -> Unit): Boolean = try {
         work()
@@ -90,14 +143,15 @@ class AppModel(private val app: MobileAppInterface) : ViewModel() {
     }
 
     private suspend fun execute(operation: Operation): String = withContext(Dispatchers.Default) {
-        app.execute(JSON.encodeToString(Operation.serializer(), operation))
+        app.execute(CoreJson.encodeToString(Operation.serializer(), operation))
     }
 
-    private suspend fun run(operation: Operation): Workspace = withContext(Dispatchers.Default) {
-        JSON.decodeFromString(Workspace.serializer(), execute(operation))
-    }
+    private suspend fun run(operation: Operation): Workspace =
+        decode(Workspace.serializer(), execute(operation))
 
-    private companion object {
-        val JSON = Json { ignoreUnknownKeys = true }
-    }
+    private suspend fun <T> decode(result: DeserializationStrategy<T>, json: String): T =
+        withContext(Dispatchers.Default) { CoreJson.decodeFromString(result, json) }
 }
+
+/** Reads and writes the core's JSON. */
+val CoreJson = Json { ignoreUnknownKeys = true }
