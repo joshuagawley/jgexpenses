@@ -32,10 +32,10 @@ impl From<sqlx::Error> for ApiError {
     }
 }
 
-/// Declares one JSON error body per status. Each has a single-valued `code`
-/// so `OpenAPI` clients can tell error responses apart by schema, not status.
+/// Declares the status and JSON body of each `ApiError`. Each body has a single-valued
+/// `code` so `OpenAPI` clients can tell error responses apart by schema, not status.
 macro_rules! error_bodies {
-    ($($body:ident($code:ident::$variant:ident)),* $(,)?) => {
+    ($($body:ident($code:ident::$variant:ident) = $status:ident),* $(,)?) => {
         $(
             #[derive(Debug, Clone, Copy, Serialize, utoipa::ToSchema)]
             #[serde(rename_all = "snake_case")]
@@ -49,29 +49,32 @@ macro_rules! error_bodies {
                 pub error: String,
             }
         )*
+
+        impl ApiError {
+            const fn status_code(&self) -> StatusCode {
+                match self {
+                    $(Self::$variant(_) => StatusCode::$status,)*
+                }
+            }
+
+            fn body(&self, error: String) -> Response {
+                match self {
+                    $(Self::$variant(_) => {
+                        Json($body { code: $code::$variant, error }).into_response()
+                    })*
+                }
+            }
+        }
     };
 }
 
 error_bodies! {
-    BadRequestBody(BadRequestCode::BadRequest),
-    UnauthorizedBody(UnauthorizedCode::Unauthorized),
-    ForbiddenBody(ForbiddenCode::Forbidden),
-    NotFoundBody(NotFoundCode::NotFound),
-    ConflictBody(ConflictCode::Conflict),
-    InternalBody(InternalCode::Internal),
-}
-
-impl ApiError {
-    const fn status_code(&self) -> StatusCode {
-        match self {
-            Self::BadRequest(_) => StatusCode::BAD_REQUEST,
-            Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
-            Self::Forbidden(_) => StatusCode::FORBIDDEN,
-            Self::NotFound(_) => StatusCode::NOT_FOUND,
-            Self::Conflict(_) => StatusCode::CONFLICT,
-            Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
-        }
-    }
+    BadRequestBody(BadRequestCode::BadRequest) = BAD_REQUEST,
+    UnauthorizedBody(UnauthorizedCode::Unauthorized) = UNAUTHORIZED,
+    ForbiddenBody(ForbiddenCode::Forbidden) = FORBIDDEN,
+    NotFoundBody(NotFoundCode::NotFound) = NOT_FOUND,
+    ConflictBody(ConflictCode::Conflict) = CONFLICT,
+    InternalBody(InternalCode::Internal) = INTERNAL_SERVER_ERROR,
 }
 
 impl IntoResponse for ApiError {
@@ -85,56 +88,7 @@ impl IntoResponse for ApiError {
         } else {
             tracing::info!(target: "api_error", status, "{error}");
         }
-        match self {
-            Self::BadRequest(_) => (
-                status_code,
-                Json(BadRequestBody {
-                    code: BadRequestCode::BadRequest,
-                    error,
-                }),
-            )
-                .into_response(),
-            Self::Unauthorized(_) => (
-                status_code,
-                Json(UnauthorizedBody {
-                    code: UnauthorizedCode::Unauthorized,
-                    error,
-                }),
-            )
-                .into_response(),
-            Self::Forbidden(_) => (
-                status_code,
-                Json(ForbiddenBody {
-                    code: ForbiddenCode::Forbidden,
-                    error,
-                }),
-            )
-                .into_response(),
-            Self::NotFound(_) => (
-                status_code,
-                Json(NotFoundBody {
-                    code: NotFoundCode::NotFound,
-                    error,
-                }),
-            )
-                .into_response(),
-            Self::Conflict(_) => (
-                status_code,
-                Json(ConflictBody {
-                    code: ConflictCode::Conflict,
-                    error,
-                }),
-            )
-                .into_response(),
-            Self::Internal(_) => (
-                status_code,
-                Json(InternalBody {
-                    code: InternalCode::Internal,
-                    error,
-                }),
-            )
-                .into_response(),
-        }
+        (status_code, self.body(error)).into_response()
     }
 }
 
