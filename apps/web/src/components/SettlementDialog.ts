@@ -7,7 +7,7 @@ import {
   MAX_EXPENSE_AMOUNT,
   toMinorUnits,
   validateAmount,
-} from "#/components/AddExpenseDialog.ts";
+} from "#/state/amountInput.ts";
 import { currencyExponent } from "#/state/splitMath.ts";
 import {
   Alert,

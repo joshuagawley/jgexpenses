@@ -1,7 +1,24 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
-import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
+import { formatMinor } from "#/design/MoneyText.ts";
+import {
+  fromMinorUnits,
+  isSupportedAmount,
+  MAX_EXPENSE_AMOUNT,
+  toMinorUnits,
+  validateAmount,
+} from "#/state/amountInput.ts";
+import {
+  buildCurrencyOptions,
+  buildInitialPercentMap,
+  buildSplitSpec,
+  convertExpense,
+  initialFields,
+  rateNote,
+  SPLIT_MODE_OPTIONS,
+  SplitMode,
+} from "#/state/expenseFormMath.ts";
 import {
   BankTransaction,
   DayRate,
@@ -10,13 +27,7 @@ import {
   type MemberBalance,
   SplitSpec,
 } from "#/state/ledgerSelectors.ts";
-import {
-  convertToBaseMinor,
-  currencyExponent,
-  inferSplitDefaults,
-  splitEqualForPayer,
-  splitWeightedWithPayer,
-} from "#/state/splitMath.ts";
+import { currencyExponent, inferSplitDefaults } from "#/state/splitMath.ts";
 import {
   CheckboxField,
   DialogFooter,
@@ -32,16 +43,6 @@ import {
   Text,
   TextField,
 } from "#/ui/index.ts";
-
-const SplitMode = Schema.Literals(["equal", "exact", "shares", "percent"]);
-type SplitMode = typeof SplitMode.Type;
-
-const SPLIT_MODE_OPTIONS = [
-  { value: "equal", label: "Equal" },
-  { value: "exact", label: "Exact" },
-  { value: "shares", label: "Shares" },
-  { value: "percent", label: "%" },
-] as const;
 
 const ExpenseForm = Validation.make(
   {
@@ -61,271 +62,6 @@ const ExpenseForm = Validation.make(
   },
   { mode: "onBlur" },
 );
-
-export const MAX_EXPENSE_AMOUNT = 1_000_000_000;
-
-/** Today as `YYYY-MM-DD` in the user's own time zone. */
-const localIsoDate = (): string => new Date().toLocaleDateString("en-CA");
-
-export const toMinorUnits = (amount: number, currency: string): number =>
-  Math.round(amount * 10 ** currencyExponent(currency));
-
-export const fromMinorUnits = (minor: number, currency: string): number =>
-  minor / 10 ** currencyExponent(currency);
-
-export const isSupportedAmount = (amount: number | null, currency: string): amount is number =>
-  amount !== null &&
-  Number.isFinite(amount) &&
-  amount > 0 &&
-  amount <= MAX_EXPENSE_AMOUNT &&
-  Number.isSafeInteger(toMinorUnits(amount, currency));
-
-export const validateAmount = (
-  amount: number | null,
-  currency: string,
-  showError: boolean,
-): string | null => {
-  if (!showError) return null;
-  if (amount === null) return "Enter an amount.";
-  if (!Number.isFinite(amount) || amount <= 0) {
-    return "Enter a positive amount (e.g. 16.40).";
-  }
-  if (!isSupportedAmount(amount, currency)) {
-    return "Enter an amount up to 1,000,000,000.";
-  }
-  return null;
-};
-
-const COMMON_CURRENCIES = ["GBP", "EUR", "USD"] as const;
-
-const buildCurrencyOptions = (
-  group: GroupSnapshot,
-  initialCurrency: string | undefined,
-): ReadonlyArray<{ readonly value: string; readonly label: string }> => {
-  const seen = new Set<string>();
-  const codes: string[] = [];
-  const pushUnique = (code: string | undefined) => {
-    if (code && !seen.has(code)) {
-      seen.add(code);
-      codes.push(code);
-    }
-  };
-
-  pushUnique(group.baseCurrency);
-  pushUnique(initialCurrency);
-  const available = Object.keys(group.fxRates).sort();
-  for (const code of COMMON_CURRENCIES) {
-    if (code in group.fxRates) {
-      pushUnique(code);
-    }
-  }
-  for (const code of available) {
-    pushUnique(code);
-  }
-  return codes.map((code) => ({ value: code, label: code }));
-};
-
-const buildInitialPercentMap = (memberIds: readonly string[]): Record<string, number | null> => {
-  const out: Record<string, number | null> = {};
-  if (memberIds.length === 0) return out;
-  const baseBps = Math.floor(10000 / memberIds.length);
-  const remainderBps = 10000 - baseBps * memberIds.length;
-  memberIds.forEach((uid, idx) => {
-    const bps = baseBps + (idx === 0 ? remainderBps : 0);
-    out[uid] = bps / 100;
-  });
-  return out;
-};
-
-interface Conversion {
-  /** The expense total in the group's currency, or `null` without a usable amount or rate. */
-  readonly targetBaseMinor: number | null;
-  readonly dayRate?: DayRate | undefined;
-  readonly unchanged: boolean;
-}
-
-/**
- * Mirrors the core: the official rate for the day if known, else the rate the expense already
- * has, else the latest cached rate. An edit that touches neither amount nor date keeps its total.
- */
-const convertExpense = (
-  props: {
-    readonly group: GroupSnapshot;
-    readonly initialEntry?: LedgerEntry | undefined;
-    readonly dayRate?: DayRate | null | undefined;
-  },
-  amount: number | null,
-  currency: string,
-  date: string,
-): Conversion => {
-  if (!isSupportedAmount(amount, currency)) return { targetBaseMinor: null, unchanged: false };
-  const { group, initialEntry } = props;
-  const origMinor = toMinorUnits(amount, currency);
-  const sameCurrency = initialEntry?.currency === currency;
-  if (
-    sameCurrency &&
-    origMinor === initialEntry?.amountMinor &&
-    date === initialEntry.isoDate.slice(0, 10)
-  ) {
-    return { targetBaseMinor: initialEntry.baseAmountMinor, unchanged: true };
-  }
-  const found = props.dayRate;
-  const dayRate =
-    found?.from === currency && found.to === group.baseCurrency && found.date === date
-      ? found
-      : undefined;
-  const existingRate = sameCurrency ? initialEntry?.fxRateValue : undefined;
-  const rate = dayRate?.rate ?? existingRate ?? group.fxRates[currency];
-  return {
-    targetBaseMinor: convertToBaseMinor(origMinor, currency, group.baseCurrency, rate),
-    dayRate,
-    unchanged: false,
-  };
-};
-
-const rateNote = ({ dayRate, unchanged }: Conversion): string => {
-  if (unchanged) return "";
-  if (dayRate === undefined) return " · estimated rate";
-  const { day, monthShort } = formatDateParts(dayRate.rateDate);
-  return ` · ECB rate for ${day} ${monthShort}`;
-};
-
-type SplitBuildResult =
-  | {
-      readonly ok: true;
-      readonly split: SplitSpec;
-      readonly preview: ReadonlyArray<{ readonly userId: string; readonly amountMinor: number }>;
-    }
-  | {
-      readonly ok: false;
-      readonly error: string;
-      readonly preview: ReadonlyArray<{ readonly userId: string; readonly amountMinor: number }>;
-    };
-
-interface BuildSplitArgs {
-  readonly splitMode: SplitMode;
-  readonly group: GroupSnapshot;
-  readonly paidBy: string;
-  readonly targetBaseMinor: number | null;
-  readonly equalMemberIds: readonly string[];
-  readonly exactAmounts: Readonly<Record<string, number | null>>;
-  readonly shareWeights: Readonly<Record<string, number | null>>;
-  readonly percentValues: Readonly<Record<string, number | null>>;
-}
-
-const buildEqualSplit = (args: BuildSplitArgs): SplitBuildResult => {
-  const participants = args.group.members
-    .map((m) => m.userId)
-    .filter((id) => args.equalMemberIds.includes(id));
-  if (participants.length === 0) {
-    return { ok: false, error: "Select at least one person to split with.", preview: [] };
-  }
-  const preview =
-    args.targetBaseMinor !== null
-      ? splitEqualForPayer(args.targetBaseMinor, participants, args.paidBy)
-      : [];
-  return { ok: true, split: { mode: "equal", participants }, preview };
-};
-
-const buildExactSplit = (args: BuildSplitArgs): SplitBuildResult => {
-  const baseCurrency = args.group.baseCurrency;
-  const baseFactor = 10 ** currencyExponent(baseCurrency);
-  const splits: Array<{ user_id: string; amount_minor: number }> = [];
-  let sumMinor = 0;
-
-  for (const member of args.group.members) {
-    const raw = args.exactAmounts[member.userId] ?? 0;
-    if (!Number.isFinite(raw) || raw < 0) {
-      return { ok: false, error: "Exact shares must be zero or positive.", preview: [] };
-    }
-    const minor = Math.round(raw * baseFactor);
-    sumMinor += minor;
-    if (minor > 0) {
-      splits.push({ user_id: member.userId, amount_minor: minor });
-    }
-  }
-  const preview = splits.map((s) => ({ userId: s.user_id, amountMinor: s.amount_minor }));
-  if (splits.length === 0) {
-    return { ok: false, error: "Enter at least one share.", preview };
-  }
-  if (args.targetBaseMinor !== null && sumMinor !== args.targetBaseMinor) {
-    const diff = args.targetBaseMinor - sumMinor;
-    const hint =
-      diff > 0
-        ? `${formatMinor(diff, baseCurrency)} left to assign.`
-        : `${formatMinor(-diff, baseCurrency)} over total.`;
-    return { ok: false, error: hint, preview };
-  }
-  return { ok: true, split: { mode: "exact", splits }, preview };
-};
-
-const buildSharesSplit = (args: BuildSplitArgs): SplitBuildResult => {
-  const weights: Array<{ user_id: string; weight: number }> = [];
-  for (const member of args.group.members) {
-    const raw = args.shareWeights[member.userId] ?? 0;
-    if (!Number.isFinite(raw) || raw < 0 || !Number.isInteger(raw)) {
-      return { ok: false, error: "Shares must be whole numbers (0 or more).", preview: [] };
-    }
-    if (raw > 0) {
-      weights.push({ user_id: member.userId, weight: raw });
-    }
-  }
-  if (weights.length === 0) {
-    return { ok: false, error: "Give at least one person 1 or more shares.", preview: [] };
-  }
-  const preview =
-    args.targetBaseMinor !== null
-      ? splitWeightedWithPayer(
-          args.targetBaseMinor,
-          weights.map((w) => ({ userId: w.user_id, weight: w.weight })),
-          args.paidBy,
-        )
-      : [];
-  return { ok: true, split: { mode: "weighted", weights }, preview };
-};
-
-const buildPercentSplit = (args: BuildSplitArgs): SplitBuildResult => {
-  const weights: Array<{ user_id: string; weight: number }> = [];
-  let sumBps = 0;
-  for (const member of args.group.members) {
-    const raw = args.percentValues[member.userId] ?? 0;
-    if (!Number.isFinite(raw) || raw < 0) {
-      return { ok: false, error: "Percentages must be zero or positive.", preview: [] };
-    }
-    const bps = Math.round(raw * 100);
-    sumBps += bps;
-    if (bps > 0) {
-      weights.push({ user_id: member.userId, weight: bps });
-    }
-  }
-  const preview =
-    args.targetBaseMinor !== null && weights.length > 0
-      ? splitWeightedWithPayer(
-          args.targetBaseMinor,
-          weights.map((w) => ({ userId: w.user_id, weight: w.weight })),
-          args.paidBy,
-        )
-      : [];
-  if (sumBps !== 10000 || weights.length === 0) {
-    const diffPct = (Math.abs(10000 - sumBps) / 100).toFixed(2).replace(/\.00$/, "");
-    const msg = sumBps < 10000 ? `${diffPct}% left to reach 100%.` : `${diffPct}% over 100%.`;
-    return { ok: false, error: msg, preview };
-  }
-  return { ok: true, split: { mode: "weighted", weights }, preview };
-};
-
-const buildSplitSpec = (args: BuildSplitArgs): SplitBuildResult => {
-  switch (args.splitMode) {
-    case "equal":
-      return buildEqualSplit(args);
-    case "exact":
-      return buildExactSplit(args);
-    case "shares":
-      return buildSharesSplit(args);
-    case "percent":
-      return buildPercentSplit(args);
-  }
-};
 
 const AddExpenseMessage = UiSchema.TaggedEnum({
   ChangedDescription: { value: Schema.String },
@@ -522,34 +258,6 @@ const renderMemberSplitRow = (
         onChange: (value) => AddExpenseMessage.ChangedPercent({ userId: member.userId, value }),
       });
   }
-};
-
-/** Starting field values: from the expense being edited, the bank row being split, or blank. */
-const initialFields = (
-  source: LedgerEntry | BankTransaction | undefined,
-  baseCurrency: string,
-  defaultPayerId: string,
-) => {
-  if (source === undefined) {
-    return {
-      values: {
-        description: "",
-        currency: baseCurrency,
-        payerId: defaultPayerId,
-        occurredOn: localIsoDate(),
-      },
-      amount: null,
-    };
-  }
-  return {
-    values: {
-      description: "merchant" in source ? source.merchant : source.title,
-      currency: source.currency,
-      payerId: "merchant" in source ? defaultPayerId : source.payerId,
-      occurredOn: source.isoDate.slice(0, 10),
-    },
-    amount: fromMinorUnits(source.amountMinor, source.currency),
-  };
 };
 
 export const AddExpenseDialog = Html.component({

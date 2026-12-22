@@ -1,8 +1,14 @@
 import { UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
-import { MAX_EXPENSE_AMOUNT } from "#/components/AddExpenseDialog.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
+import {
+  fromMinorUnits,
+  isSupportedAmount,
+  MAX_EXPENSE_AMOUNT,
+  toMinorUnits,
+  validateAmount as validatePositiveAmount,
+} from "#/state/amountInput.ts";
 import {
   type GroupSnapshot,
   GroupSnapshot as GroupSnapshotSchema,
@@ -78,34 +84,8 @@ const recurrenceHint = (frequency: RecurrenceFrequency, startDate: string): stri
   return frequency === "weekly" ? `Repeats every ${weekday}` : `Repeats every second ${weekday}`;
 };
 
-const toMinorUnits = (amount: number, currency: string): number =>
-  Math.round(amount * 10 ** currencyExponent(currency));
-
-const fromMinorUnits = (minor: number, currency: string): number =>
-  minor / 10 ** currencyExponent(currency);
-
-const isSupportedAmount = (amount: number | null, currency: string): amount is number =>
-  amount !== null &&
-  Number.isFinite(amount) &&
-  amount > 0 &&
-  amount <= MAX_EXPENSE_AMOUNT &&
-  Number.isSafeInteger(toMinorUnits(amount, currency));
-
-const validateAmount = (
-  amount: number | null,
-  currency: string,
-  showError: boolean,
-): string | null => {
-  if (!showError) return null;
-  if (amount === null) return "Enter an amount.";
-  if (!Number.isFinite(amount) || amount <= 0) {
-    return "Enter a positive amount (e.g. 20.00).";
-  }
-  if (!isSupportedAmount(amount, currency)) {
-    return "Enter an amount up to 1,000,000,000.";
-  }
-  return null;
-};
+const validateAmount = (amount: number | null, currency: string, showError: boolean) =>
+  validatePositiveAmount(amount, currency, showError, "20.00");
 
 const validateDates = (
   startDate: string,
