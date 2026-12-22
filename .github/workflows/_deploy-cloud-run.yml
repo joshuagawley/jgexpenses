@@ -84,9 +84,9 @@ jobs:
           echo "IMAGE=${IMAGE}" >> "$GITHUB_ENV"
           echo "DEPLOY_TAG=${TAG}" >> "$GITHUB_ENV"
 
-      - uses: hashicorp/setup-terraform@v4
+      - uses: ./.github/actions/setup-tools
         with:
-          terraform_wrapper: false # keep stdout clean for `terraform show -json | jq`
+          tools: terraform
 
       - name: Terraform Plan
         env:

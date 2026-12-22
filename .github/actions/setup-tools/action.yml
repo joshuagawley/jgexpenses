@@ -1,0 +1,42 @@
+name: Setup tools
+description: Install pinned toolchain versions from mise.toml, optional Rust toolchain, and optional sccache GHA cache env
+
+inputs:
+  tools:
+    description: Space-separated mise tool names to install
+    required: true
+  rust:
+    description: Install Rust toolchain components and targets from rust-toolchain.toml
+    required: false
+    default: "false"
+  sccache:
+    description: Export GitHub Actions Cache credentials for sccache
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@v5
+      with:
+        install_args: ${{ inputs.tools }}
+        cache: true
+
+    - if: inputs.rust == 'true'
+      shell: bash
+      run: rustup toolchain install
+
+    - if: inputs.sccache == 'true'
+      uses: actions/github-script@v7
+      with:
+        script: |
+          for (const key of [
+            'ACTIONS_CACHE_URL',
+            'ACTIONS_RESULTS_URL',
+            'ACTIONS_RUNTIME_TOKEN',
+            'ACTIONS_CACHE_SERVICE_V2',
+          ]) {
+            if (process.env[key]) {
+              core.exportVariable(key, process.env[key]);
+            }
+          }

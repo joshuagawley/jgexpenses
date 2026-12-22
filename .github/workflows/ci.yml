@@ -39,16 +39,15 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      pull-requests: read # dorny/paths-filter lists PR files via the API
     outputs:
       deploy_target: ${{ steps.target.outputs.deploy_target }}
-      domain: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.domain }}
-      core: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.core }}
-      backend: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.backend }}
-      web: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.web }}
-      design: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.design }}
-      openapi: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.openapi }}
-      infra: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.infra }}
+      domain: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.domain }}
+      core: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.core }}
+      backend: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.backend }}
+      web: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.web }}
+      design: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.design }}
+      openapi: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.openapi }}
+      infra: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.infra }}
     steps:
       - name: Determine deployment target
         id: target
@@ -71,65 +70,39 @@ jobs:
 
       - if: github.event_name == 'pull_request'
         uses: actions/checkout@v7
-      - if: github.event_name == 'pull_request'
-        uses: dorny/paths-filter@v4
-        id: filter
         with:
-          filters: |
-            domain:
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - 'rust-toolchain.toml'
-              - '.config/nextest.toml'
-              - 'shared/domain/**'
-              - 'rustfmt.toml'
-              - 'justfile'
-            core:
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - 'rust-toolchain.toml'
-              - '.config/nextest.toml'
-              - 'shared/domain/**'
-              - 'core/**'
-              - 'rustfmt.toml'
-              - 'justfile'
-            backend:
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - 'rust-toolchain.toml'
-              - '.config/nextest.toml'
-              - '.node-version'
-              - 'shared/domain/**'
-              - 'backend/**'
-              - 'rustfmt.toml'
-              - 'justfile'
-            web:
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - 'rust-toolchain.toml'
-              - '.node-version'
-              - 'shared/domain/**'
-              - 'core/**'
-              - 'apps/web/**'
-              - 'design/**'
-              - 'justfile'
-            design:
-              - '.node-version'
-              - 'design/**'
-              - 'justfile'
-            openapi:
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - 'rust-toolchain.toml'
-              - '.node-version'
-              - 'shared/domain/**'
-              - 'backend/**'
-              - 'apps/web/openapi.json'
-              - 'apps/web/src/api/generated.ts'
-              - 'justfile'
-            infra:
-              - 'infra/terraform/**'
-              - 'justfile'
+          fetch-depth: 0
+
+      - if: github.event_name == 'pull_request'
+        uses: ./.github/actions/setup-tools
+        with:
+          tools: moon
+
+      - if: github.event_name == 'pull_request'
+        id: affected
+        env:
+          GITHUB_BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          CHANGED_JSON="$(moon query changed-files --base "origin/${GITHUB_BASE_REF}" --head HEAD)"
+          AFFECTED_JSON="$(printf '%s\n' "${CHANGED_JSON}" | moon query affected --downstream deep)"
+          jq -rn --argjson changed "${CHANGED_JSON}" --argjson affected "${AFFECTED_JSON}" '
+            def has_any($list; $items): any($items[]; . as $x | ($list | index($x)) != null);
+            ($changed.files // []) as $files |
+            ($affected.projects // {} | keys) as $projects |
+            (any($files[]; test("^\\.github/(workflows/ci\\.yml|actions/)"))) as $ci_changed |
+            {
+              domain: ($ci_changed or has_any($projects; ["domain"])),
+              core: ($ci_changed or has_any($projects; ["sync-core", "app-core", "core-wasm", "core-uniffi"])),
+              backend: ($ci_changed or has_any($projects; ["backend"])),
+              web: ($ci_changed or has_any($projects; ["web"])),
+              design: ($ci_changed or has_any($projects; ["design"])),
+              openapi: ($ci_changed or has_any($projects; ["backend"]) or has_any($files; ["apps/web/openapi.json", "apps/web/src/api/generated.ts"])),
+              infra: ($ci_changed or has_any($projects; ["infra"]))
+            }
+            | to_entries[]
+            | "\(.key)=\(.value)"
+          ' >> "$GITHUB_OUTPUT"
 
   domain:
     needs: changes
@@ -143,14 +116,12 @@ jobs:
       NEXTEST_PROFILE: ci
     steps:
       - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
-      - run: rustup toolchain install
-      - uses: rui314/setup-mold@v1
-      - uses: mozilla-actions/sccache-action@v0.0.11
-      - uses: taiki-e/install-action@v2
+      - uses: ./.github/actions/setup-tools
         with:
-          tool: cargo-nextest
-      - run: just ci-domain
+          tools: moon cargo-nextest mold sccache
+          rust: "true"
+          sccache: "true"
+      - run: moon run domain:ci
       - name: Show sccache stats
         if: always()
         run: sccache --show-stats
@@ -167,14 +138,12 @@ jobs:
       NEXTEST_PROFILE: ci
     steps:
       - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
-      - run: rustup toolchain install
-      - uses: rui314/setup-mold@v1
-      - uses: mozilla-actions/sccache-action@v0.0.11
-      - uses: taiki-e/install-action@v2
+      - uses: ./.github/actions/setup-tools
         with:
-          tool: cargo-nextest
-      - run: just ci-core
+          tools: moon cargo-nextest mold sccache
+          rust: "true"
+          sccache: "true"
+      - run: moon run '#core:ci'
       - name: Show sccache stats
         if: always()
         run: sccache --show-stats
@@ -205,35 +174,32 @@ jobs:
           --health-retries=5
     steps:
       - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
-      - run: rustup toolchain install
-      - uses: rui314/setup-mold@v1
-      - uses: mozilla-actions/sccache-action@v0.0.11
-      - uses: taiki-e/install-action@v2
+      - uses: ./.github/actions/setup-tools
         with:
-          tool: cargo-nextest
+          tools: moon cargo-nextest mold sccache node pnpm
+          rust: "true"
+          sccache: "true"
       - name: Run backend CI
         env:
           DATABASE_URL: postgres://jgexpenses:jgexpenses_dev_password@127.0.0.1:5432/jgexpenses
-        run: just ci-backend
-      - uses: pnpm/action-setup@v6
+        run: moon run backend:ci
+      - name: Get pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm --dir apps/web store path)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
         with:
-          package_json_file: apps/web/package.json
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-          cache-dependency-path: apps/web/pnpm-lock.yaml
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-pnpm-web-${{ hashFiles('apps/web/pnpm-lock.yaml') }}
       - run: pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
-      - run: just ci-api
+      - run: moon run web:ci-api
       - name: Show sccache stats
         if: always()
         run: sccache --show-stats
 
-  # Build release binary in parallel with tests for deployment jobs.
+  # Build release binary in parallel with tests for e2e and deployment jobs.
   backend-release:
     needs: changes
-    if: needs.changes.outputs.deploy_target != 'none'
+    if: needs.changes.outputs.deploy_target != 'none' || needs.changes.outputs.backend == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
@@ -242,10 +208,12 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install
-      - uses: rui314/setup-mold@v1
-      - uses: mozilla-actions/sccache-action@v0.0.11
-      - run: cargo build -p jgexpenses-backend --bin jgexpenses-backend --release --locked
+      - uses: ./.github/actions/setup-tools
+        with:
+          tools: moon mold sccache
+          rust: "true"
+          sccache: "true"
+      - run: moon run backend:build-release
       - uses: actions/upload-artifact@v7
         with:
           name: backend-binary
@@ -257,7 +225,7 @@ jobs:
 
   web:
     needs: changes
-    if: needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.deploy_target != 'none' || needs.changes.outputs.web == 'true' || needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-24.04
     env:
       RUSTC_WRAPPER: sccache
@@ -265,24 +233,21 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
-      - run: rustup toolchain install
-      - uses: mozilla-actions/sccache-action@v0.0.11
-      - uses: jetli/wasm-pack-action@v0.4.0
+      - uses: ./.github/actions/setup-tools
         with:
-          version: v0.15.1 # keep in sync with WASM_PACK_VERSION in Dockerfile
-      - uses: pnpm/action-setup@v6
+          tools: moon aqua:wasm-bindgen/wasm-pack sccache node pnpm
+          rust: "true"
+          sccache: "true"
+      - name: Get pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm --dir apps/web store path)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
         with:
-          package_json_file: apps/web/package.json
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-          cache-dependency-path: apps/web/pnpm-lock.yaml
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-pnpm-web-${{ hashFiles('apps/web/pnpm-lock.yaml') }}
       - run: pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
-      - run: just ci-web
-      - if: needs.changes.outputs.deploy_target != 'none'
-        uses: actions/upload-artifact@v7
+      - run: moon run web:ci
+      - uses: actions/upload-artifact@v7
         with:
           name: web-dist
           path: apps/web/dist
@@ -292,15 +257,12 @@ jobs:
         run: sccache --show-stats
 
   e2e:
-    needs: changes
+    needs: [changes, backend-release, web]
     if: needs.changes.outputs.web == 'true' || needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-24.04
     env:
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
-      RUSTC_WRAPPER: sccache
-      SCCACHE_GHA_ENABLED: "true"
-      CARGO_INCREMENTAL: "0"
       E2E_DATABASE_URL: postgres://jgexpenses:jgexpenses_dev_password@127.0.0.1:5432/jgexpenses
+      E2E_BACKEND_BIN: ${{ github.workspace }}/.e2e-bin/jgexpenses-backend
     services:
       postgres:
         image: postgres:17-alpine
@@ -317,21 +279,25 @@ jobs:
           --health-retries=5
     steps:
       - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
-      - run: rustup toolchain install
-      - uses: rui314/setup-mold@v1
-      - uses: mozilla-actions/sccache-action@v0.0.11
-      - uses: jetli/wasm-pack-action@v0.4.0
+      - uses: ./.github/actions/setup-tools
         with:
-          version: v0.15.1 # keep in sync with WASM_PACK_VERSION in Dockerfile
-      - uses: pnpm/action-setup@v6
+          tools: moon node pnpm
+      - uses: actions/download-artifact@v8
         with:
-          package_json_file: apps/web/package.json
-      - uses: actions/setup-node@v7
+          name: backend-binary
+          path: .e2e-bin
+      - run: chmod +x .e2e-bin/jgexpenses-backend
+      - uses: actions/download-artifact@v8
         with:
-          node-version-file: .node-version
-          cache: pnpm
-          cache-dependency-path: apps/web/pnpm-lock.yaml
+          name: web-dist
+          path: apps/web/dist
+      - name: Get pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm --dir apps/web store path)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-pnpm-web-${{ hashFiles('apps/web/pnpm-lock.yaml') }}
       - run: pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
       - id: playwright
         run: echo "version=$(pnpm --dir apps/web exec playwright --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
@@ -340,7 +306,7 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - run: pnpm --dir apps/web exec playwright install --with-deps --only-shell chromium
-      - run: just e2e
+      - run: moon run web:e2e-run
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -349,9 +315,6 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
           retention-days: 7
-      - name: Show sccache stats
-        if: always()
-        run: sccache --show-stats
 
   design:
     needs: changes
@@ -359,17 +322,18 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
-      - uses: pnpm/action-setup@v6
+      - uses: ./.github/actions/setup-tools
         with:
-          package_json_file: design/package.json
-      - uses: actions/setup-node@v7
+          tools: moon node pnpm
+      - name: Get pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm --dir design store path)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
         with:
-          node-version-file: .node-version
-          cache: pnpm
-          cache-dependency-path: design/pnpm-lock.yaml
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-pnpm-design-${{ hashFiles('design/pnpm-lock.yaml') }}
       - run: pnpm --dir design install --frozen-lockfile
-      - run: just ci-design
+      - run: moon run design:ci
 
   infra:
     needs: changes
@@ -377,9 +341,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
-      - uses: hashicorp/setup-terraform@v4
-      - run: just ci-infra
+      - uses: ./.github/actions/setup-tools
+        with:
+          tools: moon terraform
+      - run: moon run infra:ci
 
   deploy-dev:
     needs: [changes, domain, core, backend, backend-release, web, e2e, design, infra]
