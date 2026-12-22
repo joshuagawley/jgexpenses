@@ -272,3 +272,69 @@ async fn serves_wasm_assets_and_404s_missing_assets_without_spa_fallback() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn serves_pwa_manifest_and_service_worker_with_expected_headers() {
+    let dir = std::env::temp_dir().join(format!("jgexpenses_pwa_{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("index.html"),
+        "<!doctype html><html><body>SPA</body></html>",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("manifest.webmanifest"),
+        r#"{"name":"JGExpenses","display":"standalone"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("sw.js"),
+        "self.addEventListener('fetch', () => {});",
+    )
+    .unwrap();
+
+    let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
+    let mut state = AppState::for_tests_with_pool(pool);
+    state.inner_mut().static_dir = Some(dir.to_string_lossy().into_owned());
+    let app = build_router(state);
+
+    let manifest_resp = get(&app, "/manifest.webmanifest").await;
+    assert_eq!(manifest_resp.status(), StatusCode::OK);
+    let manifest_ct = manifest_resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(
+        manifest_ct.starts_with("application/manifest+json"),
+        "expected application/manifest+json, got {manifest_ct}"
+    );
+    assert_eq!(
+        manifest_resp
+            .headers()
+            .get("cache-control")
+            .and_then(|v| v.to_str().ok()),
+        Some("no-cache")
+    );
+
+    let sw_resp = get(&app, "/sw.js").await;
+    assert_eq!(sw_resp.status(), StatusCode::OK);
+    let sw_ct = sw_resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(
+        sw_ct.starts_with("text/javascript") || sw_ct.starts_with("application/javascript"),
+        "expected JavaScript content-type, got {sw_ct}"
+    );
+    assert_eq!(
+        sw_resp
+            .headers()
+            .get("cache-control")
+            .and_then(|v| v.to_str().ok()),
+        Some("no-cache")
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
