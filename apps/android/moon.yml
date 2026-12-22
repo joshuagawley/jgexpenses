@@ -1,0 +1,41 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+language: kotlin
+
+dependsOn:
+  - core-uniffi
+  - design
+
+tasks:
+  build-core:
+    description: 'Build the Rust core and its Kotlin bindings for apps/android (arm64 devices and emulators)'
+    script: |
+      set -euo pipefail
+      sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+      ndk="${ANDROID_NDK_HOME:-$(ls -d "$sdk"/ndk/* | sort -V | tail -1)}"
+      bin="$(echo "$ndk"/toolchains/llvm/prebuilt/*/bin)"
+      export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android28-clang"
+      rustup target add aarch64-linux-android
+      cargo build --release -p jgexpenses-core-uniffi --lib --target aarch64-linux-android
+      lib=libjgexpenses_core_uniffi.so
+      out=apps/android/app/core
+      rm -rf "$out"
+      mkdir -p "$out/jniLibs/arm64-v8a"
+      cargo run --quiet -p jgexpenses-core-uniffi --features bindgen --bin uniffi-bindgen -- \
+        generate --language kotlin --no-format --out-dir "$out/kotlin" "target/aarch64-linux-android/release/$lib"
+      "$bin/llvm-strip" -o "$out/jniLibs/arm64-v8a/$lib" "target/aarch64-linux-android/release/$lib"
+    options:
+      runFromWorkspaceRoot: true
+      cache: false
+      runInCI: false
+
+  test:
+    description: 'Run Android unit tests and lint (needs android:build-core first)'
+    script: |
+      set -euo pipefail
+      cargo build -p jgexpenses-core-uniffi --lib
+      cd apps/android && ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}" ./gradlew testDebugUnitTest lintDebug
+    options:
+      runFromWorkspaceRoot: true
+      cache: false
+      runInCI: false

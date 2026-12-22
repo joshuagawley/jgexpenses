@@ -11,7 +11,7 @@
 - **Accessibility floor:** Every text/background pair meets **WCAG 2.1 AA** (`≥ 4.5:1` normal text, `≥ 3.0:1` UI components). Never lighten light-mode debt (`#E11D48`, `4.70:1`) or secondary ink (`#64748B`, `4.55:1` on canvas / `4.76:1` on card).
 - **Single-source tokens (`design/tokens/*.tokens.json`):**
   - Authored in **W3C DTCG** JSON (`base.tokens.json`, `semantic.tokens.json`, `dark.tokens.json`).
-  - Compiled via `just build-tokens` into:
+  - Compiled via `moon run design:build` into:
     - **Web:** `apps/web/src/styles/tokens.css` (Tailwind v4 `@theme` Light defaults + `prefers-color-scheme: dark` / `[data-theme="dark"]` overrides).
     - **iOS:** `apps/ios/DesignSystem/Generated/DesignTokens.swift` (`DesignTokens` + `DesignTokens.Dark`).
     - **Android:** `apps/android/app/src/main/java/com/jgexpenses/design/generated/DesignTokens.kt` (`DesignTokens` + `DesignTokens.Dark`).
@@ -82,5 +82,5 @@ Implement these components with matching names and states on Web, iOS, and Andro
 ## 6. Token Update Workflow
 
 1. Update primitives or semantic mappings in `design/tokens/base.tokens.json`, `design/tokens/semantic.tokens.json`, and `design/tokens/dark.tokens.json`.
-2. Run `just build-tokens` to regenerate Web CSS, SwiftUI, and Jetpack Compose token files.
-3. Run `just fmt-check && just lint && just test` (and `just ci-design`) to verify all platforms stay green.
+2. Run `moon run design:build` to regenerate Web CSS, SwiftUI, and Jetpack Compose token files.
+3. Run `moon run :fmt-check :lint :test` (and `moon run design:ci`) to verify all platforms stay green.

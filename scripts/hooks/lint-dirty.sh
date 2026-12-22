@@ -11,26 +11,21 @@ if [[ -z "$CHANGED" ]]; then
 fi
 
 if echo "$CHANGED" | grep -q '^shared/domain/'; then
-  just fmt-check-domain
-  just lint-domain
+  moon run domain:fmt-check domain:lint
 fi
 
 if echo "$CHANGED" | grep -q '^core/'; then
-  just fmt-check-core
-  just lint-core
+  moon run '#core:fmt-check' '#core:lint'
 fi
 
 if echo "$CHANGED" | grep -q '^backend/'; then
-  just fmt-check-backend
-  just lint-backend
+  moon run backend:fmt-check backend:lint
 fi
 
 if echo "$CHANGED" | grep -q '^apps/web/'; then
-  just fmt-check-web
-  just lint-web
+  moon run web:fmt-check web:lint
 fi
 
 if echo "$CHANGED" | grep -q '^infra/terraform/'; then
-  just fmt-check-infra
-  just lint-infra
+  moon run infra:fmt-check infra:lint
 fi

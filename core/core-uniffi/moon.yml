@@ -1,0 +1,64 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+language: rust
+tags:
+  - rust
+  - core
+
+dependsOn:
+  - domain
+  - sync-core
+  - app-core
+
+fileGroups:
+  sources:
+    - 'src/**/*'
+  tests:
+    - 'tests/**/*'
+  rustRoot:
+    - '/Cargo.toml'
+    - '/Cargo.lock'
+    - '/rust-toolchain.toml'
+    - '/rustfmt.toml'
+    - '/clippy.toml'
+    - '/.config/nextest.toml'
+    - '/mise.toml'
+
+tasks:
+  fmt:
+    command: 'cargo fmt -p jgexpenses-core-uniffi'
+    options:
+      cache: false
+      runInCI: false
+
+  fmt-check:
+    command: 'cargo fmt -p jgexpenses-core-uniffi -- --check'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - 'Cargo.toml'
+      - '@group(rustRoot)'
+
+  lint:
+    command: 'cargo clippy -p jgexpenses-core-uniffi --all-targets -- -D warnings'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - 'Cargo.toml'
+      - '@group(rustRoot)'
+
+  test:
+    command: 'cargo nextest run -p jgexpenses-core-uniffi'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - 'Cargo.toml'
+      - '@group(rustRoot)'
+
+  ci:
+    deps:
+      - 'fmt-check'
+      - 'lint'
+      - 'test'
+    options:
+      cache: false

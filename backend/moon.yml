@@ -1,0 +1,113 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+language: rust
+tags:
+  - rust
+
+dependsOn:
+  - domain
+
+fileGroups:
+  sources:
+    - 'src/**/*'
+    - 'migrations/**/*'
+  tests:
+    - 'tests/**/*'
+  rustRoot:
+    - '/Cargo.toml'
+    - '/Cargo.lock'
+    - '/rust-toolchain.toml'
+    - '/rustfmt.toml'
+    - '/clippy.toml'
+    - '/.config/nextest.toml'
+    - '/mise.toml'
+
+tasks:
+  dev:
+    description: 'Run the Rust backend locally'
+    command: 'cargo run -p jgexpenses-backend'
+    options:
+      persistent: true
+      cache: false
+      runInCI: false
+
+  fmt:
+    command: 'cargo fmt -p jgexpenses-backend'
+    options:
+      cache: false
+      runInCI: false
+
+  fmt-check:
+    command: 'cargo fmt -p jgexpenses-backend -- --check'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - 'Cargo.toml'
+      - '@group(rustRoot)'
+
+  lint:
+    command: 'cargo clippy -p jgexpenses-backend --all-targets -- -D warnings'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - 'Cargo.toml'
+      - '@group(rustRoot)'
+
+  test:
+    description: 'Run backend tests (prefers DATABASE_URL_UNPOOLED from .env when DATABASE_URL is unset)'
+    script: |
+      set -euo pipefail
+      if [ -z "${DATABASE_URL:-}" ] && [ -f .env ]; then
+        unpooled="$(sed -n 's/^DATABASE_URL_UNPOOLED=//p' .env | tr -d '"')"
+        if [ -n "$unpooled" ]; then export DATABASE_URL="$unpooled"; fi
+      fi
+      cargo nextest run -p jgexpenses-backend
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - 'Cargo.toml'
+      - '@group(rustRoot)'
+    options:
+      runFromWorkspaceRoot: true
+      cache: false
+
+  build-debug:
+    description: 'Build the debug backend binary'
+    command: 'cargo build -p jgexpenses-backend --bin jgexpenses-backend'
+    inputs:
+      - '@group(sources)'
+      - 'Cargo.toml'
+      - '@group(rustRoot)'
+    options:
+      runFromWorkspaceRoot: true
+      cache: false
+
+  build-release:
+    description: 'Build the release backend binary'
+    command: 'cargo build -p jgexpenses-backend --bin jgexpenses-backend --release --locked'
+    inputs:
+      - '@group(sources)'
+      - 'Cargo.toml'
+      - '@group(rustRoot)'
+    options:
+      runFromWorkspaceRoot: true
+      cache: false
+
+  export-openapi:
+    description: 'Export backend OpenAPI 3.1 spec to apps/web/openapi.json'
+    script: 'cargo run --quiet -p jgexpenses-backend --bin export_openapi > apps/web/openapi.json'
+    inputs:
+      - '@group(sources)'
+      - 'Cargo.toml'
+      - '@group(rustRoot)'
+    options:
+      runFromWorkspaceRoot: true
+      cache: false
+
+  ci:
+    deps:
+      - 'fmt-check'
+      - 'lint'
+      - 'test'
+    options:
+      cache: false

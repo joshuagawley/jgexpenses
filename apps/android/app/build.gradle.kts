@@ -43,13 +43,13 @@ android {
         buildConfig = true
     }
 
-    // Written by `just build-android-core`.
+    // Written by `moon run android:build-core`.
     sourceSets["main"].kotlin.directories.add("core/kotlin")
     sourceSets["main"].jniLibs.directories.add("core/jniLibs")
 
     testOptions.unitTests {
         isReturnDefaultValues = true
-        // Tests run the real core, built for this machine by `just test-android`.
+        // Tests run the real core, built for this machine by `moon run android:test`.
         all { it.systemProperty("jna.library.path", rootDir.resolve("../../target/debug").path) }
     }
 }

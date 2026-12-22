@@ -1,5 +1,5 @@
-# Unified Git + AI coding hooks (single source of truth, delegating compound checks to `just`).
-# Run `just setup-hooks` (or `lefthook install`) to wire up Git hooks and supported AI harnesses.
+# Unified Git + AI coding hooks (single source of truth, delegating compound checks to `moon`).
+# Run `moon run root:setup-hooks` (or `lefthook install`) to wire up Git hooks and supported AI harnesses.
 
 ai:
   cursor:
@@ -12,20 +12,20 @@ pre-commit:
   jobs:
     - name: rust-domain
       glob: "shared/domain/**/*.{rs,toml}"
-      run: just fmt-check-domain && just lint-domain
+      run: moon run domain:fmt-check domain:lint
     - name: rust-core
       glob: "{shared/domain,core}/**/*.{rs,toml}"
-      run: just fmt-check-core && just lint-core
+      run: moon run '#core:fmt-check' '#core:lint'
     - name: rust-backend
       glob: "{shared/domain,backend}/**/*.{rs,toml}"
-      run: just fmt-check-backend && just lint-backend
+      run: moon run backend:fmt-check backend:lint
     - name: web-biome
       root: "apps/web/"
       glob: "**/*.{ts,tsx,js,json,css}"
       run: ./node_modules/.bin/biome check --no-errors-on-unmatched {staged_files}
     - name: terraform-fmt
       glob: "infra/terraform/**/*.tf"
-      run: just fmt-check-infra
+      run: moon run infra:fmt-check
     - name: secrets-scan
       run: |
         if command -v gitleaks >/dev/null 2>&1; then
@@ -37,16 +37,16 @@ pre-push:
   jobs:
     - name: domain-ci
       glob: "shared/domain/**"
-      run: just ci-domain
+      run: moon run domain:ci
     - name: core-ci
       glob: "{shared/domain,core}/**"
-      run: just ci-core
+      run: moon run '#core:ci'
     - name: backend-ci
       glob: "{shared/domain,backend}/**"
-      run: just ci-backend
+      run: moon run backend:ci
     - name: web-ci
       glob: "apps/web/**"
-      run: just lint-web && just test-web
+      run: moon run web:lint web:test
 
 # Shared validation job triggered by AI coding harnesses (Claude/Cursor/Codex via `ai:` above,
 # and Antigravity via `.agents/hooks.json`).

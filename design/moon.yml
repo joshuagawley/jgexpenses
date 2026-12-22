@@ -1,0 +1,37 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+language: javascript
+
+tasks:
+  build:
+    description: 'Build cross-platform design tokens (Web Tailwind v4, SwiftUI, Jetpack Compose)'
+    command: 'pnpm run build'
+    inputs:
+      - 'tokens/**/*'
+      - 'style-dictionary.config.mjs'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '/mise.toml'
+    options:
+      cache: false
+
+  ci:
+    deps:
+      - 'build'
+    command: 'git diff --exit-code apps/web/src/styles/tokens.css apps/ios/DesignSystem/Generated/DesignTokens.swift apps/android/app/src/main/java/com/jgexpenses/design/generated/DesignTokens.kt'
+    inputs:
+      - 'tokens/**/*'
+      - 'style-dictionary.config.mjs'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '/mise.toml'
+    options:
+      runFromWorkspaceRoot: true
+      cache: false
+
+  upgrade:
+    description: 'Upgrade design token packages to latest versions'
+    command: 'pnpm update --latest'
+    options:
+      cache: false
+      runInCI: false

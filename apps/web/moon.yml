@@ -1,0 +1,129 @@
+$schema: "https://moonrepo.dev/schemas/project.json"
+
+language: typescript
+
+dependsOn:
+  - core-wasm
+  - design
+
+fileGroups:
+  sources:
+    - "**/*"
+    - "!dist/**"
+    - "!src/wasm/**"
+    - "!playwright-report/**"
+    - "!test-results/**"
+    - "!storybook-static/**"
+    - "!node_modules/**"
+    - "/mise.toml"
+
+tasks:
+  fmt:
+    command: "pnpm run fmt"
+    options:
+      cache: false
+      runInCI: false
+
+  fmt-check:
+    command: "pnpm run fmt:check"
+    inputs:
+      - "@group(sources)"
+
+  lint:
+    deps:
+      - "core-wasm:build"
+    script: |
+      pnpm run lint
+      pnpm run typecheck
+    inputs:
+      - "@group(sources)"
+
+  test:
+    deps:
+      - "core-wasm:build"
+    command: "pnpm run test"
+    inputs:
+      - "@group(sources)"
+
+  build:
+    deps:
+      - "core-wasm:build"
+    command: "pnpm run build"
+    inputs:
+      - "@group(sources)"
+    outputs:
+      - "dist"
+
+  generate-api:
+    description: "Export backend OpenAPI spec and regenerate TypeScript Effect API client"
+    deps:
+      - "backend:export-openapi"
+    script: |
+      mkdir -p src/api
+      pnpm exec openapigen --spec openapi.json --format httpapi --name Api > src/api/generated.ts
+    options:
+      cache: false
+
+  ci-api:
+    deps:
+      - "generate-api"
+    command: "git diff --exit-code apps/web/openapi.json apps/web/src/api/generated.ts"
+    options:
+      runFromWorkspaceRoot: true
+      cache: false
+
+  dev:
+    description: "Build tokens + WASM and start the Effect UI web dev server"
+    deps:
+      - "design:build"
+      - "core-wasm:build"
+    command: "pnpm run dev"
+    options:
+      persistent: true
+      cache: false
+      runInCI: false
+
+  storybook:
+    description: "Build tokens + WASM and start the local Storybook server"
+    deps:
+      - "design:build"
+      - "core-wasm:build"
+    command: "pnpm run storybook"
+    options:
+      persistent: true
+      cache: false
+      runInCI: false
+
+  e2e-run:
+    description: "Run Playwright E2E tests against prebuilt web dist and backend binary"
+    command: "pnpm exec playwright test"
+    options:
+      cache: false
+      runInCI: false
+      envFile: false
+
+  e2e:
+    description: "Build WASM, web dist, and debug backend, then run Playwright E2E tests"
+    deps:
+      - "build"
+      - "backend:build-debug"
+    command: "pnpm exec playwright test"
+    options:
+      cache: false
+      runInCI: false
+
+  upgrade:
+    description: "Upgrade web app packages to latest versions"
+    command: "pnpm update --latest"
+    options:
+      cache: false
+      runInCI: false
+
+  ci:
+    deps:
+      - "fmt-check"
+      - "lint"
+      - "test"
+      - "build"
+    options:
+      cache: false

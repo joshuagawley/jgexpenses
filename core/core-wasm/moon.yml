@@ -1,0 +1,77 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+language: rust
+tags:
+  - rust
+  - core
+
+dependsOn:
+  - sync-core
+  - app-core
+
+fileGroups:
+  sources:
+    - 'src/**/*'
+  tests:
+    - 'tests/**/*'
+  rustRoot:
+    - '/Cargo.toml'
+    - '/Cargo.lock'
+    - '/rust-toolchain.toml'
+    - '/rustfmt.toml'
+    - '/clippy.toml'
+    - '/.config/nextest.toml'
+    - '/mise.toml'
+
+tasks:
+  fmt:
+    command: 'cargo fmt -p jgexpenses-core-wasm'
+    options:
+      cache: false
+      runInCI: false
+
+  fmt-check:
+    command: 'cargo fmt -p jgexpenses-core-wasm -- --check'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - 'Cargo.toml'
+      - '@group(rustRoot)'
+
+  lint:
+    script: |
+      cargo clippy -p jgexpenses-core-wasm --all-targets -- -D warnings
+      cargo clippy -p jgexpenses-core-wasm --target wasm32-unknown-unknown -- -D warnings
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - 'Cargo.toml'
+      - '@group(rustRoot)'
+
+  test:
+    command: 'cargo nextest run -p jgexpenses-core-wasm --no-tests=pass'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - 'Cargo.toml'
+      - '@group(rustRoot)'
+
+  build:
+    description: 'Build Rust WASM bindings into apps/web/src/wasm'
+    command: 'wasm-pack build core/core-wasm --profile wasm-release --target web --out-dir ../../apps/web/src/wasm --no-pack'
+    inputs:
+      - '@group(sources)'
+      - 'Cargo.toml'
+      - '@group(rustRoot)'
+    outputs:
+      - '/apps/web/src/wasm'
+    options:
+      runFromWorkspaceRoot: true
+
+  ci:
+    deps:
+      - 'fmt-check'
+      - 'lint'
+      - 'test'
+    options:
+      cache: false

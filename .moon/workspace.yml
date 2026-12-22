@@ -1,0 +1,20 @@
+$schema: 'https://moonrepo.dev/schemas/workspace.json'
+
+projects:
+  root: '.'
+  domain: 'shared/domain'
+  sync-core: 'core/sync-core'
+  app-core: 'core/app-core'
+  core-wasm: 'core/core-wasm'
+  core-uniffi: 'core/core-uniffi'
+  backend: 'backend'
+  design: 'design'
+  web: 'apps/web'
+  ios: 'apps/ios'
+  android: 'apps/android'
+  infra: 'infra/terraform'
+
+vcs:
+  client: 'git'
+  defaultBranch: 'main'
+  provider: 'github'

@@ -54,7 +54,7 @@ gh release create v0.1.0 --generate-notes
 ```
 
 Or publish a release in the GitHub UI. When published:
-1. `build-backend` and `build-web` run in parallel using `Swatinem/rust-cache@v2` and `pnpm` cache, executing the full CI suites (`just ci-domain`, `just ci-backend`, `just ci-core`, and `just ci-web`) before compiling release artifacts.
+1. `domain`, `core`, `backend`, `web`, `design`, and `infra` run selectively based on Moon's affected graph, executing each project's CI tasks (`moon run domain:ci`, `moon run '#core:ci'`, `moon run backend:ci`, `moon run web:ci`, etc.) and reusing `backend-binary` and `web-dist` artifacts for `e2e` and deploys.
 2. `deploy` packages them in [Dockerfile.runtime](../Dockerfile.runtime) (~15s container build), tags the image with the release tag, pushes it to Artifact Registry, validates and applies Terraform against `gs://jgexpenses-prod-jg-tfstate`, and smoke-tests `/healthz`.
 3. Marking a release as a **pre-release** skips the production deploy.
 4. Manual `workflow_dispatch` remains available as a fallback (with an optional `image_tag` input, defaulting to the commit SHA).
@@ -91,7 +91,7 @@ gcloud builds submit \
   --substitutions=_TAG=v3 .
 ```
 
-Or via `just deploy-image v3`. Update `image_uri` in `terraform.tfvars` and run `terraform -chdir=infra/terraform/envs/prod apply`.
+Or via `TAG=v3 moon run root:deploy-image`. Update `image_uri` in `terraform.tfvars` and run `terraform -chdir=infra/terraform/envs/prod apply`.
 
 ---
 

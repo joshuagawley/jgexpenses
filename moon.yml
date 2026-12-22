@@ -1,0 +1,51 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+tasks:
+  setup-hooks:
+    description: 'Install git and AI coding hooks via lefthook'
+    command: 'lefthook install'
+    options:
+      cache: false
+      runInCI: false
+
+  dev-db-url:
+    description: 'Print the direct connection string for the Neon dev branch'
+    command: 'neon connection-string dev'
+    options:
+      cache: false
+      runInCI: false
+
+  dev-db-reset:
+    description: 'Reset the Neon dev branch to match production, then re-trust the dev domain'
+    script: |
+      neon branches reset dev --parent
+      neon neon-auth domain add https://jgexpenses-dev.joshuagawley.com --branch dev
+    options:
+      cache: false
+      runInCI: false
+
+  upgrade-rust:
+    description: 'Update Rust workspace dependencies in Cargo.lock to latest SemVer-compatible versions'
+    command: 'cargo update'
+    options:
+      cache: false
+      runInCI: false
+
+  upgrade:
+    description: 'Upgrade all packages across Rust, web, design, and Terraform components'
+    command: 'true'
+    deps:
+      - 'upgrade-rust'
+      - 'web:upgrade'
+      - 'design:upgrade'
+      - 'infra:upgrade'
+    options:
+      cache: false
+      runInCI: false
+
+  deploy-image:
+    description: 'Build and push a production container image with BuildKit layer cache via Cloud Build (set TAG=...)'
+    script: 'gcloud builds submit --project=jgexpenses-prod-jg --region=europe-west2 --config=cloudbuild.yaml --substitutions="_TAG=${TAG:?Set TAG=...}" .'
+    options:
+      cache: false
+      runInCI: false

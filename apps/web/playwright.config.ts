@@ -5,7 +5,9 @@ import { defineConfig, devices } from "@playwright/test";
 // (e.g. the Neon dev branch in DATABASE_URL) is never written to by accident.
 const databaseUrl = process.env.E2E_DATABASE_URL;
 if (!databaseUrl) {
-  throw new Error("Set E2E_DATABASE_URL to a disposable Postgres database (see `just e2e`).");
+  throw new Error(
+    "Set E2E_DATABASE_URL to a disposable Postgres database (see `moon run web:e2e`).",
+  );
 }
 
 const port = Number(process.env.E2E_PORT ?? 18080);

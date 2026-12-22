@@ -1,0 +1,47 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+fileGroups:
+  configs:
+    - '**/*.tf'
+    - '**/*.tfvars.example'
+    - '**/.terraform.lock.hcl'
+    - '/mise.toml'
+
+tasks:
+  fmt:
+    command: 'terraform fmt -recursive .'
+    options:
+      cache: false
+      runInCI: false
+
+  fmt-check:
+    command: 'terraform fmt -check -recursive .'
+    inputs:
+      - '@group(configs)'
+
+  lint:
+    script: |
+      set -euo pipefail
+      terraform -chdir=envs/prod init -backend=false
+      terraform -chdir=envs/prod validate
+      terraform -chdir=envs/dev init -backend=false
+      terraform -chdir=envs/dev validate
+    inputs:
+      - '@group(configs)'
+
+  upgrade:
+    description: 'Upgrade Terraform providers in dev and prod within configured constraints'
+    script: |
+      set -euo pipefail
+      terraform -chdir=envs/prod init -backend=false -upgrade
+      terraform -chdir=envs/dev init -backend=false -upgrade
+    options:
+      cache: false
+      runInCI: false
+
+  ci:
+    deps:
+      - 'fmt-check'
+      - 'lint'
+    options:
+      cache: false
