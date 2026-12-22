@@ -29,7 +29,7 @@ pub struct RemoveMemberResponse {
     post,
     path = "/v1/groups/{group_id}/members",
     tag = "Groups",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier")
     ),
@@ -63,7 +63,7 @@ pub async fn add_group_member(
     delete,
     path = "/v1/groups/{group_id}/members/{user_id}",
     tag = "Groups",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier"),
         ("user_id" = Uuid, Path, description = "User identifier to remove")

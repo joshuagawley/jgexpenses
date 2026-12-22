@@ -48,7 +48,7 @@ pub struct UpdateGroupRequest {
     get,
     path = "/v1/groups",
     tag = "Groups",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     responses(
         (status = 200, description = "Groups the authenticated user belongs to", body = ListGroupsResponse),
         (status = 401, description = "Unauthorized", body = UnauthorizedBody)
@@ -66,7 +66,7 @@ pub async fn list_groups(
     post,
     path = "/v1/groups",
     tag = "Groups",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     request_body = CreateGroupRequest,
     responses(
         (status = 201, description = "Group created", body = CreateGroupResponse),
@@ -113,7 +113,7 @@ pub async fn create_group(
     patch,
     path = "/v1/groups/{group_id}",
     tag = "Groups",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier")
     ),
@@ -152,7 +152,7 @@ pub async fn update_group(
     delete,
     path = "/v1/groups/{group_id}",
     tag = "Groups",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier")
     ),

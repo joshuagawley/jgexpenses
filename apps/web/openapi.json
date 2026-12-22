@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "JGExpenses API",
-    "description": "Offline-first group expense ledger and owner-private UK bank inbox API. Import `/openapi.json` directly into Bruno or explore interactively at `/docs`.",
+    "description": "Offline-first group expense ledger and owner-private UK bank inbox API.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -80,9 +80,6 @@
         },
         "security": [
           {
-            "dev_user_id": []
-          },
-          {
             "bearer_auth": []
           }
         ]
@@ -138,9 +135,6 @@
         },
         "security": [
           {
-            "dev_user_id": []
-          },
-          {
             "bearer_auth": []
           }
         ]
@@ -191,9 +185,6 @@
         },
         "security": [
           {
-            "dev_user_id": []
-          },
-          {
             "bearer_auth": []
           }
         ]
@@ -231,9 +222,6 @@
           }
         },
         "security": [
-          {
-            "dev_user_id": []
-          },
           {
             "bearer_auth": []
           }
@@ -320,9 +308,6 @@
         },
         "security": [
           {
-            "dev_user_id": []
-          },
-          {
             "bearer_auth": []
           }
         ]
@@ -357,9 +342,6 @@
           }
         },
         "security": [
-          {
-            "dev_user_id": []
-          },
           {
             "bearer_auth": []
           }
@@ -413,9 +395,6 @@
           }
         },
         "security": [
-          {
-            "dev_user_id": []
-          },
           {
             "bearer_auth": []
           }
@@ -486,9 +465,6 @@
           }
         },
         "security": [
-          {
-            "dev_user_id": []
-          },
           {
             "bearer_auth": []
           }
@@ -574,9 +550,6 @@
           }
         },
         "security": [
-          {
-            "dev_user_id": []
-          },
           {
             "bearer_auth": []
           }
@@ -675,9 +648,6 @@
         },
         "security": [
           {
-            "dev_user_id": []
-          },
-          {
             "bearer_auth": []
           }
         ]
@@ -744,9 +714,6 @@
           }
         },
         "security": [
-          {
-            "dev_user_id": []
-          },
           {
             "bearer_auth": []
           }
@@ -823,9 +790,6 @@
         },
         "security": [
           {
-            "dev_user_id": []
-          },
-          {
             "bearer_auth": []
           }
         ]
@@ -894,9 +858,6 @@
           }
         },
         "security": [
-          {
-            "dev_user_id": []
-          },
           {
             "bearer_auth": []
           }
@@ -985,9 +946,6 @@
         },
         "security": [
           {
-            "dev_user_id": []
-          },
-          {
             "bearer_auth": []
           }
         ]
@@ -1075,9 +1033,6 @@
         },
         "security": [
           {
-            "dev_user_id": []
-          },
-          {
             "bearer_auth": []
           }
         ]
@@ -1154,9 +1109,6 @@
           }
         },
         "security": [
-          {
-            "dev_user_id": []
-          },
           {
             "bearer_auth": []
           }
@@ -1235,9 +1187,6 @@
         },
         "security": [
           {
-            "dev_user_id": []
-          },
-          {
             "bearer_auth": []
           }
         ]
@@ -1315,9 +1264,6 @@
         },
         "security": [
           {
-            "dev_user_id": []
-          },
-          {
             "bearer_auth": []
           }
         ]
@@ -1384,9 +1330,6 @@
           }
         },
         "security": [
-          {
-            "dev_user_id": []
-          },
           {
             "bearer_auth": []
           }
@@ -1473,9 +1416,6 @@
         },
         "security": [
           {
-            "dev_user_id": []
-          },
-          {
             "bearer_auth": []
           }
         ]
@@ -1545,9 +1485,6 @@
           }
         },
         "security": [
-          {
-            "dev_user_id": []
-          },
           {
             "bearer_auth": []
           }
@@ -1644,9 +1581,6 @@
         },
         "security": [
           {
-            "dev_user_id": []
-          },
-          {
             "bearer_auth": []
           }
         ]
@@ -1734,79 +1668,6 @@
         },
         "security": [
           {
-            "dev_user_id": []
-          },
-          {
-            "bearer_auth": []
-          }
-        ]
-      }
-    },
-    "/v1/internal/fx/refresh": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "operationId": "refresh_fx_rates",
-        "responses": {
-          "200": {
-            "description": "Fetched and upserted latest daily ECB/Frankfurter FX rates",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FxRefreshResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer_auth": []
-          }
-        ]
-      }
-    },
-    "/v1/internal/scheduled-settlements/run": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "operationId": "run_scheduled_settlements",
-        "responses": {
-          "200": {
-            "description": "Materialized due scheduled settlements into group logs",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RunScheduledSettlementsResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
             "bearer_auth": []
           }
         ]
@@ -1873,9 +1734,6 @@
         },
         "security": [
           {
-            "dev_user_id": []
-          },
-          {
             "bearer_auth": []
           }
         ]
@@ -1910,9 +1768,6 @@
           }
         },
         "security": [
-          {
-            "dev_user_id": []
-          },
           {
             "bearer_auth": []
           }
@@ -1949,9 +1804,6 @@
           }
         },
         "security": [
-          {
-            "dev_user_id": []
-          },
           {
             "bearer_auth": []
           }
@@ -2006,9 +1858,6 @@
         },
         "security": [
           {
-            "dev_user_id": []
-          },
-          {
             "bearer_auth": []
           }
         ]
@@ -2043,9 +1892,6 @@
           }
         },
         "security": [
-          {
-            "dev_user_id": []
-          },
           {
             "bearer_auth": []
           }
@@ -2099,20 +1945,9 @@
       "AuthConfigResponse": {
         "type": "object",
         "required": [
-          "oidc_enabled",
-          "allow_dev_auth",
-          "dev_users"
+          "oidc_enabled"
         ],
         "properties": {
-          "allow_dev_auth": {
-            "type": "boolean"
-          },
-          "dev_users": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MemberSummary"
-            }
-          },
           "neon_auth_url": {
             "type": [
               "string",
@@ -2846,30 +2681,6 @@
           }
         }
       },
-      "FxRefreshResponse": {
-        "type": "object",
-        "required": [
-          "rate_date",
-          "base_currencies",
-          "rates_upserted"
-        ],
-        "properties": {
-          "base_currencies": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "rate_date": {
-            "type": "string",
-            "format": "date"
-          },
-          "rates_upserted": {
-            "type": "integer",
-            "minimum": 0
-          }
-        }
-      },
       "FxSnapshot": {
         "type": "object",
         "required": [
@@ -3343,23 +3154,6 @@
           }
         }
       },
-      "RunScheduledSettlementsResponse": {
-        "type": "object",
-        "required": [
-          "groups_processed",
-          "settlements_recorded"
-        ],
-        "properties": {
-          "groups_processed": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "settlements_recorded": {
-            "type": "integer",
-            "minimum": 0
-          }
-        }
-      },
       "ScheduledSettlement": {
         "type": "object",
         "required": [
@@ -3736,13 +3530,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT",
-        "description": "OIDC Bearer JWT for production authentication."
-      },
-      "dev_user_id": {
-        "type": "apiKey",
-        "in": "header",
-        "name": "x-dev-user-id",
-        "description": "Local development user UUID header (e.g. 0193b8a0-0000-7000-8000-000000000010 for Joshua Gawley) when ALLOW_DEV_AUTH is enabled."
+        "description": "OIDC Bearer JWT authentication."
       }
     }
   },

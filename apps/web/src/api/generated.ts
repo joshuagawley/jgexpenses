@@ -5,13 +5,9 @@ export type HealthResponse = { readonly "status": string } & { readonly [x: stri
 
 export const HealthResponse = Schema.StructWithRest(Schema.Struct({ "status": Schema.String }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "HealthResponse" })
 
-export type MemberSummary = { readonly "display_name": string, readonly "email": string, readonly "user_id": string } & { readonly [x: string]: Schema.Json }
+export type AuthConfigResponse = { readonly "neon_auth_url"?: string | null, readonly "oidc_client_id"?: string | null, readonly "oidc_enabled": boolean, readonly "oidc_issuer"?: string | null } & { readonly [x: string]: Schema.Json }
 
-export const MemberSummary = Schema.StructWithRest(Schema.Struct({ "display_name": Schema.String, "email": Schema.String, "user_id": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "MemberSummary" })
-
-export type AuthConfigResponse = { readonly "allow_dev_auth": boolean, readonly "dev_users": globalThis.ReadonlyArray<MemberSummary>, readonly "neon_auth_url"?: string | null, readonly "oidc_client_id"?: string | null, readonly "oidc_enabled": boolean, readonly "oidc_issuer"?: string | null } & { readonly [x: string]: Schema.Json }
-
-export const AuthConfigResponse = Schema.StructWithRest(Schema.Struct({ "allow_dev_auth": Schema.Boolean, "dev_users": Schema.Array(MemberSummary), "neon_auth_url": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "oidc_client_id": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "oidc_enabled": Schema.Boolean, "oidc_issuer": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "AuthConfigResponse" })
+export const AuthConfigResponse = Schema.StructWithRest(Schema.Struct({ "neon_auth_url": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "oidc_client_id": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "oidc_enabled": Schema.Boolean, "oidc_issuer": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "AuthConfigResponse" })
 
 export type BankInboxItem = { readonly "amount_minor": number, readonly "bank": string, readonly "currency": string, readonly "id": string, readonly "iso_date": string, readonly "merchant": string } & { readonly [x: string]: Schema.Json }
 
@@ -60,6 +56,10 @@ export const ClientErrorReport = Schema.StructWithRest(Schema.Struct({ "kind": S
 export type FxRate = { readonly "from": string, readonly "rate": string, readonly "rate_date": string, readonly "to": string } & { readonly [x: string]: Schema.Json }
 
 export const FxRate = Schema.StructWithRest(Schema.Struct({ "from": Schema.String.annotate({ "examples": ["EUR"] }), "rate": Schema.String.annotate({ "description": "Exact decimal exchange rate: `1 major unit of from = rate major units of to`.", "examples": ["0.855"] }), "rate_date": Schema.String.annotate({ "format": "date" }), "to": Schema.String.annotate({ "examples": ["GBP"] }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "FxRate" })
+
+export type MemberSummary = { readonly "display_name": string, readonly "email": string, readonly "user_id": string } & { readonly [x: string]: Schema.Json }
+
+export const MemberSummary = Schema.StructWithRest(Schema.Struct({ "display_name": Schema.String, "email": Schema.String, "user_id": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "MemberSummary" })
 
 export type GroupSummary = { readonly "active_scheduled_settlement_count"?: number, readonly "base_currency": string, readonly "current_seq": number, readonly "group_id": string, readonly "members": globalThis.ReadonlyArray<MemberSummary>, readonly "name": string } & { readonly [x: string]: Schema.Json }
 
@@ -208,14 +208,6 @@ export const CommandResult = Schema.Union([Schema.StructWithRest(Schema.Struct({
 export type SyncResponse = { readonly "events": globalThis.ReadonlyArray<GroupEvent>, readonly "fx_rates": globalThis.ReadonlyArray<FxRate>, readonly "group_id": string, readonly "has_more": boolean, readonly "new_seq": number, readonly "results": globalThis.ReadonlyArray<CommandResult> } & { readonly [x: string]: Schema.Json }
 
 export const SyncResponse = Schema.StructWithRest(Schema.Struct({ "events": Schema.Array(GroupEvent), "fx_rates": Schema.Array(FxRate), "group_id": Schema.String.annotate({ "format": "uuid" }), "has_more": Schema.Boolean, "new_seq": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "results": Schema.Array(CommandResult) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Wire payload returned by `POST /v1/groups/{group_id}/sync`.", "identifier": "SyncResponse" })
-
-export type FxRefreshResponse = { readonly "base_currencies": globalThis.ReadonlyArray<string>, readonly "rate_date": string, readonly "rates_upserted": number } & { readonly [x: string]: Schema.Json }
-
-export const FxRefreshResponse = Schema.StructWithRest(Schema.Struct({ "base_currencies": Schema.Array(Schema.String), "rate_date": Schema.String.annotate({ "format": "date" }), "rates_upserted": Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "FxRefreshResponse" })
-
-export type RunScheduledSettlementsResponse = { readonly "groups_processed": number, readonly "settlements_recorded": number } & { readonly [x: string]: Schema.Json }
-
-export const RunScheduledSettlementsResponse = Schema.StructWithRest(Schema.Struct({ "groups_processed": Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), "settlements_recorded": Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "RunScheduledSettlementsResponse" })
 
 export type UserProfileResponse = { readonly "display_name": string, readonly "email": string, readonly "needs_display_name": boolean, readonly "user_id": string } & { readonly [x: string]: Schema.Json }
 
@@ -697,22 +689,6 @@ export type SyncGroup404 = NotFoundBody
 
 export const SyncGroup404 = NotFoundBody
 
-export type RefreshFxRates200 = FxRefreshResponse
-
-export const RefreshFxRates200 = FxRefreshResponse
-
-export type RefreshFxRates401 = UnauthorizedBody
-
-export const RefreshFxRates401 = UnauthorizedBody
-
-export type RunScheduledSettlements200 = RunScheduledSettlementsResponse
-
-export const RunScheduledSettlements200 = RunScheduledSettlementsResponse
-
-export type RunScheduledSettlements401 = UnauthorizedBody
-
-export const RunScheduledSettlements401 = UnauthorizedBody
-
 export type JoinGroupInvitePathParams = { readonly "code": string }
 
 export const JoinGroupInvitePathParams = Schema.Struct({ "code": Schema.String })
@@ -773,133 +749,123 @@ export type ExportMe401 = UnauthorizedBody
 
 export const ExportMe401 = UnauthorizedBody
 
-export const BearerAuthSecurity = HttpApiSecurity.bearer.pipe(HttpApiSecurity.annotate(OpenApi.Description, "OIDC Bearer JWT for production authentication.")).pipe(HttpApiSecurity.annotate(OpenApi.Format, "JWT"))
-
-export const DevUserIdSecurity = HttpApiSecurity.apiKey({ key: "x-dev-user-id", in: "header" }).pipe(HttpApiSecurity.annotate(OpenApi.Description, "Local development user UUID header (e.g. 0193b8a0-0000-7000-8000-000000000010 for Joshua Gawley) when ALLOW_DEV_AUTH is enabled."))
-
-export class BearerAuthOrDevUserIdSecurityMiddleware extends HttpApiMiddleware.Service<BearerAuthOrDevUserIdSecurityMiddleware>()("bearer_auth | dev_user_id security", { security: { "bearer_auth": BearerAuthSecurity, "dev_user_id": DevUserIdSecurity } }) {}
+export const BearerAuthSecurity = HttpApiSecurity.bearer.pipe(HttpApiSecurity.annotate(OpenApi.Description, "OIDC Bearer JWT authentication.")).pipe(HttpApiSecurity.annotate(OpenApi.Format, "JWT"))
 
 export class BearerAuthSecurityMiddleware extends HttpApiMiddleware.Service<BearerAuthSecurityMiddleware>()("bearer_auth security", { security: { "bearer_auth": BearerAuthSecurity } }) {}
 
 class SystemGroup extends HttpApiGroup.make("System")
   .add(HttpApiEndpoint.get("healthz", "/healthz", { success: Healthz200 })
-      .annotate(OpenApi.Identifier, "healthz"), 
-    HttpApiEndpoint.post("refreshFxRates", "/v1/internal/fx/refresh", { success: RefreshFxRates200, error: RefreshFxRates401.pipe(HttpApiSchema.status(401)) })
-      .middleware(BearerAuthSecurityMiddleware)
-      .annotate(OpenApi.Identifier, "refresh_fx_rates"), 
-    HttpApiEndpoint.post("runScheduledSettlements", "/v1/internal/scheduled-settlements/run", { success: RunScheduledSettlements200, error: RunScheduledSettlements401.pipe(HttpApiSchema.status(401)) })
-      .middleware(BearerAuthSecurityMiddleware)
-      .annotate(OpenApi.Identifier, "run_scheduled_settlements"))
+      .annotate(OpenApi.Identifier, "healthz"))
   .annotate(OpenApi.Description, "Service health endpoints") {}
 
 class AuthGroup extends HttpApiGroup.make("Auth")
   .add(HttpApiEndpoint.get("authConfig", "/v1/auth/config", { success: AuthConfig200 })
       .annotate(OpenApi.Identifier, "auth_config"), 
     HttpApiEndpoint.get("me", "/v1/me", { success: Me200, error: Me401.pipe(HttpApiSchema.status(401)) })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "me"), 
     HttpApiEndpoint.delete("deleteMe", "/v1/me", { success: HttpApiSchema.Empty(204).annotate({ description: "Account deleted and anonymized in shared ledgers" }), error: [DeleteMe401.pipe(HttpApiSchema.status(401)), DeleteMe409.pipe(HttpApiSchema.status(409))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "delete_me"), 
     HttpApiEndpoint.patch("updateMe", "/v1/me", { payload: UpdateMeRequestJson, success: UpdateMe200, error: [UpdateMe400.pipe(HttpApiSchema.status(400)), UpdateMe401.pipe(HttpApiSchema.status(401))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "update_me"), 
     HttpApiEndpoint.get("exportMe", "/v1/me/export", { success: ExportMe200, error: ExportMe401.pipe(HttpApiSchema.status(401)) })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "export_me"))
   .annotate(OpenApi.Description, "OIDC client discovery and authenticated identity") {}
 
 class BankInboxGroup extends HttpApiGroup.make("Bank inbox")
   .add(HttpApiEndpoint.get("listBankInbox", "/v1/bank-inbox", { success: ListBankInbox200, error: ListBankInbox401.pipe(HttpApiSchema.status(401)) })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "list_bank_inbox"), 
     HttpApiEndpoint.post("importBankStatement", "/v1/bank-inbox/import", { payload: ImportBankStatementRequestJson, success: ImportBankStatement200, error: [ImportBankStatement400.pipe(HttpApiSchema.status(400)), ImportBankStatement401.pipe(HttpApiSchema.status(401))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "import_bank_statement"), 
     HttpApiEndpoint.post("dismissBankTransaction", "/v1/bank-inbox/:tx_id/dismiss", { params: DismissBankTransactionPathParams, success: HttpApiSchema.Empty(204).annotate({ description: "Bank transaction dismissed" }), error: [DismissBankTransaction401.pipe(HttpApiSchema.status(401)), DismissBankTransaction404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "dismiss_bank_transaction"))
   .annotate(OpenApi.Description, "Strictly owner-private UK Open Banking transaction inbox") {}
 
 class DiagnosticsGroup extends HttpApiGroup.make("Diagnostics")
   .add(HttpApiEndpoint.post("reportClientError", "/v1/client-errors", { payload: ReportClientErrorRequestJson, success: HttpApiSchema.Empty(204).annotate({ description: "Report logged" }), error: ReportClientError401.pipe(HttpApiSchema.status(401)) })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "report_client_error"))
   .annotate(OpenApi.Description, "Client-side error reports, written to the server log") {}
 
 class ExchangeRatesGroup extends HttpApiGroup.make("Exchange rates")
   .add(HttpApiEndpoint.get("getFxRate", "/v1/fx/:from/:to/:date", { params: GetFxRatePathParams, success: GetFxRate200, error: [GetFxRate400.pipe(HttpApiSchema.status(400)), GetFxRate401.pipe(HttpApiSchema.status(401)), GetFxRate404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "get_fx_rate"))
   .annotate(OpenApi.Description, "Official daily currency conversion rates") {}
 
 class GroupsGroup extends HttpApiGroup.make("Groups")
   .add(HttpApiEndpoint.get("listGroups", "/v1/groups", { success: ListGroups200, error: ListGroups401.pipe(HttpApiSchema.status(401)) })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "list_groups"), 
     HttpApiEndpoint.post("createGroup", "/v1/groups", { payload: CreateGroupRequestJson, success: CreateGroup201.pipe(HttpApiSchema.status(201)), error: [CreateGroup400.pipe(HttpApiSchema.status(400)), CreateGroup401.pipe(HttpApiSchema.status(401))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "create_group"), 
     HttpApiEndpoint.delete("deleteGroup", "/v1/groups/:group_id", { params: DeleteGroupPathParams, success: HttpApiSchema.Empty(204).annotate({ description: "Group deleted" }), error: [DeleteGroup401.pipe(HttpApiSchema.status(401)), DeleteGroup403.pipe(HttpApiSchema.status(403)), DeleteGroup404.pipe(HttpApiSchema.status(404)), DeleteGroup409.pipe(HttpApiSchema.status(409))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "delete_group"), 
     HttpApiEndpoint.patch("updateGroup", "/v1/groups/:group_id", { params: UpdateGroupPathParams, payload: UpdateGroupRequestJson, success: UpdateGroup200, error: [UpdateGroup400.pipe(HttpApiSchema.status(400)), UpdateGroup401.pipe(HttpApiSchema.status(401)), UpdateGroup403.pipe(HttpApiSchema.status(403)), UpdateGroup404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "update_group"), 
     HttpApiEndpoint.get("listGroupInvites", "/v1/groups/:group_id/invites", { params: ListGroupInvitesPathParams, success: ListGroupInvites200, error: [ListGroupInvites401.pipe(HttpApiSchema.status(401)), ListGroupInvites403.pipe(HttpApiSchema.status(403)), ListGroupInvites404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "list_group_invites"), 
     HttpApiEndpoint.post("createGroupInvite", "/v1/groups/:group_id/invites", { params: CreateGroupInvitePathParams, payload: CreateGroupInviteRequestJson, success: CreateGroupInvite201.pipe(HttpApiSchema.status(201)), error: [CreateGroupInvite401.pipe(HttpApiSchema.status(401)), CreateGroupInvite403.pipe(HttpApiSchema.status(403)), CreateGroupInvite404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "create_group_invite"), 
     HttpApiEndpoint.delete("revokeGroupInvite", "/v1/groups/:group_id/invites/:code", { params: RevokeGroupInvitePathParams, success: HttpApiSchema.Empty(204).annotate({ description: "Invite link revoked" }), error: [RevokeGroupInvite401.pipe(HttpApiSchema.status(401)), RevokeGroupInvite403.pipe(HttpApiSchema.status(403)), RevokeGroupInvite404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "revoke_group_invite"), 
     HttpApiEndpoint.post("addGroupMember", "/v1/groups/:group_id/members", { params: AddGroupMemberPathParams, payload: AddGroupMemberRequestJson, success: AddGroupMember200, error: [AddGroupMember400.pipe(HttpApiSchema.status(400)), AddGroupMember401.pipe(HttpApiSchema.status(401)), AddGroupMember403.pipe(HttpApiSchema.status(403)), AddGroupMember404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "add_group_member"), 
     HttpApiEndpoint.delete("removeGroupMember", "/v1/groups/:group_id/members/:user_id", { params: RemoveGroupMemberPathParams, success: RemoveGroupMember200, error: [RemoveGroupMember401.pipe(HttpApiSchema.status(401)), RemoveGroupMember403.pipe(HttpApiSchema.status(403)), RemoveGroupMember404.pipe(HttpApiSchema.status(404)), RemoveGroupMember409.pipe(HttpApiSchema.status(409))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "remove_group_member"), 
     HttpApiEndpoint.get("listScheduledSettlements", "/v1/groups/:group_id/scheduled-settlements", { params: ListScheduledSettlementsPathParams, success: ListScheduledSettlements200, error: [ListScheduledSettlements401.pipe(HttpApiSchema.status(401)), ListScheduledSettlements403.pipe(HttpApiSchema.status(403)), ListScheduledSettlements404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "list_scheduled_settlements"), 
     HttpApiEndpoint.post("createScheduledSettlement", "/v1/groups/:group_id/scheduled-settlements", { params: CreateScheduledSettlementPathParams, payload: CreateScheduledSettlementRequestJson, success: CreateScheduledSettlement201.pipe(HttpApiSchema.status(201)), error: [CreateScheduledSettlement400.pipe(HttpApiSchema.status(400)), CreateScheduledSettlement401.pipe(HttpApiSchema.status(401)), CreateScheduledSettlement403.pipe(HttpApiSchema.status(403)), CreateScheduledSettlement404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "create_scheduled_settlement"), 
     HttpApiEndpoint.delete("deleteScheduledSettlement", "/v1/groups/:group_id/scheduled-settlements/:schedule_id", { params: DeleteScheduledSettlementPathParams, success: HttpApiSchema.Empty(204).annotate({ description: "Scheduled settlement deleted" }), error: [DeleteScheduledSettlement401.pipe(HttpApiSchema.status(401)), DeleteScheduledSettlement403.pipe(HttpApiSchema.status(403)), DeleteScheduledSettlement404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "delete_scheduled_settlement"), 
     HttpApiEndpoint.patch("updateScheduledSettlement", "/v1/groups/:group_id/scheduled-settlements/:schedule_id", { params: UpdateScheduledSettlementPathParams, payload: UpdateScheduledSettlementRequestJson, success: UpdateScheduledSettlement200, error: [UpdateScheduledSettlement400.pipe(HttpApiSchema.status(400)), UpdateScheduledSettlement401.pipe(HttpApiSchema.status(401)), UpdateScheduledSettlement403.pipe(HttpApiSchema.status(403)), UpdateScheduledSettlement404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "update_scheduled_settlement"), 
     HttpApiEndpoint.post("syncGroup", "/v1/groups/:group_id/sync", { params: SyncGroupPathParams, payload: SyncGroupRequestJson, success: SyncGroup200, error: [SyncGroup400.pipe(HttpApiSchema.status(400)), SyncGroup401.pipe(HttpApiSchema.status(401)), SyncGroup403.pipe(HttpApiSchema.status(403)), SyncGroup404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "sync_group"), 
     HttpApiEndpoint.post("joinGroupInvite", "/v1/invites/:code/join", { params: JoinGroupInvitePathParams, success: JoinGroupInvite200, error: [JoinGroupInvite400.pipe(HttpApiSchema.status(400)), JoinGroupInvite401.pipe(HttpApiSchema.status(401)), JoinGroupInvite404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "join_group_invite"))
   .annotate(OpenApi.Description, "Dynamic group management, invites, and idempotent event sync") {}
 
 class ReceiptsGroup extends HttpApiGroup.make("Receipts")
   .add(HttpApiEndpoint.post("uploadReceipt", "/v1/groups/:group_id/expenses/:expense_id/receipt", { params: UploadReceiptPathParams, payload: UploadReceiptRequestJson, success: UploadReceipt201.pipe(HttpApiSchema.status(201)), error: [UploadReceipt400.pipe(HttpApiSchema.status(400)), UploadReceipt401.pipe(HttpApiSchema.status(401)), UploadReceipt403.pipe(HttpApiSchema.status(403)), UploadReceipt404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "upload_receipt"), 
     HttpApiEndpoint.get("getReceipt", "/v1/groups/:group_id/receipts/:receipt_id", { params: GetReceiptPathParams, success: GetReceipt200, error: [GetReceipt401.pipe(HttpApiSchema.status(401)), GetReceipt403.pipe(HttpApiSchema.status(403)), GetReceipt404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "get_receipt"), 
     HttpApiEndpoint.get("getReceiptImage", "/v1/groups/:group_id/receipts/:receipt_id/image", { params: GetReceiptImagePathParams, success: GetReceiptImage200, error: [GetReceiptImage401.pipe(HttpApiSchema.status(401)), GetReceiptImage403.pipe(HttpApiSchema.status(403)), GetReceiptImage404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "get_receipt_image"), 
     HttpApiEndpoint.post("reparseReceipt", "/v1/groups/:group_id/receipts/:receipt_id/reparse", { params: ReparseReceiptPathParams, success: ReparseReceipt200, error: [ReparseReceipt401.pipe(HttpApiSchema.status(401)), ReparseReceipt403.pipe(HttpApiSchema.status(403)), ReparseReceipt404.pipe(HttpApiSchema.status(404))] })
-      .middleware(BearerAuthOrDevUserIdSecurityMiddleware)
+      .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "reparse_receipt"))
   .annotate(OpenApi.Description, "Receipt image/text upload, parsing, and retrieval") {}
 
 export class Api extends HttpApi.make("Api")
   .annotate(OpenApi.Title, "JGExpenses API")
   .annotate(OpenApi.Version, "0.1.0")
-  .annotate(OpenApi.Description, "Offline-first group expense ledger and owner-private UK bank inbox API. Import `/openapi.json` directly into Bruno or explore interactively at `/docs`.")
+  .annotate(OpenApi.Description, "Offline-first group expense ledger and owner-private UK bank inbox API.")
   .annotate(OpenApi.License, {"name":"MIT","identifier":"MIT"})
   .add(SystemGroup, AuthGroup, BankInboxGroup, DiagnosticsGroup, ExchangeRatesGroup, GroupsGroup, ReceiptsGroup) {}
 

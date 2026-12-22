@@ -13,7 +13,7 @@ use crate::{
     state::AppState,
 };
 
-#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct FxRefreshResponse {
     pub rate_date: NaiveDate,
     pub base_currencies: Vec<String>,
@@ -69,16 +69,6 @@ pub(crate) async fn authorize_internal_scheduler(
     ))
 }
 
-#[utoipa::path(
-    post,
-    path = "/v1/internal/fx/refresh",
-    tag = "System",
-    security(("bearer_auth" = [])),
-    responses(
-        (status = 200, description = "Fetched and upserted latest daily ECB/Frankfurter FX rates", body = FxRefreshResponse),
-        (status = 401, description = "Unauthorized", body = UnauthorizedBody)
-    )
-)]
 pub async fn refresh_fx_rates(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -104,7 +94,7 @@ fn path_currency(raw: &str) -> Result<Currency, ApiError> {
     get,
     path = "/v1/fx/{from}/{to}/{date}",
     tag = "Exchange rates",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("from" = String, Path, description = "Currency to convert from (ISO 4217)"),
         ("to" = String, Path, description = "Currency to convert into (ISO 4217)"),

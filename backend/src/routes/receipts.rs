@@ -134,7 +134,7 @@ fn decode_receipt_payload(
     post,
     path = "/v1/groups/{group_id}/expenses/{expense_id}/receipt",
     tag = "Receipts",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier"),
         ("expense_id" = Uuid, Path, description = "Expense identifier")
@@ -221,7 +221,7 @@ pub async fn upload_receipt(
     get,
     path = "/v1/groups/{group_id}/receipts/{receipt_id}",
     tag = "Receipts",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier"),
         ("receipt_id" = Uuid, Path, description = "Receipt identifier")
@@ -249,7 +249,7 @@ pub async fn get_receipt(
     get,
     path = "/v1/groups/{group_id}/receipts/{receipt_id}/image",
     tag = "Receipts",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier"),
         ("receipt_id" = Uuid, Path, description = "Receipt identifier")
@@ -293,7 +293,7 @@ pub async fn get_receipt_image(
     post,
     path = "/v1/groups/{group_id}/receipts/{receipt_id}/reparse",
     tag = "Receipts",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier"),
         ("receipt_id" = Uuid, Path, description = "Receipt identifier")

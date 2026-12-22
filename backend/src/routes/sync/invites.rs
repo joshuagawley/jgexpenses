@@ -27,7 +27,7 @@ pub struct ListInvitesResponse {
     post,
     path = "/v1/groups/{group_id}/invites",
     tag = "Groups",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier")
     ),
@@ -57,7 +57,7 @@ pub async fn create_group_invite(
     post,
     path = "/v1/invites/{code}/join",
     tag = "Groups",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("code" = String, Path, description = "Invite code")
     ),
@@ -81,7 +81,7 @@ pub async fn join_group_invite(
     get,
     path = "/v1/groups/{group_id}/invites",
     tag = "Groups",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier")
     ),
@@ -108,7 +108,7 @@ pub async fn list_group_invites(
     delete,
     path = "/v1/groups/{group_id}/invites/{code}",
     tag = "Groups",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier"),
         ("code" = String, Path, description = "Invite code")

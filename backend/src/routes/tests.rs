@@ -11,7 +11,7 @@ use super::{build_router, test_support::get};
 use crate::state::AppState;
 
 #[tokio::test]
-async fn openapi_json_and_scalar_docs_are_served() {
+async fn openapi_json_and_docs_are_served() {
     let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
     let app = build_router(AppState::for_tests_with_pool(pool));
 
@@ -26,8 +26,6 @@ async fn openapi_json_and_scalar_docs_are_served() {
     let paths = spec["paths"].as_object().unwrap();
     for expected in [
         "/healthz",
-        "/v1/internal/fx/refresh",
-        "/v1/internal/scheduled-settlements/run",
         "/v1/auth/config",
         "/v1/me",
         "/v1/me/export",
@@ -52,12 +50,65 @@ async fn openapi_json_and_scalar_docs_are_served() {
         );
     }
 
+    for excluded in [
+        "/v1/internal/fx/refresh",
+        "/v1/internal/scheduled-settlements/run",
+    ] {
+        assert!(
+            !paths.contains_key(excluded),
+            "internal path {excluded} must not appear in OpenAPI spec"
+        );
+    }
+
+    let security_schemes = spec["components"]["securitySchemes"].as_object().unwrap();
+    assert!(security_schemes.contains_key("bearer_auth"));
+    assert!(!security_schemes.contains_key("dev_user_id"));
+
+    let spec_lower = serde_json::to_string(&spec).unwrap().to_lowercase();
+    for forbidden in [
+        "x-dev-user-id",
+        "allow_dev_auth",
+        "dev_users",
+        "dev_user_id",
+        "joshua",
+    ] {
+        assert!(
+            !spec_lower.contains(forbidden),
+            "dev term {forbidden} must not appear in OpenAPI spec"
+        );
+    }
+}
+
+#[tokio::test]
+async fn docs_routes_serve_stoplight_elements() {
+    let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
+    let app = build_router(AppState::for_tests_with_pool(pool));
+
     let docs_resp = get(&app, "/docs").await;
     assert_eq!(docs_resp.status(), StatusCode::OK);
+    assert!(
+        docs_resp
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("text/html"))
+    );
     let docs_bytes = docs_resp.into_body().collect().await.unwrap().to_bytes();
     let html = String::from_utf8(docs_bytes.to_vec()).unwrap();
-    assert!(html.to_lowercase().contains("scalar"));
+    assert!(html.contains("elements-api"));
+    assert!(html.contains("/openapi.json"));
     assert!(html.contains("JGExpenses API"));
+
+    let docs_slash_resp = get(&app, "/docs/").await;
+    assert_eq!(docs_slash_resp.status(), StatusCode::OK);
+    let docs_slash_bytes = docs_slash_resp
+        .into_body()
+        .collect()
+        .await
+        .unwrap()
+        .to_bytes();
+    let slash_html = String::from_utf8(docs_slash_bytes.to_vec()).unwrap();
+    assert!(slash_html.contains("elements-api"));
 }
 
 #[tokio::test]

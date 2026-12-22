@@ -24,7 +24,7 @@ pub struct ClientErrorReport {
     post,
     path = "/v1/client-errors",
     tag = "Diagnostics",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     request_body = ClientErrorReport,
     responses(
         (status = 204, description = "Report logged"),

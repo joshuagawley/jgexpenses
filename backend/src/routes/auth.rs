@@ -16,7 +16,11 @@ pub struct AuthConfigResponse {
     pub neon_auth_url: Option<String>,
     pub oidc_issuer: Option<String>,
     pub oidc_client_id: Option<String>,
+    #[schema(ignore)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_dev_auth: bool,
+    #[schema(ignore)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dev_users: Vec<MemberSummary>,
 }
 
@@ -78,7 +82,7 @@ pub struct AccountExportResponse {
     get,
     path = "/v1/me",
     tag = "Auth",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     responses(
         (status = 200, description = "Authenticated user profile", body = UserProfileResponse),
         (status = 401, description = "Unauthorized", body = UnauthorizedBody)
@@ -97,7 +101,7 @@ pub async fn me(user: AuthenticatedUser) -> Json<UserProfileResponse> {
     patch,
     path = "/v1/me",
     tag = "Auth",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     request_body = UpdateProfileRequest,
     responses(
         (status = 200, description = "Display name updated", body = UserProfileResponse),
@@ -137,7 +141,7 @@ pub async fn update_me(
     get,
     path = "/v1/me/export",
     tag = "Auth",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     responses(
         (status = 200, description = "Exported user profile, groups, events, and bank inbox", body = AccountExportResponse),
         (status = 401, description = "Unauthorized", body = UnauthorizedBody)
@@ -169,7 +173,7 @@ pub async fn export_me(
     delete,
     path = "/v1/me",
     tag = "Auth",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     responses(
         (status = 204, description = "Account deleted and anonymized in shared ledgers"),
         (status = 401, description = "Unauthorized", body = UnauthorizedBody),

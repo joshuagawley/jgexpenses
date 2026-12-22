@@ -70,7 +70,7 @@ pub struct UpdateScheduledSettlementResponse {
     pub materialized_count: usize,
 }
 
-#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct RunScheduledSettlementsResponse {
     pub groups_processed: usize,
     pub settlements_recorded: usize,
@@ -80,7 +80,7 @@ pub struct RunScheduledSettlementsResponse {
     get,
     path = "/v1/groups/{group_id}/scheduled-settlements",
     tag = "Groups",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier")
     ),
@@ -109,7 +109,7 @@ pub async fn list_scheduled_settlements(
     post,
     path = "/v1/groups/{group_id}/scheduled-settlements",
     tag = "Groups",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier")
     ),
@@ -155,7 +155,7 @@ pub async fn create_scheduled_settlement(
     patch,
     path = "/v1/groups/{group_id}/scheduled-settlements/{schedule_id}",
     tag = "Groups",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier"),
         ("schedule_id" = Uuid, Path, description = "Scheduled settlement identifier")
@@ -200,7 +200,7 @@ pub async fn update_scheduled_settlement(
     delete,
     path = "/v1/groups/{group_id}/scheduled-settlements/{schedule_id}",
     tag = "Groups",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier"),
         ("schedule_id" = Uuid, Path, description = "Scheduled settlement identifier")
@@ -224,16 +224,6 @@ pub async fn delete_scheduled_settlement(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(
-    post,
-    path = "/v1/internal/scheduled-settlements/run",
-    tag = "System",
-    security(("bearer_auth" = [])),
-    responses(
-        (status = 200, description = "Materialized due scheduled settlements into group logs", body = RunScheduledSettlementsResponse),
-        (status = 401, description = "Unauthorized", body = UnauthorizedBody)
-    )
-)]
 pub async fn run_scheduled_settlements(
     State(state): State<AppState>,
     headers: HeaderMap,

@@ -3,7 +3,7 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { Jwt } from "effect/jose";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { Api } from "#/api/generated.ts";
+import { Api, MemberSummary } from "#/api/generated.ts";
 
 export const DEV_DEFAULT_USER_ID = "0193b8a0-0000-7000-8000-000000000010";
 export const DEV_USER_STORAGE_KEY = "jgexpenses:auth:dev-user-id";
@@ -219,19 +219,28 @@ export const clearOidcSession: Effect.Effect<void, never, KeyValueStore.KeyValue
     ignoreWithWarning("Failed to clear OIDC session"),
   );
 
+const DevAuthConfigExtras = Schema.Struct({
+  allow_dev_auth: Schema.optionalKey(Schema.Boolean),
+  dev_users: Schema.optionalKey(Schema.Array(MemberSummary)),
+});
+const decodeDevAuthConfigExtras = Schema.decodeUnknownOption(DevAuthConfigExtras);
+
 export const fetchAuthConfig = (http: HttpClient.HttpClient): Effect.Effect<AuthConfig> =>
   HttpApiClient.makeWith(Api, { httpClient: http }).pipe(
     Effect.flatMap((api) => api.Auth.authConfig()),
-    Effect.map((api) => ({
-      oidcEnabled: api.oidc_enabled,
-      neonAuthUrl: api.neon_auth_url ?? null,
-      allowDevAuth: api.allow_dev_auth,
-      devUsers: api.dev_users.map((u) => ({
-        userId: u.user_id,
-        displayName: u.display_name,
-        email: u.email,
-      })),
-    })),
+    Effect.map((api) => {
+      const dev = Option.getOrUndefined(decodeDevAuthConfigExtras(api));
+      return {
+        oidcEnabled: api.oidc_enabled,
+        neonAuthUrl: api.neon_auth_url ?? null,
+        allowDevAuth: dev?.allow_dev_auth ?? false,
+        devUsers: (dev?.dev_users ?? []).map((u) => ({
+          userId: u.user_id,
+          displayName: u.display_name,
+          email: u.email,
+        })),
+      };
+    }),
     Effect.tapError((err) =>
       Effect.logWarning(
         `Failed to fetch auth config, falling back to dev defaults: ${String(err)}`,

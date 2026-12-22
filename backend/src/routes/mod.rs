@@ -15,11 +15,11 @@ use axum::http::{
     header::{CACHE_CONTROL, CONTENT_TYPE},
 };
 use axum::middleware::{self, Next};
-use axum::response::Response;
+use axum::response::{Html, Response};
 use axum::{
     Router,
     extract::{DefaultBodyLimit, Request},
-    routing::get,
+    routing::{get, post},
 };
 use tower_http::{
     compression::CompressionLayer,
@@ -30,9 +30,34 @@ use tower_http::{
 use tracing::Level;
 use utoipa::OpenApi;
 use utoipa_axum::{router::OpenApiRouter, routes};
-use utoipa_scalar::{Scalar, Servable};
 
 use crate::{openapi::ApiDoc, state::AppState};
+
+const DOCS_HTML: &str = r#"<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>JGExpenses API</title>
+    <link rel="stylesheet" href="https://unpkg.com/@stoplight/elements@9/styles.min.css" />
+    <script src="https://unpkg.com/@stoplight/elements@9/web-components.min.js"></script>
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <elements-api
+      apiDescriptionUrl="/openapi.json"
+      router="hash"
+      layout="responsive"
+    ></elements-api>
+  </body>
+</html>
+"#;
 
 fn receipts_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -80,9 +105,7 @@ fn scheduled_settlements_router() -> OpenApiRouter<AppState> {
 pub fn api_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health::healthz))
-        .routes(routes!(fx::refresh_fx_rates))
         .routes(routes!(fx::get_fx_rate))
-        .routes(routes!(scheduled_settlements::run_scheduled_settlements))
         .merge(auth_router())
         .merge(groups_router())
         .merge(scheduled_settlements_router())
@@ -123,6 +146,11 @@ pub fn build_router(state: AppState) -> Router {
     let openapi_json = Bytes::from(api.to_json().unwrap_or_else(|_| "{}".into()));
 
     let router = router
+        .route("/v1/internal/fx/refresh", post(fx::refresh_fx_rates))
+        .route(
+            "/v1/internal/scheduled-settlements/run",
+            post(scheduled_settlements::run_scheduled_settlements),
+        )
         .route(
             "/openapi.json",
             get(move || {
@@ -135,7 +163,8 @@ pub fn build_router(state: AppState) -> Router {
                 }
             }),
         )
-        .merge(Scalar::with_url("/docs", api));
+        .route("/docs", get(|| async { Html(DOCS_HTML) }))
+        .route("/docs/", get(|| async { Html(DOCS_HTML) }));
 
     let router = if let Some(dir) = state.static_dir.as_deref() {
         let assets_router: Router<AppState> =

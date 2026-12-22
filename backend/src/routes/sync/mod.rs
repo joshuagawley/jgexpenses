@@ -25,7 +25,7 @@ use crate::{
     post,
     path = "/v1/groups/{group_id}/sync",
     tag = "Groups",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("group_id" = Uuid, Path, description = "Group identifier")
     ),

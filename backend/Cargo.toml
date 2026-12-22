@@ -26,7 +26,6 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 utoipa = { version = "6", features = ["axum_extras", "chrono", "uuid"] }
 utoipa-axum = "0.3"
-utoipa-scalar = { version = "0.4", features = ["axum"] }
 uuid = { workspace = true, features = ["v4", "v5"] }
 
 [dev-dependencies]

@@ -40,7 +40,7 @@ pub struct ImportBankStatementResponse {
     get,
     path = "/v1/bank-inbox",
     tag = "Bank inbox",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     responses(
         (status = 200, description = "Owner-private unpromoted bank transactions", body = BankInboxResponse),
         (status = 401, description = "Unauthorized", body = UnauthorizedBody)
@@ -58,7 +58,7 @@ pub async fn list_bank_inbox(
     post,
     path = "/v1/bank-inbox/{tx_id}/dismiss",
     tag = "Bank inbox",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("tx_id" = Uuid, Path, description = "Bank transaction identifier")
     ),
@@ -84,7 +84,7 @@ pub async fn dismiss_bank_transaction(
     post,
     path = "/v1/bank-inbox/import",
     tag = "Bank inbox",
-    security(("dev_user_id" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     request_body = ImportBankStatementRequest,
     responses(
         (status = 200, description = "Statement parsed and imported idempotently into caller's private bank inbox", body = ImportBankStatementResponse),

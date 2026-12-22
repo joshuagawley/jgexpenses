@@ -3,7 +3,7 @@ use jgexpenses_domain::{
     GroupEvent, LineItem, Money, RecurrenceFrequency, ScheduledSettlementStatus, SplitShare,
     SyncRequest, SyncResponse,
 };
-use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
 use crate::error::{
@@ -16,13 +16,12 @@ use crate::routes::auth::{
 use crate::routes::bank_inbox::{
     BankInboxResponse, ImportBankStatementRequest, ImportBankStatementResponse,
 };
-use crate::routes::fx::FxRefreshResponse;
 use crate::routes::health::HealthResponse;
 use crate::routes::receipts::{ReceiptImageResponse, ReceiptResponse, UploadReceiptRequest};
 use crate::routes::scheduled_settlements::{
     CreateScheduledSettlementRequest, CreateScheduledSettlementResponse,
-    ListScheduledSettlementsResponse, RunScheduledSettlementsResponse,
-    UpdateScheduledSettlementRequest, UpdateScheduledSettlementResponse,
+    ListScheduledSettlementsResponse, UpdateScheduledSettlementRequest,
+    UpdateScheduledSettlementResponse,
 };
 use crate::routes::sync::{
     AddMemberRequest, CreateGroupRequest, CreateGroupResponse, CreateInviteRequest,
@@ -36,19 +35,12 @@ impl Modify for SecurityAddon {
     fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
         let components = openapi.components.get_or_insert_with(Default::default);
         components.add_security_scheme(
-            "dev_user_id",
-            SecurityScheme::ApiKey(ApiKey::Header(ApiKeyValue::with_description(
-                "x-dev-user-id",
-                "Local development user UUID header (e.g. 0193b8a0-0000-7000-8000-000000000010 for Joshua Gawley) when ALLOW_DEV_AUTH is enabled.",
-            ))),
-        );
-        components.add_security_scheme(
             "bearer_auth",
             SecurityScheme::Http(
                 HttpBuilder::new()
                     .scheme(HttpAuthScheme::Bearer)
                     .bearer_format("JWT")
-                    .description(Some("OIDC Bearer JWT for production authentication."))
+                    .description(Some("OIDC Bearer JWT authentication."))
                     .build(),
             ),
         );
@@ -60,11 +52,10 @@ impl Modify for SecurityAddon {
     info(
         title = "JGExpenses API",
         version = "0.1.0",
-        description = "Offline-first group expense ledger and owner-private UK bank inbox API. Import `/openapi.json` directly into Bruno or explore interactively at `/docs`."
+        description = "Offline-first group expense ledger and owner-private UK bank inbox API."
     ),
     components(schemas(
         HealthResponse,
-        FxRefreshResponse,
         BadRequestBody,
         UnauthorizedBody,
         ForbiddenBody,
@@ -95,7 +86,6 @@ impl Modify for SecurityAddon {
         CreateScheduledSettlementResponse,
         UpdateScheduledSettlementRequest,
         UpdateScheduledSettlementResponse,
-        RunScheduledSettlementsResponse,
         BankInboxItem,
         BankInboxResponse,
         ImportBankStatementRequest,
