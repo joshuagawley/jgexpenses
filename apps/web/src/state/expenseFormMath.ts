@@ -126,6 +126,25 @@ export const rateNote = ({ dayRate, unchanged }: Conversion): string => {
   return ` · ECB rate for ${day} ${monthShort}`;
 };
 
+export interface ExpensePerson {
+  readonly userId: string;
+  readonly name: string;
+}
+
+/** The group's members, and anyone who has left but is part of `entry`. */
+export const expensePeople = (
+  group: GroupSnapshot,
+  entry: LedgerEntry | undefined,
+): readonly ExpensePerson[] => {
+  const people = new Map<string, ExpensePerson>(group.members.map((m) => [m.userId, m]));
+  if (entry !== undefined) {
+    for (const person of [...entry.shares, { userId: entry.payerId, name: entry.payerName }]) {
+      if (!people.has(person.userId)) people.set(person.userId, person);
+    }
+  }
+  return [...people.values()];
+};
+
 export type SplitBuildResult =
   | {
       readonly ok: true;
@@ -140,7 +159,8 @@ export type SplitBuildResult =
 
 export interface BuildSplitArgs {
   readonly splitMode: SplitMode;
-  readonly group: GroupSnapshot;
+  readonly people: readonly ExpensePerson[];
+  readonly baseCurrency: string;
   readonly paidBy: string;
   readonly targetBaseMinor: number | null;
   readonly equalMemberIds: readonly string[];
@@ -150,7 +170,7 @@ export interface BuildSplitArgs {
 }
 
 const buildEqualSplit = (args: BuildSplitArgs): SplitBuildResult => {
-  const participants = args.group.members
+  const participants = args.people
     .map((m) => m.userId)
     .filter((id) => args.equalMemberIds.includes(id));
   if (participants.length === 0) {
@@ -164,12 +184,12 @@ const buildEqualSplit = (args: BuildSplitArgs): SplitBuildResult => {
 };
 
 const buildExactSplit = (args: BuildSplitArgs): SplitBuildResult => {
-  const baseCurrency = args.group.baseCurrency;
+  const baseCurrency = args.baseCurrency;
   const baseFactor = 10 ** currencyExponent(baseCurrency);
   const splits: Array<{ user_id: string; amount_minor: number }> = [];
   let sumMinor = 0;
 
-  for (const member of args.group.members) {
+  for (const member of args.people) {
     const raw = args.exactAmounts[member.userId] ?? 0;
     if (!Number.isFinite(raw) || raw < 0) {
       return { ok: false, error: "Exact shares must be zero or positive.", preview: [] };
@@ -197,7 +217,7 @@ const buildExactSplit = (args: BuildSplitArgs): SplitBuildResult => {
 
 const buildSharesSplit = (args: BuildSplitArgs): SplitBuildResult => {
   const weights: Array<{ user_id: string; weight: number }> = [];
-  for (const member of args.group.members) {
+  for (const member of args.people) {
     const raw = args.shareWeights[member.userId] ?? 0;
     if (!Number.isFinite(raw) || raw < 0 || !Number.isInteger(raw)) {
       return { ok: false, error: "Shares must be whole numbers (0 or more).", preview: [] };
@@ -223,7 +243,7 @@ const buildSharesSplit = (args: BuildSplitArgs): SplitBuildResult => {
 const buildPercentSplit = (args: BuildSplitArgs): SplitBuildResult => {
   const weights: Array<{ user_id: string; weight: number }> = [];
   let sumBps = 0;
-  for (const member of args.group.members) {
+  for (const member of args.people) {
     const raw = args.percentValues[member.userId] ?? 0;
     if (!Number.isFinite(raw) || raw < 0) {
       return { ok: false, error: "Percentages must be zero or positive.", preview: [] };

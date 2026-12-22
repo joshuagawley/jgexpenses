@@ -3,7 +3,12 @@ import { Locator, TestHost } from "@effect/ui/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { AddExpenseDialog, AddExpenseEvents } from "#/components/AddExpenseDialog.ts";
-import { GROUP_TWINS, makeWorkspace, OTHER_USER } from "#/components/ledgerTestHelpers.ts";
+import {
+  GROUP_TWINS,
+  makeWorkspace,
+  OTHER_USER,
+  THIRD_USER,
+} from "#/components/ledgerTestHelpers.ts";
 import { CURRENT_USER_ID } from "#/state/session.ts";
 
 describe("AddExpenseDialog", () => {
@@ -204,6 +209,91 @@ describe("AddExpenseDialog exchange rates", () => {
         const submitted = play.root.emitted.at(-1);
         expect(submitted).toMatchObject({ _tag: "Submitted", amountMinor: 1000 });
         expect(submitted).not.toHaveProperty("dayRate.rate");
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+});
+
+describe("AddExpenseDialog for an expense shared with someone who has left", () => {
+  const expenseWithFormerMember = (
+    payer: { readonly payerId: string; readonly payerName: string },
+    ...amounts: readonly [number, number]
+  ) => ({
+    id: "0193b8a0-0000-7000-8000-0000000000e1",
+    groupId: GROUP_TWINS,
+    groupName: "Twins",
+    kind: "expense" as const,
+    isoDate: "2026-06-05T12:00:00Z",
+    title: "Hotel",
+    ...payer,
+    amountMinor: 1000,
+    currency: "GBP",
+    baseCurrency: "GBP",
+    baseAmountMinor: 1000,
+    fxIsEstimate: false,
+    impactType: "credit" as const,
+    impactMinor: 500,
+    unsynced: false,
+    concurrentEditFlagged: false,
+    shares: [
+      { userId: CURRENT_USER_ID, name: "You", amountMinor: amounts[0] },
+      { userId: THIRD_USER, name: "Member", amountMinor: amounts[1] },
+    ],
+    receipt: null,
+  });
+
+  const rename = (initialEntry: ReturnType<typeof expenseWithFormerMember>) => {
+    const group = makeWorkspace().groups[0];
+    if (!group) throw new Error("Expected group fixture");
+    return Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(AddExpenseDialog, {
+        group,
+        defaultPayerId: CURRENT_USER_ID,
+        initialEntry,
+      });
+      yield* play.type(HtmlLocator.label("Description"), "Hostel");
+      yield* play.click(HtmlLocator.role("button", { name: "Save changes" }));
+      return play;
+    });
+  };
+
+  it("keeps their equal share", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* rename(
+          expenseWithFormerMember({ payerId: CURRENT_USER_ID, payerName: "You" }, 500, 500),
+        );
+        expect(play.root.emitted).toMatchObject([
+          {
+            _tag: "Submitted",
+            description: "Hostel",
+            split: { mode: "equal", participants: [CURRENT_USER_ID, THIRD_USER] },
+          },
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+
+  it("keeps their unequal share, and them as the payer", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* rename(
+          expenseWithFormerMember({ payerId: THIRD_USER, payerName: "Member" }, 300, 700),
+        );
+        yield* play.expect(HtmlLocator.role("combobox", { name: "Paid by" })).toHaveText("Member▾");
+        expect(play.root.emitted).toMatchObject([
+          {
+            _tag: "Submitted",
+            paidBy: THIRD_USER,
+            split: {
+              mode: "exact",
+              splits: [
+                { user_id: CURRENT_USER_ID, amount_minor: 300 },
+                { user_id: THIRD_USER, amount_minor: 700 },
+              ],
+            },
+          },
+        ]);
       }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
     );
   });

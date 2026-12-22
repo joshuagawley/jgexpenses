@@ -15,18 +15,14 @@ import {
   buildInitialPercentMap,
   buildSplitSpec,
   convertExpense,
+  type ExpensePerson,
+  expensePeople,
   initialFields,
   rateNote,
   SPLIT_MODE_OPTIONS,
   SplitMode,
 } from "#/state/expenseFormMath.ts";
-import {
-  BankTransaction,
-  DayRate,
-  GroupSnapshot,
-  LedgerEntry,
-  type MemberBalance,
-} from "#/state/ledgerSelectors.ts";
+import { BankTransaction, DayRate, GroupSnapshot, LedgerEntry } from "#/state/ledgerSelectors.ts";
 import { currencyExponent, inferSplitDefaults } from "#/state/splitMath.ts";
 import {
   CheckboxField,
@@ -114,7 +110,7 @@ type AddExpenseModel = typeof AddExpenseModel.Type;
 
 const renderEqualRow = (
   h: Html.H<AddExpenseMsg>,
-  member: MemberBalance,
+  member: ExpensePerson,
   checked: boolean,
   shareLabel: string,
 ) =>
@@ -144,7 +140,7 @@ const renderEqualRow = (
 
 const renderExactRow = (
   h: Html.H<AddExpenseMsg>,
-  member: MemberBalance,
+  member: ExpensePerson,
   baseCurrency: string,
   value: number | null,
   baseExp: number,
@@ -209,7 +205,7 @@ const renderWeightedRow = (
 const renderMemberSplitRow = (
   h: Html.H<AddExpenseMsg>,
   opts: AddExpenseModel & {
-    readonly member: MemberBalance;
+    readonly member: ExpensePerson;
     readonly baseCurrency: string;
     readonly baseExp: number;
     readonly baseStep: number;
@@ -282,7 +278,7 @@ export const AddExpenseDialog = Html.component({
   init: ($) => {
     const entry = $.props.initialEntry;
     const group = $.props.group;
-    const memberIds = group.members.map((m) => m.userId);
+    const memberIds = expensePeople(group, entry).map((m) => m.userId);
     const { values, amount } = initialFields(
       entry ?? $.props.bankTransaction,
       group.baseCurrency,
@@ -400,7 +396,8 @@ export const AddExpenseDialog = Html.component({
       }
       const built = buildSplitSpec({
         ...$.model,
-        group: $.props.group,
+        people: expensePeople($.props.group, $.props.initialEntry),
+        baseCurrency: $.props.group.baseCurrency,
         paidBy: payerId,
         targetBaseMinor,
       });
@@ -451,9 +448,11 @@ export const AddExpenseDialog = Html.component({
       model.form.values.occurredOn,
     );
     const { targetBaseMinor } = conversion;
+    const people = expensePeople(h.props.group, h.props.initialEntry);
     const built = buildSplitSpec({
       ...model,
-      group: h.props.group,
+      people,
+      baseCurrency: h.props.group.baseCurrency,
       paidBy: model.form.values.payerId,
       targetBaseMinor,
     });
@@ -543,7 +542,7 @@ export const AddExpenseDialog = Html.component({
                   name: "payerId",
                   open: model.payerSelectOpen,
                   value: model.form.values.payerId,
-                  items: h.props.group.members.map((m) => ({
+                  items: people.map((m) => ({
                     value: m.userId,
                     label: m.name,
                   })),
@@ -574,7 +573,7 @@ export const AddExpenseDialog = Html.component({
                   Stack(h, {
                     gap: "xs",
                     className: "rounded-md border border-surface-border bg-surface-canvas p-2.5",
-                    children: h.props.group.members.map((member) =>
+                    children: people.map((member) =>
                       renderMemberSplitRow(h, {
                         ...model,
                         member,
