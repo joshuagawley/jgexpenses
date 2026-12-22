@@ -23,7 +23,7 @@ import {
 import { formatMinor } from "#/design/MoneyText.ts";
 import { SyncStatusPill } from "#/design/SyncStatusPill.ts";
 import { AppRoute } from "#/routes.ts";
-import type { GroupSnapshot, LedgerEntry } from "#/services/ExpenseSync.ts";
+import type { GroupSnapshot, LedgerEntry } from "#/state/ledgerSelectors.ts";
 import {
   Badge,
   BottomSheet,

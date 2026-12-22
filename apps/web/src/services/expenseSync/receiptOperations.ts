@@ -1,5 +1,6 @@
 import { Effect } from "effect";
-import { ExpenseSyncError, LocalStateError, toSyncError } from "#/services/expenseSync/errors.ts";
+import { localError, toSyncError } from "#/services/expenseSync/errors.ts";
+import type { InputOf } from "#/services/expenseSync/inputs.ts";
 import {
   bytesToBase64,
   MAX_RECEIPT_UPLOAD_BYTES,
@@ -7,40 +8,24 @@ import {
 } from "#/services/expenseSync/mappers.ts";
 import type { SyncRuntime } from "#/services/expenseSync/runtime.ts";
 import type { SyncEngineOps } from "#/services/expenseSync/syncEngine.ts";
-import type { ReceiptLineItem, ReceiptPreview } from "#/state/ledgerSelectors.ts";
+import type { ReceiptPreview } from "#/state/ledgerSelectors.ts";
 
 export const makeReceiptOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
-  const uploadReceipt = (input: {
-    readonly groupId: string;
-    readonly expenseId: string;
-    readonly file: File;
-  }) =>
+  const uploadReceipt = (input: InputOf<"uploadReceipt">) =>
     syncOps.runAndSnapshot(
       Effect.gen(function* () {
         const contentType = resolveReceiptContentType(input.file);
         if (!contentType) {
-          return yield* new ExpenseSyncError({
-            reason: new LocalStateError({
-              message: "Unsupported receipt format. Choose a JPEG, PNG, WebP, or text file.",
-            }),
-          });
+          return yield* localError(
+            "Unsupported receipt format. Choose a JPEG, PNG, WebP, or text file.",
+          );
         }
         if (input.file.size === 0 || input.file.size > MAX_RECEIPT_UPLOAD_BYTES) {
-          return yield* new ExpenseSyncError({
-            reason: new LocalStateError({
-              message: "Receipt file must be between 1 byte and 8 MB.",
-            }),
-          });
+          return yield* localError("Receipt file must be between 1 byte and 8 MB.");
         }
         const buffer = yield* Effect.tryPromise({
           try: () => input.file.arrayBuffer(),
-          catch: (e) =>
-            new ExpenseSyncError({
-              reason: new LocalStateError({
-                message: `Failed to read receipt file: ${String(e)}`,
-                cause: e,
-              }),
-            }),
+          catch: (e) => localError(`Failed to read receipt file: ${String(e)}`, e),
         });
         const dataBase64 = bytesToBase64(new Uint8Array(buffer));
         yield* rt.authedApi.Receipts.uploadReceipt({
@@ -51,7 +36,7 @@ export const makeReceiptOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       }),
     );
 
-  const reparseReceipt = (input: { readonly groupId: string; readonly receiptId: string }) =>
+  const reparseReceipt = (input: InputOf<"receipt">) =>
     syncOps.runAndSnapshot(
       Effect.gen(function* () {
         yield* rt.authedApi.Receipts.reparseReceipt({
@@ -61,7 +46,7 @@ export const makeReceiptOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       }),
     );
 
-  const loadReceiptImage = (input: { readonly groupId: string; readonly receiptId: string }) =>
+  const loadReceiptImage = (input: InputOf<"receipt">) =>
     syncOps.ensureInitialized.pipe(
       Effect.andThen(
         rt.authedApi.Receipts.getReceiptImage({
@@ -79,16 +64,7 @@ export const makeReceiptOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       ),
     );
 
-  const applyReceiptSplit = (input: {
-    readonly groupId: string;
-    readonly expenseId: string;
-    readonly receiptId: string;
-    readonly merchant: string | null;
-    readonly items: readonly ReceiptLineItem[];
-    readonly taxMinor: number;
-    readonly tipMinor: number;
-    readonly discountMinor: number;
-  }) =>
+  const applyReceiptSplit = (input: InputOf<"applyReceiptSplit">) =>
     syncOps.runAndSnapshot(
       rt.changeGroup(input.groupId, (client, uid) => {
         client.apply_receipt_split_json(

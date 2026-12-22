@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import type { ScheduledSettlement as ApiScheduledSettlement } from "#/api/generated.ts";
 import { DEV_DEFAULT_USER_ID } from "#/services/AuthService.ts";
-import { ExpenseSyncError, LocalStateError } from "#/services/expenseSync/errors.ts";
+import { type ExpenseSyncError, localError } from "#/services/expenseSync/errors.ts";
 import {
   type BankTransaction,
   type DayRate,
@@ -152,22 +152,11 @@ export const extractGroupSnapshot = (
 ): Effect.Effect<GroupSnapshot, ExpenseSyncError> =>
   Effect.try({
     try: () => client.snapshot_json(),
-    catch: (e) =>
-      new ExpenseSyncError({
-        reason: new LocalStateError({ message: String(e), cause: e }),
-      }),
+    catch: (e) => localError(String(e), e),
   }).pipe(
     Effect.flatMap((snapshotJson) =>
       decodeWasmGroupSnapshot(snapshotJson).pipe(
-        Effect.mapError(
-          (err) =>
-            new ExpenseSyncError({
-              reason: new LocalStateError({
-                message: `Invalid local group snapshot: ${err.message}`,
-                cause: err,
-              }),
-            }),
-        ),
+        Effect.mapError((err) => localError(`Invalid local group snapshot: ${err.message}`, err)),
         Effect.map((snap) => projectGroupSnapshot(cfg, snap, currentUserId)),
       ),
     ),

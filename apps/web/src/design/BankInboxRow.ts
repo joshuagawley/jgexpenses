@@ -1,6 +1,6 @@
 import type { Html } from "@effect/ui/html";
 import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
-import type { BankTransaction } from "#/services/ExpenseSync.ts";
+import type { BankTransaction } from "#/state/ledgerSelectors.ts";
 import { Button, EmptyState, FOCUS_RING_CLS, Inline, Text } from "#/ui/index.ts";
 
 export interface BankInboxListProps<M> {

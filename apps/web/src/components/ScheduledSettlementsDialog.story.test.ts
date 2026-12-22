@@ -6,11 +6,8 @@ import {
   ScheduledSettlementsDialog,
   ScheduledSettlementsEvents,
 } from "#/components/ScheduledSettlementsDialog.ts";
-import {
-  CURRENT_USER_ID,
-  type GroupSnapshot,
-  type ScheduledSettlementInfo,
-} from "#/services/ExpenseSync.ts";
+import { CURRENT_USER_ID } from "#/services/expenseSync/mappers.ts";
+import type { GroupSnapshot, ScheduledSettlementInfo } from "#/state/ledgerSelectors.ts";
 
 const OTHER_USER = "0193b8a0-0000-7000-8000-000000000020";
 const GROUP_TWINS = "0193b8a0-0000-7000-8000-000000000001";

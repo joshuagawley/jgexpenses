@@ -9,17 +9,15 @@ import {
 import { formatMinor } from "#/design/MoneyText.ts";
 import { AppNavigation, AppRoute } from "#/routes.ts";
 import {
-  GroupInviteInfo,
-  type GroupSnapshot,
-  ScheduledSettlementInfo,
-  SplitwisePreview,
-  WorkspaceSnapshot,
-} from "#/services/ExpenseSync.ts";
-import {
   DayRate,
   type FailedSyncItem,
   findGroup,
+  GroupInviteInfo,
+  type GroupSnapshot,
   ReceiptPreview,
+  ScheduledSettlementInfo,
+  SplitwisePreview,
+  WorkspaceSnapshot,
 } from "#/state/ledgerSelectors.ts";
 
 export const activeGroupForRoute = (

@@ -2,7 +2,7 @@ import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
 import { formatMinor } from "#/design/MoneyText.ts";
-import { GroupInviteInfo, GroupSnapshot, type MemberBalance } from "#/services/ExpenseSync.ts";
+import { GroupInviteInfo, GroupSnapshot, type MemberBalance } from "#/state/ledgerSelectors.ts";
 import {
   Alert,
   Avatar,

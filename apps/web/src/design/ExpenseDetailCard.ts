@@ -1,6 +1,6 @@
 import type { Html } from "@effect/ui/html";
 import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
-import type { LedgerEntry } from "#/services/ExpenseSync.ts";
+import type { LedgerEntry } from "#/state/ledgerSelectors.ts";
 import {
   Alert,
   Button,

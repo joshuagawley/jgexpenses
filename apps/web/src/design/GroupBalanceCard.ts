@@ -1,6 +1,6 @@
 import type { Html } from "@effect/ui/html";
 import { formatMinor } from "#/design/MoneyText.ts";
-import type { BreakdownLine, GroupSnapshot, MemberBalance } from "#/services/ExpenseSync.ts";
+import type { BreakdownLine, GroupSnapshot, MemberBalance } from "#/state/ledgerSelectors.ts";
 import { debtsToSettle } from "#/state/ledgerSelectors.ts";
 import {
   Avatar,

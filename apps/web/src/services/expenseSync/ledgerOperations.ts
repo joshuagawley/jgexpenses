@@ -1,11 +1,11 @@
 import { Effect, Ref } from "effect";
 import {
-  ExpenseSyncError,
   invalidLocalResult,
-  LocalStateError,
+  localError,
   toSyncError,
   validatePositiveMinorAmount,
 } from "#/services/expenseSync/errors.ts";
+import type { InputOf } from "#/services/expenseSync/inputs.ts";
 import {
   decodeSplitwiseImportSummary,
   decodeSplitwisePreview,
@@ -13,7 +13,7 @@ import {
 } from "#/services/expenseSync/mappers.ts";
 import type { SyncRuntime } from "#/services/expenseSync/runtime.ts";
 import type { SyncEngineOps } from "#/services/expenseSync/syncEngine.ts";
-import type { DayRate, SettlementPayment, SplitSpec } from "#/state/ledgerSelectors.ts";
+import type { DayRate, SplitSpec } from "#/state/ledgerSelectors.ts";
 
 export const makeLedgerOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
   const removeBankRow = (bankId: string): Effect.Effect<void> =>
@@ -27,25 +27,11 @@ export const makeLedgerOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       Effect.flatMap(({ bankInbox }) =>
         bankInbox.some((b) => b.id === bankId)
           ? Effect.void
-          : Effect.fail(
-              new ExpenseSyncError({
-                reason: new LocalStateError({ message: "Bank transaction not found" }),
-              }),
-            ),
+          : Effect.fail(localError("Bank transaction not found")),
       ),
     );
 
-  const recordExpense = (input: {
-    readonly groupId: string;
-    readonly paidBy: string;
-    readonly description: string;
-    readonly amountMinor: number;
-    readonly currency: string;
-    readonly split?: SplitSpec | undefined;
-    readonly occurredOn?: string | undefined;
-    readonly dayRate?: DayRate | undefined;
-    readonly bankId?: string | undefined;
-  }) =>
+  const recordExpense = (input: InputOf<"recordExpense">) =>
     syncOps.runAndSnapshot(
       Effect.gen(function* () {
         const amountMinor = yield* validatePositiveMinorAmount(input.amountMinor);
@@ -73,17 +59,7 @@ export const makeLedgerOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       }),
     );
 
-  const updateExpense = (input: {
-    readonly groupId: string;
-    readonly expenseId: string;
-    readonly paidBy: string;
-    readonly description: string;
-    readonly amountMinor: number;
-    readonly currency: string;
-    readonly split: SplitSpec;
-    readonly occurredOn?: string | undefined;
-    readonly dayRate?: DayRate | undefined;
-  }) =>
+  const updateExpense = (input: InputOf<"updateExpense">) =>
     syncOps.runAndSnapshot(
       validatePositiveMinorAmount(input.amountMinor).pipe(
         Effect.flatMap((amountMinor) =>
@@ -106,39 +82,20 @@ export const makeLedgerOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       ),
     );
 
-  const loadDayRate = ({
-    from,
-    to,
-    date,
-  }: {
-    readonly from: string;
-    readonly to: string;
-    readonly date: string;
-  }) =>
+  const loadDayRate = ({ from, to, date }: InputOf<"loadDayRate">) =>
     rt.authedApi["Exchange rates"].getFxRate({ params: { from, to, date } }).pipe(
       Effect.mapError(toSyncError),
-      Effect.map(
-        (res): DayRate => ({
-          date,
-          from,
-          to,
-          rate: res.rate,
-          rateDate: res.rate_date,
-        }),
-      ),
+      Effect.map((res): DayRate => ({ date, from, to, rate: res.rate, rateDate: res.rate_date })),
     );
 
-  const deleteExpense = (input: { readonly groupId: string; readonly expenseId: string }) =>
+  const deleteExpense = (input: InputOf<"deleteExpense">) =>
     syncOps.runAndSnapshot(
       rt.changeGroup(input.groupId, (client, uid) => {
         client.delete_expense(uid, input.expenseId);
       }),
     );
 
-  const recordSettlement = (input: {
-    readonly groupId: string;
-    readonly payments: readonly SettlementPayment[];
-  }) =>
+  const recordSettlement = (input: InputOf<"recordSettlement">) =>
     syncOps.runAndSnapshot(
       Effect.forEach(input.payments, (p) =>
         Effect.map(validatePositiveMinorAmount(p.amountMinor), (amount) => ({ ...p, amount })),
@@ -153,11 +110,7 @@ export const makeLedgerOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       ),
     );
 
-  const updateSettlement = (input: {
-    readonly groupId: string;
-    readonly settlementId: string;
-    readonly amountMinor: number;
-  }) =>
+  const updateSettlement = (input: InputOf<"updateSettlement">) =>
     syncOps.runAndSnapshot(
       validatePositiveMinorAmount(input.amountMinor).pipe(
         Effect.flatMap((amountMinor) =>
@@ -168,14 +121,14 @@ export const makeLedgerOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       ),
     );
 
-  const deleteSettlement = (input: { readonly groupId: string; readonly settlementId: string }) =>
+  const deleteSettlement = (input: InputOf<"deleteSettlement">) =>
     syncOps.runAndSnapshot(
       rt.changeGroup(input.groupId, (client, uid) => {
         client.delete_settlement(uid, input.settlementId);
       }),
     );
 
-  const dismissBankTransaction = (input: { readonly bankId: string }) =>
+  const dismissBankTransaction = (input: InputOf<"bankRow">) =>
     syncOps.runAndSnapshot(
       Effect.gen(function* () {
         yield* removeBankRow(input.bankId);
@@ -184,7 +137,7 @@ export const makeLedgerOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       }),
     );
 
-  const previewSplitwise = (input: { readonly groupId: string; readonly file: File }) =>
+  const previewSplitwise = (input: InputOf<"previewSplitwise">) =>
     syncOps.ensureInitialized.pipe(
       Effect.andThen(
         Effect.gen(function* () {
@@ -206,11 +159,7 @@ export const makeLedgerOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       ),
     );
 
-  const importSplitwise = (input: {
-    readonly groupId: string;
-    readonly csv: string;
-    readonly memberIds: readonly string[];
-  }) =>
+  const importSplitwise = (input: InputOf<"importSplitwise">) =>
     syncOps.ensureInitialized.pipe(
       Effect.andThen(
         Effect.gen(function* () {
@@ -228,7 +177,7 @@ export const makeLedgerOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       ),
     );
 
-  const importBankStatement = (input: { readonly file: File }) =>
+  const importBankStatement = (input: InputOf<"file">) =>
     syncOps.ensureInitialized.pipe(
       Effect.andThen(
         Effect.gen(function* () {

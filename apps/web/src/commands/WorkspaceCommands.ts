@@ -1,163 +1,28 @@
 import { Layer } from "effect";
-import {
-  DeleteAccount,
-  ExportAccountData,
-  PersistTheme,
-  SendEmailOtp,
-  SignOut,
-  SwitchDevUser,
-  UpdateDisplayName,
-  VerifyEmailOtp,
-} from "#/commands/accountCommands.ts";
-import {
-  ApplyReceiptSplit,
-  DeleteOfflineExpense,
-  LoadDayRate,
-  LoadReceiptPreview,
-  RecordOfflineExpense,
-  ReparseReceipt,
-  UpdateOfflineExpense,
-  UploadReceipt,
-} from "#/commands/expenseCommands.ts";
-import {
-  AddMemberByEmail,
-  AutoSyncGroups,
-  CreateGroup,
-  CreateGroupInvite,
-  DeleteGroup,
-  DismissFailedSync,
-  JoinGroupByInvite,
-  ListGroupInvites,
-  LoadWorkspace,
-  RefreshWorkspace,
-  RemoveGroupMember,
-  RenameGroup,
-  RevokeGroupInvite,
-  SyncAllGroups,
-  SyncGroup,
-} from "#/commands/groupCommands.ts";
-import {
-  DismissBankTx,
-  ImportBankStatement,
-  ImportSplitwise,
-  PreviewSplitwise,
-} from "#/commands/importCommands.ts";
-import {
-  CreateScheduledSettlement,
-  DeleteOfflineSettlement,
-  DeleteScheduledSettlement,
-  ListScheduledSettlements,
-  RecordSettlement,
-  UpdateOfflineSettlement,
-  UpdateScheduledSettlement,
-} from "#/commands/settlementCommands.ts";
+import * as account from "#/commands/accountCommands.ts";
+import * as expense from "#/commands/expenseCommands.ts";
+import * as group from "#/commands/groupCommands.ts";
+import * as imports from "#/commands/importCommands.ts";
+import * as settlement from "#/commands/settlementCommands.ts";
 import { AuthService } from "#/services/AuthService.ts";
 import { ExpenseSync } from "#/services/ExpenseSync.ts";
 
-export {
-  DeleteAccount,
-  ExportAccountData,
-  PersistTheme,
-  SendEmailOtp,
-  SignOut,
-  SwitchDevUser,
-  UpdateDisplayName,
-  VerifyEmailOtp,
-} from "#/commands/accountCommands.ts";
-export {
-  ApplyReceiptSplit,
-  DeleteOfflineExpense,
-  LoadDayRate,
-  LoadReceiptPreview,
-  RecordOfflineExpense,
-  ReparseReceipt,
-  UpdateOfflineExpense,
-  UploadReceipt,
-} from "#/commands/expenseCommands.ts";
-export {
-  AddMemberByEmail,
-  AutoSyncGroups,
-  CreateGroup,
-  CreateGroupInvite,
-  DeleteGroup,
-  DismissFailedSync,
-  JoinGroupByInvite,
-  ListGroupInvites,
-  LoadWorkspace,
-  RefreshWorkspace,
-  RemoveGroupMember,
-  RenameGroup,
-  RevokeGroupInvite,
-  SyncAllGroups,
-  SyncGroup,
-} from "#/commands/groupCommands.ts";
-export {
-  DismissBankTx,
-  ImportBankStatement,
-  ImportSplitwise,
-  PreviewSplitwise,
-} from "#/commands/importCommands.ts";
-export {
-  GroupLedgerMessage,
-  type GroupLedgerMsg,
-  readSavedTheme,
-  saveTheme,
-  THEME_STORAGE_KEY,
-  ThemePreference,
-} from "#/commands/messages.ts";
-export {
-  CreateScheduledSettlement,
-  DeleteOfflineSettlement,
-  DeleteScheduledSettlement,
-  ListScheduledSettlements,
-  RecordSettlement,
-  UpdateOfflineSettlement,
-  UpdateScheduledSettlement,
-} from "#/commands/settlementCommands.ts";
+export * from "#/commands/accountCommands.ts";
+export * from "#/commands/expenseCommands.ts";
+export * from "#/commands/groupCommands.ts";
+export * from "#/commands/importCommands.ts";
+export * from "#/commands/messages.ts";
+export * from "#/commands/settlementCommands.ts";
 
-const ServicesLayer = ExpenseSync.layerWasm.pipe(Layer.provideMerge(AuthService.layerLive));
+const { PersistTheme, ...commands } = {
+  ...account,
+  ...expense,
+  ...group,
+  ...imports,
+  ...settlement,
+};
 
 export const LedgerCommandsLayer = Layer.mergeAll(
-  LoadWorkspace.layer,
-  RecordOfflineExpense.layer,
-  UpdateOfflineExpense.layer,
-  DeleteOfflineExpense.layer,
-  UploadReceipt.layer,
-  ReparseReceipt.layer,
-  LoadReceiptPreview.layer,
-  ApplyReceiptSplit.layer,
-  LoadDayRate.layer,
-  RecordSettlement.layer,
-  UpdateOfflineSettlement.layer,
-  DeleteOfflineSettlement.layer,
-  ListScheduledSettlements.layer,
-  CreateScheduledSettlement.layer,
-  UpdateScheduledSettlement.layer,
-  DeleteScheduledSettlement.layer,
-  DismissBankTx.layer,
-  ImportBankStatement.layer,
-  PreviewSplitwise.layer,
-  ImportSplitwise.layer,
-  SyncGroup.layer,
-  SyncAllGroups.layer,
-  AutoSyncGroups.layer,
-  RefreshWorkspace.layer,
-  DismissFailedSync.layer,
-  CreateGroup.layer,
-  RenameGroup.layer,
-  DeleteGroup.layer,
-  RemoveGroupMember.layer,
-  ListGroupInvites.layer,
-  RevokeGroupInvite.layer,
-  CreateGroupInvite.layer,
-  AddMemberByEmail.layer,
-  JoinGroupByInvite.layer,
-  SwitchDevUser.layer,
-  SendEmailOtp.layer,
-  VerifyEmailOtp.layer,
-  UpdateDisplayName.layer,
-  ExportAccountData.layer,
-  DeleteAccount.layer,
-  SignOut.layer,
   PersistTheme.layer,
-).pipe(Layer.provide(ServicesLayer));
+  ...Object.values(commands).map((command) => command.layer),
+).pipe(Layer.provide(ExpenseSync.layerWasm.pipe(Layer.provideMerge(AuthService.layerLive))));

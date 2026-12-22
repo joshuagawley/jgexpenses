@@ -1,158 +1,62 @@
-import { Command } from "@effect/ui";
-import { Effect, Schema } from "effect";
-import { matchSnapshot, matchWorkspace, syncCmd } from "#/commands/commandHelpers.ts";
+import { Effect } from "effect";
+import { ledgerCommand, succeeded } from "#/commands/commandHelpers.ts";
 import { GroupLedgerMessage } from "#/commands/messages.ts";
-import { DayRate, ReceiptLineItem, SplitSpec } from "#/state/ledgerSelectors.ts";
+import { Inputs } from "#/services/expenseSync/inputs.ts";
 
-export class RecordOfflineExpense extends Command.Service<RecordOfflineExpense>()(
-  "ledger/RecordOfflineExpense",
-  {
-    args: {
-      groupId: Schema.String,
-      paidBy: Schema.String,
-      description: Schema.String,
-      amountMinor: Schema.Number,
-      currency: Schema.String,
-      split: Schema.optional(SplitSpec),
-      occurredOn: Schema.optional(Schema.String),
-      dayRate: Schema.optional(DayRate),
-      bankId: Schema.optional(Schema.String),
-    },
-    success: GroupLedgerMessage,
-    mode: "queue",
-  },
-) {
-  static readonly layer = this.toLayer(
-    syncCmd((sync) => (args) => matchSnapshot(sync.recordExpense(args))),
-  );
-}
+export const RecordOfflineExpense = ledgerCommand(
+  "RecordOfflineExpense",
+  Inputs.recordExpense,
+  ({ sync }, args) => sync.recordExpense(args),
+  succeeded,
+);
 
 /** Looks up the rate for a day. Without one the expense keeps an estimate, so failure is quiet. */
-export class LoadDayRate extends Command.Service<LoadDayRate>()("ledger/LoadDayRate", {
-  args: {
-    from: Schema.String,
-    to: Schema.String,
-    date: Schema.String,
-  },
-  success: GroupLedgerMessage,
-  mode: "switch",
-}) {
-  static readonly layer = this.toLayer(
-    syncCmd(
-      (sync) => (args) =>
-        sync.loadDayRate(args).pipe(
-          Effect.orElseSucceed(() => null),
-          Effect.map((dayRate) => GroupLedgerMessage.LoadedDayRate({ dayRate })),
-        ),
-    ),
-  );
-}
+export const LoadDayRate = ledgerCommand(
+  "LoadDayRate",
+  Inputs.loadDayRate,
+  ({ sync }, args) => sync.loadDayRate(args).pipe(Effect.orElseSucceed(() => null)),
+  (dayRate) => GroupLedgerMessage.LoadedDayRate({ dayRate }),
+  { mode: "switch" },
+);
 
-export class UpdateOfflineExpense extends Command.Service<UpdateOfflineExpense>()(
-  "ledger/UpdateOfflineExpense",
-  {
-    args: {
-      groupId: Schema.String,
-      expenseId: Schema.String,
-      paidBy: Schema.String,
-      description: Schema.String,
-      amountMinor: Schema.Number,
-      currency: Schema.String,
-      split: SplitSpec,
-      occurredOn: Schema.optional(Schema.String),
-      dayRate: Schema.optional(DayRate),
-    },
-    success: GroupLedgerMessage,
-    mode: "queue",
-  },
-) {
-  static readonly layer = this.toLayer(
-    syncCmd((sync) => (args) => matchSnapshot(sync.updateExpense(args))),
-  );
-}
+export const UpdateOfflineExpense = ledgerCommand(
+  "UpdateOfflineExpense",
+  Inputs.updateExpense,
+  ({ sync }, args) => sync.updateExpense(args),
+  succeeded,
+);
 
-export class DeleteOfflineExpense extends Command.Service<DeleteOfflineExpense>()(
-  "ledger/DeleteOfflineExpense",
-  {
-    args: {
-      groupId: Schema.String,
-      expenseId: Schema.String,
-    },
-    success: GroupLedgerMessage,
-    mode: "queue",
-  },
-) {
-  static readonly layer = this.toLayer(
-    syncCmd((sync) => (args) => matchSnapshot(sync.deleteExpense(args))),
-  );
-}
+export const DeleteOfflineExpense = ledgerCommand(
+  "DeleteOfflineExpense",
+  Inputs.deleteExpense,
+  ({ sync }, args) => sync.deleteExpense(args),
+  succeeded,
+);
 
-export class UploadReceipt extends Command.Service<UploadReceipt>()("ledger/UploadReceipt", {
-  args: {
-    groupId: Schema.String,
-    expenseId: Schema.String,
-    file: Schema.instanceOf(File),
-  },
-  success: GroupLedgerMessage,
-  mode: "queue",
-}) {
-  static readonly layer = this.toLayer(
-    syncCmd((sync) => (args) => matchSnapshot(sync.uploadReceipt(args))),
-  );
-}
+export const UploadReceipt = ledgerCommand(
+  "UploadReceipt",
+  Inputs.uploadReceipt,
+  ({ sync }, args) => sync.uploadReceipt(args),
+  succeeded,
+);
 
-export class ReparseReceipt extends Command.Service<ReparseReceipt>()("ledger/ReparseReceipt", {
-  args: {
-    groupId: Schema.String,
-    receiptId: Schema.String,
-  },
-  success: GroupLedgerMessage,
-  mode: "queue",
-}) {
-  static readonly layer = this.toLayer(
-    syncCmd((sync) => (args) => matchSnapshot(sync.reparseReceipt(args))),
-  );
-}
+export const ReparseReceipt = ledgerCommand(
+  "ReparseReceipt",
+  Inputs.receipt,
+  ({ sync }, args) => sync.reparseReceipt(args),
+  succeeded,
+);
 
-export class LoadReceiptPreview extends Command.Service<LoadReceiptPreview>()(
-  "ledger/LoadReceiptPreview",
-  {
-    args: {
-      groupId: Schema.String,
-      receiptId: Schema.String,
-    },
-    success: GroupLedgerMessage,
-    mode: "queue",
-  },
-) {
-  static readonly layer = this.toLayer(
-    syncCmd(
-      (sync) => (args) =>
-        matchWorkspace(sync.loadReceiptImage(args), (preview) =>
-          GroupLedgerMessage.LoadedReceiptPreview({ preview }),
-        ),
-    ),
-  );
-}
+export const LoadReceiptPreview = ledgerCommand(
+  "LoadReceiptPreview",
+  Inputs.receipt,
+  ({ sync }, args) => sync.loadReceiptImage(args),
+  (preview) => GroupLedgerMessage.LoadedReceiptPreview({ preview }),
+);
 
-export class ApplyReceiptSplit extends Command.Service<ApplyReceiptSplit>()(
-  "ledger/ApplyReceiptSplit",
-  {
-    args: {
-      groupId: Schema.String,
-      expenseId: Schema.String,
-      receiptId: Schema.String,
-      merchant: Schema.NullOr(Schema.String),
-      items: Schema.Array(ReceiptLineItem),
-      taxMinor: Schema.Number,
-      tipMinor: Schema.Number,
-      discountMinor: Schema.Number,
-    },
-    success: GroupLedgerMessage,
-    mode: "queue",
-  },
-) {
-  static readonly layer = this.toLayer(
-    syncCmd((sync) => (args) => matchSnapshot(sync.applyReceiptSplit(args))),
-  );
-}
+export const ApplyReceiptSplit = ledgerCommand(
+  "ApplyReceiptSplit",
+  Inputs.applyReceiptSplit,
+  ({ sync }, args) => sync.applyReceiptSplit(args),
+  succeeded,
+);

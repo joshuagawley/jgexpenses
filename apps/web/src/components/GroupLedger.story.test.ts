@@ -35,7 +35,8 @@ import {
   runGroupLedgerPlay,
 } from "#/components/ledgerTestHelpers.ts";
 import { AppRoute } from "#/routes.ts";
-import { CURRENT_USER_ID, type WorkspaceSnapshot } from "#/services/ExpenseSync.ts";
+import { CURRENT_USER_ID } from "#/services/expenseSync/mappers.ts";
+import type { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 
 describe("settlement corrections", () => {
   it("edits and deletes a recorded payment", async () => {

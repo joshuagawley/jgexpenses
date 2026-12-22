@@ -2,7 +2,7 @@ import { UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
 import { formatMinor } from "#/design/MoneyText.ts";
-import { GroupSnapshot, type MemberBalance, SplitwisePreview } from "#/services/ExpenseSync.ts";
+import { GroupSnapshot, type MemberBalance, SplitwisePreview } from "#/state/ledgerSelectors.ts";
 import {
   Alert,
   DialogFooter,

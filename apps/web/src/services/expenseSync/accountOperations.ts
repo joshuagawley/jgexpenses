@@ -1,5 +1,6 @@
 import { Effect, Ref } from "effect";
 import { makeErrorReporter, toSyncError } from "#/services/expenseSync/errors.ts";
+import type { InputOf } from "#/services/expenseSync/inputs.ts";
 import {
   computeInitials,
   ignoreWithWarning,
@@ -14,7 +15,7 @@ export const makeAccountOps = (rt: SyncRuntime, syncOps: SyncEngineOps) =>
       rt.authedApi.Diagnostics.reportClientError({ payload }),
     );
 
-    const updateDisplayName = (input: { readonly displayName: string }) =>
+    const updateDisplayName = (input: InputOf<"updateDisplayName">) =>
       syncOps.runAndSnapshot(
         Effect.gen(function* () {
           const updated = yield* rt.authedApi.Auth.updateMe({
@@ -66,7 +67,7 @@ export const makeAccountOps = (rt: SyncRuntime, syncOps: SyncEngineOps) =>
       ).pipe(ignoreWithWarning("Failed to clean up local account cache"));
       yield* rt.auth.clearSavedDevUser;
       yield* rt.auth.signOut;
-      return yield* syncOps.resetAndReloadWorkspaceUnlocked;
+      return yield* syncOps.resetAndReloadWorkspace;
     });
 
     return {

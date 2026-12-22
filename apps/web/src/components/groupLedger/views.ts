@@ -43,7 +43,7 @@ import { ExpenseDetailCard } from "#/design/ExpenseDetailCard.ts";
 import { ExpenseList } from "#/design/ExpenseRow.ts";
 import { GroupBalanceCard, OverallBalancesCard } from "#/design/GroupBalanceCard.ts";
 import type { AppRoute } from "#/routes.ts";
-import type { GroupSnapshot, WorkspaceSnapshot } from "#/services/ExpenseSync.ts";
+import type { GroupSnapshot, WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 import {
   allEntriesSorted,
   type FailedSyncItem,

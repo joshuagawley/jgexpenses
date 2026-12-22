@@ -15,7 +15,7 @@ import {
   UnauthenticatedError,
   validatePositiveMinorAmount,
   withSyncRetry,
-} from "#/services/ExpenseSync.ts";
+} from "#/services/expenseSync/errors.ts";
 
 const testReq = HttpClientRequest.get("/v1/groups/g1/sync");
 const makeResponse = (status: number) =>

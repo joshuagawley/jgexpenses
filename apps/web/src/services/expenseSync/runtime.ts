@@ -4,7 +4,7 @@ import { HttpApiClient } from "effect/http-api";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { Api } from "#/api/generated.ts";
 import { AuthService } from "#/services/AuthService.ts";
-import { ExpenseSyncError, LocalStateError, withSyncRetry } from "#/services/expenseSync/errors.ts";
+import { type ExpenseSyncError, localError, withSyncRetry } from "#/services/expenseSync/errors.ts";
 import {
   BankInboxSchema,
   emptySyncState,
@@ -48,13 +48,7 @@ export const makeSyncRuntime = Effect.gen(function* () {
   const ensureWasmReady = yield* Effect.cachedWithTTL(
     Effect.tryPromise({
       try: () => loadLedgerCore(),
-      catch: (e) =>
-        new ExpenseSyncError({
-          reason: new LocalStateError({
-            message: `WASM init failed: ${String(e)}`,
-            cause: e,
-          }),
-        }),
+      catch: (e) => localError(`WASM init failed: ${String(e)}`, e),
     }),
     (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
   );
@@ -62,10 +56,7 @@ export const makeSyncRuntime = Effect.gen(function* () {
   const trySync = <A>(fn: () => A): Effect.Effect<A, ExpenseSyncError> =>
     Effect.try({
       try: fn,
-      catch: (e) =>
-        new ExpenseSyncError({
-          reason: new LocalStateError({ message: String(e), cause: e }),
-        }),
+      catch: (e) => localError(String(e), e),
     });
 
   const currentUserIdEffect: Effect.Effect<string> = auth.getState.pipe(
@@ -237,11 +228,7 @@ export const makeSyncRuntime = Effect.gen(function* () {
         const cfg = s.activeGroups.find((g) => g.groupId === groupId);
         const client = s.clients.get(groupId);
         if (!cfg || !client) {
-          return Effect.fail(
-            new ExpenseSyncError({
-              reason: new LocalStateError({ message: `Unknown group ${groupId}` }),
-            }),
-          );
+          return Effect.fail(localError(`Unknown group ${groupId}`));
         }
         return Effect.succeed({ cfg, client });
       }),
@@ -284,13 +271,7 @@ export const makeSyncRuntime = Effect.gen(function* () {
           }
           const client = clients.get(cfg.groupId);
           if (!client) {
-            return Effect.fail(
-              new ExpenseSyncError({
-                reason: new LocalStateError({
-                  message: `Missing local state for group ${cfg.groupId}`,
-                }),
-              }),
-            );
+            return Effect.fail(localError(`Missing local state for group ${cfg.groupId}`));
           }
           extractedAny = true;
           return extractGroupSnapshot(cfg, client, currentUser.userId).pipe(
@@ -331,22 +312,10 @@ export const makeSyncRuntime = Effect.gen(function* () {
 
   const readUploadText = (file: File, what: string) =>
     file.size === 0 || file.size > MAX_STATEMENT_UPLOAD_BYTES
-      ? Effect.fail(
-          new ExpenseSyncError({
-            reason: new LocalStateError({
-              message: `${what} must be between 1 byte and 5 MB.`,
-            }),
-          }),
-        )
+      ? Effect.fail(localError(`${what} must be between 1 byte and 5 MB.`))
       : Effect.tryPromise({
           try: () => file.text(),
-          catch: (e) =>
-            new ExpenseSyncError({
-              reason: new LocalStateError({
-                message: `Failed to read ${what.toLowerCase()} file: ${String(e)}`,
-                cause: e,
-              }),
-            }),
+          catch: (e) => localError(`Failed to read ${what.toLowerCase()} file: ${String(e)}`, e),
         });
 
   return {

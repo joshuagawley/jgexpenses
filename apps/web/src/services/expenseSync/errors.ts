@@ -43,6 +43,9 @@ export class ExpenseSyncError extends Data.TaggedError("ExpenseSyncError")<{
   }
 }
 
+export const localError = (message: string, cause?: unknown): ExpenseSyncError =>
+  new ExpenseSyncError({ reason: new LocalStateError({ message, cause }) });
+
 export type ApiCallError = HttpClientError.HttpClientError | Schema.SchemaError | ApiErrorBody;
 
 /** Typed error bodies the backend declares per endpoint, discriminated by `code`. */
@@ -62,27 +65,18 @@ export const validatePositiveMinorAmount = (
   amountMinor: number,
 ): Effect.Effect<bigint, ExpenseSyncError> =>
   !Number.isSafeInteger(amountMinor) || amountMinor <= 0
-    ? Effect.fail(
-        new ExpenseSyncError({
-          reason: new LocalStateError({
-            message: "Amount must be a positive whole number within the supported limit.",
-          }),
-        }),
-      )
+    ? Effect.fail(localError("Amount must be a positive whole number within the supported limit."))
     : Effect.succeed(BigInt(amountMinor));
 
 export const decodeLocalSyncRequest = (
   json: string,
 ): Effect.Effect<SyncRequest, ExpenseSyncError> =>
   decodeSyncRequest(json).pipe(
-    Effect.mapError(
-      (err) =>
-        new ExpenseSyncError({
-          reason: new LocalStateError({
-            message: `Could not prepare sync payload (an offline entry may have an out-of-range amount): ${err.message}`,
-            cause: err,
-          }),
-        }),
+    Effect.mapError((err) =>
+      localError(
+        `Could not prepare sync payload (an offline entry may have an out-of-range amount): ${err.message}`,
+        err,
+      ),
     ),
   );
 
@@ -117,12 +111,7 @@ export const toSyncError = (err: ApiCallError): ExpenseSyncError => {
     return new ExpenseSyncError({ reason: fromHttpClientError(err) });
   }
   if (Schema.isSchemaError(err)) {
-    return new ExpenseSyncError({
-      reason: new LocalStateError({
-        message: `Invalid server response: ${err.message}`,
-        cause: err,
-      }),
-    });
+    return localError(`Invalid server response: ${err.message}`, err);
   }
   const message = err.error.length > 0 ? err.error : `Request failed (${err.code})`;
   if (err.code === "unauthorized") {
@@ -136,12 +125,7 @@ export const toSyncError = (err: ApiCallError): ExpenseSyncError => {
 };
 
 export const invalidLocalResult = (err: Schema.SchemaError): ExpenseSyncError =>
-  new ExpenseSyncError({
-    reason: new LocalStateError({
-      message: `Invalid local result: ${err.message}`,
-      cause: err,
-    }),
-  });
+  localError(`Invalid local result: ${err.message}`, err);
 
 /** Failures that point at a client or API-contract bug; offline and expired sessions are expected. */
 const isReportable = (err: ExpenseSyncError): boolean =>

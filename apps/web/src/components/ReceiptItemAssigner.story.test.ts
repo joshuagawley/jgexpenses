@@ -13,12 +13,8 @@ import {
 import { GroupLedgerNoDeps } from "#/components/GroupLedger.ts";
 import { ReceiptAssignerEvents, ReceiptItemAssigner } from "#/components/ReceiptItemAssigner.ts";
 import { AppRoute } from "#/routes.ts";
-import {
-  CURRENT_USER_ID,
-  type GroupSnapshot,
-  type LedgerEntry,
-  type WorkspaceSnapshot,
-} from "#/services/ExpenseSync.ts";
+import { CURRENT_USER_ID } from "#/services/expenseSync/mappers.ts";
+import type { GroupSnapshot, LedgerEntry, WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 
 const OTHER_USER = "0193b8a0-0000-7000-8000-000000000020";
 const GROUP_TWINS = "0193b8a0-0000-7000-8000-000000000001";

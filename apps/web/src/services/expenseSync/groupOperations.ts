@@ -1,5 +1,6 @@
 import { Effect, Ref } from "effect";
 import { type ExpenseSyncError, toSyncError } from "#/services/expenseSync/errors.ts";
+import type { InputOf } from "#/services/expenseSync/inputs.ts";
 import {
   ignoreWithWarning,
   storageKeysFor,
@@ -32,7 +33,7 @@ export const makeGroupOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       yield* rt.withWasmLock(rt.saveGroup(uid, cfg.groupId));
     });
 
-  const createGroup = (input: { readonly name: string; readonly baseCurrency: string }) =>
+  const createGroup = (input: InputOf<"createGroup">) =>
     syncOps.ensureInitialized.pipe(
       Effect.andThen(
         Effect.gen(function* () {
@@ -69,7 +70,7 @@ export const makeGroupOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       );
     });
 
-  const renameGroup = (input: { readonly groupId: string; readonly name: string }) =>
+  const renameGroup = (input: InputOf<"renameGroup">) =>
     syncOps.runAndSnapshot(
       Effect.gen(function* () {
         const uid = yield* rt.currentUserIdEffect;
@@ -81,7 +82,7 @@ export const makeGroupOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       }),
     );
 
-  const deleteGroup = (input: { readonly groupId: string }) =>
+  const deleteGroup = (input: InputOf<"group">) =>
     syncOps.runAndSnapshot(
       Effect.gen(function* () {
         yield* rt.authedApi.Groups.deleteGroup({
@@ -91,7 +92,7 @@ export const makeGroupOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       }),
     );
 
-  const removeMember = (input: { readonly groupId: string; readonly userId: string }) =>
+  const removeMember = (input: InputOf<"removeMember">) =>
     syncOps.ensureInitialized.pipe(
       Effect.andThen(
         Effect.gen(function* () {
@@ -119,7 +120,7 @@ export const makeGroupOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       ),
     );
 
-  const listInvites = (input: { readonly groupId: string }) =>
+  const listInvites = (input: InputOf<"group">) =>
     syncOps.ensureInitialized.pipe(
       Effect.andThen(
         rt.authedApi.Groups.listGroupInvites({
@@ -138,7 +139,7 @@ export const makeGroupOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       ),
     );
 
-  const revokeInvite = (input: { readonly groupId: string; readonly code: string }) =>
+  const revokeInvite = (input: InputOf<"revokeInvite">) =>
     syncOps.ensureInitialized.pipe(
       Effect.andThen(
         rt.authedApi.Groups.revokeGroupInvite({
@@ -148,7 +149,7 @@ export const makeGroupOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       Effect.asVoid,
     );
 
-  const createInvite = (input: { readonly groupId: string }) =>
+  const createInvite = (input: InputOf<"group">) =>
     syncOps.ensureInitialized.pipe(
       Effect.andThen(
         rt.authedApi.Groups.createGroupInvite({
@@ -166,7 +167,7 @@ export const makeGroupOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       ),
     );
 
-  const addMemberByEmail = (input: { readonly groupId: string; readonly email: string }) =>
+  const addMemberByEmail = (input: InputOf<"addMemberByEmail">) =>
     syncOps.runAndSnapshot(
       Effect.gen(function* () {
         const uid = yield* rt.currentUserIdEffect;
@@ -178,7 +179,7 @@ export const makeGroupOps = (rt: SyncRuntime, syncOps: SyncEngineOps) => {
       }),
     );
 
-  const joinByInvite = (input: { readonly code: string }) =>
+  const joinByInvite = (input: InputOf<"joinByInvite">) =>
     syncOps.ensureInitialized.pipe(
       Effect.andThen(
         Effect.gen(function* () {

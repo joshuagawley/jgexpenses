@@ -1,55 +1,67 @@
-import { type Context, Effect } from "effect";
+import { Command } from "@effect/ui";
+import { type Context, Effect, type Schema } from "effect";
 import { GroupLedgerMessage, type GroupLedgerMsg } from "#/commands/messages.ts";
 import { type AuthError, AuthService } from "#/services/AuthService.ts";
-import { ExpenseSync, type ExpenseSyncError } from "#/services/ExpenseSync.ts";
+import { ExpenseSync } from "#/services/ExpenseSync.ts";
+import type { ExpenseSyncError } from "#/services/expenseSync/errors.ts";
 import type { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 
-export type WorkspaceCommandError = AuthError | ExpenseSyncError;
+type WorkspaceCommandError = AuthError | ExpenseSyncError;
+type Sync = Context.Service.Shape<typeof ExpenseSync>;
+type Auth = Context.Service.Shape<typeof AuthService>;
 
-export const matchWorkspace = <A>(
+export const succeeded = (workspace: WorkspaceSnapshot): GroupLedgerMsg =>
+  GroupLedgerMessage.SucceededWorkspace({ workspace });
+
+const toMessage = <A>(
   eff: Effect.Effect<A, WorkspaceCommandError>,
   onSuccess: (value: A) => GroupLedgerMsg,
-) =>
+  onFailure: (err: WorkspaceCommandError) => GroupLedgerMsg,
+): Effect.Effect<GroupLedgerMsg> =>
   eff.pipe(
     Effect.map(onSuccess),
     Effect.catchReason("ExpenseSyncError", "UnauthenticatedError", (reason) =>
       Effect.succeed(GroupLedgerMessage.SessionExpired({ reason: reason.message })),
     ),
-    Effect.catch((err) =>
-      Effect.succeed(GroupLedgerMessage.FailedWorkspace({ reason: err.message })),
-    ),
+    Effect.catch((err) => Effect.succeed(onFailure(err))),
   );
 
-export const matchSnapshot = (eff: Effect.Effect<WorkspaceSnapshot, WorkspaceCommandError>) =>
-  matchWorkspace(eff, (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }));
+/** Identifies one Command in Layer types, as a class per Command would. */
+interface CommandId<out Name extends string> {
+  readonly commandName: Name;
+}
 
-export const matchBackgroundSnapshot = (
-  eff: Effect.Effect<WorkspaceSnapshot, WorkspaceCommandError>,
-) =>
-  eff.pipe(
-    Effect.map((workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace })),
-    Effect.catchReason("ExpenseSyncError", "UnauthenticatedError", (reason) =>
-      Effect.succeed(GroupLedgerMessage.SessionExpired({ reason: reason.message })),
-    ),
-    Effect.catch(() => Effect.succeed(GroupLedgerMessage.BackgroundRefreshFailed())),
+/** A Command that runs a workspace operation and reports its outcome as a ledger message. */
+export const ledgerCommand = <
+  const Name extends string,
+  const Fields extends Schema.Struct.Fields,
+  A,
+>(
+  name: Name,
+  fields: Fields,
+  run: (
+    services: { readonly sync: Sync; readonly auth: Auth },
+    args: Command.ArgsOf<Fields>,
+  ) => Effect.Effect<A, WorkspaceCommandError>,
+  onSuccess: (value: A, args: Command.ArgsOf<Fields>) => GroupLedgerMsg,
+  {
+    mode = "queue",
+    onFailure = (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.message }),
+  }: {
+    readonly mode?: Command.Mode;
+    readonly onFailure?: (err: WorkspaceCommandError) => GroupLedgerMsg;
+  } = {},
+) => {
+  const command = Command.Service<CommandId<Name>>()(`ledger/${name}`, {
+    args: fields,
+    success: GroupLedgerMessage,
+    mode,
+  });
+  const layer = command.toLayer(
+    Effect.gen(function* () {
+      const services = { sync: yield* ExpenseSync, auth: yield* AuthService };
+      return (args) => toMessage(run(services, args), (value) => onSuccess(value, args), onFailure);
+    }),
   );
-
-export const syncCmd = <H>(make: (sync: Context.Service.Shape<typeof ExpenseSync>) => H) =>
-  Effect.gen(function* () {
-    return make(yield* ExpenseSync);
-  });
-
-export const authCmd = <H>(make: (auth: Context.Service.Shape<typeof AuthService>) => H) =>
-  Effect.gen(function* () {
-    return make(yield* AuthService);
-  });
-
-export const authSyncCmd = <H>(
-  make: (
-    auth: Context.Service.Shape<typeof AuthService>,
-    sync: Context.Service.Shape<typeof ExpenseSync>,
-  ) => H,
-) =>
-  Effect.gen(function* () {
-    return make(yield* AuthService, yield* ExpenseSync);
-  });
+  return Object.assign(command, { layer });
+};

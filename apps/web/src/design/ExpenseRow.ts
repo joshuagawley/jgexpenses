@@ -1,6 +1,6 @@
 import type { Html } from "@effect/ui/html";
 import { type DateParts, formatDateParts, formatMinor } from "#/design/MoneyText.ts";
-import type { LedgerEntry } from "#/services/ExpenseSync.ts";
+import type { LedgerEntry } from "#/state/ledgerSelectors.ts";
 import {
   EmptyState,
   FOCUS_RING_INSET_CLS,

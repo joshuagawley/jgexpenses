@@ -3,10 +3,11 @@ import type { BankInboxItem } from "#/api/generated.ts";
 import {
   decodeLocalSyncRequest,
   drainSyncPages,
-  ExpenseSyncError,
-  LocalStateError,
+  type ExpenseSyncError,
+  localError,
   toSyncError,
 } from "#/services/expenseSync/errors.ts";
+import type { InputOf } from "#/services/expenseSync/inputs.ts";
 import {
   emptySyncState,
   ignoreWithWarning,
@@ -99,9 +100,7 @@ export const makeSyncEngineOps = (rt: SyncRuntime) =>
           const { clients } = yield* Ref.get(rt.stateRef);
           const client = clients.get(groupId);
           if (!client) {
-            return yield* new ExpenseSyncError({
-              reason: new LocalStateError({ message: `Unknown group ${groupId}` }),
-            });
+            return yield* localError(`Unknown group ${groupId}`);
           }
           const uid = yield* rt.currentUserIdEffect;
           const splitsBankRows = !pullOnly && client.pending_bank_tx_ids().length > 0;
@@ -217,22 +216,19 @@ export const makeSyncEngineOps = (rt: SyncRuntime) =>
       (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
     );
 
-    const loadWorkspaceUnlocked = invalidateInitialized.pipe(
+    const loadWorkspace = invalidateInitialized.pipe(
       Effect.andThen(ensureInitialized),
       Effect.andThen(rt.buildSnapshotOnly),
     );
 
-    const resetAndReloadWorkspaceUnlocked = Ref.set(rt.stateRef, emptySyncState).pipe(
-      Effect.andThen(loadWorkspaceUnlocked),
+    const resetAndReloadWorkspace = Ref.set(rt.stateRef, emptySyncState).pipe(
+      Effect.andThen(loadWorkspace),
     );
 
     const runAndSnapshot = <A>(eff: Effect.Effect<A, ExpenseSyncError>) =>
       ensureInitialized.pipe(Effect.andThen(eff), Effect.andThen(rt.buildSnapshotOnly));
 
-    const syncGroup = (input: { readonly groupId: string }) =>
-      runAndSnapshot(syncOneGroup(input.groupId));
-
-    const dismissFailedSync = (input: { readonly groupId: string; readonly eventId: string }) =>
+    const dismissFailedSync = (input: InputOf<"dismissFailedSync">) =>
       runAndSnapshot(
         rt.changeGroup(input.groupId, (client) => client.dismiss_failed(input.eventId)),
       );
@@ -290,10 +286,9 @@ export const makeSyncEngineOps = (rt: SyncRuntime) =>
       replaceBankInbox,
       syncOneGroup,
       ensureInitialized,
-      loadWorkspaceUnlocked,
-      resetAndReloadWorkspaceUnlocked,
+      loadWorkspace,
+      resetAndReloadWorkspace,
       runAndSnapshot,
-      syncGroup,
       dismissFailedSync,
       syncAllGroups,
       refreshWorkspace,

@@ -30,7 +30,7 @@ import { InviteMembersDialog } from "#/components/InviteMembersDialog.ts";
 import { ScheduledSettlementsDialog } from "#/components/ScheduledSettlementsDialog.ts";
 import { SettlementDialog } from "#/components/SettlementDialog.ts";
 import { SplitBankDialog } from "#/components/SplitBankDialog.ts";
-import type { BankTransaction, GroupSnapshot, WorkspaceSnapshot } from "#/services/ExpenseSync.ts";
+import type { BankTransaction, GroupSnapshot, WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 import { debtsToSettle, findEntry, settlementsForGroup } from "#/state/ledgerSelectors.ts";
 import { ConfirmDialog } from "#/ui/index.ts";
 

@@ -7,7 +7,7 @@ import {
   ImportSplitwiseEvents,
   suggestMemberIds,
 } from "#/components/ImportSplitwiseDialog.ts";
-import type { SplitwisePreview } from "#/services/ExpenseSync.ts";
+import type { SplitwisePreview } from "#/state/ledgerSelectors.ts";
 import { sampleGroupOwed, sampleMembers } from "#/stories/fixtures.ts";
 
 const preview: SplitwisePreview = {

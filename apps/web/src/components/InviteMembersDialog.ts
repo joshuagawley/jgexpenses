@@ -1,7 +1,7 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
-import { GroupSnapshot } from "#/services/ExpenseSync.ts";
+import { GroupSnapshot } from "#/state/ledgerSelectors.ts";
 import {
   Alert,
   Button,

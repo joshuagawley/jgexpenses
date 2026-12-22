@@ -1,77 +1,32 @@
-import { Command } from "@effect/ui";
-import { Schema } from "effect";
-import { matchSnapshot, matchWorkspace, syncCmd } from "#/commands/commandHelpers.ts";
+import { ledgerCommand, succeeded } from "#/commands/commandHelpers.ts";
 import { GroupLedgerMessage } from "#/commands/messages.ts";
+import { Inputs } from "#/services/expenseSync/inputs.ts";
 
-export class DismissBankTx extends Command.Service<DismissBankTx>()("ledger/DismissBankTx", {
-  args: {
-    bankId: Schema.String,
-  },
-  success: GroupLedgerMessage,
-  mode: "queue",
-}) {
-  static readonly layer = this.toLayer(
-    syncCmd((sync) => (args) => matchSnapshot(sync.dismissBankTransaction(args))),
-  );
-}
+export const DismissBankTx = ledgerCommand(
+  "DismissBankTx",
+  Inputs.bankRow,
+  ({ sync }, args) => sync.dismissBankTransaction(args),
+  succeeded,
+);
 
-export class ImportBankStatement extends Command.Service<ImportBankStatement>()(
-  "ledger/ImportBankStatement",
-  {
-    args: {
-      file: Schema.instanceOf(File),
-    },
-    success: GroupLedgerMessage,
-    mode: "queue",
-  },
-) {
-  static readonly layer = this.toLayer(
-    syncCmd(
-      (sync) => (args) =>
-        matchWorkspace(sync.importBankStatement(args), (res) =>
-          GroupLedgerMessage.ImportedBankStatementSucceeded(res),
-        ),
-    ),
-  );
-}
+export const ImportBankStatement = ledgerCommand(
+  "ImportBankStatement",
+  Inputs.file,
+  ({ sync }, args) => sync.importBankStatement(args),
+  (result) => GroupLedgerMessage.ImportedBankStatementSucceeded(result),
+);
 
-export class PreviewSplitwise extends Command.Service<PreviewSplitwise>()(
-  "ledger/PreviewSplitwise",
-  {
-    args: { groupId: Schema.String, file: Schema.instanceOf(File) },
-    success: GroupLedgerMessage,
-    mode: "switch",
-  },
-) {
-  static readonly layer = this.toLayer(
-    syncCmd(
-      (sync) => (args) =>
-        matchWorkspace(sync.previewSplitwise(args), ({ csv, preview }) =>
-          GroupLedgerMessage.LoadedSplitwisePreview({ groupId: args.groupId, csv, preview }),
-        ),
-    ),
-  );
-}
+export const PreviewSplitwise = ledgerCommand(
+  "PreviewSplitwise",
+  Inputs.previewSplitwise,
+  ({ sync }, args) => sync.previewSplitwise(args),
+  (result, { groupId }) => GroupLedgerMessage.LoadedSplitwisePreview({ ...result, groupId }),
+  { mode: "switch" },
+);
 
-export class ImportSplitwise extends Command.Service<ImportSplitwise>()("ledger/ImportSplitwise", {
-  args: {
-    groupId: Schema.String,
-    csv: Schema.String,
-    memberIds: Schema.Array(Schema.String),
-  },
-  success: GroupLedgerMessage,
-  mode: "queue",
-}) {
-  static readonly layer = this.toLayer(
-    syncCmd(
-      (sync) => (args) =>
-        matchWorkspace(sync.importSplitwise(args), ({ workspace, summary }) =>
-          GroupLedgerMessage.ImportedSplitwiseSucceeded({
-            workspace,
-            groupId: args.groupId,
-            summary,
-          }),
-        ),
-    ),
-  );
-}
+export const ImportSplitwise = ledgerCommand(
+  "ImportSplitwise",
+  Inputs.importSplitwise,
+  ({ sync }, args) => sync.importSplitwise(args),
+  (result, { groupId }) => GroupLedgerMessage.ImportedSplitwiseSucceeded({ ...result, groupId }),
+);
