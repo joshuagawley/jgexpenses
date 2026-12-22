@@ -8,6 +8,8 @@ import { Api, MemberSummary } from "#/api/generated.ts";
 export const DEV_DEFAULT_USER_ID = "0193b8a0-0000-7000-8000-000000000010";
 export const DEV_USER_STORAGE_KEY = "jgexpenses:auth:dev-user-id";
 export const OIDC_SESSION_STORAGE_KEY = "jgexpenses:auth:oidc-session";
+export const AUTH_CONFIG_STORAGE_KEY = "jgexpenses:auth:config";
+export const USER_PROFILE_STORAGE_KEY = "jgexpenses:auth:user-profile";
 
 export const UserProfile = Schema.Struct({
   userId: Schema.String,
@@ -219,16 +221,64 @@ export const clearOidcSession: Effect.Effect<void, never, KeyValueStore.KeyValue
     ignoreWithWarning("Failed to clear OIDC session"),
   );
 
+const AuthConfigSchema = Schema.Struct({
+  oidcEnabled: Schema.Boolean,
+  neonAuthUrl: Schema.NullOr(Schema.String),
+  allowDevAuth: Schema.Boolean,
+  devUsers: Schema.Array(UserProfile),
+});
+
+const readCachedAuthConfig: Effect.Effect<AuthConfig | null, never, KeyValueStore.KeyValueStore> =
+  KeyValueStore.KeyValueStore.use((kv) =>
+    KeyValueStore.toSchemaStore(kv, AuthConfigSchema).get(AUTH_CONFIG_STORAGE_KEY),
+  ).pipe(
+    Effect.map(Option.getOrNull),
+    Effect.tapError((err) =>
+      Effect.logWarning(`Failed to read cached auth config: ${String(err)}`),
+    ),
+    Effect.orElseSucceed(() => null),
+  );
+
+const saveCachedAuthConfig = (
+  config: AuthConfig,
+): Effect.Effect<void, never, KeyValueStore.KeyValueStore> =>
+  KeyValueStore.KeyValueStore.use((kv) =>
+    KeyValueStore.toSchemaStore(kv, AuthConfigSchema).set(AUTH_CONFIG_STORAGE_KEY, config),
+  ).pipe(ignoreWithWarning("Failed to persist auth config"));
+
+const readCachedUserProfile: Effect.Effect<UserProfile | null, never, KeyValueStore.KeyValueStore> =
+  KeyValueStore.KeyValueStore.use((kv) =>
+    KeyValueStore.toSchemaStore(kv, UserProfile).get(USER_PROFILE_STORAGE_KEY),
+  ).pipe(
+    Effect.map(Option.getOrNull),
+    Effect.tapError((err) =>
+      Effect.logWarning(`Failed to read cached user profile: ${String(err)}`),
+    ),
+    Effect.orElseSucceed(() => null),
+  );
+
+const saveCachedUserProfile = (
+  profile: UserProfile,
+): Effect.Effect<void, never, KeyValueStore.KeyValueStore> =>
+  KeyValueStore.KeyValueStore.use((kv) =>
+    KeyValueStore.toSchemaStore(kv, UserProfile).set(USER_PROFILE_STORAGE_KEY, profile),
+  ).pipe(ignoreWithWarning("Failed to persist user profile"));
+
+const clearCachedUserProfile: Effect.Effect<void, never, KeyValueStore.KeyValueStore> =
+  KeyValueStore.KeyValueStore.use((kv) => kv.remove(USER_PROFILE_STORAGE_KEY)).pipe(
+    ignoreWithWarning("Failed to clear cached user profile"),
+  );
+
 const DevAuthConfigExtras = Schema.Struct({
   allow_dev_auth: Schema.optionalKey(Schema.Boolean),
   dev_users: Schema.optionalKey(Schema.Array(MemberSummary)),
 });
 const decodeDevAuthConfigExtras = Schema.decodeUnknownOption(DevAuthConfigExtras);
 
-export const fetchAuthConfig = (http: HttpClient.HttpClient): Effect.Effect<AuthConfig> =>
+const fetchAuthConfigFromServer = (http: HttpClient.HttpClient) =>
   HttpApiClient.makeWith(Api, { httpClient: http }).pipe(
     Effect.flatMap((api) => api.Auth.authConfig()),
-    Effect.map((api) => {
+    Effect.map((api): AuthConfig => {
       const dev = Option.getOrUndefined(decodeDevAuthConfigExtras(api));
       return {
         oidcEnabled: api.oidc_enabled,
@@ -241,12 +291,37 @@ export const fetchAuthConfig = (http: HttpClient.HttpClient): Effect.Effect<Auth
         })),
       };
     }),
+  );
+
+export const fetchAuthConfig = (http: HttpClient.HttpClient): Effect.Effect<AuthConfig> =>
+  fetchAuthConfigFromServer(http).pipe(
     Effect.tapError((err) =>
       Effect.logWarning(
         `Failed to fetch auth config, falling back to dev defaults: ${String(err)}`,
       ),
     ),
     Effect.orElseSucceed(() => DEFAULT_AUTH_CONFIG),
+  );
+
+const loadAuthConfig = (
+  http: HttpClient.HttpClient,
+): Effect.Effect<AuthConfig, never, KeyValueStore.KeyValueStore> =>
+  fetchAuthConfigFromServer(http).pipe(
+    Effect.tap((cfg) => saveCachedAuthConfig(cfg)),
+    Effect.catch((err) =>
+      readCachedAuthConfig.pipe(
+        Effect.flatMap((cached) => {
+          if (cached !== null) {
+            return Effect.logWarning(
+              `Failed to fetch auth config, using cached config: ${String(err)}`,
+            ).pipe(Effect.as(cached));
+          }
+          return Effect.logWarning(
+            `Failed to fetch auth config, falling back to dev defaults: ${String(err)}`,
+          ).pipe(Effect.as(DEFAULT_AUTH_CONFIG));
+        }),
+      ),
+    ),
   );
 
 const isJwt = (token: string | undefined | null): token is string =>
@@ -465,6 +540,28 @@ export const getActiveAuthResolution = (
 ): Effect.Effect<AuthResolution, never, KeyValueStore.KeyValueStore> =>
   resolveAuthWithSession(config, clientCache).pipe(Effect.map((r) => r.resolution));
 
+const fallbackUserProfile = (
+  resolved: Exclude<AuthResolution, { readonly mode: "unauthenticated" }>,
+  authConfig: AuthConfig,
+  cachedProfile: UserProfile | null,
+): UserProfile => {
+  if (resolved.mode === "oidc") {
+    return cachedProfile !== null && cachedProfile.userId.length > 0
+      ? cachedProfile
+      : emptyUserProfile;
+  }
+  if (cachedProfile !== null && cachedProfile.userId === resolved.devUserId) {
+    return cachedProfile;
+  }
+  return (
+    authConfig.devUsers.find((u) => u.userId === resolved.devUserId) ?? {
+      userId: resolved.devUserId,
+      displayName: "Dev User",
+      email: "dev@local.jgexpenses",
+    }
+  );
+};
+
 export class AuthService extends Context.Service<
   AuthService,
   {
@@ -519,13 +616,13 @@ export class AuthService extends Context.Service<
       const ensureAuthConfig: Effect.Effect<AuthConfig> = Effect.gen(function* () {
         const state = yield* Ref.get(stateRef);
         if (state.configLoaded) return state.authConfig;
-        const cfg = yield* fetchAuthConfig(http);
+        const cfg = yield* provideKv(loadAuthConfig(http));
         yield* Ref.update(stateRef, (s) => ({ ...s, authConfig: cfg, configLoaded: true }));
         return cfg;
       });
 
       const bootstrap: Effect.Effect<AuthSessionSnapshot> = Effect.gen(function* () {
-        const authConfig = yield* fetchAuthConfig(http);
+        const authConfig = yield* provideKv(loadAuthConfig(http));
         const { resolution: resolved, oidcSession } = yield* provideKv(
           resolveAuthWithSession(authConfig, clientCache),
         );
@@ -570,15 +667,16 @@ export class AuthService extends Context.Service<
           Effect.option,
         );
 
-        let currentUser = emptyUserProfile;
+        let currentUser: UserProfile;
         if (Option.isSome(meOpt)) {
           currentUser = meOpt.value;
-        } else if (resolved.mode === "dev") {
-          currentUser = authConfig.devUsers.find((u) => u.userId === resolved.devUserId) ?? {
-            userId: resolved.devUserId,
-            displayName: "Dev User",
-            email: "dev@local.jgexpenses",
-          };
+          yield* provideKv(saveCachedUserProfile(currentUser));
+        } else {
+          currentUser = fallbackUserProfile(
+            resolved,
+            authConfig,
+            yield* provideKv(readCachedUserProfile),
+          );
         }
 
         yield* Ref.set(stateRef, {
@@ -667,14 +765,20 @@ export class AuthService extends Context.Service<
         );
 
       const setProfile = (profile: UserProfile): Effect.Effect<void> =>
-        Ref.update(stateRef, (s) => ({
-          ...s,
-          currentUser: profile,
-          authConfig: {
-            ...s.authConfig,
-            devUsers: s.authConfig.devUsers.map((u) => (u.userId === profile.userId ? profile : u)),
-          },
-        }));
+        provideKv(saveCachedUserProfile(profile)).pipe(
+          Effect.andThen(
+            Ref.update(stateRef, (s) => ({
+              ...s,
+              currentUser: profile,
+              authConfig: {
+                ...s.authConfig,
+                devUsers: s.authConfig.devUsers.map((u) =>
+                  u.userId === profile.userId ? profile : u,
+                ),
+              },
+            })),
+          ),
+        );
 
       const clearSavedDevUser: Effect.Effect<void> = provideKv(
         KeyValueStore.KeyValueStore.use((kvStore) => kvStore.remove(DEV_USER_STORAGE_KEY)).pipe(
@@ -685,6 +789,7 @@ export class AuthService extends Context.Service<
       const signOut: Effect.Effect<void> = Effect.gen(function* () {
         const state = yield* Ref.get(stateRef);
         yield* provideKv(signOutAuth(state.authConfig, clientCache));
+        yield* provideKv(clearCachedUserProfile);
         yield* Ref.update(stateRef, (s) => ({
           ...s,
           authHeaders: {},
