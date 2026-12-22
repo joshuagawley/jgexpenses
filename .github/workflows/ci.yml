@@ -41,14 +41,72 @@ jobs:
       contents: read
     outputs:
       deploy_target: ${{ steps.target.outputs.deploy_target }}
-      domain: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.domain }}
-      core: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.core }}
-      backend: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.backend }}
-      web: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.web }}
-      design: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.design }}
-      openapi: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.openapi }}
-      infra: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.infra }}
+      domain: ${{ steps.affected.outputs.domain || 'true' }}
+      core: ${{ steps.affected.outputs.core || 'true' }}
+      backend: ${{ steps.affected.outputs.backend || 'true' }}
+      web: ${{ steps.affected.outputs.web || 'true' }}
+      design: ${{ steps.affected.outputs.design || 'true' }}
+      openapi: ${{ steps.affected.outputs.openapi || 'true' }}
+      infra: ${{ steps.affected.outputs.infra || 'true' }}
     steps:
+      - if: github.event_name == 'pull_request' || github.event_name == 'push'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - if: github.event_name == 'pull_request' || github.event_name == 'push'
+        uses: ./.github/actions/setup-tools
+        with:
+          tools: moon
+
+      - if: github.event_name == 'pull_request' || github.event_name == 'push'
+        id: affected
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_BASE_REF: ${{ github.base_ref }}
+          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
+            BASE_REV="origin/${GITHUB_BASE_REF}"
+          else
+            BASE_REV="${GITHUB_EVENT_BEFORE:-}"
+          fi
+          if [[ -z "${BASE_REV}" || "${BASE_REV}" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "${BASE_REV}^{commit}" 2>/dev/null; then
+            cat >> "$GITHUB_OUTPUT" <<'EOF'
+          domain=true
+          core=true
+          backend=true
+          web=true
+          design=true
+          openapi=true
+          infra=true
+          deploy_dev=true
+          EOF
+            exit 0
+          fi
+          CHANGED_JSON="$(moon query changed-files --base "${BASE_REV}" --head HEAD)"
+          AFFECTED_JSON="$(printf '%s\n' "${CHANGED_JSON}" | moon query affected --downstream deep)"
+          jq -rn --argjson changed "${CHANGED_JSON}" --argjson affected "${AFFECTED_JSON}" '
+            def has_any($list; $items): any($items[]; . as $x | ($list | index($x)) != null);
+            ($changed.files // []) as $files |
+            ($affected.projects // {} | keys) as $projects |
+            (any($files[]; test("^\\.github/(workflows/ci\\.yml|actions/)"))) as $ci_changed |
+            ($ci_changed or any($files[]; test("^(Dockerfile\\.runtime|\\.github/workflows/_deploy-cloud-run\\.yml)$"))) as $deploy_changed |
+            {
+              domain: ($ci_changed or has_any($projects; ["domain"])),
+              core: ($ci_changed or has_any($projects; ["sync-core", "app-core", "core-wasm", "core-uniffi"])),
+              backend: ($ci_changed or has_any($projects; ["backend"])),
+              web: ($ci_changed or has_any($projects; ["web"])),
+              design: ($ci_changed or has_any($projects; ["design"])),
+              openapi: ($ci_changed or has_any($projects; ["backend"]) or has_any($files; ["apps/web/openapi.json", "apps/web/src/api/generated.ts"])),
+              infra: ($ci_changed or has_any($projects; ["infra"])),
+              deploy_dev: ($deploy_changed or has_any($projects; ["backend", "web", "infra"]))
+            }
+            | to_entries[]
+            | "\(.key)=\(.value)"
+          ' >> "$GITHUB_OUTPUT"
+
       - name: Determine deployment target
         id: target
         env:
@@ -56,8 +114,9 @@ jobs:
           REF: ${{ github.ref }}
           IS_PRERELEASE: ${{ github.event.release.prerelease }}
           INPUT_ENV: ${{ inputs.deploy_environment }}
+          DEPLOY_DEV: ${{ steps.affected.outputs.deploy_dev }}
         run: |
-          if [[ "${EVENT_NAME}" == "push" && "${REF}" == "refs/heads/main" ]]; then
+          if [[ "${EVENT_NAME}" == "push" && "${REF}" == "refs/heads/main" && "${DEPLOY_DEV}" == "true" ]]; then
             TARGET="dev"
           elif [[ "${EVENT_NAME}" == "release" && "${IS_PRERELEASE}" != "true" ]]; then
             TARGET="production"
@@ -67,42 +126,6 @@ jobs:
             TARGET="none"
           fi
           echo "deploy_target=${TARGET}" >> "$GITHUB_OUTPUT"
-
-      - if: github.event_name == 'pull_request'
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - if: github.event_name == 'pull_request'
-        uses: ./.github/actions/setup-tools
-        with:
-          tools: moon
-
-      - if: github.event_name == 'pull_request'
-        id: affected
-        env:
-          GITHUB_BASE_REF: ${{ github.base_ref }}
-        run: |
-          set -euo pipefail
-          CHANGED_JSON="$(moon query changed-files --base "origin/${GITHUB_BASE_REF}" --head HEAD)"
-          AFFECTED_JSON="$(printf '%s\n' "${CHANGED_JSON}" | moon query affected --downstream deep)"
-          jq -rn --argjson changed "${CHANGED_JSON}" --argjson affected "${AFFECTED_JSON}" '
-            def has_any($list; $items): any($items[]; . as $x | ($list | index($x)) != null);
-            ($changed.files // []) as $files |
-            ($affected.projects // {} | keys) as $projects |
-            (any($files[]; test("^\\.github/(workflows/ci\\.yml|actions/)"))) as $ci_changed |
-            {
-              domain: ($ci_changed or has_any($projects; ["domain"])),
-              core: ($ci_changed or has_any($projects; ["sync-core", "app-core", "core-wasm", "core-uniffi"])),
-              backend: ($ci_changed or has_any($projects; ["backend"])),
-              web: ($ci_changed or has_any($projects; ["web"])),
-              design: ($ci_changed or has_any($projects; ["design"])),
-              openapi: ($ci_changed or has_any($projects; ["backend"]) or has_any($files; ["apps/web/openapi.json", "apps/web/src/api/generated.ts"])),
-              infra: ($ci_changed or has_any($projects; ["infra"]))
-            }
-            | to_entries[]
-            | "\(.key)=\(.value)"
-          ' >> "$GITHUB_OUTPUT"
 
   domain:
     needs: changes
@@ -116,6 +139,8 @@ jobs:
       NEXTEST_PROFILE: ci
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-tools
         with:
           tools: moon cargo-nextest mold sccache
@@ -138,6 +163,8 @@ jobs:
       NEXTEST_PROFILE: ci
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-tools
         with:
           tools: moon cargo-nextest mold sccache
@@ -174,6 +201,8 @@ jobs:
           --health-retries=5
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-tools
         with:
           tools: moon cargo-nextest mold sccache node pnpm
@@ -208,6 +237,8 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-tools
         with:
           tools: moon mold sccache
@@ -233,6 +264,8 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-tools
         with:
           tools: moon aqua:wasm-bindgen/wasm-pack sccache node pnpm
@@ -279,6 +312,8 @@ jobs:
           --health-retries=5
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-tools
         with:
           tools: moon node pnpm
@@ -322,6 +357,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-tools
         with:
           tools: moon node pnpm
@@ -341,6 +378,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-tools
         with:
           tools: moon terraform
@@ -348,7 +387,7 @@ jobs:
 
   deploy-dev:
     needs: [changes, domain, core, backend, backend-release, web, e2e, design, infra]
-    if: needs.changes.outputs.deploy_target == 'dev'
+    if: ${{ !failure() && !cancelled() && needs.changes.outputs.deploy_target == 'dev' && needs.backend-release.result == 'success' && needs.web.result == 'success' }}
     permissions:
       contents: read
       id-token: write
@@ -364,7 +403,7 @@ jobs:
 
   deploy-prod:
     needs: [changes, domain, core, backend, backend-release, web, e2e, design, infra]
-    if: needs.changes.outputs.deploy_target == 'production'
+    if: ${{ !failure() && !cancelled() && needs.changes.outputs.deploy_target == 'production' && needs.backend-release.result == 'success' && needs.web.result == 'success' }}
     permissions:
       contents: read
       id-token: write
