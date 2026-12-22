@@ -10,4 +10,4 @@ open apps/ios/JGExpenses.xcodeproj
 
 Debug builds talk to `http://localhost:8080` (`moon run backend:dev`) and release builds to production. Override with the `JG_SERVER_ORIGIN` build setting.
 
-Not built yet: Bank inbox, editing expenses, settling up, other currencies and split modes, receipts, and creating or managing groups.
+The app does what the web app does, except that it cannot be opened by an invite link: paste the link or its code under Groups → Join with invite.

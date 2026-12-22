@@ -30,10 +30,14 @@ struct RootView: View {
 }
 
 private struct MainTabs: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
         TabView {
             Tab("Groups", systemImage: "person.2") { GroupsView() }
             Tab("All expenses", systemImage: "list.bullet") { AllExpensesView() }
+            Tab("Bank inbox", systemImage: "tray") { InboxView() }
+                .badge(model.workspace?.bankInbox.count ?? 0)
             Tab("Settings", systemImage: "gearshape") { SettingsView() }
         }
     }
