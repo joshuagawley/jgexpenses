@@ -79,6 +79,8 @@ test("a foreign expense uses the rate of its day, and moving it to another day c
   await edit.getByLabel("Date").fill("2026-07-03");
   await expect(edit).toContainText("≈ £90.00 in group currency · ECB rate for 03 Jul");
   await edit.getByRole("button", { name: "Save changes" }).click();
+  // The save is done once the new amount shows, so `sync` cannot pass before there is anything to send.
+  await expect(rail).toContainText("£90.00");
   await sync(page);
   await page.reload();
   await page.getByRole("button", { name: /Hotel/ }).click();
