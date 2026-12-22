@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark from apps/web/public/favicon.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <path android:pathData="M156,132h200a40,40 0 0 1 40,40v168a40,40 0 0 1 -40,40h-200a40,40 0 0 1 -40,-40v-168a40,40 0 0 1 40,-40z" android:strokeColor="#FFFFFF" android:strokeWidth="28" />
+    <path android:pathData="M256,132V380" android:strokeColor="#FFFFFF" android:strokeWidth="24" />
+    <path android:fillAlpha="1" android:fillColor="#FFFFFF" android:pathData="M169,192h34a13,13 0 0 1 13,13v0a13,13 0 0 1 -13,13h-34a13,13 0 0 1 -13,-13v-0a13,13 0 0 1 13,-13z" />
+    <path android:fillAlpha="0.72" android:fillColor="#FFFFFF" android:pathData="M169,244h34a13,13 0 0 1 13,13v0a13,13 0 0 1 -13,13h-34a13,13 0 0 1 -13,-13v-0a13,13 0 0 1 13,-13z" />
+    <path android:fillAlpha="0.48" android:fillColor="#FFFFFF" android:pathData="M169,296h34a13,13 0 0 1 13,13v0a13,13 0 0 1 -13,13h-34a13,13 0 0 1 -13,-13v-0a13,13 0 0 1 13,-13z" />
+    <path android:fillAlpha="1" android:fillColor="#34D399" android:pathData="M309,192h34a13,13 0 0 1 13,13v0a13,13 0 0 1 -13,13h-34a13,13 0 0 1 -13,-13v-0a13,13 0 0 1 13,-13z" />
+    <path android:fillAlpha="0.72" android:fillColor="#FFFFFF" android:pathData="M309,244h34a13,13 0 0 1 13,13v0a13,13 0 0 1 -13,13h-34a13,13 0 0 1 -13,-13v-0a13,13 0 0 1 13,-13z" />
+    <path android:fillAlpha="1" android:fillColor="#34D399" android:pathData="M309,296h34a13,13 0 0 1 13,13v0a13,13 0 0 1 -13,13h-34a13,13 0 0 1 -13,-13v-0a13,13 0 0 1 13,-13z" />
+</vector>

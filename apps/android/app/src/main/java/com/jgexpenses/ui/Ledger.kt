@@ -1,0 +1,243 @@
+package com.jgexpenses.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.jgexpenses.design.generated.DesignTokens
+import com.jgexpenses.model.AppModel
+import com.jgexpenses.model.AppState
+import com.jgexpenses.model.EntryKind
+import com.jgexpenses.model.Impact
+import com.jgexpenses.model.LedgerDate
+import com.jgexpenses.model.LedgerEntry
+import com.jgexpenses.model.Money
+import com.jgexpenses.model.Operation
+import kotlinx.coroutines.launch
+
+/** Digits of equal width, so amounts line up between rows. */
+val TextStyle.tabular get() = copy(fontFeatureSettings = "tnum, lnum")
+
+@Composable
+fun MoneyText(
+    minor: Long,
+    currency: String,
+    color: Color = Color.Unspecified,
+    style: TextStyle = MaterialTheme.typography.bodyLarge,
+    weight: FontWeight = FontWeight.SemiBold,
+) = Text(Money.format(minor, currency), color = color, style = style.tabular, fontWeight = weight)
+
+/** "You are owed" over the amount, in the colour of its direction. */
+@Composable
+fun NetBalance(netMinor: Long, currency: String, isMe: Boolean) {
+    val impact = Impact.of(netMinor)
+    val color = LocalLedgerColors.current.of(impact)
+    Column(horizontalAlignment = Alignment.End) {
+        val label = when (impact) {
+            Impact.Credit -> if (isMe) "You are owed" else "Is owed"
+            Impact.Debt -> if (isMe) "You owe" else "Owes"
+            Impact.Settled -> "Settled up"
+        }
+        Text(label, color = color, style = MaterialTheme.typography.labelMedium)
+        if (impact != Impact.Settled) MoneyText(netMinor, currency, color)
+    }
+}
+
+@Composable
+fun UnsyncedNote(count: Int) {
+    if (count == 0) return
+    Text(
+        "Includes $count unsynced ${if (count == 1) "expense" else "expenses"}",
+        color = LocalLedgerColors.current.pending,
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+fun SyncStatusPill(state: AppState, onSync: () -> Unit) {
+    val pending = state.workspace?.totalPendingCount ?: 0
+    val label = when {
+        state.isSyncing -> "Syncing…"
+        state.isOffline -> if (pending > 0) "Offline · $pending unsynced" else "Offline"
+        else -> if (pending > 0) "$pending unsynced" else "Synced"
+    }
+    TextButton(onSync, enabled = !state.isSyncing) {
+        val colors = LocalLedgerColors.current
+        Text(label, color = if (pending > 0) colors.pending else colors.settled)
+    }
+}
+
+@Composable
+fun SectionHeader(title: String) = Text(
+    title,
+    style = MaterialTheme.typography.titleSmall,
+    modifier = Modifier
+        .padding(DesignTokens.spacingMd, DesignTokens.spacingLg, DesignTokens.spacingMd, DesignTokens.spacingSm)
+        .semantics { heading() },
+)
+
+/** A label and a value at either end of a row. */
+@Composable
+fun LabeledRow(label: String, modifier: Modifier = Modifier, value: @Composable () -> Unit) = Row(
+    modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = DesignTokens.spacingMd),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Text(label, Modifier.weight(1f, fill = false))
+    value()
+}
+
+/** Month sections of ledger rows. [entries] are already newest first. */
+fun LazyListScope.ledger(
+    entries: List<LedgerEntry>,
+    showsGroup: Boolean,
+    onOpen: (LedgerEntry) -> Unit,
+) {
+    if (entries.isEmpty()) {
+        item {
+            Text(
+                "No expenses yet. Add one offline to get started.",
+                Modifier.padding(DesignTokens.spacingMd),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    entries.groupBy { LedgerDate.of(it.isoDate).monthYear }.forEach { (month, inMonth) ->
+        item(key = month) { SectionHeader(month) }
+        items(inMonth, key = { it.id }) { ExpenseRow(it, showsGroup) { onOpen(it) } }
+    }
+}
+
+@Composable
+private fun ExpenseRow(entry: LedgerEntry, showsGroup: Boolean, onOpen: () -> Unit) {
+    val date = LedgerDate.of(entry.isoDate)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val small = MaterialTheme.typography.bodySmall
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .heightIn(min = 68.dp)
+            .padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm),
+        horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSmMd),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.widthIn(min = 32.dp)) {
+            Text(date.day, color = muted, style = MaterialTheme.typography.bodyLarge.tabular)
+            Text(date.month, color = muted, style = small)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(entry.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val detail = entry.detail(showsGroup)
+            if (detail.isNotEmpty()) Text(detail, color = muted, style = small.tabular)
+            if (entry.unsynced) {
+                Text("• Unsynced", color = LocalLedgerColors.current.pending, style = small)
+            }
+        }
+        val isSettlement = entry.kind == EntryKind.Settlement
+        val impact = if (isSettlement) Impact.Settled else entry.impactType
+        val color = LocalLedgerColors.current.of(impact)
+        Column(horizontalAlignment = Alignment.End) {
+            val label = when {
+                isSettlement -> "Settled"
+                impact == Impact.Credit -> "You lent"
+                else -> "You borrowed"
+            }
+            Text(label, color = color, style = MaterialTheme.typography.labelMedium)
+            if (isSettlement) {
+                MoneyText(entry.amountMinor, entry.currency, color)
+            } else {
+                MoneyText(entry.impactMinor, entry.baseCurrency, color)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EntryDetailSheet(model: AppModel, entry: LedgerEntry, onClose: () -> Unit) {
+    var confirmsDelete by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val date = LedgerDate.of(entry.isoDate)
+
+    ModalBottomSheet(onDismissRequest = onClose) {
+        LazyColumn {
+            item {
+                Text(
+                    entry.title,
+                    Modifier.padding(horizontal = DesignTokens.spacingMd),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                LabeledRow("Date") { Text("${date.day} ${date.monthYear}") }
+                LabeledRow("Group") { Text(entry.groupName) }
+                LabeledRow("Paid by") { Text(entry.payerName) }
+                LabeledRow("Total") { MoneyText(entry.amountMinor, entry.currency) }
+                if (entry.currency != entry.baseCurrency) {
+                    LabeledRow(if (entry.fxIsEstimate) "Converted (est. rate)" else "Converted") {
+                        MoneyText(entry.baseAmountMinor, entry.baseCurrency)
+                    }
+                }
+                entry.note?.let { LabeledRow("Note") { Text(it) } }
+            }
+            if (entry.shares.isNotEmpty()) {
+                item {
+                    HorizontalDivider()
+                    SectionHeader("Shares")
+                }
+                items(entry.shares) { share ->
+                    LabeledRow(share.name) { MoneyText(share.amountMinor, entry.baseCurrency) }
+                }
+            }
+            item {
+                TextButton({ confirmsDelete = true }, Modifier.padding(DesignTokens.spacingXs)) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+
+    if (confirmsDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmsDelete = false },
+            title = { Text("Delete “${entry.title}”?") },
+            text = { Text("It will be deleted for everyone in ${entry.groupName}.") },
+            confirmButton = {
+                Button({
+                    confirmsDelete = false
+                    scope.launch { if (model.change(Operation.delete(entry))) onClose() }
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton({ confirmsDelete = false }) { Text("Cancel") } },
+        )
+    }
+}

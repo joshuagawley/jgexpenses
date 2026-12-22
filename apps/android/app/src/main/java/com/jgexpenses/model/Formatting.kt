@@ -1,0 +1,59 @@
+package com.jgexpenses.model
+
+import java.math.BigDecimal
+import java.text.NumberFormat
+import java.util.Currency
+import java.util.Locale
+import uniffi.jgexpenses_core_uniffi.MobileCoreException
+import uniffi.jgexpenses_core_uniffi.currencyExponent
+
+object Money {
+    /** The same limit as the web app, in major units. */
+    private const val MAX_MAJOR = 1_000_000_000L
+
+    /** Decimal places the ledger uses, which differ from the system's for some currencies. */
+    fun exponent(currency: String): Int = try {
+        currencyExponent(currency).toInt()
+    } catch (_: MobileCoreException) {
+        2
+    }
+
+    /** The amount without its sign; labels and colour say which way it goes. */
+    fun format(minor: Long, currency: String): String {
+        val digits = exponent(currency)
+        val format = NumberFormat.getCurrencyInstance(Locale.UK)
+        format.currency = Currency.getInstance(currency)
+        format.minimumFractionDigits = digits
+        format.maximumFractionDigits = digits
+        return format.format(BigDecimal.valueOf(minor, digits).abs())
+    }
+
+    /** Minor units for a typed amount such as "16.40", or null when it is not a valid one. */
+    fun parse(text: String, exponent: Int): Long? {
+        val match = AMOUNT.matchEntire(text.trim().replace(',', '.')) ?: return null
+        val (whole, fraction) = match.destructured
+        if (whole.isEmpty() && fraction.isEmpty() || fraction.length > exponent) return null
+        val minor = (whole + fraction.padEnd(exponent, '0')).toLongOrNull() ?: return null
+        val limit = BigDecimal.valueOf(MAX_MAJOR).movePointRight(exponent).toLong()
+        return minor.takeIf { it in 1..limit }
+    }
+
+    private val AMOUNT = Regex("""([0-9]*)(?:\.([0-9]*))?""")
+}
+
+/** Ledger dates are days, so they are read from the text rather than moved between time zones. */
+data class LedgerDate(val day: String, val month: String, val monthYear: String) {
+    companion object {
+        private val MONTHS = listOf(
+            "January", "February", "March", "April", "May", "June", "July", "August", "September",
+            "October", "November", "December",
+        )
+
+        fun of(isoDate: String): LedgerDate {
+            val parts = isoDate.take(10).split("-")
+            val month = parts.getOrNull(1)?.toIntOrNull()?.let { MONTHS.getOrNull(it - 1) }
+            if (parts.size != 3 || month == null) return LedgerDate("--", "---", "Unknown")
+            return LedgerDate(parts[2], month.take(3), "$month ${parts[0]}")
+        }
+    }
+}

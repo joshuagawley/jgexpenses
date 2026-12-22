@@ -179,6 +179,11 @@ test-web:
 test-ios device="iPhone 17 Pro":
     xcodebuild test -quiet -project apps/ios/JGExpenses.xcodeproj -scheme JGExpenses -destination "platform=iOS Simulator,name={{device}}" -derivedDataPath apps/ios/DerivedData
 
+# Needs `just build-android-core` first
+test-android:
+    cargo build -p jgexpenses-core-uniffi --lib
+    cd apps/android && ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}" ./gradlew testDebugUnitTest lintDebug
+
 test: test-domain test-core test-backend test-web
 
 # Playwright flows against the real backend serving the built web app.
