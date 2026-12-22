@@ -226,3 +226,100 @@ impl MobileApp {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use futures_executor::block_on;
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    /// Stores what it is given, and answers every request with `response`, or fails without one.
+    #[derive(Default)]
+    struct Phone {
+        store: Mutex<HashMap<String, String>>,
+        response: Option<(u16, &'static str)>,
+    }
+
+    #[async_trait]
+    impl MobilePlatform for Phone {
+        async fn http(
+            &self,
+            _request: MobileHttpRequest,
+        ) -> Result<MobileHttpResponse, MobilePlatformError> {
+            let (status, body) = self.response.ok_or_else(|| MobilePlatformError::Failed {
+                reason: "offline".to_owned(),
+            })?;
+            Ok(MobileHttpResponse {
+                status,
+                body: body.to_owned(),
+                retry_after: None,
+            })
+        }
+
+        async fn storage_get(&self, key: String) -> Result<Option<String>, MobilePlatformError> {
+            Ok(self.store.lock().unwrap().get(&key).cloned())
+        }
+
+        async fn storage_set(&self, key: String, value: String) -> Result<(), MobilePlatformError> {
+            self.store.lock().unwrap().insert(key, value);
+            Ok(())
+        }
+
+        async fn storage_remove(&self, key: String) -> Result<(), MobilePlatformError> {
+            self.store.lock().unwrap().remove(&key);
+            Ok(())
+        }
+
+        fn warn(&self, _message: String) {}
+
+        async fn identity_token(&self, _auth_url: String, _force_refresh: bool) -> Option<String> {
+            None
+        }
+
+        async fn identity_send_otp(
+            &self,
+            _auth_url: String,
+            _email: String,
+        ) -> Result<(), MobileIdentityFailure> {
+            Ok(())
+        }
+
+        async fn identity_verify_otp(
+            &self,
+            _auth_url: String,
+            _email: String,
+            _otp: String,
+        ) -> Result<(), MobileIdentityFailure> {
+            Ok(())
+        }
+
+        async fn identity_sign_out(&self, _auth_url: String) -> Result<(), MobilePlatformError> {
+            Ok(())
+        }
+    }
+
+    fn execute(phone: Phone, operation: &Value) -> Result<String, MobileAppError> {
+        block_on(MobileApp::new(Arc::new(phone)).execute(operation.to_string()))
+    }
+
+    #[test]
+    fn opens_offline() {
+        let workspace = execute(Phone::default(), &json!({"op": "loadWorkspace"})).unwrap();
+        let workspace: Value = serde_json::from_str(&workspace).unwrap();
+        assert_eq!(workspace["auth"]["mode"], "dev");
+    }
+
+    #[test]
+    fn errors_keep_their_kind_and_status() {
+        let phone = Phone {
+            response: Some((401, "{}")),
+            ..Phone::default()
+        };
+        let create = json!({"op": "createGroup", "name": "Trip", "baseCurrency": "EUR"});
+        let MobileAppError::Failed { kind, status, .. } = execute(phone, &create).unwrap_err();
+        assert_eq!((kind.as_str(), status), ("UnauthenticatedError", Some(401)));
+    }
+}

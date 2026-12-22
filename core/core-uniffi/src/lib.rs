@@ -11,7 +11,7 @@ mod tests;
 
 pub use app::{
     MobileApp, MobileAppError, MobileHttpRequest, MobileHttpResponse, MobileIdentityFailure,
-    MobilePlatform,
+    MobilePlatform, MobilePlatformError,
 };
 
 uniffi::setup_scaffolding!();
