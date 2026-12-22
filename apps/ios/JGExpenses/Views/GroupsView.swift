@@ -2,10 +2,14 @@ import SwiftUI
 
 struct GroupsView: View {
     @Environment(AppModel.self) private var model
+    /// Ids of the open groups; at most one.
+    @State private var path: [String] = []
+    @State private var isCreating = false
+    @State private var isJoining = false
 
     var body: some View {
         let groups = model.workspace?.groups ?? []
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 ForEach(groups) { group in
                     NavigationLink(value: group.id) {
@@ -24,31 +28,53 @@ struct GroupsView: View {
             }
             .overlay {
                 if groups.isEmpty {
-                    ContentUnavailableView(
-                        "No groups yet", systemImage: "person.2",
-                        description: Text("Create or join a group on the web app and it will appear here."))
+                    ContentUnavailableView {
+                        Label("No groups yet", systemImage: "person.2")
+                    } description: {
+                        Text("Create one to start tracking expenses, or join with an invite.")
+                    } actions: {
+                        Button("New group") { isCreating = true }.buttonStyle(.borderedProminent)
+                        Button("Join with invite") { isJoining = true }
+                    }
                 }
             }
             .ledgerBackground()
             .refreshable { await model.sync() }
             .navigationTitle("Groups")
             .navigationDestination(for: String.self) { GroupView(groupId: $0) }
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { SyncStatusPill() } }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { SyncStatusPill() }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("Add group", systemImage: "plus") {
+                        Button("New group", systemImage: "plus") { isCreating = true }
+                        Button("Join with invite", systemImage: "link") { isJoining = true }
+                    }
+                }
+            }
+            .sheet(isPresented: $isCreating) { CreateGroupSheet { path = [$0] } }
+            .sheet(isPresented: $isJoining) { JoinGroupSheet { path = [$0] } }
+            // Leaving or deleting the open group returns to the list.
+            .onChange(of: groups.map(\.id)) { _, ids in path.removeAll { !ids.contains($0) } }
         }
     }
+}
+
+private enum GroupSheet: Identifiable {
+    case add, settleUp, schedules, invite, manage
+    var id: Self { self }
 }
 
 struct GroupView: View {
     let groupId: String
     @Environment(AppModel.self) private var model
     @State private var selected: LedgerEntry?
-    @State private var isAdding = false
+    @State private var sheet: GroupSheet?
 
     var body: some View {
         if let group = model.group(groupId) {
             List {
                 balances(group)
-                if !group.failedItems.isEmpty { failures(group) }
+                Troubles(groups: [group])
                 LedgerSections(entries: group.entries, selected: $selected)
             }
             .ledgerBackground()
@@ -57,11 +83,25 @@ struct GroupView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { SyncStatusPill() }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Add expense", systemImage: "plus") { isAdding = true }
+                    Button("Add expense", systemImage: "plus") { sheet = .add }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("Group options", systemImage: "ellipsis.circle") {
+                        Button("Invite", systemImage: "person.badge.plus") { sheet = .invite }
+                        Button("Manage group", systemImage: "gearshape") { sheet = .manage }
+                    }
                 }
             }
             .sheet(item: $selected) { EntryDetailSheet(entry: $0) }
-            .sheet(isPresented: $isAdding) { ExpenseSheet(group: group) }
+            .sheet(item: $sheet) {
+                switch $0 {
+                case .add: ExpenseSheet(group: group)
+                case .settleUp: SettleUpSheet(group: group)
+                case .schedules: SchedulesSheet(group: group)
+                case .invite: InviteSheet(group: group)
+                case .manage: ManageGroupSheet(group: group)
+                }
+            }
         } else {
             ContentUnavailableView("This group is no longer available", systemImage: "person.2.slash")
         }
@@ -84,9 +124,24 @@ struct GroupView: View {
                 .foregroundStyle(Theme.money(impact))
                 UnsyncedNote(count: group.pendingCount)
             }
+            if !group.debts().isEmpty {
+                ActionButton("Settle up") { sheet = .settleUp }
+            }
+            Button { sheet = .schedules } label: {
+                LabeledContent(
+                    "Scheduled settlements",
+                    value: group.activeScheduledCount > 0
+                        ? "\(group.activeScheduledCount) active" : "Set up")
+            }
             ForEach(group.members.filter { !$0.isMe }) { member in
                 HStack {
-                    Text(member.name)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(member.name)
+                        ForEach(member.breakdown) { line in
+                            Text(line.detail(group.baseCurrency))
+                                .font(.footnote).foregroundStyle(Theme.textSecondary)
+                        }
+                    }
                     Spacer()
                     NetBalance(netMinor: member.netMinor, currency: group.baseCurrency, isMe: false)
                 }
@@ -96,12 +151,43 @@ struct GroupView: View {
         }
         .listRowBackground(Theme.card)
     }
+}
 
-    private func failures(_ group: Group) -> some View {
+extension BreakdownLine {
+    /// E.g. "£5.00 to Megan".
+    func detail(_ currency: String) -> String {
+        "\(Money.format(amountMinor, currency)) \(direction == .debt ? "to" : "from") \(otherName)"
+    }
+}
+
+/// Changes the server turned down, and saved copies that could not be read.
+private struct Troubles: View {
+    let groups: [Group]
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let unreadable = groups.filter {
+            model.workspace?.unreadableGroupIds.contains($0.groupId) == true
+        }
+        let failed = groups.flatMap(\.failedItems)
+        if !unreadable.isEmpty {
+            Section {
+                Text(
+                    "The copy of \(unreadable.map(\.name).joined(separator: ", ")) saved on this device could not be read, so it is being reloaded from the server. Changes you had not synced may be missing."
+                )
+                .foregroundStyle(Theme.pending)
+            }
+            .listRowBackground(Theme.card)
+        }
+        if !failed.isEmpty { failures(failed) }
+    }
+
+    private func failures(_ items: [FailedItem]) -> some View {
         Section {
-            ForEach(group.failedItems) { item in
+            ForEach(items) { item in
                 VStack(alignment: .leading, spacing: DesignTokens.spacingXs) {
-                    Text(item.summary).fontWeight(.semibold)
+                    Text(groups.count > 1 ? "\(item.groupName): \(item.summary)" : item.summary)
+                        .fontWeight(.semibold)
                     Text(item.reason).font(.footnote).foregroundStyle(Theme.error)
                     Button("Dismiss") {
                         Task {
@@ -119,7 +205,14 @@ struct GroupView: View {
 }
 
 struct AllExpensesView: View {
+    private struct Debt: Identifiable {
+        let group: Group
+        let line: BreakdownLine
+        var id: String { group.id + line.id }
+    }
+
     @Environment(AppModel.self) private var model
+    @State private var settling: Debt?
     @State private var selected: LedgerEntry?
 
     var body: some View {
@@ -131,12 +224,14 @@ struct AllExpensesView: View {
                             total("You are owed", totals.owedMinor, totals.currency, .credit)
                             total("You owe", totals.oweMinor, totals.currency, .debt)
                         }
+                        ForEach(debts(workspace)) { debt in debtRow(debt) }
                         if workspace.totals.isEmpty { Text("All settled up across all groups.") }
                         UnsyncedNote(count: workspace.totalPendingCount)
                     } header: {
                         Text("Overall balances").textCase(nil)
                     }
                     .listRowBackground(Theme.card)
+                    Troubles(groups: workspace.groups)
                     LedgerSections(entries: workspace.entries, showsGroup: true, selected: $selected)
                 }
             }
@@ -145,6 +240,29 @@ struct AllExpensesView: View {
             .navigationTitle("All expenses")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { SyncStatusPill() } }
             .sheet(item: $selected) { EntryDetailSheet(entry: $0) }
+            .sheet(item: $settling) { SettleUpSheet(group: $0.group, with: $0.line.otherUserId) }
+        }
+    }
+
+    private func debts(_ workspace: Workspace) -> [Debt] {
+        workspace.groups.flatMap { group in group.debts().map { Debt(group: group, line: $0) } }
+    }
+
+    private func debtRow(_ debt: Debt) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(debt.line.otherName)
+                let amount = Money.format(debt.line.amountMinor, debt.group.baseCurrency)
+                Text(
+                    "\(debt.line.direction == .debt ? "You owe" : "Owes you") \(amount) · \(debt.group.name)"
+                )
+                .font(.footnote).monospacedDigit()
+                .foregroundStyle(Theme.money(debt.line.direction))
+            }
+            Spacer()
+            Button("Settle") { settling = debt }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Settle with \(debt.line.otherName) in \(debt.group.name)")
         }
     }
 

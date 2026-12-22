@@ -5,10 +5,11 @@ struct NetBalance: View {
     let netMinor: Int64
     let currency: String
     var isMe = true
+    var alignment = HorizontalAlignment.trailing
 
     var body: some View {
         let impact: Impact = netMinor > 0 ? .credit : netMinor < 0 ? .debt : .settled
-        VStack(alignment: .trailing, spacing: 2) {
+        VStack(alignment: alignment, spacing: 2) {
             Text(label(impact)).font(.footnote.weight(.medium))
             if impact != .settled {
                 Text(Money.format(netMinor, currency)).fontWeight(.semibold).monospacedDigit()
@@ -141,15 +142,25 @@ extension LedgerEntry {
 }
 
 struct EntryDetailSheet: View {
-    let entry: LedgerEntry
+    /// The entry as it was when tapped, shown if it is deleted elsewhere meanwhile.
+    let tapped: LedgerEntry
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var confirmsDelete = false
+    @State private var isEditing = false
+
+    init(entry: LedgerEntry) { tapped = entry }
+
+    private var entry: LedgerEntry { model.entry(tapped.id) ?? tapped }
 
     var body: some View {
         let date = LedgerDate(entry.isoDate)
         NavigationStack {
             List {
+                if entry.concurrentEditFlagged {
+                    Text("Concurrent offline edits were merged on this expense. Review shares.")
+                        .foregroundStyle(Theme.pending)
+                }
                 Section {
                     LabeledContent("Date", value: "\(date.day) \(date.monthYear)")
                     LabeledContent("Group", value: entry.groupName)
@@ -160,6 +171,10 @@ struct EntryDetailSheet: View {
                             entry.fxIsEstimate ? "Converted (est. rate)" : "Converted",
                             value: Money.format(entry.baseAmountMinor, entry.baseCurrency))
                     }
+                    if let rate = entry.rateLabel { LabeledContent("Exchange rate", value: rate) }
+                    if entry.scheduledSettlementId != nil {
+                        LabeledContent("Schedule", value: "Scheduled settlement")
+                    }
                     if let note = entry.note { LabeledContent("Note", value: note) }
                 }
                 if !entry.shares.isEmpty {
@@ -168,12 +183,18 @@ struct EntryDetailSheet: View {
                             LabeledContent(
                                 share.name, value: Money.format(share.amountMinor, entry.baseCurrency))
                         }
+                        LabeledContent(entry.shareLabel, value: entry.shareAmount)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Theme.money(entry.impactType))
                     } header: {
                         Text("Shares").textCase(nil)
                     }
                 }
+                if entry.kind == .expense, let group = model.group(entry.groupId) {
+                    ReceiptSection(entry: entry, group: group)
+                }
                 Section {
-                    Button("Delete", role: .destructive) { confirmsDelete = true }
+                    ActionButton("Delete", role: .destructive) { confirmsDelete = true }
                         .confirmationDialog(
                             "Delete “\(entry.title)” for everyone in \(entry.groupName)?",
                             isPresented: $confirmsDelete, titleVisibility: .visible
@@ -189,7 +210,15 @@ struct EntryDetailSheet: View {
             .navigationTitle(entry.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarLeading) { Button("Edit") { isEditing = true } }
+                DoneButton()
+            }
+            .sheet(isPresented: $isEditing) {
+                if entry.kind == .settlement {
+                    EditPaymentSheet(entry: entry)
+                } else if let group = model.group(entry.groupId) {
+                    ExpenseSheet(group: group, entry: entry)
+                }
             }
         }
         .presentationDetents([.medium, .large])

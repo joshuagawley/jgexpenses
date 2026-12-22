@@ -4,6 +4,8 @@
 <dict>
 	<key>JGServerOrigin</key>
 	<string>$(JG_SERVER_ORIGIN)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take photos of receipts to split them by item.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

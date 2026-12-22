@@ -21,7 +21,9 @@ struct RootView: View {
         .foregroundStyle(Theme.textPrimary)
         .tint(Theme.link)
         .task(id: scenePhase) {
-            if scenePhase == .active { await model.becameActive() }
+            guard scenePhase == .active else { return }
+            await model.becameActive()
+            while (try? await Task.sleep(for: .seconds(30))) != nil { await model.poll() }
         }
         .failureAlert()
     }
@@ -38,7 +40,7 @@ private struct MainTabs: View {
 }
 
 extension View {
-    /// Shows the model's failure. A sheet covers the root's alert, so sheets need their own.
+    /// Shows the model's failure or notice. A sheet covers the root's alert, so sheets need their own.
     func failureAlert() -> some View { modifier(FailureAlert()) }
 
     func ledgerBackground() -> some View {
@@ -46,20 +48,40 @@ extension View {
     }
 }
 
+/// A button within a row or list, coloured apart from the text around it.
+struct ActionButton: View {
+    let title: String
+    let role: ButtonRole?
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(_ title: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
+        self.title = title
+        self.role = role
+        self.action = action
+    }
+
+    var body: some View {
+        let color = role == .destructive ? Theme.error : Theme.link
+        Button(title, role: role, action: action)
+            .foregroundStyle(isEnabled ? color : Theme.textSecondary)
+    }
+}
+
 private struct FailureAlert: ViewModifier {
     @Environment(AppModel.self) private var model
-    @State private var isVisible = false
+    @State private var id = UUID()
 
     func body(content: Content) -> some View {
         content
-            .onAppear { isVisible = true }
-            .onDisappear { isVisible = false }
+            .onAppear { model.alertHosts.append(id) }
+            .onDisappear { model.alertHosts.removeAll { $0 == id } }
             .alert(
-                "Something needs your attention",
+                model.failure == nil ? "Done" : "Something needs your attention",
                 isPresented: Binding(
-                    get: { isVisible && model.failure != nil },
-                    set: { if !$0 { model.failure = nil } }),
+                    get: { model.alertHosts.last == id && (model.failure ?? model.notice) != nil },
+                    set: { if !$0 { (model.failure, model.notice) = (nil, nil) } }),
                 actions: { Button("OK") {} },
-                message: { Text(model.failure ?? "") })
+                message: { Text(model.failure ?? model.notice ?? "") })
     }
 }
