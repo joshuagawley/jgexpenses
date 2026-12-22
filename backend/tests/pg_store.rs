@@ -1053,7 +1053,7 @@ fn group_event(group_id: Uuid, actor_id: Uuid, kind: EventKind) -> GroupEvent {
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn old_expenses_cannot_reopen_the_balance_of_someone_who_left(pool: PgPool) {
+async fn old_entries_cannot_reopen_the_balance_of_someone_who_left(pool: PgPool) {
     let store = PgLedgerStore::new(pool);
     let alice = store
         .upsert_oidc_user("oidc|alice", "Alice", "alice@example.com", true)
@@ -1098,6 +1098,7 @@ async fn old_expenses_cannot_reopen_the_balance_of_someone_who_left(pool: PgPool
             scheduled_settlement_id: None,
         },
     );
+    let settlement_id = settled.kind.settlement_id().unwrap();
     store
         .sync_group(
             alice,
@@ -1154,6 +1155,11 @@ async fn old_expenses_cannot_reopen_the_balance_of_someone_who_left(pool: PgPool
         EventKind::ExpenseDeleted {
             expense_id: solo_id,
         },
+        EventKind::SettlementPatched {
+            settlement_id,
+            base_amount_minor: 200,
+        },
+        EventKind::SettlementDeleted { settlement_id },
     ]
     .map(|kind| group_event(group_id, alice, kind));
 
@@ -1166,7 +1172,10 @@ async fn old_expenses_cannot_reopen_the_balance_of_someone_who_left(pool: PgPool
         .iter()
         .map(|r| matches!(r, CommandResult::Accepted { .. }))
         .collect();
-    assert_eq!(accepted, [false, false, true, true, true, true]);
+    assert_eq!(
+        accepted,
+        [false, false, true, true, true, true, false, false]
+    );
     assert!(matches!(
         &response.results[1],
         CommandResult::Rejected { reason, .. } if reason.contains("Add them back")

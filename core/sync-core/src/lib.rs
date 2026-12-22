@@ -93,6 +93,9 @@ pub enum SyncError {
     #[error("expense not found: {0}")]
     ExpenseNotFound(Uuid),
 
+    #[error("settlement not found: {0}")]
+    SettlementNotFound(Uuid),
+
     #[error("sync response group {actual} does not match engine group {expected}")]
     GroupMismatch { expected: Uuid, actual: Uuid },
 
@@ -311,16 +314,75 @@ impl GroupSyncEngine {
         Ok(self.push_outbox_event(event))
     }
 
+    /// Changes the amount of a recorded settlement.
+    pub fn update_settlement(
+        &mut self,
+        actor_id: Uuid,
+        settlement_id: Uuid,
+        base_amount_minor: i64,
+        now: DateTime<Utc>,
+    ) -> Result<&GroupEvent, SyncError> {
+        if base_amount_minor <= 0 {
+            return Err(DomainError::InvalidSettlementAmount(base_amount_minor).into());
+        }
+        if self.effective_settlement_amount(settlement_id)? == base_amount_minor {
+            return Err(DomainError::EmptyPatch.into());
+        }
+        Ok(self.push_settlement_change(
+            actor_id,
+            EventKind::SettlementPatched {
+                settlement_id,
+                base_amount_minor,
+            },
+            now,
+        ))
+    }
+
+    /// Removes a recorded settlement, which restores the debt it cleared.
+    pub fn delete_settlement(
+        &mut self,
+        actor_id: Uuid,
+        settlement_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<&GroupEvent, SyncError> {
+        self.effective_settlement_amount(settlement_id)?;
+        Ok(self.push_settlement_change(
+            actor_id,
+            EventKind::SettlementDeleted { settlement_id },
+            now,
+        ))
+    }
+
+    fn effective_settlement_amount(&self, settlement_id: Uuid) -> Result<i64, SyncError> {
+        self.effective_state_cow()
+            .settlements
+            .get(&settlement_id)
+            .map(|s| s.amount_minor)
+            .ok_or(SyncError::SettlementNotFound(settlement_id))
+    }
+
+    fn push_settlement_change(
+        &mut self,
+        actor_id: Uuid,
+        kind: EventKind,
+        now: DateTime<Utc>,
+    ) -> &GroupEvent {
+        self.push_outbox_event(GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id: self.committed.group_id,
+            seq: None,
+            actor_id,
+            created_at: now,
+            kind,
+        })
+    }
+
     /// Returns IDs of expenses and settlements that currently have unsynced events in the outbox.
     pub fn pending_item_ids(&self) -> Vec<Uuid> {
         let mut ids = Vec::new();
         let mut seen = HashSet::with_capacity(self.outbox.len());
         for event in &self.outbox {
-            let item_id = match &event.kind {
-                EventKind::SettlementRecorded { settlement_id, .. } => Some(*settlement_id),
-                kind => kind.expense_id(),
-            };
-            if let Some(id) = item_id
+            if let Some(id) = event.kind.expense_id().or(event.kind.settlement_id())
                 && seen.insert(id)
             {
                 ids.push(id);
@@ -1643,6 +1705,31 @@ mod tests {
             .unwrap();
         assert_eq!(engine.pending_count(), 0);
         assert_eq!(engine.failed_count(), 1);
+    }
+
+    #[test]
+    fn settlements_can_be_corrected_and_deleted_offline() {
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let now = Utc::now();
+        let mut engine = GroupSyncEngine::new(Uuid::now_v7(), Currency::GBP);
+        let recorded = engine.record_settlement(bob, bob, alice, 500, now).unwrap();
+        let id = recorded.kind.settlement_id().unwrap();
+
+        engine.update_settlement(alice, id, 200, now).unwrap();
+        assert_eq!(engine.effective_state().net_balances()[&bob], 200);
+        assert_eq!(engine.pending_item_ids(), [id]);
+        assert!(matches!(
+            engine.update_settlement(alice, id, 200, now),
+            Err(SyncError::Domain(DomainError::EmptyPatch))
+        ));
+
+        engine.delete_settlement(alice, id, now).unwrap();
+        assert!(engine.effective_state().settlements.is_empty());
+        assert!(matches!(
+            engine.delete_settlement(alice, id, now),
+            Err(SyncError::SettlementNotFound(missing)) if missing == id
+        ));
     }
 
     #[test]

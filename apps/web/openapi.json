@@ -2491,6 +2491,50 @@
           },
           {
             "type": "object",
+            "description": "Corrects the amount of a recorded settlement.",
+            "required": [
+              "settlement_id",
+              "base_amount_minor",
+              "type"
+            ],
+            "properties": {
+              "base_amount_minor": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "settlement_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "settlement_patched"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "settlement_id",
+              "type"
+            ],
+            "properties": {
+              "settlement_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "settlement_deleted"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "required": [
               "expense_id",
               "receipt_id",

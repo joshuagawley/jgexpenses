@@ -26,6 +26,8 @@ fn event_summary(kind: &EventKind) -> &str {
         EventKind::ExpensePatched { .. } => "Expense edit",
         EventKind::ExpenseDeleted { .. } => "Expense deletion",
         EventKind::SettlementRecorded { .. } => "Settlement",
+        EventKind::SettlementPatched { .. } => "Settlement edit",
+        EventKind::SettlementDeleted { .. } => "Settlement deletion",
         EventKind::ReceiptParsed { .. } => "Receipt scan",
         EventKind::MemberJoined { .. } => "Member joined",
         EventKind::MemberLeft { .. } => "Member left",
@@ -177,6 +179,35 @@ impl WasmGroupClient {
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
         serde_json::to_string(event).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn update_settlement(
+        &mut self,
+        actor_id: &str,
+        settlement_id: &str,
+        base_amount_minor: i64,
+    ) -> Result<(), JsValue> {
+        let actor_id = Uuid::parse_str(actor_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let settlement_id =
+            Uuid::parse_str(settlement_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        self.engine
+            .update_settlement(actor_id, settlement_id, base_amount_minor, Utc::now())
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn delete_settlement(
+        &mut self,
+        actor_id: &str,
+        settlement_id: &str,
+    ) -> Result<(), JsValue> {
+        let actor_id = Uuid::parse_str(actor_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let settlement_id =
+            Uuid::parse_str(settlement_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        self.engine
+            .delete_settlement(actor_id, settlement_id, Utc::now())
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(())
     }
 
     fn snapshot_json_inner(&self) -> Result<String, serde_json::Error> {

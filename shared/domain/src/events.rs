@@ -54,6 +54,14 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scheduled_settlement_id: Option<Uuid>,
     },
+    /// Corrects the amount of a recorded settlement.
+    SettlementPatched {
+        settlement_id: Uuid,
+        base_amount_minor: i64,
+    },
+    SettlementDeleted {
+        settlement_id: Uuid,
+    },
     ReceiptParsed {
         expense_id: Uuid,
         receipt_id: Uuid,
@@ -83,6 +91,23 @@ impl EventKind {
             | Self::ExpenseDeleted { expense_id }
             | Self::ReceiptParsed { expense_id, .. } => Some(*expense_id),
             Self::SettlementRecorded { .. }
+            | Self::SettlementPatched { .. }
+            | Self::SettlementDeleted { .. }
+            | Self::MemberJoined { .. }
+            | Self::MemberLeft { .. } => None,
+        }
+    }
+
+    /// The settlement this event creates or changes, if any.
+    pub const fn settlement_id(&self) -> Option<Uuid> {
+        match self {
+            Self::SettlementRecorded { settlement_id, .. }
+            | Self::SettlementPatched { settlement_id, .. }
+            | Self::SettlementDeleted { settlement_id } => Some(*settlement_id),
+            Self::ExpenseCreated { .. }
+            | Self::ExpensePatched { .. }
+            | Self::ExpenseDeleted { .. }
+            | Self::ReceiptParsed { .. }
             | Self::MemberJoined { .. }
             | Self::MemberLeft { .. } => None,
         }
@@ -357,7 +382,14 @@ fn validate_ledger_kind<M: MemberLookup>(
             note.as_deref(),
             members,
         ),
-        EventKind::ExpenseDeleted { .. } => Ok(()),
+        EventKind::SettlementPatched {
+            base_amount_minor, ..
+        } if *base_amount_minor <= 0 => {
+            Err(DomainError::InvalidSettlementAmount(*base_amount_minor))
+        }
+        EventKind::SettlementPatched { .. }
+        | EventKind::SettlementDeleted { .. }
+        | EventKind::ExpenseDeleted { .. } => Ok(()),
         EventKind::ReceiptParsed {
             items,
             tax_minor,

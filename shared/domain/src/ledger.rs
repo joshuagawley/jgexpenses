@@ -184,6 +184,39 @@ impl GroupState {
         );
     }
 
+    fn apply_settlement_event(&mut self, kind: EventKind, created_at: DateTime<Utc>) {
+        match kind {
+            EventKind::SettlementRecorded {
+                settlement_id,
+                from_user,
+                to_user,
+                base_amount_minor,
+                note,
+                scheduled_settlement_id,
+            } => self.insert_settlement(
+                settlement_id,
+                from_user,
+                to_user,
+                base_amount_minor,
+                created_at,
+                note,
+                scheduled_settlement_id,
+            ),
+            EventKind::SettlementPatched {
+                settlement_id,
+                base_amount_minor,
+            } => {
+                if let Some(settlement) = self.settlements.get_mut(&settlement_id) {
+                    settlement.amount_minor = base_amount_minor;
+                }
+            }
+            EventKind::SettlementDeleted { settlement_id } => {
+                self.settlements.remove(&settlement_id);
+            }
+            _ => {}
+        }
+    }
+
     pub fn new(group_id: Uuid, base_currency: Currency) -> Self {
         Self {
             group_id,
@@ -247,22 +280,11 @@ impl GroupState {
                     expense.updated_at = event.created_at;
                 }
             }
-            EventKind::SettlementRecorded {
-                settlement_id,
-                from_user,
-                to_user,
-                base_amount_minor,
-                note,
-                scheduled_settlement_id,
-            } => self.insert_settlement(
-                settlement_id,
-                from_user,
-                to_user,
-                base_amount_minor,
-                event.created_at,
-                note,
-                scheduled_settlement_id,
-            ),
+            kind @ (EventKind::SettlementRecorded { .. }
+            | EventKind::SettlementPatched { .. }
+            | EventKind::SettlementDeleted { .. }) => {
+                self.apply_settlement_event(kind, event.created_at);
+            }
             EventKind::ReceiptParsed {
                 expense_id,
                 receipt_id,
@@ -794,6 +816,16 @@ mod tests {
         assert!(restored.receipts.is_empty());
     }
 
+    fn settlement_corrections(settlement_id: Uuid) -> [EventKind; 2] {
+        [
+            EventKind::SettlementPatched {
+                settlement_id,
+                base_amount_minor: 400,
+            },
+            EventKind::SettlementDeleted { settlement_id },
+        ]
+    }
+
     fn sample_events_all_kinds(group_id: Uuid, alice: Uuid, bob: Uuid) -> Vec<GroupEvent> {
         let (expense_id, receipt_id, settlement_id) =
             (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
@@ -862,6 +894,7 @@ mod tests {
             note: Some("Monthly rent".into()),
             scheduled_settlement_id: Some(Uuid::now_v7()),
         };
+        let [patched, unsettled] = settlement_corrections(settlement_id);
 
         vec![
             ev(1, alice, EventKind::MemberJoined { user_id: alice }),
@@ -870,9 +903,55 @@ mod tests {
             ev(4, bob, EventKind::ExpensePatched { expense_id, patch }),
             ev(5, alice, receipt),
             ev(6, bob, settled),
-            ev(7, alice, EventKind::ExpenseDeleted { expense_id }),
-            ev(8, alice, EventKind::MemberLeft { user_id: bob }),
+            ev(7, bob, patched),
+            ev(8, bob, unsettled),
+            ev(9, alice, EventKind::ExpenseDeleted { expense_id }),
+            ev(10, alice, EventKind::MemberLeft { user_id: bob }),
         ]
+    }
+
+    #[test]
+    fn settlement_corrections_move_the_balance_and_reject_empty_amounts() {
+        let alice = Uuid::from_u128(1);
+        let bob = Uuid::from_u128(2);
+        let settlement_id = Uuid::now_v7();
+        let mut state = GroupState::new(Uuid::now_v7(), Currency::GBP);
+        state.members = BTreeSet::from([alice, bob]);
+        let ev = |kind| GroupEvent {
+            event_id: Uuid::now_v7(),
+            group_id: state.group_id,
+            seq: None,
+            actor_id: bob,
+            created_at: Utc::now(),
+            kind,
+        };
+        let recorded = ev(EventKind::SettlementRecorded {
+            settlement_id,
+            from_user: bob,
+            to_user: alice,
+            base_amount_minor: 500,
+            note: None,
+            scheduled_settlement_id: None,
+        });
+        let patched = |base_amount_minor| EventKind::SettlementPatched {
+            settlement_id,
+            base_amount_minor,
+        };
+        let (patch, empty) = (ev(patched(200)), ev(patched(0)));
+        let deleted = ev(EventKind::SettlementDeleted { settlement_id });
+
+        state.apply_validated(&recorded).unwrap();
+        assert_eq!(state.net_balances()[&bob], 500);
+        state.apply_validated(&patch).unwrap();
+        assert_eq!(state.net_balances()[&bob], 200);
+        assert!(matches!(
+            state.apply_validated(&empty),
+            Err(DomainError::InvalidSettlementAmount(0))
+        ));
+        state.apply_validated(&deleted).unwrap();
+        // A correction that lost the race with a deletion must not bring it back.
+        state.apply_validated(&patch).unwrap();
+        assert!(state.net_balances().is_empty());
     }
 
     #[test]

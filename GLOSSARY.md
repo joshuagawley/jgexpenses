@@ -13,7 +13,7 @@ An amount one member owes another after the group's net balances have been simpl
 _Avoid_: IOU, transfer
 
 **Settlement**:
-A recorded payment from one member to another that clears a debt. Settling up with several people records one settlement for each.
+A recorded payment from one member to another that clears all or part of a debt. Settling up with several people records one settlement for each.
 _Avoid_: Repayment, reimbursement
 
 **Former member**:

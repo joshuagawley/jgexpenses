@@ -233,7 +233,7 @@ impl GroupLog {
         }
 
         let mut known = Self::known_events(tx, &commands).await?;
-        // Only edits to existing expenses can disturb a settled balance, so only they pay
+        // Only edits to existing expenses and settlements can disturb a settled balance, so only they pay
         // for folding the log.
         let mut state = if commands.iter().any(|c| rewrites_balances(&c.kind)) {
             Some(self.state(tx).await?)
@@ -392,7 +392,9 @@ async fn spend_bank_transaction(
 /// Whether an event can change balances that earlier events already settled.
 const fn rewrites_balances(kind: &EventKind) -> bool {
     match kind {
-        EventKind::ExpenseDeleted { .. } => true,
+        EventKind::ExpenseDeleted { .. }
+        | EventKind::SettlementPatched { .. }
+        | EventKind::SettlementDeleted { .. } => true,
         EventKind::ExpensePatched { patch, .. } => {
             patch.paid_by.is_some() || patch.financial.is_some()
         }
@@ -410,6 +412,8 @@ const fn event_kind_tag(kind: &EventKind) -> &'static str {
         EventKind::ExpensePatched { .. } => "expense_patched",
         EventKind::ExpenseDeleted { .. } => "expense_deleted",
         EventKind::SettlementRecorded { .. } => "settlement_recorded",
+        EventKind::SettlementPatched { .. } => "settlement_patched",
+        EventKind::SettlementDeleted { .. } => "settlement_deleted",
         EventKind::ReceiptParsed { .. } => "receipt_parsed",
         EventKind::MemberJoined { .. } => "member_joined",
         EventKind::MemberLeft { .. } => "member_left",
