@@ -1,6 +1,10 @@
 $schema: "https://moonrepo.dev/schemas/project.json"
 
 language: typescript
+layer: application
+stack: frontend
+project:
+  description: "Effect UI + Vite + Tailwind v4 offline-capable PWA consuming core-wasm, design tokens, and generated OpenAPI client."
 
 dependsOn:
   - core-wasm

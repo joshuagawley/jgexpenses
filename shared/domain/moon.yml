@@ -1,6 +1,10 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 language: rust
+layer: library
+stack: systems
+project:
+  description: 'Shared pure Rust domain model: money, currencies, FX conversion, event-sourced ledger, splits, balances, and bank statement parsing.'
 tags:
   - rust
 

@@ -1,6 +1,10 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 language: javascript
+layer: configuration
+stack: frontend
+project:
+  description: 'W3C DTCG design tokens compiled via Style Dictionary to Tailwind CSS v4, SwiftUI, and Jetpack Compose.'
 
 tasks:
   build:

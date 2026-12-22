@@ -1,5 +1,10 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
+layer: automation
+stack: infrastructure
+project:
+  description: 'Workspace-level developer, hook, dependency upgrade, and Cloud Build deployment tasks.'
+
 tasks:
   setup-hooks:
     description: 'Install git and AI coding hooks via lefthook'

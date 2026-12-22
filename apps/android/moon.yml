@@ -1,6 +1,10 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 language: kotlin
+layer: application
+stack: frontend
+project:
+  description: 'Native Jetpack Compose Android app consuming core-uniffi via JNI/Kotlin bindings and generated DesignTokens.kt.'
 
 dependsOn:
   - core-uniffi

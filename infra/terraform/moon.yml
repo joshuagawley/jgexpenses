@@ -1,5 +1,10 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
+layer: configuration
+stack: infrastructure
+project:
+  description: 'Terraform modules and dev/prod environments managing Google Cloud Run, Artifact Registry, GCS receipts, Cloud Scheduler, and Secret Manager.'
+
 fileGroups:
   configs:
     - '**/*.tf'

@@ -1,6 +1,10 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 language: rust
+layer: library
+stack: systems
+project:
+  description: 'Shared cross-platform application core (workspace projection, commands, auth/sync orchestration) consumed by Web, iOS, and Android.'
 tags:
   - rust
   - core

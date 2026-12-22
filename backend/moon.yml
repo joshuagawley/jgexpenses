@@ -1,6 +1,10 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 language: rust
+layer: application
+stack: backend
+project:
+  description: 'Axum + SQLx Postgres HTTP API server, Neon Auth/OIDC verification, GCS receipts, FX/scheduled-settlement jobs, and OpenAPI exporter.'
 tags:
   - rust
 

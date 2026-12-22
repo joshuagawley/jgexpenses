@@ -1,6 +1,10 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 language: swift
+layer: application
+stack: frontend
+project:
+  description: 'Native SwiftUI iOS app consuming core-uniffi via XCFramework and generated DesignTokens.swift.'
 
 dependsOn:
   - core-uniffi

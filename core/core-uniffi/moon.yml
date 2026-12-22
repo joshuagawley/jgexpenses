@@ -1,6 +1,10 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 language: rust
+layer: library
+stack: systems
+project:
+  description: 'UniFFI bindings exposing app-core to native Swift (iOS XCFramework) and Kotlin (Android JNI) clients.'
 tags:
   - rust
   - core

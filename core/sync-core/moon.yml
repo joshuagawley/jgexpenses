@@ -1,6 +1,10 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 language: rust
+layer: library
+stack: systems
+project:
+  description: 'Offline-first sync engine, local event log/outbox, and state reducer over jgexpenses-domain.'
 tags:
   - rust
   - core

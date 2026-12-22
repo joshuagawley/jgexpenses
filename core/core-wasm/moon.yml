@@ -1,6 +1,10 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 language: rust
+layer: library
+stack: frontend
+project:
+  description: 'WebAssembly (wasm-bindgen) bindings exposing sync-core and app-core to apps/web.'
 tags:
   - rust
   - core
