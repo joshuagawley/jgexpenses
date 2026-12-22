@@ -36,6 +36,13 @@ export interface AuthConfig {
   readonly devUsers: readonly UserProfile[];
 }
 
+const DEFAULT_AUTH_CONFIG: AuthConfig = {
+  oidcEnabled: false,
+  neonAuthUrl: null,
+  allowDevAuth: true,
+  devUsers: [],
+};
+
 export class AuthNotConfiguredError extends Data.TaggedError("AuthNotConfiguredError")<{
   readonly message: string;
 }> {}
@@ -230,14 +237,7 @@ export const fetchAuthConfig = (http: HttpClient.HttpClient): Effect.Effect<Auth
         `Failed to fetch auth config, falling back to dev defaults: ${String(err)}`,
       ),
     ),
-    Effect.orElseSucceed(
-      (): AuthConfig => ({
-        oidcEnabled: false,
-        neonAuthUrl: null,
-        allowDevAuth: true,
-        devUsers: [],
-      }),
-    ),
+    Effect.orElseSucceed(() => DEFAULT_AUTH_CONFIG),
   );
 
 const isJwt = (token: string | undefined | null): token is string =>
@@ -283,11 +283,13 @@ const fetchNeonJwt = (
     return isJwt(sessionToken) ? sessionToken : null;
   });
 
-export const sendNeonEmailOtp = (
+/** Runs one OTP call, turning thrown and returned failures into `AuthError`s. */
+const callNeonOtp = (
   config: AuthConfig,
-  email: string,
-  clientCache?: NeonClientCache,
-): Effect.Effect<void, AuthError> =>
+  clientCache: NeonClientCache | undefined,
+  fallback: string,
+  call: (client: NeonManagedClient) => Promise<{ readonly error: unknown }>,
+): Effect.Effect<NeonManagedClient, AuthError> =>
   Effect.gen(function* () {
     if (!config.neonAuthUrl) {
       return yield* new AuthError({
@@ -297,29 +299,32 @@ export const sendNeonEmailOtp = (
       });
     }
     const client = yield* getNeonClient(config.neonAuthUrl, clientCache);
-    const res = yield* Effect.tryPromise({
-      try: () =>
-        client.emailOtp.sendVerificationOtp({
-          email: email.trim(),
-          type: "sign-in",
-        }),
-      catch: (err) =>
+    const { error } = yield* Effect.tryPromise({
+      try: () => call(client),
+      catch: (cause) =>
         new AuthError({
-          reason: new AuthRequestError({
-            message: formatAuthError(err, "Could not send sign-in code."),
-            cause: err,
-          }),
+          reason: new AuthRequestError({ message: formatAuthError(cause, fallback), cause }),
         }),
     });
-    if (res.error) {
+    if (error) {
       return yield* new AuthError({
         reason: new OtpRejectedError({
-          code: extractAuthErrorCode(res.error),
-          message: formatAuthError(res.error, "Could not send sign-in code."),
+          code: extractAuthErrorCode(error),
+          message: formatAuthError(error, fallback),
         }),
       });
     }
+    return client;
   });
+
+export const sendNeonEmailOtp = (
+  config: AuthConfig,
+  email: string,
+  clientCache?: NeonClientCache,
+): Effect.Effect<void, AuthError> =>
+  callNeonOtp(config, clientCache, "Could not send sign-in code.", (client) =>
+    client.emailOtp.sendVerificationOtp({ email: email.trim(), type: "sign-in" }),
+  ).pipe(Effect.asVoid);
 
 export const verifyNeonEmailOtp = (
   config: AuthConfig,
@@ -328,38 +333,9 @@ export const verifyNeonEmailOtp = (
   clientCache?: NeonClientCache,
 ): Effect.Effect<void, AuthError, KeyValueStore.KeyValueStore> =>
   Effect.gen(function* () {
-    const neonAuthUrl = config.neonAuthUrl;
-    if (!neonAuthUrl) {
-      return yield* new AuthError({
-        reason: new AuthNotConfiguredError({
-          message: "Email sign-in is not configured on this server.",
-        }),
-      });
-    }
-    const client = yield* getNeonClient(neonAuthUrl, clientCache);
-    const res = yield* Effect.tryPromise({
-      try: () =>
-        client.signIn.emailOtp({
-          email: email.trim(),
-          otp: otp.trim(),
-        }),
-      catch: (err) =>
-        new AuthError({
-          reason: new AuthRequestError({
-            message: formatAuthError(err, "Invalid or expired code."),
-            cause: err,
-          }),
-        }),
-    });
-    if (res.error) {
-      return yield* new AuthError({
-        reason: new OtpRejectedError({
-          code: extractAuthErrorCode(res.error),
-          message: formatAuthError(res.error, "Invalid or expired code."),
-        }),
-      });
-    }
-
+    const client = yield* callNeonOtp(config, clientCache, "Invalid or expired code.", (neon) =>
+      neon.signIn.emailOtp({ email: email.trim(), otp: otp.trim() }),
+    );
     const jwt = yield* fetchNeonJwt(client, true);
     if (!jwt) {
       return yield* new AuthError({
@@ -516,12 +492,7 @@ export class AuthService extends Context.Service<
         readonly currentUser: UserProfile;
       }>({
         configLoaded: false,
-        authConfig: {
-          oidcEnabled: false,
-          neonAuthUrl: null,
-          allowDevAuth: true,
-          devUsers: [],
-        },
+        authConfig: DEFAULT_AUTH_CONFIG,
         authMode: "dev",
         authHeaders: { "x-dev-user-id": DEV_DEFAULT_USER_ID },
         oidcSession: null,
