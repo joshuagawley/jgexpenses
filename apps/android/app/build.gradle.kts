@@ -5,6 +5,17 @@ plugins {
 }
 
 val serverOrigin = providers.gradleProperty("jg.serverOrigin")
+val versionNameProp = providers.gradleProperty("jg.versionName").filter(String::isNotBlank)
+val versionCodeProp = providers.gradleProperty("jg.versionCode").filter(String::isNotBlank)
+val keystorePath = providers.gradleProperty("jg.keystorePath")
+    .orElse(providers.environmentVariable("ANDROID_KEYSTORE_PATH"))
+    .filter(String::isNotBlank)
+val keystorePassword = providers.gradleProperty("jg.keystorePassword")
+    .orElse(providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD"))
+val keyAliasProp = providers.gradleProperty("jg.keyAlias")
+    .orElse(providers.environmentVariable("ANDROID_KEY_ALIAS"))
+val keyPasswordProp = providers.gradleProperty("jg.keyPassword")
+    .orElse(providers.environmentVariable("ANDROID_KEY_PASSWORD"))
 
 android {
     namespace = "com.jgexpenses"
@@ -16,9 +27,20 @@ android {
         applicationId = "com.jgexpenses"
         minSdk = 28
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = versionCodeProp.map(String::toInt).getOrElse(1)
+        versionName = versionNameProp.getOrElse("0.1.0")
         ndk { abiFilters += "arm64-v8a" }
+    }
+
+    signingConfigs {
+        create("release") {
+            if (keystorePath.isPresent) {
+                storeFile = file(keystorePath.get())
+                storePassword = keystorePassword.orNull
+                keyAlias = keyAliasProp.orNull
+                keyPassword = keyPasswordProp.orNull
+            }
+        }
     }
 
     buildTypes {
@@ -30,6 +52,15 @@ android {
         release {
             val origin = serverOrigin.getOrElse("https://jgexpenses.joshuagawley.com")
             buildConfigField("String", "SERVER_ORIGIN", "\"$origin\"")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            if (keystorePath.isPresent) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
