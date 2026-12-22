@@ -30,6 +30,9 @@ runs:
       uses: actions/github-script@v7
       with:
         script: |
+          core.exportVariable('RUSTC_WRAPPER', 'sccache');
+          core.exportVariable('SCCACHE_GHA_ENABLED', 'true');
+          core.exportVariable('CARGO_INCREMENTAL', '0');
           for (const key of [
             'ACTIONS_CACHE_URL',
             'ACTIONS_RESULTS_URL',
@@ -40,3 +43,16 @@ runs:
               core.exportVariable(key, process.env[key]);
             }
           }
+
+    - shell: bash
+      env:
+        TOOLS: ${{ inputs.tools }}
+        RUNNER_OS: ${{ runner.os }}
+      run: |
+        set -euo pipefail
+        if [[ "${RUNNER_OS}" == "Linux" && " ${TOOLS} " == *" mold "* ]]; then
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
+        fi
+        if [[ " ${TOOLS} " == *" cargo-nextest "* ]]; then
+          echo "NEXTEST_PROFILE=ci" >> "$GITHUB_ENV"
+        fi

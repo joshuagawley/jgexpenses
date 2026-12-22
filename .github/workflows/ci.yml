@@ -137,12 +137,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.domain == 'true'
     runs-on: ubuntu-24.04
-    env:
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
-      RUSTC_WRAPPER: sccache
-      SCCACHE_GHA_ENABLED: "true"
-      CARGO_INCREMENTAL: "0"
-      NEXTEST_PROFILE: ci
     steps:
       - uses: actions/checkout@v7
         with:
@@ -161,12 +155,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-24.04
-    env:
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
-      RUSTC_WRAPPER: sccache
-      SCCACHE_GHA_ENABLED: "true"
-      CARGO_INCREMENTAL: "0"
-      NEXTEST_PROFILE: ci
     steps:
       - uses: actions/checkout@v7
         with:
@@ -185,12 +173,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.openapi == 'true'
     runs-on: ubuntu-24.04
-    env:
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
-      RUSTC_WRAPPER: sccache
-      SCCACHE_GHA_ENABLED: "true"
-      CARGO_INCREMENTAL: "0"
-      NEXTEST_PROFILE: ci
     services:
       postgres:
         image: postgres:17-alpine
@@ -218,14 +200,11 @@ jobs:
         env:
           DATABASE_URL: postgres://jgexpenses:jgexpenses_dev_password@127.0.0.1:5432/jgexpenses
         run: moon run backend:ci
-      - name: Get pnpm store path
-        id: pnpm-store
-        run: echo "path=$(pnpm --dir apps/web store path)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: ./.github/actions/setup-pnpm
         with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: ${{ runner.os }}-pnpm-web-${{ hashFiles('apps/web/pnpm-lock.yaml') }}
-      - run: pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
+          dir: apps/web
+          cache-name: web
+          install-args: --allow-build=esbuild
       - run: moon run web:ci-api
       - name: Show sccache stats
         if: always()
@@ -236,11 +215,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.deploy_target != 'none' || needs.changes.outputs.backend == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
-    env:
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
-      RUSTC_WRAPPER: sccache
-      SCCACHE_GHA_ENABLED: "true"
-      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -264,10 +238,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.deploy_target != 'none' || needs.changes.outputs.web == 'true' || needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-24.04
-    env:
-      RUSTC_WRAPPER: sccache
-      SCCACHE_GHA_ENABLED: "true"
-      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -277,14 +247,11 @@ jobs:
           tools: moon aqua:wasm-bindgen/wasm-pack sccache node pnpm
           rust: "true"
           sccache: "true"
-      - name: Get pnpm store path
-        id: pnpm-store
-        run: echo "path=$(pnpm --dir apps/web store path)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: ./.github/actions/setup-pnpm
         with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: ${{ runner.os }}-pnpm-web-${{ hashFiles('apps/web/pnpm-lock.yaml') }}
-      - run: pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
+          dir: apps/web
+          cache-name: web
+          install-args: --allow-build=esbuild
       - run: moon run web:ci
       - uses: actions/upload-artifact@v7
         with:
@@ -332,14 +299,11 @@ jobs:
         with:
           name: web-dist
           path: apps/web/dist
-      - name: Get pnpm store path
-        id: pnpm-store
-        run: echo "path=$(pnpm --dir apps/web store path)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: ./.github/actions/setup-pnpm
         with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: ${{ runner.os }}-pnpm-web-${{ hashFiles('apps/web/pnpm-lock.yaml') }}
-      - run: pnpm --dir apps/web install --frozen-lockfile --allow-build=esbuild
+          dir: apps/web
+          cache-name: web
+          install-args: --allow-build=esbuild
       - id: playwright
         run: echo "version=$(pnpm --dir apps/web exec playwright --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
@@ -361,11 +325,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
-    env:
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
-      RUSTC_WRAPPER: sccache
-      SCCACHE_GHA_ENABLED: "true"
-      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -410,10 +369,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
     runs-on: macos-26
-    env:
-      RUSTC_WRAPPER: sccache
-      SCCACHE_GHA_ENABLED: "true"
-      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -462,14 +417,10 @@ jobs:
       - uses: ./.github/actions/setup-tools
         with:
           tools: moon node pnpm
-      - name: Get pnpm store path
-        id: pnpm-store
-        run: echo "path=$(pnpm --dir design store path)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: ./.github/actions/setup-pnpm
         with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: ${{ runner.os }}-pnpm-design-${{ hashFiles('design/pnpm-lock.yaml') }}
-      - run: pnpm --dir design install --frozen-lockfile
+          dir: design
+          cache-name: design
       - run: moon run design:ci
 
   infra:
@@ -485,9 +436,28 @@ jobs:
           tools: moon terraform
       - run: moon run infra:ci
 
-  deploy-dev:
+  ci-gate:
     needs: [changes, domain, core, backend, backend-release, web, e2e, android, ios, design, infra]
-    if: ${{ !failure() && !cancelled() && needs.changes.outputs.deploy_target == 'dev' && needs.backend-release.result == 'success' && needs.web.result == 'success' }}
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    outputs:
+      backend_web_ready: ${{ needs.backend-release.result == 'success' && needs.web.result == 'success' }}
+    steps:
+      - name: Verify all CI jobs succeeded or were skipped
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          BAD="$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"' <<< "${NEEDS_JSON}")"
+          if [[ -n "${BAD}" ]]; then
+            echo "::error::One or more required CI jobs did not succeed:"
+            echo "${BAD}"
+            exit 1
+          fi
+
+  deploy-dev:
+    needs: [changes, ci-gate]
+    if: ${{ needs.changes.outputs.deploy_target == 'dev' && needs.ci-gate.outputs.backend_web_ready == 'true' }}
     permissions:
       contents: read
       id-token: write
@@ -502,8 +472,8 @@ jobs:
     secrets: inherit
 
   deploy-prod:
-    needs: [changes, domain, core, backend, backend-release, web, e2e, android, ios, design, infra]
-    if: ${{ !failure() && !cancelled() && needs.changes.outputs.deploy_target == 'production' && needs.backend-release.result == 'success' && needs.web.result == 'success' }}
+    needs: [changes, ci-gate]
+    if: ${{ needs.changes.outputs.deploy_target == 'production' && needs.ci-gate.outputs.backend_web_ready == 'true' }}
     permissions:
       contents: read
       id-token: write
