@@ -50,7 +50,7 @@ tasks:
       if [[ -n "${JG_SERVER_ORIGIN:-}" ]]; then args+=("-Pjg.serverOrigin=${JG_SERVER_ORIGIN}"); fi
       if [[ -n "${JG_VERSION_NAME:-}" ]]; then args+=("-Pjg.versionName=${JG_VERSION_NAME}"); fi
       if [[ -n "${JG_VERSION_CODE:-}" ]]; then args+=("-Pjg.versionCode=${JG_VERSION_CODE}"); fi
-      cd apps/android && ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}" ./gradlew :app:bundleRelease "${args[@]}"
+      cd apps/android && ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}" ./gradlew :app:bundleRelease ${args[@]+"${args[@]}"}
     options:
       runFromWorkspaceRoot: true
       cache: false
