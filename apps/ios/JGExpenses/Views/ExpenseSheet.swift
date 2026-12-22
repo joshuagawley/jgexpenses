@@ -1,93 +1,203 @@
 import SwiftUI
 
-struct AddExpenseSheet: View {
-    let group: Group
+/// Adds an expense, edits one, or splits a bank transaction.
+struct ExpenseSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var title = ""
-    @State private var amount = ""
-    @State private var date = Date.now
-    @State private var paidBy: String
-    @State private var participants: Set<String>
+    @State private var form: ExpenseForm
     @State private var isSaving = false
     @FocusState private var isTitleFocused: Bool
 
-    init(group: Group) {
-        self.group = group
-        _paidBy = State(initialValue: group.me?.userId ?? "")
-        _participants = State(initialValue: Set(group.members.map(\.userId)))
+    init(group: Group, entry: LedgerEntry? = nil, bank: BankTransaction? = nil) {
+        _form = State(initialValue: ExpenseForm(group: group, entry: entry, bank: bank))
     }
-
-    private var exponent: Int { Money.exponent(group.baseCurrency) }
-    private var amountMinor: Int64? { Money.parse(amount, exponent: exponent) }
-    private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Description", text: $title).focused($isTitleFocused)
-                    LabeledContent("Amount (\(group.baseCurrency))") {
-                        TextField("Amount", text: $amount, prompt: Text(verbatim: exponent == 0 ? "0" : "0.00"))
-                            .keyboardType(exponent == 0 ? .numberPad : .decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .monospacedDigit()
-                    }
-                    DatePicker("Date", selection: $date, displayedComponents: .date)
-                    Picker("Paid by", selection: $paidBy) {
-                        ForEach(group.members) { Text($0.name).tag($0.userId) }
-                    }
-                } footer: {
-                    if !amount.isEmpty, amountMinor == nil {
-                        Text("Enter a positive amount (e.g. \(exponent == 0 ? "1640" : "16.40")).")
-                            .foregroundStyle(Theme.error)
-                    }
-                }
-                Section {
-                    ForEach(group.members) { member in
-                        Toggle(member.name, isOn: includes(member.userId))
-                    }
-                } header: {
-                    Text("Split equally between").textCase(nil)
-                }
+                details
+                splitSection
             }
+            .monospacedDigit()
             .ledgerBackground()
-            .navigationTitle("Add expense")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
-                        .disabled(
-                            isSaving || trimmedTitle.isEmpty || amountMinor == nil || participants.isEmpty)
+                    Button("Save", action: save).disabled(isSaving || form.input == nil)
                 }
             }
-            .onAppear { isTitleFocused = true }
+            .onAppear { isTitleFocused = form.entry == nil && form.bank == nil }
+            .task(id: form.rateQuery) {
+                guard let query = form.rateQuery else { return }
+                let rate = await model.dayRate(from: query.from, to: query.to, date: query.date)
+                if let rate, !Task.isCancelled { form.dayRate = rate }
+            }
         }
         .failureAlert()
     }
 
-    private func includes(_ userId: String) -> Binding<Bool> {
-        Binding(
-            get: { participants.contains(userId) },
-            set: { if $0 { participants.insert(userId) } else { participants.remove(userId) } })
+    private var title: String {
+        if form.entry != nil { return "Edit expense" }
+        return form.bank == nil ? "Add expense" : "Split transaction"
+    }
+
+    private var details: some View {
+        Section {
+            TextField("Description", text: $form.title).focused($isTitleFocused)
+            HStack {
+                AmountField(label: "Amount", text: $form.amount, exponent: form.exponent)
+                Picker("Currency", selection: $form.currency) {
+                    ForEach(form.currencies, id: \.self) { Text($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            DatePicker("Date", selection: $form.day.date, displayedComponents: .date)
+            Picker("Paid by", selection: $form.paidBy) {
+                ForEach(form.people) { Text($0.name).tag($0.id) }
+            }
+        } footer: {
+            if !form.amount.isEmpty, form.amountMinor == nil {
+                AmountProblem(exponent: form.exponent)
+            } else if let note = form.conversionNote {
+                Text(note)
+            }
+        }
+    }
+
+    private var splitSection: some View {
+        let split = form.split
+        return Section {
+            Picker("Split mode", selection: $form.mode) {
+                ForEach(SplitMode.allCases) { Text($0.label) }
+            }
+            .pickerStyle(.segmented)
+            ForEach(form.people) { person in
+                let share = split.amounts[person.id].map { Money.format($0, form.group.baseCurrency) }
+                switch form.mode {
+                case .equal:
+                    Toggle(isOn: $form.included.contains(person.id)) {
+                        ShareLabel(name: person.name, share: share)
+                    }
+                case .exact:
+                    AmountField(
+                        label: "\(person.name) (\(form.group.baseCurrency))",
+                        text: $form.exact[text: person.id], exponent: form.baseExponent)
+                case .shares:
+                    WeightField(
+                        name: person.name, share: share, unit: "shares", exponent: 0,
+                        text: $form.shares[text: person.id])
+                case .percent:
+                    WeightField(
+                        name: person.name, share: share, unit: "%", exponent: 2,
+                        text: $form.percents[text: person.id])
+                }
+            }
+        } header: {
+            Text("Split").textCase(nil)
+        } footer: {
+            if let problem = split.problem { Text(problem).foregroundStyle(Theme.error) }
+        }
     }
 
     private func save() {
-        guard let amountMinor else { return }
-        let day = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
-        let expense = NewExpense(
-            groupId: group.id,
-            paidBy: paidBy,
-            description: trimmedTitle,
-            amountMinor: amountMinor,
-            currency: group.baseCurrency,
-            occurredOn: String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0),
-            split: .init(participants: group.members.map(\.userId).filter(participants.contains)))
+        guard let input = form.input else { return }
         isSaving = true
         Task {
-            if await model.change(.recordExpense(expense)) { dismiss() }
+            if await model.change(.saveExpense(input)) { dismiss() }
             isSaving = false
         }
     }
+}
+
+private struct ShareLabel: View {
+    let name: String
+    let share: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name)
+            if let share { Text(share).font(.footnote).foregroundStyle(Theme.textSecondary) }
+        }
+    }
+}
+
+private struct WeightField: View {
+    let name: String
+    let share: String?
+    let unit: String
+    let exponent: Int
+    @Binding var text: String
+
+    var body: some View {
+        HStack {
+            ShareLabel(name: name, share: share)
+            Spacer()
+            TextField("\(name) \(unit)", text: $text, prompt: Text(verbatim: "0"))
+                .keyboardType(exponent == 0 ? .numberPad : .decimalPad)
+                .multilineTextAlignment(.trailing)
+                .frame(maxWidth: 80)
+            Text(unit).foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
+        }
+    }
+}
+
+struct AmountField: View {
+    let label: String
+    @Binding var text: String
+    let exponent: Int
+
+    var body: some View {
+        HStack {
+            Text(label).layoutPriority(1).accessibilityHidden(true)
+            TextField(
+                label, text: $text,
+                prompt: Text(verbatim: exponent == 0 ? "0" : "0." + String(repeating: "0", count: exponent))
+            )
+            .keyboardType(exponent == 0 ? .numberPad : .decimalPad)
+            .multilineTextAlignment(.trailing)
+            .frame(minWidth: 90)
+            .accessibilityLabel(label)
+            .monospacedDigit()
+        }
+    }
+}
+
+struct AmountProblem: View {
+    let exponent: Int
+
+    var body: some View {
+        Text("Enter a positive amount (e.g. \(exponent == 0 ? "1640" : "16.40")), up to 1,000,000,000.")
+            .foregroundStyle(Theme.error)
+    }
+}
+
+extension String {
+    /// An ISO day as a date picker needs it.
+    var date: Date {
+        get { Date(isoDay: self) }
+        set { self = newValue.isoDay }
+    }
+}
+
+extension [String: String] {
+    /// The text typed for `id`, as a field needs it.
+    subscript(text id: String) -> String {
+        get { self[id] ?? "" }
+        set { self[id] = newValue }
+    }
+}
+
+extension Set<String> {
+    /// Membership as a toggle needs it.
+    subscript(contains id: String) -> Bool {
+        get { contains(id) }
+        set { if newValue { insert(id) } else { remove(id) } }
+    }
+}
+
+extension Binding<Set<String>> {
+    func contains(_ id: String) -> Binding<Bool> { self[contains: id] }
 }

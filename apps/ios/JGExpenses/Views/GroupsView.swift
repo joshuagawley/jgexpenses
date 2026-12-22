@@ -61,7 +61,7 @@ struct GroupView: View {
                 }
             }
             .sheet(item: $selected) { EntryDetailSheet(entry: $0) }
-            .sheet(isPresented: $isAdding) { AddExpenseSheet(group: group) }
+            .sheet(isPresented: $isAdding) { ExpenseSheet(group: group) }
         } else {
             ContentUnavailableView("This group is no longer available", systemImage: "person.2.slash")
         }

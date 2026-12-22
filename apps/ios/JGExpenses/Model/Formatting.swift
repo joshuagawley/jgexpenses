@@ -17,8 +17,18 @@ enum Money {
 
     /// Minor units for a typed amount such as "16.40", or nil when it is not a valid one.
     static func parse(_ text: String, exponent: Int) -> Int64? {
-        let parts = text.trimmingCharacters(in: .whitespaces)
-            .replacingOccurrences(of: ",", with: ".")
+        parse(text, exponent: exponent, orZero: false)
+    }
+
+    /// As `parse`, but zero and an empty field are allowed.
+    static func parseOrZero(_ text: String, exponent: Int) -> Int64? {
+        parse(text, exponent: exponent, orZero: true)
+    }
+
+    private static func parse(_ text: String, exponent: Int, orZero: Bool) -> Int64? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if orZero, trimmed.isEmpty { return 0 }
+        let parts = trimmed.replacingOccurrences(of: ",", with: ".")
             .split(separator: ".", omittingEmptySubsequences: false)
         guard (1...2).contains(parts.count) else { return nil }
         let whole = parts[0]
@@ -27,10 +37,18 @@ enum Money {
             (whole + fraction).allSatisfy({ $0.isASCII && $0.isNumber })
         else { return nil }
         let digits = whole + fraction + String(repeating: "0", count: exponent - fraction.count)
-        guard let minor = Int64(digits), minor > 0 else { return nil }
+        guard let minor = Int64(digits), orZero || minor > 0 else { return nil }
         // The same limit as the web app: 1,000,000,000 major units.
         let limit = (0..<exponent).reduce(Int64(1_000_000_000)) { value, _ in value * 10 }
         return minor <= limit ? minor : nil
+    }
+
+    /// Text for an amount field, which `parse` reads back.
+    static func input(_ minor: Int64, exponent: Int) -> String {
+        guard exponent > 0 else { return String(minor) }
+        let digits = String(minor)
+        let padded = String(repeating: "0", count: max(0, exponent + 1 - digits.count)) + digits
+        return "\(padded.dropLast(exponent)).\(padded.suffix(exponent))"
     }
 }
 
@@ -57,6 +75,32 @@ struct LedgerDate: Equatable {
         monthYear = "\(name) \(parts[0])"
     }
 }
+
+extension LedgerDate {
+    /// E.g. "14 Dec 2026".
+    var short: String { "\(day) \(month) \(monthYear.suffix(4))" }
+}
+
+extension Date {
+    private static var gregorian: Calendar { Calendar(identifier: .gregorian) }
+
+    /// `YYYY-MM-DD` in the user's time zone.
+    var isoDay: String {
+        let day = Self.gregorian.dateComponents([.year, .month, .day], from: self)
+        return String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
+    }
+
+    /// Midday on the day that `isoDate` starts with, or now when it has none.
+    init(isoDay isoDate: String) {
+        let parts = isoDate.prefix(10).split(separator: "-").compactMap { Int($0) }
+        let day = parts.count == 3
+            ? DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12) : nil
+        self = day.flatMap(Self.gregorian.date(from:)) ?? .now
+    }
+}
+
+/// E.g. "1 expense" or "2 expenses".
+func countOf(_ count: Int, _ noun: String) -> String { "\(count) \(noun)\(count == 1 ? "" : "s")" }
 
 struct MonthSection: Equatable, Identifiable {
     let title: String
@@ -90,5 +134,11 @@ extension LedgerEntry {
             if fxIsEstimate { parts.append("Est. rate") }
         }
         return parts.joined(separator: " · ")
+    }
+    /// E.g. "1 USD = £0.79", for entries in another currency than their group's.
+    var rateLabel: String? {
+        guard let fxRateValue else { return nil }
+        let symbol = Money.format(0, baseCurrency).prefix { !$0.isNumber }
+        return "1 \(currency) = \(symbol)\(fxRateValue)"
     }
 }

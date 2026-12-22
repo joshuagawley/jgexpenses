@@ -86,3 +86,183 @@ struct CoreTests {
         #expect(try await storage.get(DeviceStorage.sessionKey) == nil)
     }
 }
+
+private func member(_ id: String, _ name: String, isMe: Bool = false) -> Member {
+    Member(userId: id, name: name, fullName: name, isMe: isMe, netMinor: 0, breakdown: [])
+}
+
+private let me = "0193b8a0-0000-7000-8000-000000000010"
+private let megan = "0193b8a0-0000-7000-8000-000000000030"
+private let dom = "0193b8a0-0000-7000-8000-000000000050"
+
+private let trip = Group(
+    groupId: "g", name: "Trip", baseCurrency: "GBP", fxRates: ["EUR": "0.85", "JPY": "0.005"],
+    pendingCount: 0, yourNetMinor: 0, yourSyncedNetMinor: 0,
+    members: [member(me, "You", isMe: true), member(megan, "Megan")], entries: [], failedItems: [],
+    activeScheduledCount: 0)
+
+private func expense(
+    _ shares: [(String, Int64)], amount: Int64 = 1000, currency: String = "GBP", base: Int64 = 1000
+) -> LedgerEntry {
+    LedgerEntry(
+        id: "e", groupId: "g", groupName: "Trip", kind: .expense, isoDate: "2026-12-04T00:00:00Z",
+        title: "Lunch", payerId: me, payerName: "You", amountMinor: amount, currency: currency,
+        baseCurrency: "GBP", baseAmountMinor: base, fxRateValue: currency == "GBP" ? nil : "0.80",
+        fxIsEstimate: false, impactType: .credit, impactMinor: 0, unsynced: false,
+        concurrentEditFlagged: false,
+        shares: shares.map { Share(userId: $0.0, name: "Someone", amountMinor: $0.1) }, receipt: nil,
+        note: nil, scheduledSettlementId: nil)
+}
+
+/// These use the core's own sums through its Swift binding.
+struct ExpenseFormTests {
+    private func form(_ amount: String, _ mode: SplitMode) -> ExpenseForm {
+        var form = ExpenseForm(group: trip)
+        form.title = " Lunch "
+        form.amount = amount
+        form.mode = mode
+        return form
+    }
+
+    @Test func givesTheOddPennyToThePayer() {
+        let form = form("10.01", .equal)
+        #expect(form.split.amounts == [me: 501, megan: 500])
+        #expect(form.input?.description == "Lunch")
+        #expect(form.input?.split == .equal([me, megan]))
+    }
+
+    @Test func exactSharesMustAddUp() {
+        var form = form("10", .exact)
+        #expect(form.split.problem == "Enter at least one share.")
+        form.exact = [me: "4"]
+        #expect(form.split.problem == "£6.00 left to assign.")
+        form.exact[megan] = "7"
+        #expect(form.split.problem == "£1.00 over total.")
+        #expect(form.input == nil)
+        form.exact[megan] = "6"
+        #expect(
+            form.input?.split
+                == .exact([
+                    ExactShare(userId: me, amountMinor: 400), ExactShare(userId: megan, amountMinor: 600),
+                ]))
+    }
+
+    @Test func weighsSharesAndPercentages() {
+        var shares = form("9", .shares)
+        shares.shares[megan] = "2"
+        #expect(shares.split.amounts == [me: 300, megan: 600])
+        shares.shares[megan] = "1.5"
+        #expect(shares.input == nil)
+
+        var percent = form("10", .percent)
+        #expect(percent.split.amounts == [me: 500, megan: 500])
+        percent.percents[me] = "33.34"
+        #expect(percent.split.problem == "16.66% left to reach 100%.")
+        percent.percents[megan] = "66.66"
+        #expect(percent.split.amounts == [me: 333, megan: 667])
+    }
+
+    @Test func convertsAtTheDaysRateOnlyForItsDay() {
+        var form = form("100", .equal)
+        form.currency = "EUR"
+        form.day = "2026-12-04"
+        #expect(form.baseMinor == 8500)
+        #expect(form.conversionNote?.hasSuffix("estimated rate") == true)
+        form.dayRate = DayRate(
+            date: "2026-12-04", from: "EUR", to: "GBP", rate: "0.9", rateDate: "2026-12-03")
+        #expect(form.baseMinor == 9000)
+        #expect(form.conversionNote == "≈ £90.00 in group currency · ECB rate for 03 Dec")
+        #expect(form.input?.dayRate != nil)
+        form.day = "2026-12-05"
+        #expect(form.baseMinor == 8500)
+        #expect(form.input?.dayRate == nil)
+        form.currency = "JPY"
+        #expect(form.baseMinor == 50)
+        form.currency = "USD"
+        #expect(form.input == nil)
+    }
+
+    @Test func editingKeepsTheTotalUntilTheAmountChanges() {
+        var form = ExpenseForm(
+            group: trip, entry: expense([(me, 400), (megan, 400)], amount: 1000, currency: "EUR", base: 800))
+        #expect(form.mode == .equal)
+        form.dayRate = DayRate(
+            date: "2026-12-04", from: "EUR", to: "GBP", rate: "0.9", rateDate: "2026-12-04")
+        #expect(form.baseMinor == 800)
+        #expect(form.input?.dayRate == nil)
+        form.amount = "20"
+        #expect(form.baseMinor == 1800)
+    }
+
+    @Test func editingKeepsUnequalAndFormerMembersShares() {
+        let unequal = ExpenseForm(group: trip, entry: expense([(me, 300), (megan, 700)]))
+        #expect(unequal.mode == .exact)
+        #expect(unequal.exact == [me: "3.00", megan: "7.00"])
+
+        let withFormer = ExpenseForm(group: trip, entry: expense([(me, 500), (dom, 500)]))
+        #expect(withFormer.people.map(\.id) == [me, megan, dom])
+        #expect(withFormer.input?.split == .equal([me, dom]))
+    }
+}
+
+struct ReceiptFormTests {
+    @Test func sharesTaxAndConvertsToTheGroupsCurrency() throws {
+        var form = ReceiptForm(
+            entry: expense([(me, 1000)], amount: 1250, currency: "EUR", base: 1000), members: trip.members)
+        #expect(throws: ReceiptForm.Problem(message: "Add at least one receipt item.")) {
+            try form.result().get()
+        }
+        let added = [("Pizza", "-1"), (" Pizza ", "10"), ("Wine", "10")].map {
+            form.add(name: $0.0, price: $0.1)
+        }
+        #expect(added == [false, true, true])
+        form.items[1].assignedTo = [megan]
+        form.tax = "5"
+        let result = try form.result().get()
+        #expect(result.totalMinor == 2500)
+        #expect(result.shares == [me: 500, megan: 1500])
+        #expect(result.split.items.map(\.name) == ["Pizza", "Wine"])
+
+        form.discount = "100"
+        #expect((try? form.result().get()) == nil)
+        form.discount = ""
+        form.items[0].assignedTo = []
+        #expect((try? form.result().get()) == nil)
+    }
+}
+
+struct GroupTests {
+    @Test func readsInviteLinksAndCodes() {
+        #expect(InviteLink.code(in: " https://x.example/#/join/AB-12 ") == "AB-12")
+        #expect(InviteLink.code(in: "AB12") == "AB12")
+        for text in ["", "https://x.example/", "two words"] { #expect(InviteLink.code(in: text) == nil) }
+    }
+
+    @Test func matchesSplitwiseNames() {
+        let members = [
+            member(me, "Joshua Gawley"), member(megan, "Megan S"), member(dom, "Dom K"),
+        ]
+        #expect(SplitwiseMembers.suggest(["megan jones", "Joshua Gawley", "D"], members) == [megan, me, dom])
+        #expect(SplitwiseMembers.suggest(["A", "B"], members) == [nil, nil])
+    }
+
+    @Test func paysInTheDirectionOfTheDebt() {
+        let owe = BreakdownLine(otherUserId: megan, otherName: "Megan", direction: .debt, amountMinor: 5)
+        let owed = BreakdownLine(otherUserId: megan, otherName: "Megan", direction: .credit, amountMinor: 5)
+        #expect(
+            trip.payment(for: owe, amountMinor: 5)
+                == Payment(fromUserId: me, toUserId: megan, amountMinor: 5))
+        #expect(
+            trip.payment(for: owed, amountMinor: 5)
+                == Payment(fromUserId: megan, toUserId: me, amountMinor: 5))
+    }
+
+    @Test func amountFieldsReadBackWhatTheyShow() {
+        for (minor, exponent, text) in [(5, 2, "0.05"), (1640, 2, "16.40"), (1640, 0, "1640"), (1234, 3, "1.234")] {
+            #expect(Money.input(Int64(minor), exponent: exponent) == text)
+            #expect(Money.parse(text, exponent: exponent) == Int64(minor))
+        }
+        #expect(Money.parseOrZero("", exponent: 2) == 0)
+        #expect(Money.parseOrZero("x", exponent: 2) == nil)
+    }
+}

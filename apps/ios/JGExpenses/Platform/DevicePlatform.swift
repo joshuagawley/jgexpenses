@@ -21,12 +21,17 @@ final class DevicePlatform: MobilePlatform {
         identity = NeonIdentity(session: session, secrets: secrets, origin: origin)
     }
 
-    static func standard() -> DevicePlatform {
+    /// The server this build talks to, which also serves the web app.
+    static var serverOrigin: String {
         guard let origin = Bundle.main.object(forInfoDictionaryKey: "JGServerOrigin") as? String else {
             fatalError("JGServerOrigin is missing from Info.plist")
         }
-        return DevicePlatform(
-            origin: origin,
+        return origin
+    }
+
+    static func standard() -> DevicePlatform {
+        DevicePlatform(
+            origin: serverOrigin,
             directory: .applicationSupportDirectory.appending(path: "storage"),
             secrets: SecureStore(service: "com.jgexpenses"))
     }

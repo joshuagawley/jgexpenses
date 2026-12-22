@@ -9,6 +9,10 @@ final class AppModel {
     private(set) var isOffline = false
     /// A failure to show the user, cleared when they dismiss it.
     var failure: String?
+    /// Good news to show the user, cleared the same way.
+    var notice: String?
+    /// The views able to show those, topmost last. Only that one does.
+    var alertHosts: [UUID] = []
 
     @ObservationIgnored private let app: any MobileAppProtocol
 
@@ -43,6 +47,22 @@ final class AppModel {
         }
     }
 
+    func entry(_ id: String) -> LedgerEntry? {
+        workspace?.groups.lazy.flatMap(\.entries).first { $0.id == id }
+    }
+
+    /// Picks up other members' changes while the app is open. The next poll covers a failure.
+    func poll() async {
+        guard !isSyncing, let workspace, workspace.auth.mode != .unauthenticated,
+            workspace.currentUser.needsDisplayName != true
+        else { return }
+        if workspace.totalPendingCount > 0 || isOffline {
+            await sync()
+        } else if let fresh = try? await run(.refreshWorkspace) as Workspace {
+            self.workspace = fresh
+        }
+    }
+
     /// Runs an operation that returns the workspace, and says whether it worked.
     @discardableResult
     func perform(_ operation: Operation) async -> Bool {
@@ -62,9 +82,44 @@ final class AppModel {
         return true
     }
 
-    func sendCode(to email: String) async -> Bool {
+    /// Runs an operation whose result also carries the workspace.
+    func update<Result: WorkspaceResult>(_ operation: Operation) async -> Result? {
+        guard let result: Result = await load(operation) else { return nil }
+        workspace = result.workspace
+        return result
+    }
+
+    /// Runs an operation that returns something other than the workspace.
+    func load<Result: Decodable>(_ operation: Operation) async -> Result? {
         do {
-            _ = try await execute(.sendEmailOtp(email: email))
+            return try await run(operation)
+        } catch {
+            await report(error)
+            return nil
+        }
+    }
+
+    /// The official rate for a day. Without one the expense keeps an estimate, so failing is fine.
+    func dayRate(from: String, to: String, date: String) async -> DayRate? {
+        try? await run(.loadDayRate(from: from, to: to, date: date))
+    }
+
+    /// Everything the server holds about the user, as JSON.
+    func exportAccount() async -> Data? {
+        do {
+            return try await execute(.exportAccountData)
+        } catch {
+            await report(error)
+            return nil
+        }
+    }
+
+    func sendCode(to email: String) async -> Bool { await send(.sendEmailOtp(email: email)) }
+
+    /// Runs an operation that returns nothing, and says whether it worked.
+    func send(_ operation: Operation) async -> Bool {
+        do {
+            _ = try await execute(operation)
             return true
         } catch {
             await report(error)
@@ -77,8 +132,8 @@ final class AppModel {
         return Data(try await app.execute(operation: json).utf8)
     }
 
-    private func run(_ operation: Operation) async throws -> Workspace {
-        try JSONDecoder().decode(Workspace.self, from: await execute(operation))
+    private func run<Result: Decodable>(_ operation: Operation) async throws -> Result {
+        try JSONDecoder().decode(Result.self, from: await execute(operation))
     }
 
     private func report(_ error: any Error) async {
