@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod expenses;
+pub mod json;
 mod settlements;
 mod splitwise;
 mod sync;

@@ -1312,7 +1312,6 @@ dependencies = [
  "console_error_panic_hook",
  "jgexpenses-domain",
  "jgexpenses-sync-core",
- "serde",
  "serde_json",
  "uuid",
  "wasm-bindgen",

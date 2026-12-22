@@ -1080,3 +1080,66 @@ fn engines_saved_before_bank_links_still_load() {
     let restored: GroupSyncEngine = serde_json::from_value(saved).unwrap();
     assert_eq!(restored, engine);
 }
+
+#[test]
+fn snapshot_omits_deleted_expenses_and_reports_pending_count() {
+    let group_id = Uuid::now_v7();
+    let alice = Uuid::from_u128(1);
+    let now = Utc::now();
+
+    let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
+    let kept_ev = engine
+        .record_expense(
+            alice,
+            alice,
+            "Kept",
+            Money::new(1000, Currency::GBP),
+            SplitSpec::Equal {
+                participants: vec![alice],
+            },
+            None,
+            None,
+            now,
+        )
+        .unwrap()
+        .clone();
+    let deleted_ev = engine
+        .record_expense(
+            alice,
+            alice,
+            "Deleted",
+            Money::new(500, Currency::GBP),
+            SplitSpec::Equal {
+                participants: vec![alice],
+            },
+            None,
+            None,
+            now,
+        )
+        .unwrap()
+        .clone();
+    let EventKind::ExpenseCreated {
+        expense_id: deleted_id,
+        ..
+    } = deleted_ev.kind
+    else {
+        unreachable!();
+    };
+    let EventKind::ExpenseCreated {
+        expense_id: kept_id,
+        ..
+    } = kept_ev.kind
+    else {
+        unreachable!();
+    };
+    engine.delete_expense(alice, deleted_id, now).unwrap();
+
+    assert_eq!(engine.pending_count(), 3);
+
+    let val: serde_json::Value = serde_json::from_str(&engine.snapshot_json().unwrap()).unwrap();
+    let expenses = val["expenses"].as_object().unwrap();
+    assert_eq!(expenses.len(), 1);
+    assert!(expenses.contains_key(&kept_id.to_string()));
+    assert!(!expenses.contains_key(&deleted_id.to_string()));
+    assert_eq!(val["pending_count"].as_u64(), Some(3));
+}
