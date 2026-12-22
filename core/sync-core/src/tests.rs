@@ -586,6 +586,52 @@ fn update_and_delete_expense_preserve_fx_on_split_only_edits() {
 }
 
 #[test]
+fn update_expense_ignores_the_order_of_unchanged_splits() {
+    let (alice, bob) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let now = Utc::now();
+    let share = |user_id, amount_minor| SplitShare {
+        user_id,
+        amount_minor,
+    };
+    let mut engine = GroupSyncEngine::new(Uuid::now_v7(), Currency::GBP);
+    let created = engine
+        .record_expense(
+            alice,
+            alice,
+            "Dinner",
+            Money::new(1000, Currency::GBP),
+            SplitSpec::Exact {
+                splits: vec![share(alice, 300), share(bob, 700)],
+            },
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+    let (expense_id, _, _) = unwrap_created(created).unwrap();
+
+    let renamed = engine
+        .update_expense(
+            alice,
+            expense_id,
+            Some("Supper".into()),
+            None,
+            None,
+            Some(SplitSpec::Exact {
+                splits: vec![share(bob, 700), share(alice, 300)],
+            }),
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+    assert!(matches!(
+        &renamed.kind,
+        EventKind::ExpensePatched { patch, .. } if patch.financial.is_none()
+    ));
+}
+
+#[test]
 fn update_expense_patches_occurred_on_only_when_it_changes() {
     let alice = Uuid::from_u128(1);
     let now = Utc::now();

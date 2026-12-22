@@ -71,6 +71,11 @@ pub(crate) fn resolve_splits(
     }
 }
 
+/// Whether two splits, each naming a person once, give everyone the same share in any order.
+fn same_shares(a: &[SplitShare], b: &[SplitShare]) -> bool {
+    a.len() == b.len() && a.iter().all(|share| b.contains(share))
+}
+
 /// Converts `amount`, in the expense's own currency, at the rate the expense already has.
 fn convert_at_existing_rate(expense: &Expense, amount: Money) -> Result<FxSnapshot, DomainError> {
     let fx = expense.fx_snapshot;
@@ -301,12 +306,12 @@ impl GroupSyncEngine {
 
             (new_amount != existing.original_amount
                 || new_fx != existing.fx_snapshot
-                || new_splits != existing.splits)
-                .then_some(ExpenseAmountPatch {
-                    original_amount: new_amount,
-                    fx_snapshot: new_fx,
-                    splits: new_splits,
-                })
+                || !same_shares(&new_splits, &existing.splits))
+            .then_some(ExpenseAmountPatch {
+                original_amount: new_amount,
+                fx_snapshot: new_fx,
+                splits: new_splits,
+            })
         } else {
             None
         };
