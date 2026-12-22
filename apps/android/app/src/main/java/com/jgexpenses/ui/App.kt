@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -21,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,13 +38,20 @@ import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.AppState
 import com.jgexpenses.model.AuthMode
 import com.jgexpenses.model.Workspace
+import kotlinx.coroutines.delay
 
 @Composable
 fun App(model: AppModel) {
     val state by model.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.becameActive() }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            model.becameActive()
+            while (true) {
+                delay(POLL_MILLIS)
+                model.poll()
+            }
+        }
     }
 
     Surface(Modifier.fillMaxSize()) {
@@ -64,18 +74,29 @@ fun App(model: AppModel) {
     }
 }
 
+private const val POLL_MILLIS = 30_000L
+
 private enum class Destination(val label: String, val icon: Int) {
     Groups("Groups", R.drawable.ic_group),
     AllExpenses("All expenses", R.drawable.ic_list),
     Settings("Settings", R.drawable.ic_settings),
 }
 
+private enum class Sheet { NewGroup, JoinGroup, AddExpense, SettleUp, Schedules, Invite, Manage }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MainScreen(model: AppModel, state: AppState, workspace: Workspace) {
+private fun MainScreen(
+    model: AppModel,
+    state: AppState,
+    workspace: Workspace,
+) {
     var destination by rememberSaveable { mutableStateOf(Destination.Groups) }
     var openGroupId by rememberSaveable { mutableStateOf<String?>(null) }
-    var isAdding by rememberSaveable { mutableStateOf(false) }
+    var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
+    // The debt being settled from the overall balances.
+    var settlingGroupId by rememberSaveable { mutableStateOf<String?>(null) }
+    var settlingUserId by rememberSaveable { mutableStateOf<String?>(null) }
     var openEntryId by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Null when nothing is open, and also when the open group has gone.
@@ -99,9 +120,22 @@ private fun MainScreen(model: AppModel, state: AppState, workspace: Workspace) {
                 actions = {
                     SyncStatusPill(state, model::requestSync)
                     if (group != null) {
-                        IconButton({ isAdding = true }) {
+                        IconButton({ sheet = Sheet.AddExpense }) {
                             Icon(painterResource(R.drawable.ic_add), "Add expense")
                         }
+                        ActionMenu(
+                            R.drawable.ic_more,
+                            "Group options",
+                            "Invite" to { sheet = Sheet.Invite },
+                            "Manage group" to { sheet = Sheet.Manage },
+                        )
+                    } else if (destination == Destination.Groups) {
+                        ActionMenu(
+                            R.drawable.ic_add,
+                            "Add group",
+                            "New group" to { sheet = Sheet.NewGroup },
+                            "Join with invite" to { sheet = Sheet.JoinGroup },
+                        )
                     }
                 },
             )
@@ -131,18 +165,65 @@ private fun MainScreen(model: AppModel, state: AppState, workspace: Workspace) {
             when (destination) {
                 Destination.Groups ->
                     if (group == null) {
-                        GroupsScreen(workspace.groups) { openGroupId = it.groupId }
+                        GroupsScreen(
+                            workspace.groups,
+                            onCreate = { sheet = Sheet.NewGroup },
+                            onJoin = { sheet = Sheet.JoinGroup },
+                        ) { openGroupId = it.groupId }
                     } else {
-                        GroupScreen(model, group) { openEntryId = it.id }
+                        GroupScreen(
+                            model,
+                            group,
+                            isUnreadable = group.groupId in workspace.unreadableGroupIds,
+                            onSettle = { sheet = Sheet.SettleUp },
+                            onSchedules = { sheet = Sheet.Schedules },
+                        ) { openEntryId = it.id }
                     }
-                Destination.AllExpenses -> AllExpensesScreen(workspace) { openEntryId = it.id }
+                Destination.AllExpenses -> AllExpensesScreen(
+                    model,
+                    workspace,
+                    onSettle = { group, line ->
+                        settlingGroupId = group.groupId
+                        settlingUserId = line.otherUserId
+                    },
+                ) { openEntryId = it.id }
                 Destination.Settings -> SettingsScreen(model, state, workspace)
             }
         }
     }
 
-    if (isAdding && group != null) ExpenseSheet(model, group) { isAdding = false }
-    workspace.entries.find { it.id == openEntryId }?.let {
-        EntryDetailSheet(model, it) { openEntryId = null }
+    val close = { sheet = null }
+    val open = { id: String -> openGroupId = id }
+    when (sheet) {
+        Sheet.NewGroup -> CreateGroupSheet(model, open, close)
+        Sheet.JoinGroup -> JoinGroupSheet(model, open, close)
+        Sheet.AddExpense -> group?.let { ExpenseSheet(model, it, onClose = close) }
+        Sheet.SettleUp -> group?.let { SettleUpSheet(model, it, onClose = close) }
+        Sheet.Schedules -> group?.let { SchedulesSheet(model, it, close) }
+        Sheet.Invite -> group?.let { InviteSheet(model, it, close) }
+        Sheet.Manage -> group?.let { ManageGroupSheet(model, it, close) }
+        null -> Unit
+    }
+    workspace.groups.find { it.groupId == settlingGroupId }?.let {
+        SettleUpSheet(model, it, settlingUserId) { settlingGroupId = null }
+    }
+    workspace.entries.find { it.id == openEntryId }?.let { entry ->
+        val itsGroup = workspace.groups.first { it.groupId == entry.groupId }
+        EntryDetailSheet(model, entry, itsGroup) { openEntryId = null }
+    }
+}
+
+/** An icon that opens a menu of [actions]. */
+@Composable
+private fun ActionMenu(icon: Int, label: String, vararg actions: Pair<String, () -> Unit>) = Box {
+    var isOpen by remember { mutableStateOf(false) }
+    IconButton({ isOpen = true }) { Icon(painterResource(icon), label) }
+    DropdownMenu(isOpen, { isOpen = false }) {
+        actions.forEach { (text, act) ->
+            DropdownMenuItem({ Text(text) }, {
+                isOpen = false
+                act()
+            })
+        }
     }
 }

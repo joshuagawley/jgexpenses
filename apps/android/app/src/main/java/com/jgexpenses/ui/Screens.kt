@@ -7,12 +7,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,22 +30,33 @@ import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.AppState
 import com.jgexpenses.model.AuthMode
+import com.jgexpenses.model.BreakdownLine
 import com.jgexpenses.model.Group
 import com.jgexpenses.model.Impact
 import com.jgexpenses.model.LedgerEntry
+import com.jgexpenses.model.Money
 import com.jgexpenses.model.Operation
 import com.jgexpenses.model.Workspace
+import com.jgexpenses.model.debts
 import kotlinx.coroutines.launch
 
 @Composable
-fun GroupsScreen(groups: List<Group>, onOpen: (Group) -> Unit) = LazyColumn(Modifier.fillMaxSize()) {
+fun GroupsScreen(
+    groups: List<Group>,
+    onCreate: () -> Unit,
+    onJoin: () -> Unit,
+    onOpen: (Group) -> Unit,
+) = LazyColumn(Modifier.fillMaxSize()) {
     if (groups.isEmpty()) {
         item {
-            Text(
-                "No groups yet. Create or join a group on the web app and it will appear here.",
-                Modifier.padding(DesignTokens.spacingMd),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column(Modifier.padding(DesignTokens.spacingMd)) {
+                Text(
+                    "No groups yet. Create one to start tracking expenses, or join with an invite.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(onCreate) { Text("New group") }
+                TextButton(onJoin) { Text("Join with invite") }
+            }
         }
     }
     items(groups, key = { it.groupId }) { group ->
@@ -61,8 +74,14 @@ fun GroupsScreen(groups: List<Group>, onOpen: (Group) -> Unit) = LazyColumn(Modi
 }
 
 @Composable
-fun GroupScreen(model: AppModel, group: Group, onOpen: (LedgerEntry) -> Unit) {
-    val scope = rememberCoroutineScope()
+fun GroupScreen(
+    model: AppModel,
+    group: Group,
+    isUnreadable: Boolean,
+    onSettle: () -> Unit,
+    onSchedules: () -> Unit,
+    onOpen: (LedgerEntry) -> Unit,
+) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             val impact = Impact.of(group.yourNetMinor)
@@ -82,32 +101,65 @@ fun GroupScreen(model: AppModel, group: Group, onOpen: (LedgerEntry) -> Unit) {
                     FontWeight.Bold,
                 )
                 UnsyncedNote(group.pendingCount)
+                if (group.debts().isNotEmpty()) Button(onSettle) { Text("Settle up") }
+            }
+            LabeledRow("Scheduled settlements", Modifier.clickable(onClick = onSchedules)) {
+                val active = group.activeScheduledCount
+                Text(if (active > 0) "$active active" else "Set up", color = MaterialTheme.colorScheme.primary)
             }
         }
         items(group.members.filterNot { it.isMe }, key = { "member-${it.userId}" }) {
             LabeledRow(it.name) { NetBalance(it.netMinor, group.baseCurrency, isMe = false) }
-        }
-        if (group.failedItems.isNotEmpty()) {
-            item { SectionHeader("Could not sync") }
-            items(group.failedItems, key = { "failed-${it.eventId}" }) { item ->
-                ListItem(
-                    supportingContent = { Text(item.reason, color = MaterialTheme.colorScheme.error) },
-                    trailingContent = {
-                        TextButton({
-                            scope.launch {
-                                model.perform(Operation.DismissFailedSync(item.groupId, item.eventId))
-                            }
-                        }) { Text("Dismiss") }
-                    },
-                ) { Text(item.summary) }
+            it.breakdown.forEach { line ->
+                val direction = if (line.direction == Impact.Debt) "to" else "from"
+                Hint(
+                    "${Money.format(line.amountMinor, group.baseCurrency)} $direction ${line.otherName}",
+                    Modifier.padding(horizontal = DesignTokens.spacingMd),
+                )
             }
         }
+        troubles(model, listOf(group), if (isUnreadable) listOf(group) else emptyList())
         ledger(group.entries, showsGroup = false, onOpen)
     }
 }
 
+/** Changes the server turned down, and saved copies that could not be read. */
+private fun LazyListScope.troubles(model: AppModel, groups: List<Group>, unreadable: List<Group>) {
+    if (unreadable.isNotEmpty()) {
+        item {
+            Text(
+                "The copy of ${unreadable.joinToString { it.name }} saved on this device could not be read, " +
+                    "so it is being reloaded from the server. Changes you had not synced may be missing.",
+                Modifier.padding(DesignTokens.spacingMd),
+                color = LocalLedgerColors.current.pending,
+            )
+        }
+    }
+    val failed = groups.flatMap { it.failedItems }
+    if (failed.isEmpty()) return
+    item { SectionHeader("Could not sync") }
+    items(failed, key = { "failed-${it.eventId}" }) { item ->
+        val scope = rememberCoroutineScope()
+        ListItem(
+            supportingContent = { Text(item.reason, color = MaterialTheme.colorScheme.error) },
+            trailingContent = {
+                TextButton({
+                    scope.launch {
+                        model.perform(Operation.DismissFailedSync(item.groupId, item.eventId))
+                    }
+                }) { Text("Dismiss") }
+            },
+        ) { Text(if (groups.size > 1) "${item.groupName}: ${item.summary}" else item.summary) }
+    }
+}
+
 @Composable
-fun AllExpensesScreen(workspace: Workspace, onOpen: (LedgerEntry) -> Unit) {
+fun AllExpensesScreen(
+    model: AppModel,
+    workspace: Workspace,
+    onSettle: (Group, BreakdownLine) -> Unit,
+    onOpen: (LedgerEntry) -> Unit,
+) {
     val colors = LocalLedgerColors.current
     LazyColumn(Modifier.fillMaxSize()) {
         item { SectionHeader("Overall balances") }
@@ -126,11 +178,25 @@ fun AllExpensesScreen(workspace: Workspace, onOpen: (LedgerEntry) -> Unit) {
                 }
             }
         }
+        val debts = workspace.groups.flatMap { group -> group.debts().map { group to it } }
+        items(debts, key = { (group, line) -> "debt-${group.groupId}-${line.otherUserId}" }) { (group, line) ->
+            val owes = if (line.direction == Impact.Debt) "You owe" else "Owes you"
+            ListItem(
+                supportingContent = {
+                    Text(
+                        "$owes ${Money.format(line.amountMinor, group.baseCurrency)} · ${group.name}",
+                        color = colors.of(line.direction),
+                    )
+                },
+                trailingContent = { OutlinedButton({ onSettle(group, line) }) { Text("Settle") } },
+            ) { Text(line.otherName) }
+        }
         item {
             Column(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
                 UnsyncedNote(workspace.totalPendingCount)
             }
         }
+        troubles(model, workspace.groups, workspace.groups.filter { it.groupId in workspace.unreadableGroupIds })
         ledger(workspace.entries, showsGroup = true, onOpen)
     }
 }

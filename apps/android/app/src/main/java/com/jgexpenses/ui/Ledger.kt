@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +39,7 @@ import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.AppState
 import com.jgexpenses.model.EntryKind
+import com.jgexpenses.model.Group
 import com.jgexpenses.model.Impact
 import com.jgexpenses.model.LedgerDate
 import com.jgexpenses.model.LedgerEntry
@@ -168,11 +170,7 @@ private fun ExpenseRow(entry: LedgerEntry, showsGroup: Boolean, onOpen: () -> Un
         val impact = if (isSettlement) Impact.Settled else entry.impactType
         val color = LocalLedgerColors.current.of(impact)
         Column(horizontalAlignment = Alignment.End) {
-            val label = when {
-                isSettlement -> "Settled"
-                impact == Impact.Credit -> "You lent"
-                else -> "You borrowed"
-            }
+            val label = if (isSettlement) "Settled" else impact.label
             Text(label, color = color, style = MaterialTheme.typography.labelMedium)
             if (isSettlement) {
                 MoneyText(entry.amountMinor, entry.currency, color)
@@ -183,10 +181,13 @@ private fun ExpenseRow(entry: LedgerEntry, showsGroup: Boolean, onOpen: () -> Un
     }
 }
 
+private val Impact.label get() = if (this == Impact.Credit) "You lent" else "You borrowed"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EntryDetailSheet(model: AppModel, entry: LedgerEntry, onClose: () -> Unit) {
+fun EntryDetailSheet(model: AppModel, entry: LedgerEntry, group: Group, onClose: () -> Unit) {
     var confirmsDelete by remember { mutableStateOf(false) }
+    var isEditing by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val date = LedgerDate.of(entry.isoDate)
 
@@ -198,6 +199,13 @@ fun EntryDetailSheet(model: AppModel, entry: LedgerEntry, onClose: () -> Unit) {
                     Modifier.padding(horizontal = DesignTokens.spacingMd),
                     style = MaterialTheme.typography.titleLarge,
                 )
+                if (entry.concurrentEditFlagged) {
+                    Text(
+                        "Concurrent offline edits were merged on this expense. Review shares.",
+                        Modifier.padding(horizontal = DesignTokens.spacingMd),
+                        color = LocalLedgerColors.current.pending,
+                    )
+                }
                 LabeledRow("Date") { Text("${date.day} ${date.monthYear}") }
                 LabeledRow("Group") { Text(entry.groupName) }
                 LabeledRow("Paid by") { Text(entry.payerName) }
@@ -206,6 +214,10 @@ fun EntryDetailSheet(model: AppModel, entry: LedgerEntry, onClose: () -> Unit) {
                     LabeledRow(if (entry.fxIsEstimate) "Converted (est. rate)" else "Converted") {
                         MoneyText(entry.baseAmountMinor, entry.baseCurrency)
                     }
+                }
+                entry.rateLabel?.let { LabeledRow("Exchange rate") { Text(it) } }
+                if (entry.scheduledSettlementId != null) {
+                    LabeledRow("Schedule") { Text("Scheduled settlement") }
                 }
                 entry.note?.let { LabeledRow("Note") { Text(it) } }
             }
@@ -217,15 +229,36 @@ fun EntryDetailSheet(model: AppModel, entry: LedgerEntry, onClose: () -> Unit) {
                 items(entry.shares) { share ->
                     LabeledRow(share.name) { MoneyText(share.amountMinor, entry.baseCurrency) }
                 }
+                item {
+                    LabeledRow(entry.impactType.label) {
+                        val color = LocalLedgerColors.current.of(entry.impactType)
+                        MoneyText(entry.impactMinor, entry.baseCurrency, color)
+                    }
+                }
+            }
+            if (entry.kind == EntryKind.Expense) {
+                item {
+                    HorizontalDivider()
+                    ReceiptSection(model, entry, group)
+                }
             }
             item {
-                TextButton({ confirmsDelete = true }, Modifier.padding(DesignTokens.spacingXs)) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                HorizontalDivider()
+                Row(Modifier.padding(DesignTokens.spacingXs)) {
+                    TextButton({ isEditing = true }) { Text("Edit") }
+                    DangerButton("Delete") { confirmsDelete = true }
                 }
             }
         }
     }
 
+    if (isEditing) {
+        if (entry.kind == EntryKind.Settlement) {
+            EditPaymentSheet(model, entry) { isEditing = false }
+        } else {
+            ExpenseSheet(model, group, entry) { isEditing = false }
+        }
+    }
     if (confirmsDelete) {
         AlertDialog(
             onDismissRequest = { confirmsDelete = false },
