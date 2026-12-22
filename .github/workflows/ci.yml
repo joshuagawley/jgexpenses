@@ -45,6 +45,8 @@ jobs:
       core: ${{ steps.affected.outputs.core || 'true' }}
       backend: ${{ steps.affected.outputs.backend || 'true' }}
       web: ${{ steps.affected.outputs.web || 'true' }}
+      android: ${{ steps.affected.outputs.android || 'true' }}
+      ios: ${{ steps.affected.outputs.ios || 'true' }}
       design: ${{ steps.affected.outputs.design || 'true' }}
       openapi: ${{ steps.affected.outputs.openapi || 'true' }}
       infra: ${{ steps.affected.outputs.infra || 'true' }}
@@ -78,6 +80,8 @@ jobs:
           core=true
           backend=true
           web=true
+          android=true
+          ios=true
           design=true
           openapi=true
           infra=true
@@ -98,6 +102,8 @@ jobs:
               core: ($ci_changed or has_any($projects; ["sync-core", "app-core", "core-wasm", "core-uniffi"])),
               backend: ($ci_changed or has_any($projects; ["backend"])),
               web: ($ci_changed or has_any($projects; ["web"])),
+              android: ($ci_changed or has_any($projects; ["android"])),
+              ios: ($ci_changed or has_any($projects; ["ios"])),
               design: ($ci_changed or has_any($projects; ["design"])),
               openapi: ($ci_changed or has_any($projects; ["backend"]) or has_any($files; ["apps/web/openapi.json", "apps/web/src/api/generated.ts"])),
               infra: ($ci_changed or has_any($projects; ["infra"])),
@@ -351,6 +357,100 @@ jobs:
             apps/web/test-results
           retention-days: 7
 
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-tools
+        with:
+          tools: moon mold sccache
+          rust: "true"
+          sccache: "true"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Ensure Android NDK and accept SDK licenses
+        run: |
+          set -euo pipefail
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          if [[ -z "${ANDROID_NDK_HOME:-}" ]] && ! compgen -G "${ANDROID_HOME}/ndk/*" > /dev/null; then
+            "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.3.13750724"
+          fi
+      - run: moon run android:build-core
+      - run: moon run android:test
+      - name: Build release AAB
+        env:
+          JG_VERSION_CODE: ${{ github.run_number }}
+          JG_VERSION_NAME: ${{ github.event_name == 'release' && github.ref_name || '' }}
+        run: |
+          set -euo pipefail
+          export JG_VERSION_NAME="${JG_VERSION_NAME#v}"
+          moon run android:bundle-release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-aab
+          path: apps/android/app/build/outputs/bundle/release/*.aab
+          retention-days: 7
+      - name: Show sccache stats
+        if: always()
+        run: sccache --show-stats
+
+  ios:
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: macos-26
+    env:
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-tools
+        with:
+          tools: moon sccache
+          rust: "true"
+          sccache: "true"
+      - run: moon run ios:build-core
+      - name: Run iOS tests
+        run: |
+          set -euo pipefail
+          IOS_DEVICE="$(xcrun simctl list devices available -j | jq -r '
+            [.devices | to_entries[] | select(.key | contains("iOS")) | .value[]] as $sims
+            | ([$sims[] | select(.name == "iPhone 17 Pro")][0]
+               // [$sims[] | select(.name | startswith("iPhone"))][0])
+            | .name // empty
+          ')"
+          if [[ -z "${IOS_DEVICE}" ]]; then
+            echo "::error::No available iPhone simulator found" >&2
+            exit 1
+          fi
+          echo "Using iOS Simulator: ${IOS_DEVICE}"
+          IOS_DEVICE="${IOS_DEVICE}" moon run ios:test
+      - name: Build unsigned Release
+        env:
+          JG_VERSION_CODE: ${{ github.run_number }}
+          JG_VERSION_NAME: ${{ github.event_name == 'release' && github.ref_name || '' }}
+        run: |
+          set -euo pipefail
+          export JG_VERSION_NAME="${JG_VERSION_NAME#v}"
+          moon run ios:build-release
+      - name: Show sccache stats
+        if: always()
+        run: sccache --show-stats
+
   design:
     needs: changes
     if: needs.changes.outputs.design == 'true'
@@ -386,7 +486,7 @@ jobs:
       - run: moon run infra:ci
 
   deploy-dev:
-    needs: [changes, domain, core, backend, backend-release, web, e2e, design, infra]
+    needs: [changes, domain, core, backend, backend-release, web, e2e, android, ios, design, infra]
     if: ${{ !failure() && !cancelled() && needs.changes.outputs.deploy_target == 'dev' && needs.backend-release.result == 'success' && needs.web.result == 'success' }}
     permissions:
       contents: read
@@ -402,7 +502,7 @@ jobs:
     secrets: inherit
 
   deploy-prod:
-    needs: [changes, domain, core, backend, backend-release, web, e2e, design, infra]
+    needs: [changes, domain, core, backend, backend-release, web, e2e, android, ios, design, infra]
     if: ${{ !failure() && !cancelled() && needs.changes.outputs.deploy_target == 'production' && needs.backend-release.result == 'success' && needs.web.result == 'success' }}
     permissions:
       contents: read
