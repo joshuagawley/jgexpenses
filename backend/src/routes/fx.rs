@@ -139,7 +139,6 @@ mod tests {
         http::{Request, StatusCode},
         routing::get,
     };
-    use http_body_util::BodyExt;
     use jgexpenses_domain::{Currency, Decimal, FxRate, SyncRequest, SyncResponse};
     use sqlx::PgPool;
     use tower::ServiceExt;
@@ -148,7 +147,10 @@ mod tests {
     use super::FxRefreshResponse;
     use crate::{
         fx::{FrankfurterFxProvider, FxIngestor},
-        routes::build_router,
+        routes::{
+            build_router,
+            test_support::{json, send_json},
+        },
         state::AppState,
         store::dev_seed,
     };
@@ -239,8 +241,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ok.status(), StatusCode::OK);
-        let parsed: FxRefreshResponse =
-            serde_json::from_slice(&ok.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        let parsed: FxRefreshResponse = json(ok).await;
         assert_eq!(parsed.rate_date.to_string(), "2026-12-19");
         assert!(parsed.base_currencies.contains(&"GBP".to_owned()));
         assert_eq!(parsed.rates_upserted, 9);
@@ -264,24 +265,16 @@ mod tests {
         dev_state.inner_mut().allow_dev_auth = true;
         let sync_app = build_router(dev_state);
         let twins = Uuid::parse_str(dev_seed::GROUP_TWINS).unwrap();
-        let sync_resp = sync_app
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(format!("/v1/groups/{twins}/sync"))
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .header("content-type", "application/json")
-                    .body(Body::from(
-                        serde_json::to_vec(&SyncRequest::new(twins, 0, vec![])).unwrap(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let sync_resp = send_json(
+            &sync_app,
+            "POST",
+            format!("/v1/groups/{twins}/sync"),
+            dev_seed::USER_JOSHUA,
+            serde_json::to_vec(&SyncRequest::new(twins, 0, vec![])).unwrap(),
+        )
+        .await;
         assert_eq!(sync_resp.status(), StatusCode::OK);
-        let body: SyncResponse =
-            serde_json::from_slice(&sync_resp.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let body: SyncResponse = json(sync_resp).await;
         assert!(body.fx_rates.iter().any(|r| {
             r.from == Currency::JPY
                 && r.to == Currency::GBP
@@ -313,8 +306,7 @@ mod tests {
         state.inner_mut().fx_ingestor = ingestor("http://127.0.0.1:1");
         let stored = get_rate(&state, sunday).await.unwrap();
         for response in [fetched, stored] {
-            let bytes = response.into_body().collect().await.unwrap().to_bytes();
-            let rate: FxRate = serde_json::from_slice(&bytes).unwrap();
+            let rate: FxRate = json(response).await;
             assert_eq!(rate.rate_date.to_string(), "2026-06-05");
             assert_eq!(rate.rate, Decimal::new(80, 2));
         }

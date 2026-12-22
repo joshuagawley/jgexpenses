@@ -116,101 +116,58 @@ pub async fn import_bank_statement(
 
 #[cfg(test)]
 mod tests {
-    use axum::{
-        body::Body,
-        http::{Request, StatusCode},
-    };
-    use http_body_util::BodyExt;
+    use axum::http::StatusCode;
     use sqlx::PgPool;
-    use tower::ServiceExt;
 
     use super::BankInboxResponse;
-    use crate::{routes::build_router, state::AppState, store::dev_seed};
+    use crate::{
+        routes::{
+            build_router,
+            test_support::{json, send, send_json},
+        },
+        state::AppState,
+        store::dev_seed,
+    };
 
     #[sqlx::test(migrations = "./migrations")]
     async fn bank_inbox_is_strictly_owner_private(pool: PgPool) {
         let app = build_router(AppState::for_seeded_tests(pool).await);
 
         // Owner sees seeded private transactions.
-        let owner_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/v1/bank-inbox")
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let owner_resp = send(&app, "GET", "/v1/bank-inbox", dev_seed::USER_JOSHUA).await;
         assert_eq!(owner_resp.status(), StatusCode::OK);
-        let bytes = owner_resp.into_body().collect().await.unwrap().to_bytes();
-        let inbox: BankInboxResponse = serde_json::from_slice(&bytes).unwrap();
+        let inbox: BankInboxResponse = json(owner_resp).await;
         assert_eq!(inbox.transactions.len(), 3);
 
         // Another group member sees zero of owner's bank transactions.
-        let other_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/v1/bank-inbox")
-                    .header("x-dev-user-id", dev_seed::USER_NICHOLAS)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let other_resp = send(&app, "GET", "/v1/bank-inbox", dev_seed::USER_NICHOLAS).await;
         assert_eq!(other_resp.status(), StatusCode::OK);
-        let other_bytes = other_resp.into_body().collect().await.unwrap().to_bytes();
-        let other_inbox: BankInboxResponse = serde_json::from_slice(&other_bytes).unwrap();
+        let other_inbox: BankInboxResponse = json(other_resp).await;
         assert_eq!(other_inbox.transactions.len(), 0);
 
         // Another member cannot dismiss the owner's bank transaction.
-        let cross_dismiss = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(format!("/v1/bank-inbox/{}/dismiss", dev_seed::BANK_TX_1))
-                    .header("x-dev-user-id", dev_seed::USER_NICHOLAS)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let cross_dismiss = send(
+            &app,
+            "POST",
+            format!("/v1/bank-inbox/{}/dismiss", dev_seed::BANK_TX_1),
+            dev_seed::USER_NICHOLAS,
+        )
+        .await;
         assert_eq!(cross_dismiss.status(), StatusCode::NOT_FOUND);
 
         // Owner can dismiss tx 1.
-        let dismiss_ok = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(format!("/v1/bank-inbox/{}/dismiss", dev_seed::BANK_TX_1))
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let dismiss_ok = send(
+            &app,
+            "POST",
+            format!("/v1/bank-inbox/{}/dismiss", dev_seed::BANK_TX_1),
+            dev_seed::USER_JOSHUA,
+        )
+        .await;
         assert_eq!(dismiss_ok.status(), StatusCode::NO_CONTENT);
 
         // The other 2 transactions remain in the owner's inbox.
-        let after_resp = app
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/v1/bank-inbox")
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let after_bytes = after_resp.into_body().collect().await.unwrap().to_bytes();
-        let after_inbox: BankInboxResponse = serde_json::from_slice(&after_bytes).unwrap();
+        let after_resp = send(&app, "GET", "/v1/bank-inbox", dev_seed::USER_JOSHUA).await;
+        let after_inbox: BankInboxResponse = json(after_resp).await;
         assert_eq!(after_inbox.transactions.len(), 2);
     }
 
@@ -223,29 +180,20 @@ mod tests {
         let app = build_router(AppState::for_seeded_tests(pool).await);
         let csv = "Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance\nCARD_PAYMENT,Current,2026-12-18 10:00:00,2026-12-18 10:01:00,Cafe de Flore,-18.50,0.00,EUR,COMPLETED,100.00\nCARD_PAYMENT,Current,2026-12-18 11:00:00,2026-12-18 11:01:00,Salary,500.00,0.00,EUR,COMPLETED,600.00\n";
 
-        let import_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/v1/bank-inbox/import")
-                    .header("content-type", "application/json")
-                    .header("x-dev-user-id", dev_seed::USER_NICHOLAS)
-                    .body(Body::from(
-                        serde_json::json!({
-                            "filename": "revolut-dec.csv",
-                            "content": csv,
-                        })
-                        .to_string(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let import_resp = send_json(
+            &app,
+            "POST",
+            "/v1/bank-inbox/import",
+            dev_seed::USER_NICHOLAS,
+            serde_json::json!({
+                "filename": "revolut-dec.csv",
+                "content": csv,
+            })
+            .to_string(),
+        )
+        .await;
         assert_eq!(import_resp.status(), StatusCode::OK);
-        let body: ImportBankStatementResponse =
-            serde_json::from_slice(&import_resp.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let body: ImportBankStatementResponse = json(import_resp).await;
         assert_eq!(body.detected_format, "revolut_csv");
         assert_eq!(body.bank_name, "Revolut");
         assert_eq!(body.imported_count, 1);
@@ -257,27 +205,8 @@ mod tests {
         assert_eq!(body.transactions[0].amount_minor, 1850);
 
         // Joshua's inbox does not include Nicholas's imported transaction.
-        let joshua_inbox_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/v1/bank-inbox")
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let joshua_inbox: BankInboxResponse = serde_json::from_slice(
-            &joshua_inbox_resp
-                .into_body()
-                .collect()
-                .await
-                .unwrap()
-                .to_bytes(),
-        )
-        .unwrap();
+        let joshua_inbox_resp = send(&app, "GET", "/v1/bank-inbox", dev_seed::USER_JOSHUA).await;
+        let joshua_inbox: BankInboxResponse = json(joshua_inbox_resp).await;
         assert!(
             !joshua_inbox
                 .transactions
@@ -287,42 +216,29 @@ mod tests {
 
         // Dismissing and re-importing does not resurrect the transaction.
         let tx_id = body.transactions[0].id;
-        let dismiss = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(format!("/v1/bank-inbox/{tx_id}/dismiss"))
-                    .header("x-dev-user-id", dev_seed::USER_NICHOLAS)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let dismiss = send(
+            &app,
+            "POST",
+            format!("/v1/bank-inbox/{tx_id}/dismiss"),
+            dev_seed::USER_NICHOLAS,
+        )
+        .await;
         assert_eq!(dismiss.status(), StatusCode::NO_CONTENT);
 
-        let repeat = app
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/v1/bank-inbox/import")
-                    .header("content-type", "application/json")
-                    .header("x-dev-user-id", dev_seed::USER_NICHOLAS)
-                    .body(Body::from(
-                        serde_json::json!({
-                            "filename": "revolut-dec.csv",
-                            "content": csv,
-                        })
-                        .to_string(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let repeat = send_json(
+            &app,
+            "POST",
+            "/v1/bank-inbox/import",
+            dev_seed::USER_NICHOLAS,
+            serde_json::json!({
+                "filename": "revolut-dec.csv",
+                "content": csv,
+            })
+            .to_string(),
+        )
+        .await;
         assert_eq!(repeat.status(), StatusCode::OK);
-        let repeat_body: ImportBankStatementResponse =
-            serde_json::from_slice(&repeat.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let repeat_body: ImportBankStatementResponse = json(repeat).await;
         assert_eq!(repeat_body.imported_count, 0);
         assert_eq!(repeat_body.duplicate_count, 1);
         assert_eq!(repeat_body.transactions.len(), 0);

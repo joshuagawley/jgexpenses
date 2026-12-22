@@ -342,19 +342,22 @@ pub async fn reparse_receipt(
 
 #[cfg(test)]
 mod tests {
-    use axum::{
-        body::Body,
-        http::{Request, StatusCode},
-    };
+    use axum::http::StatusCode;
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
     use http_body_util::BodyExt;
     use jgexpenses_domain::{EventKind, SyncRequest, SyncResponse};
     use sqlx::PgPool;
-    use tower::ServiceExt;
     use uuid::Uuid;
 
     use super::{ReceiptImageResponse, ReceiptResponse};
-    use crate::{routes::build_router, state::AppState, store::dev_seed};
+    use crate::{
+        routes::{
+            build_router,
+            test_support::{json, send, send_json},
+        },
+        state::AppState,
+        store::dev_seed,
+    };
 
     async fn post_receipt(
         app: &axum::Router,
@@ -364,27 +367,18 @@ mod tests {
         content_type: &str,
         bytes: &[u8],
     ) -> (StatusCode, Vec<u8>) {
-        let resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(format!(
-                        "/v1/groups/{group_id}/expenses/{expense_id}/receipt"
-                    ))
-                    .header("x-dev-user-id", user_id)
-                    .header("content-type", "application/json")
-                    .body(Body::from(
-                        serde_json::json!({
-                            "content_type": content_type,
-                            "data_base64": BASE64.encode(bytes),
-                        })
-                        .to_string(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let resp = send_json(
+            app,
+            "POST",
+            format!("/v1/groups/{group_id}/expenses/{expense_id}/receipt"),
+            user_id,
+            serde_json::json!({
+                "content_type": content_type,
+                "data_base64": BASE64.encode(bytes),
+            })
+            .to_string(),
+        )
+        .await;
         let status = resp.status();
         let body = resp
             .into_body()
@@ -419,24 +413,16 @@ mod tests {
         assert_eq!(uploaded.items.len(), 2);
         assert_eq!(uploaded.discount_minor, 50);
 
-        let sync_resp = app
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(format!("/v1/groups/{group_id}/sync"))
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .header("content-type", "application/json")
-                    .body(Body::from(
-                        serde_json::to_vec(&SyncRequest::new(group_id, 0, vec![])).unwrap(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let sync_resp = send_json(
+            &app,
+            "POST",
+            format!("/v1/groups/{group_id}/sync"),
+            dev_seed::USER_JOSHUA,
+            serde_json::to_vec(&SyncRequest::new(group_id, 0, vec![])).unwrap(),
+        )
+        .await;
         assert_eq!(sync_resp.status(), StatusCode::OK);
-        let sync_body: SyncResponse =
-            serde_json::from_slice(&sync_resp.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let sync_body: SyncResponse = json(sync_resp).await;
         assert!(sync_body.events.iter().any(|ev| {
             matches!(&ev.kind, EventKind::ReceiptParsed { receipt_id, .. } if *receipt_id == uploaded.receipt_id)
         }));
@@ -483,44 +469,33 @@ mod tests {
         let rec: ReceiptResponse = serde_json::from_slice(&ok_bytes).unwrap();
         assert_eq!(rec.parse_status, "needs_review");
 
-        let img_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri(format!(
-                        "/v1/groups/{}/receipts/{}/image",
-                        dev_seed::GROUP_TWINS,
-                        rec.receipt_id
-                    ))
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let img_resp = send(
+            &app,
+            "GET",
+            format!(
+                "/v1/groups/{}/receipts/{}/image",
+                dev_seed::GROUP_TWINS,
+                rec.receipt_id
+            ),
+            dev_seed::USER_JOSHUA,
+        )
+        .await;
         assert_eq!(img_resp.status(), StatusCode::OK);
-        let img: ReceiptImageResponse =
-            serde_json::from_slice(&img_resp.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let img: ReceiptImageResponse = json(img_resp).await;
         assert_eq!(img.content_type, "image/jpeg");
         assert_eq!(BASE64.decode(img.data_base64).unwrap(), jpeg_bytes);
 
-        let wrong_group = app
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri(format!(
-                        "/v1/groups/{}/receipts/{}",
-                        dev_seed::GROUP_MEGAN_JOSH,
-                        rec.receipt_id
-                    ))
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let wrong_group = send(
+            &app,
+            "GET",
+            format!(
+                "/v1/groups/{}/receipts/{}",
+                dev_seed::GROUP_MEGAN_JOSH,
+                rec.receipt_id
+            ),
+            dev_seed::USER_JOSHUA,
+        )
+        .await;
         assert_eq!(wrong_group.status(), StatusCode::NOT_FOUND);
     }
 
@@ -577,65 +552,46 @@ mod tests {
             );
         let app_reparse = build_router(state);
 
-        let forbidden = app_reparse
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(format!(
-                        "/v1/groups/{}/receipts/{}/reparse",
-                        dev_seed::GROUP_MEGAN_JOSH,
-                        uploaded.receipt_id
-                    ))
-                    .header("x-dev-user-id", dev_seed::USER_NICHOLAS)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let forbidden = send(
+            &app_reparse,
+            "POST",
+            format!(
+                "/v1/groups/{}/receipts/{}/reparse",
+                dev_seed::GROUP_MEGAN_JOSH,
+                uploaded.receipt_id
+            ),
+            dev_seed::USER_NICHOLAS,
+        )
+        .await;
         assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
 
-        let ok = app_reparse
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(format!(
-                        "/v1/groups/{}/receipts/{}/reparse",
-                        dev_seed::GROUP_TWINS,
-                        uploaded.receipt_id
-                    ))
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let ok = send(
+            &app_reparse,
+            "POST",
+            format!(
+                "/v1/groups/{}/receipts/{}/reparse",
+                dev_seed::GROUP_TWINS,
+                uploaded.receipt_id
+            ),
+            dev_seed::USER_JOSHUA,
+        )
+        .await;
         assert_eq!(ok.status(), StatusCode::OK);
-        let reparsed: ReceiptResponse =
-            serde_json::from_slice(&ok.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        let reparsed: ReceiptResponse = json(ok).await;
         assert_eq!(reparsed.parse_status, "parsed");
         assert_eq!(reparsed.merchant.as_deref(), Some("Waitrose"));
         assert_eq!(reparsed.items.len(), 2);
 
-        let sync_resp = app_reparse
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(format!("/v1/groups/{group_id}/sync"))
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .header("content-type", "application/json")
-                    .body(Body::from(
-                        serde_json::to_vec(&SyncRequest::new(group_id, 0, vec![])).unwrap(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let sync_resp = send_json(
+            &app_reparse,
+            "POST",
+            format!("/v1/groups/{group_id}/sync"),
+            dev_seed::USER_JOSHUA,
+            serde_json::to_vec(&SyncRequest::new(group_id, 0, vec![])).unwrap(),
+        )
+        .await;
         assert_eq!(sync_resp.status(), StatusCode::OK);
-        let sync_body: SyncResponse =
-            serde_json::from_slice(&sync_resp.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let sync_body: SyncResponse = json(sync_resp).await;
         let receipt_events = sync_body
             .events
             .iter()

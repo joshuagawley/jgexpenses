@@ -256,7 +256,6 @@ mod tests {
         http::{Request, StatusCode},
     };
     use chrono::{NaiveDate, Utc};
-    use http_body_util::BodyExt;
     use jgexpenses_domain::{
         Currency, EventKind, GroupState, RecurrenceFrequency, ScheduledSettlementStatus,
         SyncRequest, SyncResponse,
@@ -270,7 +269,10 @@ mod tests {
         RunScheduledSettlementsResponse, UpdateScheduledSettlementResponse,
     };
     use crate::{
-        routes::build_router,
+        routes::{
+            build_router,
+            test_support::{json, send, send_json},
+        },
         scheduled_settlements::{CreateScheduledSettlementInput, UpdateScheduledSettlementInput},
         state::AppState,
         store::dev_seed,
@@ -285,25 +287,11 @@ mod tests {
         let today = Utc::now().date_naive();
 
         // Create a monthly £20 scheduled settlement starting today -> materializes 1 event immediately.
-        let create_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(format!("/v1/groups/{twins}/scheduled-settlements"))
-                    .header("content-type", "application/json")
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .body(Body::from(format!(
+        let create_resp = send_json(&app, "POST", format!("/v1/groups/{twins}/scheduled-settlements"), dev_seed::USER_JOSHUA, format!(
                         r#"{{"from_user":"{joshua}","to_user":"{nicholas}","base_amount_minor":2000,"note":"Rent transfer","frequency":"monthly","start_date":"{today}"}}"#
-                    )))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+                    )).await;
         assert_eq!(create_resp.status(), StatusCode::CREATED);
-        let created: CreateScheduledSettlementResponse =
-            serde_json::from_slice(&create_resp.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let created: CreateScheduledSettlementResponse = json(create_resp).await;
         assert_eq!(created.materialized_count, 1);
         assert_eq!(created.scheduled_settlement.base_amount_minor, 2000);
         assert_eq!(
@@ -317,40 +305,26 @@ mod tests {
         assert!(created.scheduled_settlement.next_run_date.unwrap() > today);
 
         // Non-member cannot list or create scheduled settlements.
-        let forbidden_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri(format!("/v1/groups/{twins}/scheduled-settlements"))
-                    .header("x-dev-user-id", dev_seed::USER_MEGAN)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let forbidden_resp = send(
+            &app,
+            "GET",
+            format!("/v1/groups/{twins}/scheduled-settlements"),
+            dev_seed::USER_MEGAN,
+        )
+        .await;
         assert_eq!(forbidden_resp.status(), StatusCode::FORBIDDEN);
 
         // Syncing returns the materialized SettlementRecorded event with metadata and passes replay_validated.
-        let sync_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(format!("/v1/groups/{twins}/sync"))
-                    .header("content-type", "application/json")
-                    .header("x-dev-user-id", dev_seed::USER_NICHOLAS)
-                    .body(Body::from(
-                        serde_json::to_vec(&SyncRequest::new(twins, 0, vec![])).unwrap(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let sync_resp = send_json(
+            &app,
+            "POST",
+            format!("/v1/groups/{twins}/sync"),
+            dev_seed::USER_NICHOLAS,
+            serde_json::to_vec(&SyncRequest::new(twins, 0, vec![])).unwrap(),
+        )
+        .await;
         assert_eq!(sync_resp.status(), StatusCode::OK);
-        let synced: SyncResponse =
-            serde_json::from_slice(&sync_resp.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let synced: SyncResponse = json(sync_resp).await;
         let state = GroupState::replay_validated(twins, Currency::GBP, &synced.events).unwrap();
         assert_eq!(state.settlements.len(), 1);
         let settlement = state.settlements.values().next().unwrap();
@@ -366,27 +340,16 @@ mod tests {
 
         // Pause and update amount/note via PATCH.
         let schedule_id = created.scheduled_settlement.id;
-        let patch_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("PATCH")
-                    .uri(format!(
-                        "/v1/groups/{twins}/scheduled-settlements/{schedule_id}"
-                    ))
-                    .header("content-type", "application/json")
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .body(Body::from(
-                        r#"{"base_amount_minor":2500,"note":"","status":"paused"}"#,
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let patch_resp = send_json(
+            &app,
+            "PATCH",
+            format!("/v1/groups/{twins}/scheduled-settlements/{schedule_id}"),
+            dev_seed::USER_JOSHUA,
+            r#"{"base_amount_minor":2500,"note":"","status":"paused"}"#,
+        )
+        .await;
         assert_eq!(patch_resp.status(), StatusCode::OK);
-        let updated: UpdateScheduledSettlementResponse =
-            serde_json::from_slice(&patch_resp.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let updated: UpdateScheduledSettlementResponse = json(patch_resp).await;
         assert_eq!(updated.materialized_count, 0);
         assert_eq!(updated.scheduled_settlement.base_amount_minor, 2500);
         assert_eq!(updated.scheduled_settlement.note, None);
@@ -396,55 +359,35 @@ mod tests {
         );
 
         // List returns the updated schedule.
-        let list_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri(format!("/v1/groups/{twins}/scheduled-settlements"))
-                    .header("x-dev-user-id", dev_seed::USER_NICHOLAS)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let list_resp = send(
+            &app,
+            "GET",
+            format!("/v1/groups/{twins}/scheduled-settlements"),
+            dev_seed::USER_NICHOLAS,
+        )
+        .await;
         assert_eq!(list_resp.status(), StatusCode::OK);
-        let listed: ListScheduledSettlementsResponse =
-            serde_json::from_slice(&list_resp.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let listed: ListScheduledSettlementsResponse = json(list_resp).await;
         assert_eq!(listed.scheduled_settlements.len(), 1);
 
         // Delete removes the schedule while keeping the historical settlement in the ledger.
-        let del_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("DELETE")
-                    .uri(format!(
-                        "/v1/groups/{twins}/scheduled-settlements/{schedule_id}"
-                    ))
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let del_resp = send(
+            &app,
+            "DELETE",
+            format!("/v1/groups/{twins}/scheduled-settlements/{schedule_id}"),
+            dev_seed::USER_JOSHUA,
+        )
+        .await;
         assert_eq!(del_resp.status(), StatusCode::NO_CONTENT);
 
-        let list_after = app
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri(format!("/v1/groups/{twins}/scheduled-settlements"))
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let listed_after: ListScheduledSettlementsResponse =
-            serde_json::from_slice(&list_after.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let list_after = send(
+            &app,
+            "GET",
+            format!("/v1/groups/{twins}/scheduled-settlements"),
+            dev_seed::USER_JOSHUA,
+        )
+        .await;
+        let listed_after: ListScheduledSettlementsResponse = json(list_after).await;
         assert_eq!(listed_after.scheduled_settlements.len(), 0);
     }
 
@@ -665,8 +608,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ok.status(), StatusCode::OK);
-        let res: RunScheduledSettlementsResponse =
-            serde_json::from_slice(&ok.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        let res: RunScheduledSettlementsResponse = json(ok).await;
         assert_eq!(res.groups_processed, 1);
         assert_eq!(res.settlements_recorded, 1);
     }

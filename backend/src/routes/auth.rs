@@ -191,7 +191,6 @@ mod tests {
         http::{Request, StatusCode},
     };
     use chrono::Utc;
-    use http_body_util::BodyExt;
     use jsonwebtoken::jwk::JwkSet;
     use jsonwebtoken::{Algorithm, EncodingKey, Header};
     use serde::Serialize;
@@ -200,7 +199,15 @@ mod tests {
     use tower::ServiceExt;
 
     use super::{AccountExportResponse, AuthConfigResponse, UserProfileResponse};
-    use crate::{oidc::OidcVerifier, routes::build_router, state::AppState, store::dev_seed};
+    use crate::{
+        oidc::OidcVerifier,
+        routes::{
+            build_router,
+            test_support::{get, json, send, send_json},
+        },
+        state::AppState,
+        store::dev_seed,
+    };
 
     const TEST_ED25519_PKCS8_DER: &[u8] = &[
         0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04,
@@ -224,19 +231,9 @@ mod tests {
     async fn auth_config_exposes_dev_and_neon_auth_settings(pool: PgPool) {
         let app = build_router(AppState::for_seeded_tests(pool.clone()).await);
 
-        let cfg_resp = app
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/v1/auth/config")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let cfg_resp = get(&app, "/v1/auth/config").await;
         assert_eq!(cfg_resp.status(), StatusCode::OK);
-        let cfg_bytes = cfg_resp.into_body().collect().await.unwrap().to_bytes();
-        let cfg: AuthConfigResponse = serde_json::from_slice(&cfg_bytes).unwrap();
+        let cfg: AuthConfigResponse = json(cfg_resp).await;
         assert!(!cfg.oidc_enabled);
         assert!(cfg.neon_auth_url.is_none());
         assert!(cfg.allow_dev_auth);
@@ -267,24 +264,9 @@ mod tests {
             ));
         }
 
-        let neon_cfg_resp = build_router(oidc_state)
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/v1/auth/config")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let neon_cfg_resp = get(&build_router(oidc_state), "/v1/auth/config").await;
         assert_eq!(neon_cfg_resp.status(), StatusCode::OK);
-        let neon_cfg_bytes = neon_cfg_resp
-            .into_body()
-            .collect()
-            .await
-            .unwrap()
-            .to_bytes();
-        let neon_cfg: AuthConfigResponse = serde_json::from_slice(&neon_cfg_bytes).unwrap();
+        let neon_cfg: AuthConfigResponse = json(neon_cfg_resp).await;
         assert!(neon_cfg.oidc_enabled);
         assert_eq!(
             neon_cfg.neon_auth_url.as_deref(),
@@ -296,20 +278,9 @@ mod tests {
     async fn me_supports_dev_and_oidc_bearer_tokens(pool: PgPool) {
         let app = build_router(AppState::for_seeded_tests(pool.clone()).await);
 
-        let me_resp = app
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/v1/me")
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let me_resp = send(&app, "GET", "/v1/me", dev_seed::USER_JOSHUA).await;
         assert_eq!(me_resp.status(), StatusCode::OK);
-        let me_bytes = me_resp.into_body().collect().await.unwrap().to_bytes();
-        let me: UserProfileResponse = serde_json::from_slice(&me_bytes).unwrap();
+        let me: UserProfileResponse = json(me_resp).await;
         assert_eq!(me.display_name, "Joshua Gawley");
         assert!(!me.needs_display_name);
 
@@ -368,8 +339,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(oidc_me.status(), StatusCode::OK);
-        let oidc_bytes = oidc_me.into_body().collect().await.unwrap().to_bytes();
-        let alice: UserProfileResponse = serde_json::from_slice(&oidc_bytes).unwrap();
+        let alice: UserProfileResponse = json(oidc_me).await;
         assert_eq!(alice.display_name, "Alice Smith");
         assert_eq!(alice.email, "alice@example.com");
         assert!(!alice.needs_display_name);
@@ -402,9 +372,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(blank_me.status(), StatusCode::OK);
-        let blank_profile: UserProfileResponse =
-            serde_json::from_slice(&blank_me.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let blank_profile: UserProfileResponse = json(blank_me).await;
         assert_eq!(blank_profile.display_name, "megan.otp");
         assert!(blank_profile.needs_display_name);
 
@@ -422,9 +390,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(completed.status(), StatusCode::OK);
-        let completed_profile: UserProfileResponse =
-            serde_json::from_slice(&completed.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let completed_profile: UserProfileResponse = json(completed).await;
         assert_eq!(completed_profile.display_name, "Megan S");
         assert!(!completed_profile.needs_display_name);
 
@@ -440,9 +406,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(after_me.status(), StatusCode::OK);
-        let after_profile: UserProfileResponse =
-            serde_json::from_slice(&after_me.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let after_profile: UserProfileResponse = json(after_me).await;
         assert_eq!(after_profile.display_name, "Megan S");
         assert!(!after_profile.needs_display_name);
     }
@@ -451,88 +415,42 @@ mod tests {
     async fn update_export_and_delete_me_routes(pool: PgPool) {
         let app = build_router(AppState::for_seeded_tests(pool).await);
 
-        let bad_rename = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("PATCH")
-                    .uri("/v1/me")
-                    .header("content-type", "application/json")
-                    .header("x-dev-user-id", dev_seed::USER_SPLODGE)
-                    .body(Body::from(r#"{"display_name":"  "}"#))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let bad_rename = send_json(
+            &app,
+            "PATCH",
+            "/v1/me",
+            dev_seed::USER_SPLODGE,
+            r#"{"display_name":"  "}"#,
+        )
+        .await;
         assert_eq!(bad_rename.status(), StatusCode::BAD_REQUEST);
 
-        let rename_ok = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("PATCH")
-                    .uri("/v1/me")
-                    .header("content-type", "application/json")
-                    .header("x-dev-user-id", dev_seed::USER_SPLODGE)
-                    .body(Body::from(r#"{"display_name":"Splodge Renamed"}"#))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let rename_ok = send_json(
+            &app,
+            "PATCH",
+            "/v1/me",
+            dev_seed::USER_SPLODGE,
+            r#"{"display_name":"Splodge Renamed"}"#,
+        )
+        .await;
         assert_eq!(rename_ok.status(), StatusCode::OK);
-        let updated: UserProfileResponse =
-            serde_json::from_slice(&rename_ok.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let updated: UserProfileResponse = json(rename_ok).await;
         assert_eq!(updated.display_name, "Splodge Renamed");
         assert!(!updated.needs_display_name);
 
-        let export_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/v1/me/export")
-                    .header("x-dev-user-id", dev_seed::USER_JOSHUA)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let export_resp = send(&app, "GET", "/v1/me/export", dev_seed::USER_JOSHUA).await;
         assert_eq!(export_resp.status(), StatusCode::OK);
-        let export: AccountExportResponse =
-            serde_json::from_slice(&export_resp.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
+        let export: AccountExportResponse = json(export_resp).await;
         assert_eq!(export.profile.display_name, "Joshua Gawley");
         assert_eq!(export.groups.len(), 3);
         assert_eq!(export.bank_inbox.len(), 3);
 
         // Delete Splodge (settled across Coakheads with 0 balance).
-        let del_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("DELETE")
-                    .uri("/v1/me")
-                    .header("x-dev-user-id", dev_seed::USER_SPLODGE)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let del_resp = send(&app, "DELETE", "/v1/me", dev_seed::USER_SPLODGE).await;
         assert_eq!(del_resp.status(), StatusCode::NO_CONTENT);
 
         // Deleted dev user is rejected with 401 on subsequent requests.
-        let after_del = app
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/v1/me")
-                    .header("x-dev-user-id", dev_seed::USER_SPLODGE)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let after_del = send(&app, "GET", "/v1/me", dev_seed::USER_SPLODGE).await;
         assert_eq!(after_del.status(), StatusCode::UNAUTHORIZED);
     }
 }

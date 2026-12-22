@@ -6,6 +6,8 @@ pub mod health;
 pub mod receipts;
 pub mod scheduled_settlements;
 pub mod sync;
+#[cfg(test)]
+mod test_support;
 
 use axum::body::Bytes;
 use axum::http::{
@@ -173,6 +175,7 @@ async fn apply_static_cache_headers(req: Request, next: Next) -> Response {
 
 #[cfg(test)]
 mod tests {
+    use crate::routes::test_support::json;
     use axum::{
         body::Body,
         http::{Request, StatusCode},
@@ -181,7 +184,7 @@ mod tests {
     use sqlx::PgPool;
     use tower::ServiceExt;
 
-    use super::build_router;
+    use super::{build_router, test_support::get};
     use crate::state::AppState;
 
     #[tokio::test]
@@ -189,20 +192,9 @@ mod tests {
         let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
         let app = build_router(AppState::for_tests_with_pool(pool));
 
-        let json_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/openapi.json")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let json_resp = get(&app, "/openapi.json").await;
         assert_eq!(json_resp.status(), StatusCode::OK);
-        let json_bytes = json_resp.into_body().collect().await.unwrap().to_bytes();
-        let spec: serde_json::Value = serde_json::from_slice(&json_bytes).unwrap();
+        let spec: serde_json::Value = json(json_resp).await;
         let version = spec["openapi"].as_str().unwrap_or("");
         assert!(
             version.starts_with("3.1"),
@@ -237,16 +229,7 @@ mod tests {
             );
         }
 
-        let docs_resp = app
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/docs")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let docs_resp = get(&app, "/docs").await;
         assert_eq!(docs_resp.status(), StatusCode::OK);
         let docs_bytes = docs_resp.into_body().collect().await.unwrap().to_bytes();
         let html = String::from_utf8(docs_bytes.to_vec()).unwrap();
@@ -269,17 +252,7 @@ mod tests {
         state.inner_mut().static_dir = Some(dir.to_string_lossy().into_owned());
         let app = build_router(state);
 
-        let root_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let root_resp = get(&app, "/").await;
         assert_eq!(root_resp.status(), StatusCode::OK);
         let root_body = String::from_utf8(
             root_resp
@@ -293,17 +266,7 @@ mod tests {
         .unwrap();
         assert!(root_body.contains("JGExpenses SPA"));
 
-        let fallback_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/unknown/client/route")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let fallback_resp = get(&app, "/unknown/client/route").await;
         assert_eq!(fallback_resp.status(), StatusCode::OK);
         let fallback_body = String::from_utf8(
             fallback_resp
@@ -317,16 +280,7 @@ mod tests {
         .unwrap();
         assert!(fallback_body.contains("JGExpenses SPA"));
 
-        let health_resp = app
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/healthz")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let health_resp = get(&app, "/healthz").await;
         assert_eq!(health_resp.status(), StatusCode::OK);
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -378,17 +332,7 @@ mod tests {
             Some("gzip")
         );
 
-        let asset_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/assets/app-abc123.js")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let asset_resp = get(&app, "/assets/app-abc123.js").await;
         assert_eq!(asset_resp.status(), StatusCode::OK);
         assert_eq!(
             asset_resp
@@ -398,16 +342,7 @@ mod tests {
             Some("public, max-age=31536000, immutable")
         );
 
-        let index_resp = app
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let index_resp = get(&app, "/").await;
         assert_eq!(index_resp.status(), StatusCode::OK);
         assert_eq!(
             index_resp
@@ -440,17 +375,7 @@ mod tests {
         state.inner_mut().static_dir = Some(dir.to_string_lossy().into_owned());
         let app = build_router(state);
 
-        let wasm_resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/assets/core-abc123.wasm")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let wasm_resp = get(&app, "/assets/core-abc123.wasm").await;
         assert_eq!(wasm_resp.status(), StatusCode::OK);
         assert_eq!(
             wasm_resp
@@ -467,16 +392,7 @@ mod tests {
             Some("public, max-age=31536000, immutable")
         );
 
-        let missing_wasm_resp = app
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/assets/missing-old.wasm")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let missing_wasm_resp = get(&app, "/assets/missing-old.wasm").await;
         assert_eq!(missing_wasm_resp.status(), StatusCode::NOT_FOUND);
         assert!(missing_wasm_resp.headers().get("cache-control").is_none());
 
