@@ -3,6 +3,9 @@
     "serena": {
       "command": "./scripts/agents/serena-mcp.sh",
       "args": ["claude-code"]
+    },
+    "moon": {
+      "command": "./scripts/agents/moon-mcp.sh"
     }
   }
 }

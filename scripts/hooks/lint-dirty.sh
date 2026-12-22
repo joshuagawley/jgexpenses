@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
 # Runs targeted fast linters only for subprojects with uncommitted changes.
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"

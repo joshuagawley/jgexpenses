@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
 # Agent hook adapter. Usage: hook.sh <guard|format|validate>, payload on stdin.
 # Translates each agent's payload/response format around the agent-agnostic
 # scripts in scripts/hooks/. Add new agents here only.
