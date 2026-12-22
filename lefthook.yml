@@ -26,6 +26,12 @@ pre-commit:
     - name: terraform-fmt
       glob: "infra/terraform/**/*.tf"
       run: moon run infra:fmt-check
+    - name: agent-hook-scripts
+      glob: "scripts/{agents,hooks}/*.sh"
+      run: for f in {staged_files}; do bash -n "$f" || exit 1; done
+    - name: agent-hook-configs
+      glob: "{.agents/hooks.json,.claude/settings.json}"
+      run: jq empty {staged_files}
     - name: secrets-scan
       run: |
         if command -v gitleaks >/dev/null 2>&1; then
@@ -48,8 +54,8 @@ pre-push:
       glob: "apps/web/**"
       run: moon run web:lint web:test
 
-# Shared validation job triggered by AI coding harnesses (Claude/Cursor/Codex via `ai:` above,
-# and Antigravity via `.agents/hooks.json`).
+# Shared validation job triggered by AI coding harnesses (Cursor/Codex via `ai:` above,
+# and Claude Code/Antigravity via `scripts/agents/hook.sh`).
 ai-validate:
   jobs:
     - name: lint-dirty-subprojects
