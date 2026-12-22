@@ -7,7 +7,7 @@ default-run = "jgexpenses-backend"
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "tracing"] }
-base64 = "0.22"
+base64 = "0.23"
 chrono.workspace = true
 dotenvy = "0.15"
 jgexpenses-domain = { workspace = true, features = ["openapi"] }
