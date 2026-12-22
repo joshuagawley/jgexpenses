@@ -1,9 +1,10 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
-import { formatMinor } from "#/design/MoneyText.ts";
+import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
 import {
   BankTransaction,
+  DayRate,
   GroupSnapshot,
   LedgerEntry,
   type MemberBalance,
@@ -136,22 +137,57 @@ const buildInitialPercentMap = (memberIds: readonly string[]): Record<string, nu
   return out;
 };
 
-const computeTargetBaseMinor = (
+interface Conversion {
+  /** The expense total in the group's currency, or `null` without a usable amount or rate. */
+  readonly targetBaseMinor: number | null;
+  readonly dayRate?: DayRate | undefined;
+  readonly unchanged: boolean;
+}
+
+/**
+ * Mirrors the core: the official rate for the day if known, else the rate the expense already
+ * has, else the latest cached rate. An edit that touches neither amount nor date keeps its total.
+ */
+const convertExpense = (
+  props: {
+    readonly group: GroupSnapshot;
+    readonly initialEntry?: LedgerEntry | undefined;
+    readonly dayRate?: DayRate | null | undefined;
+  },
   amount: number | null,
   currency: string,
-  group: GroupSnapshot,
-  initialEntry: LedgerEntry | undefined,
-): number | null => {
-  if (!isSupportedAmount(amount, currency)) return null;
+  date: string,
+): Conversion => {
+  if (!isSupportedAmount(amount, currency)) return { targetBaseMinor: null, unchanged: false };
+  const { group, initialEntry } = props;
   const origMinor = toMinorUnits(amount, currency);
+  const sameCurrency = initialEntry?.currency === currency;
   if (
-    initialEntry !== undefined &&
-    origMinor === initialEntry.amountMinor &&
-    currency === initialEntry.currency
+    sameCurrency &&
+    origMinor === initialEntry?.amountMinor &&
+    date === initialEntry.isoDate.slice(0, 10)
   ) {
-    return initialEntry.baseAmountMinor;
+    return { targetBaseMinor: initialEntry.baseAmountMinor, unchanged: true };
   }
-  return convertToBaseMinor(origMinor, currency, group.baseCurrency, group.fxRates);
+  const found = props.dayRate;
+  const dayRate =
+    found?.from === currency && found.to === group.baseCurrency && found.date === date
+      ? found
+      : undefined;
+  const existingRate = sameCurrency ? initialEntry?.fxRateValue : undefined;
+  const rate = dayRate?.rate ?? existingRate ?? group.fxRates[currency];
+  return {
+    targetBaseMinor: convertToBaseMinor(origMinor, currency, group.baseCurrency, rate),
+    dayRate,
+    unchanged: false,
+  };
+};
+
+const rateNote = ({ dayRate, unchanged }: Conversion): string => {
+  if (unchanged) return "";
+  if (dayRate === undefined) return " · estimated rate";
+  const { day, monthShort } = formatDateParts(dayRate.rateDate);
+  return ` · ECB rate for ${day} ${monthShort}`;
 };
 
 type SplitBuildResult =
@@ -324,7 +360,9 @@ export const AddExpenseEvents = UiSchema.TaggedEnum({
     currency: Schema.String,
     split: SplitSpec,
     occurredOn: Schema.String,
+    dayRate: Schema.optional(DayRate),
   },
+  RequestedDayRate: { from: Schema.String, to: Schema.String, date: Schema.String },
   Cancelled: {},
 });
 
@@ -522,6 +560,7 @@ export const AddExpenseDialog = Html.component({
     initialEntry: Schema.optional(LedgerEntry),
     /** Prefills a new expense from the inbox row it splits. */
     bankTransaction: Schema.optional(BankTransaction),
+    dayRate: Schema.optional(Schema.NullOr(DayRate)),
   }),
   model: Schema.Struct({
     form: ExpenseForm.State,
@@ -585,18 +624,30 @@ export const AddExpenseDialog = Html.component({
     ChangedDescription: ($, { value }) =>
       $.evolve({ form: ExpenseForm.change($.model.form, "description", value) }),
     BlurredDescription: ($) => $.evolve({ form: ExpenseForm.blur($.model.form, "description") }),
-    ChangedDate: ($, { value }) =>
-      $.evolve({ form: ExpenseForm.change($.model.form, "occurredOn", value) }),
+    ChangedDate: ($, { value }) => {
+      const next = $.evolve({ form: ExpenseForm.change($.model.form, "occurredOn", value) });
+      const from = $.model.form.values.currency;
+      const to = $.props.group.baseCurrency;
+      return from === to || value === ""
+        ? next
+        : next.emit(AddExpenseEvents.RequestedDayRate({ from, to, date: value }));
+    },
     ChangedAmount: ($, { value }) => $.evolve({ amount: value, splitError: null }),
     BlurredAmount: ($) => $.evolve({ amountTouched: true }),
     RequestedOpenCurrency: ($) => $.evolve({ currencySelectOpen: true }),
     RequestedCloseCurrency: ($) => $.evolve({ currencySelectOpen: false }),
-    SelectedCurrency: ($, { value }) =>
-      $.evolve({
+    SelectedCurrency: ($, { value }) => {
+      const next = $.evolve({
         form: ExpenseForm.change($.model.form, "currency", value),
         currencySelectOpen: false,
         splitError: null,
-      }),
+      });
+      const to = $.props.group.baseCurrency;
+      const date = $.model.form.values.occurredOn;
+      return value === to || date === ""
+        ? next
+        : next.emit(AddExpenseEvents.RequestedDayRate({ from: value, to, date }));
+    },
     RequestedOpenPayer: ($) => $.evolve({ payerSelectOpen: true }),
     RequestedClosePayer: ($) => $.evolve({ payerSelectOpen: false }),
     SelectedPayer: ($, { value }) =>
@@ -639,12 +690,7 @@ export const AddExpenseDialog = Html.component({
         return $.evolve({ form: submittedForm, submitted: true });
       }
       const { description, payerId, occurredOn } = validated.value.value;
-      const targetBaseMinor = computeTargetBaseMinor(
-        amount,
-        currency,
-        $.props.group,
-        $.props.initialEntry,
-      );
+      const { targetBaseMinor, dayRate } = convertExpense($.props, amount, currency, occurredOn);
       if (targetBaseMinor === null) {
         return $.evolve({
           form: submittedForm,
@@ -680,6 +726,7 @@ export const AddExpenseDialog = Html.component({
           currency,
           split: built.split,
           occurredOn,
+          dayRate,
         }),
       );
     },
@@ -701,12 +748,13 @@ export const AddExpenseDialog = Html.component({
       h.props.group,
       (h.props.initialEntry ?? h.props.bankTransaction)?.currency,
     );
-    const targetBaseMinor = computeTargetBaseMinor(
+    const conversion = convertExpense(
+      h.props,
       model.amount,
       currency,
-      h.props.group,
-      h.props.initialEntry,
+      model.form.values.occurredOn,
     );
+    const { targetBaseMinor } = conversion;
     const built = buildSplitSpec({
       splitMode: model.splitMode,
       group: h.props.group,
@@ -794,7 +842,7 @@ export const AddExpenseDialog = Html.component({
                     tabular: true,
                     children:
                       targetBaseMinor !== null
-                        ? `≈ ${formatMinor(targetBaseMinor, h.props.group.baseCurrency)} in group currency`
+                        ? `≈ ${formatMinor(targetBaseMinor, h.props.group.baseCurrency)} in group currency${rateNote(conversion)}`
                         : `No cached exchange rate for ${currency} → ${h.props.group.baseCurrency}.`,
                   }),
                 SelectField(h, {

@@ -45,3 +45,42 @@ test("a backdated expense keeps its date after syncing and editing", async ({ pa
   await fresh.getByRole("link", { name: group }).click();
   await expect(fresh.getByRole("button", { name: /Plume wine bar/ })).toContainText("05Jun");
 });
+
+test("a foreign expense uses the rate of its day, and moving it to another day converts it again", async ({
+  page,
+}) => {
+  const rates: Record<string, string> = { "2026-06-05": "0.8", "2026-07-03": "0.9" };
+  await page.route("**/v1/fx/EUR/GBP/*", async (route) => {
+    const date = route.request().url().slice(-10);
+    const rate = rates[date];
+    await (rate
+      ? route.fulfill({ json: { rate_date: date, from: "EUR", to: "GBP", rate } })
+      : route.fulfill({ status: 404, json: { code: "not_found", error: "no rate" } }));
+  });
+  await createGroup(page, uniqueGroupName());
+
+  await page.getByRole("button", { name: "+ Add expense" }).click();
+  const add = page.getByRole("dialog", { name: "Add expense" });
+  await add.getByRole("textbox", { name: "Description" }).fill("Hotel");
+  await add.getByRole("textbox", { name: "Amount" }).fill("100.00");
+  await add.getByRole("combobox", { name: "Currency" }).click();
+  await page.getByRole("option", { name: "EUR", exact: true }).click();
+  await expect(add).toContainText("estimated rate");
+  await add.getByLabel("Date").fill("2026-06-05");
+  await expect(add).toContainText("≈ £80.00 in group currency · ECB rate for 05 Jun");
+  await add.getByRole("button", { name: "Save offline" }).click();
+  await sync(page);
+
+  await page.getByRole("button", { name: /Hotel/ }).click();
+  const rail = page.getByRole("complementary", { name: "Balances and details" });
+  await expect(rail).toContainText("£80.00");
+  await rail.getByRole("button", { name: "Edit" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit expense" });
+  await edit.getByLabel("Date").fill("2026-07-03");
+  await expect(edit).toContainText("≈ £90.00 in group currency · ECB rate for 03 Jul");
+  await edit.getByRole("button", { name: "Save changes" }).click();
+  await sync(page);
+  await page.reload();
+  await page.getByRole("button", { name: /Hotel/ }).click();
+  await expect(rail).toContainText("£90.00");
+});

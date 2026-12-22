@@ -43,16 +43,15 @@ const decodeShares = Schema.decodeUnknownSync(
 const toShares = (sharesJson: string): readonly ComputedSplitShare[] =>
   decodeShares(sharesJson).map((s) => ({ userId: s.user_id, amountMinor: s.amount_minor }));
 
-/** Converts `amountMinor` into `baseCurrency`, or `null` if it has no usable rate. */
+/** Converts `amountMinor` into `baseCurrency`, or `null` without a usable `rate`. */
 export const convertToBaseMinor = (
   amountMinor: number,
   currency: string,
   baseCurrency: string,
-  fxRates: Readonly<Record<string, string>>,
+  rate: string | undefined,
 ): number | null => {
   if (!Number.isSafeInteger(amountMinor) || amountMinor < 0) return null;
   if (currency === baseCurrency) return amountMinor;
-  const rate = fxRates[currency];
   if (rate === undefined) return null;
   try {
     const base = Number(preview_fx_conversion(BigInt(amountMinor), currency, baseCurrency, rate));

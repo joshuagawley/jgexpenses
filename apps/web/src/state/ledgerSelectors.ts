@@ -111,6 +111,17 @@ export const SplitSpec = Schema.Union([
 ]);
 export type SplitSpec = typeof SplitSpec.Type;
 
+/** The official exchange rate to use for an expense on `date`. */
+export const DayRate = Schema.Struct({
+  date: Schema.String,
+  from: Schema.String,
+  to: Schema.String,
+  rate: Schema.String,
+  /** Earlier than `date` when that day has no rate of its own. */
+  rateDate: Schema.String,
+});
+export type DayRate = typeof DayRate.Type;
+
 export const LedgerEntry = Schema.Struct({
   id: Schema.String,
   groupId: Schema.String,
@@ -125,6 +136,8 @@ export const LedgerEntry = Schema.Struct({
   baseCurrency: Schema.String,
   baseAmountMinor: Schema.Number,
   fxRate: Schema.NullOr(Schema.String),
+  /** The bare rate behind `fxRate`. */
+  fxRateValue: Schema.optional(Schema.String),
   fxIsEstimate: Schema.Boolean,
   impactType: Schema.Literals(["credit", "debt", "settled"]),
   impactMinor: Schema.Number,
@@ -413,6 +426,7 @@ const projectExpenseEntry = (
     fxRate: isForeign
       ? `1 ${e.original_amount.currency} = ${currencySymbol(e.fx_snapshot.base_currency)}${e.fx_snapshot.rate}`
       : null,
+    ...(isForeign ? { fxRateValue: e.fx_snapshot.rate } : {}),
     fxIsEstimate: isForeign && e.fx_snapshot.source === "cached_estimate",
     impactType: yourNet >= 0 ? "credit" : "debt",
     impactMinor: Math.abs(yourNet),

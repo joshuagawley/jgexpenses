@@ -365,18 +365,17 @@ const renderAdjustmentsGrid = (
 
 const computeBaseShares = (opts: {
   readonly entry: LedgerEntry;
-  readonly group: GroupSnapshot;
   readonly origTotalMinor: number;
   readonly origShares: ReadonlyArray<{ readonly userId: string; readonly amountMinor: number }>;
 }): ReadonlyArray<{ readonly userId: string; readonly amountMinor: number }> | null => {
-  const { entry, group, origTotalMinor, origShares } = opts;
+  const { entry, origTotalMinor, origShares } = opts;
   if (entry.currency === entry.baseCurrency) {
     return origShares;
   }
   const baseMinor =
     origTotalMinor === entry.amountMinor
       ? entry.baseAmountMinor
-      : convertToBaseMinor(origTotalMinor, entry.currency, entry.baseCurrency, group.fxRates);
+      : convertToBaseMinor(origTotalMinor, entry.currency, entry.baseCurrency, entry.fxRateValue);
   if (baseMinor === null) return null;
   if (baseMinor === origTotalMinor) return origShares;
   return splitWeightedWithPayer(
@@ -546,7 +545,6 @@ export const ReceiptItemAssigner = Html.component({
     const baseShares = splitResult.ok
       ? computeBaseShares({
           entry,
-          group,
           origTotalMinor: splitResult.grandTotalMinor,
           origShares: splitResult.shares,
         })

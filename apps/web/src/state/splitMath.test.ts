@@ -15,15 +15,15 @@ const CAROL = "00000000-0000-0000-0000-000000000003";
 
 describe("splitMath", () => {
   it("converts foreign currencies with MidpointNearestEven banker's rounding", () => {
-    expect(convertToBaseMinor(1000, "GBP", "GBP", {})).toBe(1000);
-    expect(convertToBaseMinor(1000, "EUR", "GBP", { EUR: "0.855" })).toBe(855);
+    expect(convertToBaseMinor(1000, "GBP", "GBP", undefined)).toBe(1000);
+    expect(convertToBaseMinor(1000, "EUR", "GBP", "0.855")).toBe(855);
     // 100 * 0.125 = 12.5 -> ties to even (12)
-    expect(convertToBaseMinor(100, "EUR", "GBP", { EUR: "0.125" })).toBe(12);
+    expect(convertToBaseMinor(100, "EUR", "GBP", "0.125")).toBe(12);
     // 100 * 0.135 = 13.5 -> ties to even (14)
-    expect(convertToBaseMinor(100, "EUR", "GBP", { EUR: "0.135" })).toBe(14);
+    expect(convertToBaseMinor(100, "EUR", "GBP", "0.135")).toBe(14);
     // 1000 JPY (0 decimals) * 0.0052 -> 5.20 GBP = 520p
-    expect(convertToBaseMinor(1000, "JPY", "GBP", { JPY: "0.0052" })).toBe(520);
-    expect(convertToBaseMinor(1000, "USD", "GBP", { EUR: "0.855" })).toBeNull();
+    expect(convertToBaseMinor(1000, "JPY", "GBP", "0.0052")).toBe(520);
+    expect(convertToBaseMinor(1000, "USD", "GBP", undefined)).toBeNull();
   });
 
   it("uses the ledger's minor units where browsers round them away", () => {
@@ -32,7 +32,7 @@ describe("splitMath", () => {
     expect(currencyExponent("IDR")).toBe(2);
     expect(formatMinor(1_000_000, "HUF")).toMatch(/10,000\.00$/);
     // 10,000.00 HUF * 0.0022 -> 22.00 GBP
-    expect(convertToBaseMinor(1_000_000, "HUF", "GBP", { HUF: "0.0022" })).toBe(2200);
+    expect(convertToBaseMinor(1_000_000, "HUF", "GBP", "0.0022")).toBe(2200);
   });
 
   it("absorbs odd pennies into payer's share regardless of UUID sort order", () => {

@@ -25,6 +25,7 @@ import {
   LedgerCommandsLayer,
   ListGroupInvites,
   ListScheduledSettlements,
+  LoadDayRate,
   LoadReceiptPreview,
   LoadWorkspace,
   PersistTheme,
@@ -91,6 +92,7 @@ import {
 } from "#/services/ExpenseSync.ts";
 import {
   allEntriesSorted,
+  DayRate,
   debtsToSettle,
   emptyWorkspace,
   type FailedSyncItem,
@@ -208,6 +210,8 @@ const GroupLedgerModel = Schema.Struct({
   mobileBalancesOpen: Schema.Boolean,
   selectedEntryId: Schema.NullOr(Schema.String),
   dialog: Schema.NullOr(OpenDialog),
+  /** Last exchange rate looked up; the expense form uses it only if it fits. */
+  dayRate: Schema.NullOr(DayRate),
   receiptPreview: Schema.NullOr(ReceiptPreview),
   manualItemizerEntryId: Schema.NullOr(Schema.String),
   workspace: WorkspaceSnapshot,
@@ -612,16 +616,31 @@ const renderImportSplitwiseDialog = (
     },
   });
 
+/** ECB rates start in 1999; this also skips years that are still being typed. */
+const FIRST_RATE_DATE = "1999-01-04";
+
+const dayRateCommands = (from: string, to: string, date: string) =>
+  from === to || date < FIRST_RATE_DATE ? [] : [LoadDayRate.make({ from, to, date })];
+
+const bankRateCommands = (workspace: WorkspaceSnapshot, bankId: string, groupId: string) => {
+  const item = workspace.bankInbox.find((b) => b.id === bankId);
+  const group = workspace.groups.find((g) => g.groupId === groupId);
+  return item && group
+    ? dayRateCommands(item.currency, group.baseCurrency, item.isoDate.slice(0, 10))
+    : [];
+};
+
 const renderNewExpenseDialog = (
   h: Html.H<GroupLedgerMsg>,
-  workspace: WorkspaceSnapshot,
+  { workspace, dayRate }: GroupLedgerModel,
   group: GroupSnapshot,
   bankTransaction?: BankTransaction,
 ) =>
   AddExpenseDialog(h, {
     key: `${group.groupId}:${bankTransaction?.id ?? "new"}`,
-    props: { group, defaultPayerId: workspace.currentUserId, bankTransaction },
+    props: { group, defaultPayerId: workspace.currentUserId, bankTransaction, dayRate },
     onEmit: {
+      RequestedDayRate: (query) => GroupLedgerMessage.RequestedDayRate(query),
       Submitted: (payload) =>
         GroupLedgerMessage.SubmittedAddExpense({
           groupId: payload.groupId,
@@ -631,6 +650,7 @@ const renderNewExpenseDialog = (
           currency: payload.currency,
           split: payload.split,
           occurredOn: payload.occurredOn,
+          dayRate: payload.dayRate,
           bankId: bankTransaction?.id,
         }),
       Cancelled: () => GroupLedgerMessage.ClosedDialog(),
@@ -639,17 +659,17 @@ const renderNewExpenseDialog = (
 
 const renderSplitBankExpense = (
   h: Html.H<GroupLedgerMsg>,
-  workspace: WorkspaceSnapshot,
+  model: GroupLedgerModel,
   { bankId, groupId }: { readonly bankId: string; readonly groupId: string },
 ) => {
-  const item = workspace.bankInbox.find((b) => b.id === bankId);
-  const group = workspace.groups.find((g) => g.groupId === groupId);
-  return item && group ? renderNewExpenseDialog(h, workspace, group, item) : false;
+  const item = model.workspace.bankInbox.find((b) => b.id === bankId);
+  const group = model.workspace.groups.find((g) => g.groupId === groupId);
+  return item && group ? renderNewExpenseDialog(h, model, group, item) : false;
 };
 
 const renderEditEntry = (
   h: Html.H<GroupLedgerMsg>,
-  workspace: WorkspaceSnapshot,
+  { workspace, dayRate }: GroupLedgerModel,
   entryId: string,
 ) => {
   const entry = findEntry(workspace, entryId);
@@ -678,8 +698,9 @@ const renderEditEntry = (
   }
   return AddExpenseDialog(h, {
     key: `edit:${entry.id}`,
-    props: { group, defaultPayerId: workspace.currentUserId, initialEntry: entry },
+    props: { group, defaultPayerId: workspace.currentUserId, initialEntry: entry, dayRate },
     onEmit: {
+      RequestedDayRate: (query) => GroupLedgerMessage.RequestedDayRate(query),
       Submitted: (payload) =>
         GroupLedgerMessage.SubmittedEditExpense({
           groupId: payload.groupId,
@@ -690,6 +711,7 @@ const renderEditEntry = (
           currency: payload.currency,
           split: payload.split,
           occurredOn: payload.occurredOn,
+          dayRate: payload.dayRate,
         }),
       Cancelled: () => GroupLedgerMessage.ClosedDialog(),
     },
@@ -764,9 +786,9 @@ const renderDialog = (
 
   switch (dialog._tag) {
     case "AddExpense":
-      return activeGroup !== undefined && renderNewExpenseDialog(h, workspace, activeGroup);
+      return activeGroup !== undefined && renderNewExpenseDialog(h, model, activeGroup);
     case "EditEntry":
-      return renderEditEntry(h, workspace, dialog.entryId);
+      return renderEditEntry(h, model, dialog.entryId);
     case "DeleteEntry":
       return renderDeleteEntry(h, workspace, dialog.entryId);
     case "CreateGroup":
@@ -853,7 +875,7 @@ const renderDialog = (
       );
     }
     case "SplitBankExpense":
-      return renderSplitBankExpense(h, workspace, dialog);
+      return renderSplitBankExpense(h, model, dialog);
     case "SettleUp":
       return renderSettleUp(h, workspace, dialog);
     case "ScheduledSettlements": {
@@ -1052,6 +1074,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       mobileBalancesOpen: false,
       selectedEntryId: null,
       dialog: null,
+      dayRate: null,
       receiptPreview: null,
       manualItemizerEntryId: null,
       workspace: emptyWorkspace,
@@ -1162,8 +1185,16 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         RecordOfflineExpense.make(payload),
         AppNavigation.Group.push({ params: { groupId: payload.groupId } }).pipe(Command.asNoop),
       ),
-    OpenedEditModal: ($, { entryId }) =>
-      $.evolve({ dialog: OpenDialog.EditEntry({ entryId }), error: null }),
+    RequestedDayRate: ($, { from, to, date }) => $.run(...dayRateCommands(from, to, date)),
+    LoadedDayRate: ($, { dayRate }) => (dayRate === null ? $ : $.evolve({ dayRate })),
+    OpenedEditModal: ($, { entryId }) => {
+      const entry = findEntry($.model.workspace, entryId);
+      return $.evolve({ dialog: OpenDialog.EditEntry({ entryId }), error: null }).run(
+        ...(entry
+          ? dayRateCommands(entry.currency, entry.baseCurrency, entry.isoDate.slice(0, 10))
+          : []),
+      );
+    },
     SubmittedEditExpense: ($, payload) =>
       $.evolve({ dialog: null, error: null }).run(UpdateOfflineExpense.make(payload)),
     RequestedDeleteEntry: ($, { entryId }) =>
@@ -1464,20 +1495,20 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     },
     ClickedSplitBank: ($, { bankId }) => {
       const [only, ...others] = $.model.workspace.groups;
+      if (only === undefined || others.length > 0) {
+        return $.evolve({ dialog: OpenDialog.SplitBank({ bankId }), error: null });
+      }
       return $.evolve({
-        dialog:
-          only !== undefined && others.length === 0
-            ? OpenDialog.SplitBankExpense({ bankId, groupId: only.groupId })
-            : OpenDialog.SplitBank({ bankId }),
+        dialog: OpenDialog.SplitBankExpense({ bankId, groupId: only.groupId }),
         error: null,
-      });
+      }).run(...bankRateCommands($.model.workspace, bankId, only.groupId));
     },
     PickedSplitBankGroup: ($, { bankId, groupId }) =>
       $.evolve({
         dialog: OpenDialog.SplitBankExpense({ bankId, groupId }),
         lastUsedGroupId: groupId,
         error: null,
-      }),
+      }).run(...bankRateCommands($.model.workspace, bankId, groupId)),
     ClickedDismissBank: ($, { bankId }) =>
       $.evolve({ error: null }).run(DismissBankTx.make({ bankId })),
     RequestedImportBankStatement: ($, { file }) =>

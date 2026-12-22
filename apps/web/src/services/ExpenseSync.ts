@@ -32,6 +32,7 @@ import { AuthService, DEV_DEFAULT_USER_ID } from "#/services/AuthService.ts";
 import { loadLedgerCore } from "#/state/ledgerCore.ts";
 import {
   type BankTransaction,
+  type DayRate,
   type GroupConfig,
   GroupConfigSchema,
   type GroupInviteInfo,
@@ -449,6 +450,7 @@ export class ExpenseSync extends Context.Service<
       readonly currency: string;
       readonly split?: SplitSpec | undefined;
       readonly occurredOn?: string | undefined;
+      readonly dayRate?: DayRate | undefined;
       /** The inbox row this expense splits, which leaves the inbox. */
       readonly bankId?: string | undefined;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
@@ -461,7 +463,13 @@ export class ExpenseSync extends Context.Service<
       readonly currency: string;
       readonly split: SplitSpec;
       readonly occurredOn?: string | undefined;
+      readonly dayRate?: DayRate | undefined;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    loadDayRate(input: {
+      readonly from: string;
+      readonly to: string;
+      readonly date: string;
+    }): Effect.Effect<DayRate, ExpenseSyncError>;
     deleteExpense(input: {
       readonly groupId: string;
       readonly expenseId: string;
@@ -1183,6 +1191,14 @@ export class ExpenseSync extends Context.Service<
           ),
         );
 
+      const wireDayRate = (dayRate: DayRate | undefined) =>
+        dayRate && {
+          rate_date: dayRate.rateDate,
+          from: dayRate.from,
+          to: dayRate.to,
+          rate: dayRate.rate,
+        };
+
       const recordExpense = (input: {
         readonly groupId: string;
         readonly paidBy: string;
@@ -1191,6 +1207,7 @@ export class ExpenseSync extends Context.Service<
         readonly currency: string;
         readonly split?: SplitSpec | undefined;
         readonly occurredOn?: string | undefined;
+        readonly dayRate?: DayRate | undefined;
         readonly bankId?: string | undefined;
       }) =>
         runAndSnapshot(
@@ -1211,6 +1228,7 @@ export class ExpenseSync extends Context.Service<
                   currency_code: input.currency,
                   split,
                   occurred_on: input.occurredOn,
+                  day_rate: wireDayRate(input.dayRate),
                   bank_tx_id: input.bankId,
                 }),
               );
@@ -1228,6 +1246,7 @@ export class ExpenseSync extends Context.Service<
         readonly currency: string;
         readonly split: SplitSpec;
         readonly occurredOn?: string | undefined;
+        readonly dayRate?: DayRate | undefined;
       }) =>
         runAndSnapshot(
           validatePositiveMinorAmount(input.amountMinor).pipe(
@@ -1243,10 +1262,33 @@ export class ExpenseSync extends Context.Service<
                     currency_code: input.currency,
                     split: input.split,
                     occurred_on: input.occurredOn,
+                    day_rate: wireDayRate(input.dayRate),
                   }),
                 );
               }),
             ),
+          ),
+        );
+
+      const loadDayRate = ({
+        from,
+        to,
+        date,
+      }: {
+        readonly from: string;
+        readonly to: string;
+        readonly date: string;
+      }) =>
+        authedApi["Exchange rates"].getFxRate({ params: { from, to, date } }).pipe(
+          Effect.mapError(toSyncError),
+          Effect.map(
+            (res): DayRate => ({
+              date,
+              from,
+              to,
+              rate: res.rate,
+              rateDate: res.rate_date,
+            }),
           ),
         );
 
@@ -2011,6 +2053,7 @@ export class ExpenseSync extends Context.Service<
         ),
         recordExpense: (input) => guarded("recordExpense")(recordExpense(input)),
         updateExpense: (input) => guarded("updateExpense")(updateExpense(input)),
+        loadDayRate,
         deleteExpense: (input) => guarded("deleteExpense")(deleteExpense(input)),
         recordSettlement: (input) => guarded("recordSettlement")(recordSettlement(input)),
         updateSettlement: (input) => guarded("updateSettlement")(updateSettlement(input)),

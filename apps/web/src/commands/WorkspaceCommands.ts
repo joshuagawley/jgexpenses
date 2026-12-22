@@ -17,7 +17,7 @@ import {
   SplitwisePreview,
   WorkspaceSnapshot,
 } from "#/services/ExpenseSync.ts";
-import { SettlementPayment } from "#/state/ledgerSelectors.ts";
+import { DayRate, SettlementPayment } from "#/state/ledgerSelectors.ts";
 
 export const ThemePreference = Schema.Literals(["system", "light", "dark"]);
 export type ThemePreference = typeof ThemePreference.Type;
@@ -54,8 +54,11 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
     currency: Schema.String,
     split: Schema.optional(SplitSpec),
     occurredOn: Schema.optional(Schema.String),
+    dayRate: Schema.optional(DayRate),
     bankId: Schema.optional(Schema.String),
   },
+  RequestedDayRate: { from: Schema.String, to: Schema.String, date: Schema.String },
+  LoadedDayRate: { dayRate: Schema.NullOr(DayRate) },
   OpenedEditModal: { entryId: Schema.String },
   SubmittedEditExpense: {
     groupId: Schema.String,
@@ -66,6 +69,7 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
     currency: Schema.String,
     split: SplitSpec,
     occurredOn: Schema.optional(Schema.String),
+    dayRate: Schema.optional(DayRate),
   },
   RequestedDeleteEntry: { entryId: Schema.String },
   ConfirmedDeleteEntry: {},
@@ -281,6 +285,7 @@ export class RecordOfflineExpense extends Command.Service<RecordOfflineExpense>(
       currency: Schema.String,
       split: Schema.optional(SplitSpec),
       occurredOn: Schema.optional(Schema.String),
+      dayRate: Schema.optional(DayRate),
       bankId: Schema.optional(Schema.String),
     },
     success: GroupLedgerMessage,
@@ -289,6 +294,27 @@ export class RecordOfflineExpense extends Command.Service<RecordOfflineExpense>(
 ) {
   static readonly layer = this.toLayer(
     syncCmd((sync) => (args) => matchSnapshot(sync.recordExpense(args))),
+  );
+}
+
+/** Looks up the rate for a day. Without one the expense keeps an estimate, so failure is quiet. */
+export class LoadDayRate extends Command.Service<LoadDayRate>()("ledger/LoadDayRate", {
+  args: {
+    from: Schema.String,
+    to: Schema.String,
+    date: Schema.String,
+  },
+  success: GroupLedgerMessage,
+  mode: "switch",
+}) {
+  static readonly layer = this.toLayer(
+    syncCmd(
+      (sync) => (args) =>
+        sync.loadDayRate(args).pipe(
+          Effect.orElseSucceed(() => null),
+          Effect.map((dayRate) => GroupLedgerMessage.LoadedDayRate({ dayRate })),
+        ),
+    ),
   );
 }
 
@@ -304,6 +330,7 @@ export class UpdateOfflineExpense extends Command.Service<UpdateOfflineExpense>(
       currency: Schema.String,
       split: SplitSpec,
       occurredOn: Schema.optional(Schema.String),
+      dayRate: Schema.optional(DayRate),
     },
     success: GroupLedgerMessage,
     mode: "queue",
@@ -1032,6 +1059,7 @@ export const LedgerCommandsLayer = Layer.mergeAll(
   ReparseReceipt.layer,
   LoadReceiptPreview.layer,
   ApplyReceiptSplit.layer,
+  LoadDayRate.layer,
   RecordSettlement.layer,
   UpdateOfflineSettlement.layer,
   DeleteOfflineSettlement.layer,
