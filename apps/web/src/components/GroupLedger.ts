@@ -52,10 +52,13 @@ import {
   backgroundRefresh,
   bankRateCommands,
   canBackgroundRefresh,
+  clearErrorToast,
   closeIf,
   closeWorkspaceErrorToast,
+  countOf,
   dayRateCommands,
   documentTitleFor,
+  errorToast,
   GroupLedgerModel,
   groupTransition,
   isDataRoute,
@@ -65,7 +68,8 @@ import {
   pushGroupCommand,
   SESSION_RESET_STATE,
   shouldAutoSync,
-  WORKSPACE_ERROR_TOAST_ID,
+  successToast,
+  withSchedules,
 } from "#/components/groupLedger/model.ts";
 import {
   renderCompleteProfileView,
@@ -151,7 +155,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         canBackgroundRefresh($.model) && isDataRoute(route)
           ? evolved.run(RefreshWorkspace.make())
           : evolved;
-      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+      return clearErrorToast($, next);
     },
     ChangedConnectivity: ($, { online }) => {
       const reconnected = !$.model.online && online;
@@ -238,14 +242,11 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
           : DeleteOfflineExpense.make({ groupId: target.groupId, expenseId: target.id }),
       );
     },
-    RequestedUploadReceipt: ($, { groupId, expenseId, file }) =>
-      $.evolve({ error: null, receiptPreview: null }).run(
-        UploadReceipt.make({ groupId, expenseId, file }),
-      ),
-    RequestedReparseReceipt: ($, { groupId, receiptId }) =>
-      $.evolve({ error: null }).run(ReparseReceipt.make({ groupId, receiptId })),
-    RequestedLoadReceiptPreview: ($, { groupId, receiptId }) =>
-      $.evolve({ error: null }).run(LoadReceiptPreview.make({ groupId, receiptId })),
+    RequestedUploadReceipt: ($, args) =>
+      $.evolve({ error: null, receiptPreview: null }).run(UploadReceipt.make(args)),
+    RequestedReparseReceipt: ($, args) => $.evolve({ error: null }).run(ReparseReceipt.make(args)),
+    RequestedLoadReceiptPreview: ($, args) =>
+      $.evolve({ error: null }).run(LoadReceiptPreview.make(args)),
     LoadedReceiptPreview: ($, { preview }) => $.evolve({ receiptPreview: preview, error: null }),
     ClearedReceiptPreview: ($) => $.evolve({ receiptPreview: null }),
     OpenedManualItemizer: ($, { entryId }) => $.evolve({ manualItemizerEntryId: entryId }),
@@ -255,11 +256,13 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     SubmittedCreateGroup: ($, { name, baseCurrency }) =>
       $.evolve({ error: null }).run(CreateGroup.make({ name, baseCurrency })),
     CreatedGroupSucceeded: ($, { workspace, groupId }) => {
-      const next = $.evolve({
-        ...groupTransition(workspace, groupId),
-        dialog: closeIf($.model.dialog, "CreateGroup"),
-      }).run(pushGroupCommand(groupId));
-      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+      return clearErrorToast(
+        $,
+        $.evolve({
+          ...groupTransition(workspace, groupId),
+          dialog: closeIf($.model.dialog, "CreateGroup"),
+        }).run(pushGroupCommand(groupId)),
+      );
     },
     OpenedInviteModal: ($, { groupId }) =>
       $.evolve({ dialog: OpenDialog.Invite({ groupId, code: null }), error: null }),
@@ -273,57 +276,59 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         ? $.evolve({ dialog: { ...dialog, invites } })
         : $;
     },
-    SubmittedRenameGroup: ($, { groupId, name }) =>
-      $.evolve({ error: null }).run(RenameGroup.make({ groupId, name })),
-    RequestedRemoveMember: ($, { groupId, userId }) =>
-      $.evolve({ error: null }).run(RemoveGroupMember.make({ groupId, userId })),
+    SubmittedRenameGroup: ($, args) => $.evolve({ error: null }).run(RenameGroup.make(args)),
+    RequestedRemoveMember: ($, args) => $.evolve({ error: null }).run(RemoveGroupMember.make(args)),
     RemovedMemberSucceeded: ($, { workspace, removedSelf, groupDeleted }) => {
       if (removedSelf || groupDeleted) {
         const nextGroupId = workspace.groups[0]?.groupId ?? "";
-        const next = $.evolve({
+        return clearErrorToast(
+          $,
+          $.evolve({
+            ...groupTransition(workspace, nextGroupId),
+            dialog: closeIf($.model.dialog, "ManageGroup"),
+            selectedEntryId:
+              $.model.selectedEntryId &&
+              workspace.groups.some((g) => g.entries.some((e) => e.id === $.model.selectedEntryId))
+                ? $.model.selectedEntryId
+                : null,
+          }).run(
+            nextGroupId
+              ? pushGroupCommand(nextGroupId)
+              : AppNavigation.All.push().pipe(Command.asNoop),
+          ),
+        );
+      }
+      return clearErrorToast($, $.evolve({ workspace, error: null }));
+    },
+    RequestedRevokeInvite: ($, args) => $.evolve({ error: null }).run(RevokeGroupInvite.make(args)),
+    RevokedInviteSucceeded: ($, { groupId, code }) => {
+      const { dialog } = $.model;
+      if (dialog?._tag !== "ManageGroup" || dialog.groupId !== groupId) return $;
+      return clearErrorToast(
+        $,
+        $.evolve({
+          dialog: { ...dialog, invites: dialog.invites.filter((inv) => inv.code !== code) },
+          error: null,
+        }),
+      );
+    },
+    RequestedDeleteGroup: ($, args) => $.evolve({ error: null }).run(DeleteGroup.make(args)),
+    DeletedGroupSucceeded: ($, { workspace }) => {
+      const nextGroupId = workspace.groups[0]?.groupId ?? "";
+      return clearErrorToast(
+        $,
+        $.evolve({
           ...groupTransition(workspace, nextGroupId),
           dialog: closeIf($.model.dialog, "ManageGroup"),
-          selectedEntryId:
-            $.model.selectedEntryId &&
-            workspace.groups.some((g) => g.entries.some((e) => e.id === $.model.selectedEntryId))
-              ? $.model.selectedEntryId
-              : null,
+          selectedEntryId: null,
         }).run(
           nextGroupId
             ? pushGroupCommand(nextGroupId)
             : AppNavigation.All.push().pipe(Command.asNoop),
-        );
-        return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
-      }
-      const next = $.evolve({ workspace, error: null });
-      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
-    },
-    RequestedRevokeInvite: ($, { groupId, code }) =>
-      $.evolve({ error: null }).run(RevokeGroupInvite.make({ groupId, code })),
-    RevokedInviteSucceeded: ($, { groupId, code }) => {
-      const { dialog } = $.model;
-      if (dialog?._tag !== "ManageGroup" || dialog.groupId !== groupId) return $;
-      const next = $.evolve({
-        dialog: { ...dialog, invites: dialog.invites.filter((inv) => inv.code !== code) },
-        error: null,
-      });
-      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
-    },
-    RequestedDeleteGroup: ($, { groupId }) =>
-      $.evolve({ error: null }).run(DeleteGroup.make({ groupId })),
-    DeletedGroupSucceeded: ($, { workspace }) => {
-      const nextGroupId = workspace.groups[0]?.groupId ?? "";
-      const next = $.evolve({
-        ...groupTransition(workspace, nextGroupId),
-        dialog: closeIf($.model.dialog, "ManageGroup"),
-        selectedEntryId: null,
-      }).run(
-        nextGroupId ? pushGroupCommand(nextGroupId) : AppNavigation.All.push().pipe(Command.asNoop),
+        ),
       );
-      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
     },
-    RequestedCreateInvite: ($, { groupId }) =>
-      $.evolve({ error: null }).run(CreateGroupInvite.make({ groupId })),
+    RequestedCreateInvite: ($, args) => $.evolve({ error: null }).run(CreateGroupInvite.make(args)),
     CreatedInviteSucceeded: ($, { invite }) => {
       const { dialog } = $.model;
       return $.evolve({
@@ -334,40 +339,34 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         error: null,
       });
     },
-    RequestedAddMemberByEmail: ($, { groupId, email }) =>
-      $.evolve({ error: null }).run(AddMemberByEmail.make({ groupId, email })),
-    RequestedJoinInvite: ($, { code }) =>
-      $.evolve({ error: null }).run(JoinGroupByInvite.make({ code })),
+    RequestedAddMemberByEmail: ($, args) =>
+      $.evolve({ error: null }).run(AddMemberByEmail.make(args)),
+    RequestedJoinInvite: ($, args) => $.evolve({ error: null }).run(JoinGroupByInvite.make(args)),
     JoinedGroupSucceeded: ($, { workspace, groupId }) => {
-      const next = $.evolve(groupTransition(workspace, groupId)).run(pushGroupCommand(groupId));
-      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+      return clearErrorToast(
+        $,
+        $.evolve(groupTransition(workspace, groupId)).run(pushGroupCommand(groupId)),
+      );
     },
-    SelectedDevUser: ($, { userId }) =>
-      $.evolve(SESSION_RESET_STATE).run(SwitchDevUser.make({ userId })),
+    SelectedDevUser: ($, args) => $.evolve(SESSION_RESET_STATE).run(SwitchDevUser.make(args)),
     ClickedSignIn: ($) => {
       if ($.model.workspace.auth.neonAuthEnabled) {
         return $.evolve(SESSION_RESET_STATE).run(SignOut.make());
       }
       return $;
     },
-    RequestedSendEmailOtp: ($, { email }) =>
-      $.evolve({ error: null }).run(SendEmailOtp.make({ email })),
+    RequestedSendEmailOtp: ($, args) => $.evolve({ error: null }).run(SendEmailOtp.make(args)),
     SentEmailOtpSucceeded: ($, { email }) => $.evolve({ pendingSignInEmail: email, error: null }),
     RequestedVerifyEmailOtp: ($, { email, otp }) =>
       $.evolve({ error: null }).run(VerifyEmailOtp.make({ email, otp })),
     ResetSignInEmail: ($) => $.evolve({ pendingSignInEmail: null, error: null }),
-    SubmittedDisplayName: ($, { displayName }) =>
-      $.evolve({ error: null }).run(UpdateDisplayName.make({ displayName })),
+    SubmittedDisplayName: ($, args) => $.evolve({ error: null }).run(UpdateDisplayName.make(args)),
     ClickedExportAccount: ($) => $.evolve({ error: null }).run(ExportAccountData.make()),
     ExportedAccountSucceeded: ($) =>
-      $.evolve({ error: null }).send(ToastProvider, {
-        _tag: "RequestedAdd",
-        toast: {
-          id: "account-exported",
-          title: "Account data exported",
-          type: "success",
-        },
-      }),
+      $.evolve({ error: null }).send(
+        ToastProvider,
+        successToast("account-exported", "Account data exported"),
+      ),
     RequestedDeleteAccount: ($) => $.evolve({ dialog: OpenDialog.DeleteAccount(), error: null }),
     ConfirmedDeleteAccount: ($) =>
       $.evolve({ dialog: null, error: null }).run(DeleteAccount.make()),
@@ -377,14 +376,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         workspace,
       })
         .run(AppNavigation.Home.push().pipe(Command.asNoop))
-        .send(ToastProvider, {
-          _tag: "RequestedAdd",
-          toast: {
-            id: "account-deleted",
-            title: "Account deleted",
-            type: "success",
-          },
-        }),
+        .send(ToastProvider, successToast("account-deleted", "Account deleted")),
     ClickedSignOut: ($) => $.evolve(SESSION_RESET_STATE).run(SignOut.make()),
     RequestedSettleGroup: ($, { groupId, withUserId }) => {
       const group = $.model.workspace.groups.find((g) => g.groupId === groupId);
@@ -395,8 +387,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         error: null,
       });
     },
-    SubmittedSettleUp: ($, { groupId, payments }) =>
-      $.evolve({ dialog: null, error: null }).run(RecordSettlement.make({ groupId, payments })),
+    SubmittedSettleUp: ($, args) =>
+      $.evolve({ dialog: null, error: null }).run(RecordSettlement.make(args)),
     SubmittedEditSettlement: ($, { groupId, settlementId, amountMinor }) => {
       const entry = findEntry($.model.workspace, settlementId);
       const closed = $.evolve({ dialog: null, error: null });
@@ -410,36 +402,28 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         mobileBalancesOpen: false,
         error: null,
       }).run(ListScheduledSettlements.make({ groupId })),
-    LoadedScheduledSettlements: ($, { groupId, schedules }) => {
-      const { dialog } = $.model;
-      return dialog?._tag === "ScheduledSettlements" && dialog.groupId === groupId
-        ? $.evolve({ dialog: { ...dialog, schedules } })
-        : $;
-    },
+    LoadedScheduledSettlements: ($, { groupId, schedules }) =>
+      $.evolve({ dialog: withSchedules($.model.dialog, groupId, () => schedules) }),
     SubmittedCreateScheduledSettlement: ($, payload) =>
       $.evolve({ error: null }).run(CreateScheduledSettlement.make(payload)),
     CreatedScheduledSettlementSucceeded: (
       $,
       { workspace, groupId, schedule, materializedCount },
     ) => {
-      const { dialog } = $.model;
-      const nextDialog =
-        dialog?._tag === "ScheduledSettlements" && dialog.groupId === groupId
-          ? { ...dialog, schedules: [schedule, ...dialog.schedules] }
-          : dialog;
-      const evolved = $.evolve({ workspace, dialog: nextDialog, error: null });
-      const next =
+      const dialog = withSchedules($.model.dialog, groupId, (all) => [schedule, ...all]);
+      const next = $.evolve({ workspace, dialog, error: null });
+      return clearErrorToast(
+        $,
         materializedCount > 0
-          ? evolved.send(ToastProvider, {
-              _tag: "RequestedAdd",
-              toast: {
-                id: `sched-created-${schedule.id}`,
-                title: `Scheduled settlement saved · ${materializedCount} ${materializedCount === 1 ? "payment" : "payments"} recorded`,
-                type: "success",
-              },
-            })
-          : evolved;
-      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+          ? next.send(
+              ToastProvider,
+              successToast(
+                `sched-created-${schedule.id}`,
+                `Scheduled settlement saved · ${countOf(materializedCount, "payment")} recorded`,
+              ),
+            )
+          : next,
+      );
     },
     SubmittedUpdateScheduledSettlement: ($, payload) =>
       $.evolve({ error: null }).run(UpdateScheduledSettlement.make(payload)),
@@ -447,41 +431,30 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       $,
       { workspace, groupId, schedule, materializedCount },
     ) => {
-      const { dialog } = $.model;
-      const nextDialog =
-        dialog?._tag === "ScheduledSettlements" && dialog.groupId === groupId
-          ? {
-              ...dialog,
-              schedules: dialog.schedules.map((s) => (s.id === schedule.id ? schedule : s)),
-            }
-          : dialog;
-      const evolved = $.evolve({ workspace, dialog: nextDialog, error: null });
-      const next =
+      const dialog = withSchedules($.model.dialog, groupId, (all) =>
+        all.map((s) => (s.id === schedule.id ? schedule : s)),
+      );
+      const next = $.evolve({ workspace, dialog, error: null });
+      return clearErrorToast(
+        $,
         materializedCount > 0
-          ? evolved.send(ToastProvider, {
-              _tag: "RequestedAdd",
-              toast: {
-                id: `sched-updated-${schedule.id}`,
-                title: `Scheduled settlement updated · ${materializedCount} ${materializedCount === 1 ? "payment" : "payments"} recorded`,
-                type: "success",
-              },
-            })
-          : evolved;
-      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+          ? next.send(
+              ToastProvider,
+              successToast(
+                `sched-updated-${schedule.id}`,
+                `Scheduled settlement updated · ${countOf(materializedCount, "payment")} recorded`,
+              ),
+            )
+          : next,
+      );
     },
-    RequestedDeleteScheduledSettlement: ($, { groupId, scheduleId }) =>
-      $.evolve({ error: null }).run(DeleteScheduledSettlement.make({ groupId, scheduleId })),
+    RequestedDeleteScheduledSettlement: ($, args) =>
+      $.evolve({ error: null }).run(DeleteScheduledSettlement.make(args)),
     DeletedScheduledSettlementSucceeded: ($, { workspace, groupId, scheduleId }) => {
-      const { dialog } = $.model;
-      const nextDialog =
-        dialog?._tag === "ScheduledSettlements" && dialog.groupId === groupId
-          ? {
-              ...dialog,
-              schedules: dialog.schedules.filter((s) => s.id !== scheduleId),
-            }
-          : dialog;
-      const next = $.evolve({ workspace, dialog: nextDialog, error: null });
-      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+      const dialog = withSchedules($.model.dialog, groupId, (all) =>
+        all.filter((s) => s.id !== scheduleId),
+      );
+      return clearErrorToast($, $.evolve({ workspace, dialog, error: null }));
     },
     OpenedImportSplitwiseModal: ($, { groupId }) =>
       $.evolve({
@@ -505,17 +478,14 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     },
     ImportedSplitwiseSucceeded: ($, { workspace, groupId, summary }) => {
       const parts = [
-        `Imported ${summary.expenses} ${summary.expenses === 1 ? "expense" : "expenses"} and ${summary.settlements} ${summary.settlements === 1 ? "payment" : "payments"} from Splitwise`,
+        `Imported ${countOf(summary.expenses, "expense")} and ${countOf(summary.settlements, "payment")} from Splitwise`,
       ];
       if (summary.already_recorded > 0) parts.push(`${summary.already_recorded} already here`);
       const next = $.evolve({ workspace, dialog: null, error: null })
-        .send(ToastProvider, {
-          _tag: "RequestedAdd",
-          toast: { id: "splitwise-import-result", title: parts.join(" · "), type: "success" },
-        })
+        .send(ToastProvider, successToast("splitwise-import-result", parts.join(" · ")))
         .run(AppNavigation.Group.push({ params: { groupId } }).pipe(Command.asNoop));
       const synced = shouldAutoSync($.model, workspace) ? next.run(AutoSyncGroups.make()) : next;
-      return $.model.error !== null ? synced.send(ToastProvider, closeWorkspaceErrorToast) : synced;
+      return clearErrorToast($, synced);
     },
     ClickedSplitBank: ($, { bankId }) => {
       const [only, ...others] = $.model.workspace.groups;
@@ -535,8 +505,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       }).run(...bankRateCommands($.model.workspace, bankId, groupId)),
     ClickedDismissBank: ($, { bankId }) =>
       $.evolve({ error: null }).run(DismissBankTx.make({ bankId })),
-    RequestedImportBankStatement: ($, { file }) =>
-      $.evolve({ error: null }).run(ImportBankStatement.make({ file })),
+    RequestedImportBankStatement: ($, args) =>
+      $.evolve({ error: null }).run(ImportBankStatement.make(args)),
     ImportedBankStatementSucceeded: (
       $,
       { workspace, bankName, importedCount, duplicateCount, skippedCount },
@@ -544,22 +514,19 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       const parts = [`${importedCount} imported from ${bankName}`];
       if (duplicateCount > 0) parts.push(`${duplicateCount} already in inbox`);
       if (skippedCount > 0) parts.push(`${skippedCount} credits/transfers skipped`);
-      const next = $.evolve({ workspace, error: null }).send(ToastProvider, {
-        _tag: "RequestedAdd",
-        toast: {
-          id: "bank-import-result",
-          title: parts.join(" · "),
-          type: "success",
-        },
-      });
-      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+      return clearErrorToast(
+        $,
+        $.evolve({ workspace, error: null }).send(
+          ToastProvider,
+          successToast("bank-import-result", parts.join(" · ")),
+        ),
+      );
     },
-    ClickedDismissFailedSync: ($, { groupId, eventId }) =>
-      $.evolve({ error: null }).run(DismissFailedSync.make({ groupId, eventId })),
+    ClickedDismissFailedSync: ($, args) =>
+      $.evolve({ error: null }).run(DismissFailedSync.make(args)),
     ClickedSync: ($) => {
       if (!$.model.online) return $;
-      const next = $.evolve({ error: null }).run(SyncAllGroups.make());
-      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+      return clearErrorToast($, $.evolve({ error: null }).run(SyncAllGroups.make()));
     },
     FocusedWindow: ($) =>
       canBackgroundRefresh($.model) ? $.run(backgroundRefresh($.model.workspace)) : $,
@@ -567,8 +534,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       canBackgroundRefresh($.model) ? $.run(backgroundRefresh($.model.workspace)) : $,
     BackgroundRefreshFailed: ($) => $,
     RetriedWorkspaceLoad: ($) => {
-      const next = $.evolve({ error: null }).run(LoadWorkspace.make());
-      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+      return clearErrorToast($, $.evolve({ error: null }).run(LoadWorkspace.make()));
     },
     ReloadedPage: ($) => {
       if (typeof globalThis.window !== "undefined") {
@@ -584,25 +550,15 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     },
     SucceededWorkspace: ($, { workspace }) => {
       const next = $.evolve(loadedWorkspace($.model, workspace));
-      const shown =
-        $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+      const shown = clearErrorToast($, next);
       return shouldAutoSync($.model, workspace) ? shown.run(AutoSyncGroups.make()) : shown;
     },
     // Not chained into another sync: changes still pending wait for the next poll.
     AutoSynced: ($, { workspace }) => {
-      const next = $.evolve(loadedWorkspace($.model, workspace));
-      return $.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next;
+      return clearErrorToast($, $.evolve(loadedWorkspace($.model, workspace)));
     },
     FailedWorkspace: ($, { reason }) =>
-      $.evolve({ error: reason }).send(ToastProvider, {
-        _tag: "RequestedAdd",
-        toast: {
-          id: WORKSPACE_ERROR_TOAST_ID,
-          title: reason,
-          type: "error",
-          priority: "high",
-        },
-      }),
+      $.evolve({ error: reason }).send(ToastProvider, errorToast(reason)),
     SessionExpired: ($, { reason }) =>
       $.evolve({
         ...SESSION_RESET_STATE,
@@ -616,15 +572,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         error: reason,
       })
         .run(SignOut.make().pipe(Command.asNoop))
-        .send(ToastProvider, {
-          _tag: "RequestedAdd",
-          toast: {
-            id: WORKSPACE_ERROR_TOAST_ID,
-            title: reason,
-            type: "error",
-            priority: "high",
-          },
-        }),
+        .send(ToastProvider, errorToast(reason)),
   },
   view: (h, model) => {
     const renderScreen = () => {

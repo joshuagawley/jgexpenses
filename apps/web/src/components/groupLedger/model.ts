@@ -1,7 +1,9 @@
-import { Command, UiSchema } from "@effect/ui";
+import { Command, type Component, UiSchema } from "@effect/ui";
+import { ToastProvider } from "@effect/ui-kit";
 import { Schema } from "effect";
 import {
   AutoSyncGroups,
+  type GroupLedgerMsg,
   LoadDayRate,
   RefreshWorkspace,
   ThemePreference,
@@ -55,6 +57,16 @@ export const closeIf = (
   dialog: GroupLedgerModel["dialog"],
   tag: NonNullable<GroupLedgerModel["dialog"]>["_tag"],
 ) => (dialog?._tag === tag ? null : dialog);
+
+/** Edits the open schedules dialog for `groupId`, leaving any other dialog as it is. */
+export const withSchedules = (
+  dialog: GroupLedgerModel["dialog"],
+  groupId: string,
+  edit: (schedules: readonly ScheduledSettlementInfo[]) => readonly ScheduledSettlementInfo[],
+) =>
+  dialog?._tag === "ScheduledSettlements" && dialog.groupId === groupId
+    ? { ...dialog, schedules: edit(dialog.schedules) }
+    : dialog;
 
 export const groupTransition = (workspace: WorkspaceSnapshot, groupId: string) => ({
   workspace,
@@ -169,12 +181,31 @@ export const loadedWorkspace = (model: GroupLedgerModel, workspace: WorkspaceSna
   };
 };
 
-export const WORKSPACE_ERROR_TOAST_ID = "workspace-error";
+const WORKSPACE_ERROR_TOAST_ID = "workspace-error";
 
 export const closeWorkspaceErrorToast = {
   _tag: "RequestedClose" as const,
   id: WORKSPACE_ERROR_TOAST_ID,
 };
+
+/** Replaces the shown error, so a handler that recovers from one also closes its toast. */
+export const clearErrorToast = <R>(
+  before: { readonly model: GroupLedgerModel },
+  next: Component.Step<GroupLedgerModel, GroupLedgerMsg, never, R>,
+) => (before.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next);
+
+export const successToast = (id: string, title: string) => ({
+  _tag: "RequestedAdd" as const,
+  toast: { id, title, type: "success" as const },
+});
+
+export const errorToast = (title: string) => ({
+  _tag: "RequestedAdd" as const,
+  toast: { id: WORKSPACE_ERROR_TOAST_ID, title, type: "error" as const, priority: "high" as const },
+});
+
+export const countOf = (count: number, noun: string): string =>
+  `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 export const failedItemsForRoute = (
   model: GroupLedgerModel,

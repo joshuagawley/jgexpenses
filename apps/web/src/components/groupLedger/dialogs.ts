@@ -52,10 +52,8 @@ const renderImportSplitwiseDialog = (
       error,
     },
     onEmit: {
-      RequestedPreview: ({ groupId, file }) =>
-        GroupLedgerMessage.RequestedPreviewSplitwise({ groupId, file }),
-      Submitted: ({ groupId, memberIds }) =>
-        GroupLedgerMessage.SubmittedImportSplitwise({ groupId, memberIds }),
+      RequestedPreview: GroupLedgerMessage.RequestedPreviewSplitwise,
+      Submitted: GroupLedgerMessage.SubmittedImportSplitwise,
       Cancelled: () => GroupLedgerMessage.ClosedDialog(),
     },
   });
@@ -70,19 +68,9 @@ const renderNewExpenseDialog = (
     key: `${group.groupId}:${bankTransaction?.id ?? "new"}`,
     props: { group, defaultPayerId: workspace.currentUserId, bankTransaction, dayRate },
     onEmit: {
-      RequestedDayRate: (query) => GroupLedgerMessage.RequestedDayRate(query),
+      RequestedDayRate: GroupLedgerMessage.RequestedDayRate,
       Submitted: (payload) =>
-        GroupLedgerMessage.SubmittedAddExpense({
-          groupId: payload.groupId,
-          paidBy: payload.paidBy,
-          description: payload.description,
-          amountMinor: payload.amountMinor,
-          currency: payload.currency,
-          split: payload.split,
-          occurredOn: payload.occurredOn,
-          dayRate: payload.dayRate,
-          bankId: bankTransaction?.id,
-        }),
+        GroupLedgerMessage.SubmittedAddExpense({ ...payload, bankId: bankTransaction?.id }),
       Cancelled: () => GroupLedgerMessage.ClosedDialog(),
     },
   });
@@ -130,18 +118,11 @@ const renderEditEntry = (
     key: `edit:${entry.id}`,
     props: { group, defaultPayerId: workspace.currentUserId, initialEntry: entry, dayRate },
     onEmit: {
-      RequestedDayRate: (query) => GroupLedgerMessage.RequestedDayRate(query),
+      RequestedDayRate: GroupLedgerMessage.RequestedDayRate,
       Submitted: (payload) =>
         GroupLedgerMessage.SubmittedEditExpense({
-          groupId: payload.groupId,
+          ...payload,
           expenseId: payload.expenseId ?? entry.id,
-          paidBy: payload.paidBy,
-          description: payload.description,
-          amountMinor: payload.amountMinor,
-          currency: payload.currency,
-          split: payload.split,
-          occurredOn: payload.occurredOn,
-          dayRate: payload.dayRate,
         }),
       Cancelled: () => GroupLedgerMessage.ClosedDialog(),
     },
@@ -221,8 +202,7 @@ export const renderDialog = (
         key: "create-group",
         props: { busy: h.isRunning(CreateGroup), error },
         onEmit: {
-          Submitted: ({ name, baseCurrency }) =>
-            GroupLedgerMessage.SubmittedCreateGroup({ name, baseCurrency }),
+          Submitted: GroupLedgerMessage.SubmittedCreateGroup,
           Cancelled: () => closed,
         },
       });
@@ -239,9 +219,8 @@ export const renderDialog = (
             busy: h.isRunning(CreateGroupInvite) || h.isRunning(AddMemberByEmail),
           },
           onEmit: {
-            RequestedInvite: ({ groupId }) => GroupLedgerMessage.RequestedCreateInvite({ groupId }),
-            RequestedAddEmail: ({ groupId, email }) =>
-              GroupLedgerMessage.RequestedAddMemberByEmail({ groupId, email }),
+            RequestedInvite: GroupLedgerMessage.RequestedCreateInvite,
+            RequestedAddEmail: GroupLedgerMessage.RequestedAddMemberByEmail,
             Closed: () => closed,
           },
         })
@@ -265,16 +244,11 @@ export const renderDialog = (
             error,
           },
           onEmit: {
-            RequestedRename: ({ groupId, name }) =>
-              GroupLedgerMessage.SubmittedRenameGroup({ groupId, name }),
-            RequestedRemoveMember: ({ groupId, userId }) =>
-              GroupLedgerMessage.RequestedRemoveMember({ groupId, userId }),
-            RequestedRevokeInvite: ({ groupId, code }) =>
-              GroupLedgerMessage.RequestedRevokeInvite({ groupId, code }),
-            RequestedDeleteGroup: ({ groupId }) =>
-              GroupLedgerMessage.RequestedDeleteGroup({ groupId }),
-            RequestedImportSplitwise: ({ groupId }) =>
-              GroupLedgerMessage.OpenedImportSplitwiseModal({ groupId }),
+            RequestedRename: GroupLedgerMessage.SubmittedRenameGroup,
+            RequestedRemoveMember: GroupLedgerMessage.RequestedRemoveMember,
+            RequestedRevokeInvite: GroupLedgerMessage.RequestedRevokeInvite,
+            RequestedDeleteGroup: GroupLedgerMessage.RequestedDeleteGroup,
+            RequestedImportSplitwise: GroupLedgerMessage.OpenedImportSplitwiseModal,
             Closed: () => closed,
           },
         })
@@ -292,8 +266,7 @@ export const renderDialog = (
             defaultGroupId: model.lastUsedGroupId || activeGroup?.groupId || "",
           },
           onEmit: {
-            Submitted: ({ bankId, groupId }) =>
-              GroupLedgerMessage.PickedSplitBankGroup({ bankId, groupId }),
+            Submitted: GroupLedgerMessage.PickedSplitBankGroup,
             Cancelled: () => closed,
           },
         })
@@ -321,18 +294,10 @@ export const renderDialog = (
             error,
           },
           onEmit: {
-            RequestedCreate: (payload) =>
-              GroupLedgerMessage.SubmittedCreateScheduledSettlement(payload),
-            RequestedUpdate: (payload) =>
-              GroupLedgerMessage.SubmittedUpdateScheduledSettlement(payload),
-            RequestedToggleStatus: ({ groupId, scheduleId, status }) =>
-              GroupLedgerMessage.SubmittedUpdateScheduledSettlement({
-                groupId,
-                scheduleId,
-                status,
-              }),
-            RequestedDelete: ({ groupId, scheduleId }) =>
-              GroupLedgerMessage.RequestedDeleteScheduledSettlement({ groupId, scheduleId }),
+            RequestedCreate: GroupLedgerMessage.SubmittedCreateScheduledSettlement,
+            RequestedUpdate: GroupLedgerMessage.SubmittedUpdateScheduledSettlement,
+            RequestedToggleStatus: GroupLedgerMessage.SubmittedUpdateScheduledSettlement,
+            RequestedDelete: GroupLedgerMessage.RequestedDeleteScheduledSettlement,
             Closed: () => closed,
           },
         })

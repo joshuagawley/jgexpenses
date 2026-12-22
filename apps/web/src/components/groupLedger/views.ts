@@ -383,9 +383,9 @@ export const renderSignInView = (h: Html.H<GroupLedgerMsg>, model: GroupLedgerMo
       error: model.error,
     },
     onEmit: {
-      SubmittedEmail: ({ email }) => GroupLedgerMessage.RequestedSendEmailOtp({ email }),
-      SubmittedOtp: ({ email, otp }) => GroupLedgerMessage.RequestedVerifyEmailOtp({ email, otp }),
-      RequestedResend: ({ email }) => GroupLedgerMessage.RequestedSendEmailOtp({ email }),
+      SubmittedEmail: GroupLedgerMessage.RequestedSendEmailOtp,
+      SubmittedOtp: GroupLedgerMessage.RequestedVerifyEmailOtp,
+      RequestedResend: GroupLedgerMessage.RequestedSendEmailOtp,
       ChangedEmail: () => GroupLedgerMessage.ResetSignInEmail(),
     },
   });
@@ -399,7 +399,7 @@ export const renderCompleteProfileView = (h: Html.H<GroupLedgerMsg>, model: Grou
       error: model.error,
     },
     onEmit: {
-      Submitted: ({ displayName }) => GroupLedgerMessage.SubmittedDisplayName({ displayName }),
+      Submitted: GroupLedgerMessage.SubmittedDisplayName,
       RequestedSignOut: () => GroupLedgerMessage.ClickedSignOut(),
     },
   });

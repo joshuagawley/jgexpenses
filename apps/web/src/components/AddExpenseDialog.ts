@@ -2,6 +2,7 @@ import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
 import { formatMinor } from "#/design/MoneyText.ts";
+import { Inputs } from "#/services/expenseSync/inputs.ts";
 import {
   fromMinorUnits,
   isSupportedAmount,
@@ -25,7 +26,6 @@ import {
   GroupSnapshot,
   LedgerEntry,
   type MemberBalance,
-  SplitSpec,
 } from "#/state/ledgerSelectors.ts";
 import { currencyExponent, inferSplitDefaults } from "#/state/splitMath.ts";
 import {
@@ -88,19 +88,29 @@ type AddExpenseMsg = typeof AddExpenseMessage.Type;
 
 export const AddExpenseEvents = UiSchema.TaggedEnum({
   Submitted: {
-    groupId: Schema.String,
+    ...Inputs.updateExpense,
     expenseId: Schema.NullOr(Schema.String),
-    paidBy: Schema.String,
-    description: Schema.String,
-    amountMinor: Schema.Number,
-    currency: Schema.String,
-    split: SplitSpec,
     occurredOn: Schema.String,
-    dayRate: Schema.optional(DayRate),
   },
-  RequestedDayRate: { from: Schema.String, to: Schema.String, date: Schema.String },
+  RequestedDayRate: Inputs.loadDayRate,
   Cancelled: {},
 });
+
+const AddExpenseModel = Schema.Struct({
+  form: ExpenseForm.State,
+  amount: Schema.NullOr(Schema.Number),
+  amountTouched: Schema.Boolean,
+  submitted: Schema.Boolean,
+  currencySelectOpen: Schema.Boolean,
+  payerSelectOpen: Schema.Boolean,
+  splitMode: SplitMode,
+  equalMemberIds: Schema.Array(Schema.String),
+  exactAmounts: Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
+  shareWeights: Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
+  percentValues: Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
+  splitError: Schema.NullOr(Schema.String),
+});
+type AddExpenseModel = typeof AddExpenseModel.Type;
 
 const renderEqualRow = (
   h: Html.H<AddExpenseMsg>,
@@ -198,18 +208,13 @@ const renderWeightedRow = (
 
 const renderMemberSplitRow = (
   h: Html.H<AddExpenseMsg>,
-  opts: {
+  opts: AddExpenseModel & {
     readonly member: MemberBalance;
-    readonly splitMode: SplitMode;
     readonly baseCurrency: string;
     readonly baseExp: number;
     readonly baseStep: number;
     readonly targetBaseMinor: number | null;
     readonly shareMinor: number;
-    readonly equalMemberIds: readonly string[];
-    readonly exactAmounts: Readonly<Record<string, number | null>>;
-    readonly shareWeights: Readonly<Record<string, number | null>>;
-    readonly percentValues: Readonly<Record<string, number | null>>;
   },
 ) => {
   const { member, targetBaseMinor, shareMinor, baseCurrency } = opts;
@@ -270,20 +275,7 @@ export const AddExpenseDialog = Html.component({
     bankTransaction: Schema.optional(BankTransaction),
     dayRate: Schema.optional(Schema.NullOr(DayRate)),
   }),
-  model: Schema.Struct({
-    form: ExpenseForm.State,
-    amount: Schema.NullOr(Schema.Number),
-    amountTouched: Schema.Boolean,
-    submitted: Schema.Boolean,
-    currencySelectOpen: Schema.Boolean,
-    payerSelectOpen: Schema.Boolean,
-    splitMode: SplitMode,
-    equalMemberIds: Schema.Array(Schema.String),
-    exactAmounts: Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
-    shareWeights: Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
-    percentValues: Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
-    splitError: Schema.NullOr(Schema.String),
-  }),
+  model: AddExpenseModel,
   message: AddExpenseMessage,
   events: AddExpenseEvents,
 }).make({
@@ -407,14 +399,10 @@ export const AddExpenseDialog = Html.component({
         });
       }
       const built = buildSplitSpec({
-        splitMode: $.model.splitMode,
+        ...$.model,
         group: $.props.group,
         paidBy: payerId,
         targetBaseMinor,
-        equalMemberIds: $.model.equalMemberIds,
-        exactAmounts: $.model.exactAmounts,
-        shareWeights: $.model.shareWeights,
-        percentValues: $.model.percentValues,
       });
       if (!built.ok) {
         return $.evolve({
@@ -464,14 +452,10 @@ export const AddExpenseDialog = Html.component({
     );
     const { targetBaseMinor } = conversion;
     const built = buildSplitSpec({
-      splitMode: model.splitMode,
+      ...model,
       group: h.props.group,
       paidBy: model.form.values.payerId,
       targetBaseMinor,
-      equalMemberIds: model.equalMemberIds,
-      exactAmounts: model.exactAmounts,
-      shareWeights: model.shareWeights,
-      percentValues: model.percentValues,
     });
     const previewByUser = new Map(built.preview.map((p) => [p.userId, p.amountMinor]));
     const baseExp = currencyExponent(h.props.group.baseCurrency);
@@ -592,17 +576,13 @@ export const AddExpenseDialog = Html.component({
                     className: "rounded-md border border-surface-border bg-surface-canvas p-2.5",
                     children: h.props.group.members.map((member) =>
                       renderMemberSplitRow(h, {
+                        ...model,
                         member,
-                        splitMode: model.splitMode,
                         baseCurrency: h.props.group.baseCurrency,
                         baseExp,
                         baseStep,
                         targetBaseMinor,
                         shareMinor: previewByUser.get(member.userId) ?? 0,
-                        equalMemberIds: model.equalMemberIds,
-                        exactAmounts: model.exactAmounts,
-                        shareWeights: model.shareWeights,
-                        percentValues: model.percentValues,
                       }),
                     ),
                   }),

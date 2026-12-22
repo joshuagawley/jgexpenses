@@ -2,6 +2,7 @@ import { UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
 import { formatMinor } from "#/design/MoneyText.ts";
+import { Inputs } from "#/services/expenseSync/inputs.ts";
 import {
   fromMinorUnits,
   isSupportedAmount,
@@ -120,17 +121,11 @@ const defaultPayer = (members: readonly MemberBalance[]): string =>
 const memberDisplayName = (group: GroupSnapshot, userId: string): string =>
   group.members.find((m) => m.userId === userId)?.name ?? "Former member";
 
-const statusBadgeTone = (status: ScheduledSettlementStatus): "success" | "warning" | "neutral" => {
-  if (status === "active") return "success";
-  if (status === "paused") return "warning";
-  return "neutral";
-};
-
-const statusLabel = (status: ScheduledSettlementStatus): string => {
-  if (status === "active") return "Active";
-  if (status === "paused") return "Paused";
-  return "Completed";
-};
+const STATUS_BADGES = {
+  active: { tone: "success", children: "Active" },
+  paused: { tone: "warning", children: "Paused" },
+  completed: { tone: "neutral", children: "Completed" },
+} as const;
 
 const ScheduledSettlementsMessage = UiSchema.TaggedEnum({
   OpenedAddForm: {},
@@ -158,16 +153,7 @@ const ScheduledSettlementsMessage = UiSchema.TaggedEnum({
 type ScheduledSettlementsMsg = typeof ScheduledSettlementsMessage.Type;
 
 export const ScheduledSettlementsEvents = UiSchema.TaggedEnum({
-  RequestedCreate: {
-    groupId: Schema.String,
-    fromUser: Schema.String,
-    toUser: Schema.String,
-    baseAmountMinor: Schema.Number,
-    note: Schema.NullOr(Schema.String),
-    frequency: RecurrenceFrequency,
-    startDate: Schema.String,
-    endDate: Schema.NullOr(Schema.String),
-  },
+  RequestedCreate: Inputs.createScheduledSettlement,
   RequestedUpdate: {
     groupId: Schema.String,
     scheduleId: Schema.String,
@@ -185,10 +171,7 @@ export const ScheduledSettlementsEvents = UiSchema.TaggedEnum({
     scheduleId: Schema.String,
     status: ScheduledSettlementStatus,
   },
-  RequestedDelete: {
-    groupId: Schema.String,
-    scheduleId: Schema.String,
-  },
+  RequestedDelete: Inputs.deleteScheduledSettlement,
   Closed: {},
 });
 
@@ -315,11 +298,7 @@ const renderScheduleCard = (
                 truncate: true,
                 children: `${fromName} → ${toName}`,
               }),
-              Badge(h, {
-                tone: statusBadgeTone(schedule.status),
-                size: "xs",
-                children: statusLabel(schedule.status),
-              }),
+              Badge(h, { ...STATUS_BADGES[schedule.status], size: "xs" }),
             ],
           }),
           Text(h, {
@@ -409,6 +388,44 @@ const renderSchedulesSection = (
     ],
   });
 
+const ScheduleFormModel = Schema.Struct({
+  formOpen: Schema.Boolean,
+  editingId: Schema.NullOr(Schema.String),
+  fromUser: Schema.String,
+  toUser: Schema.String,
+  fromSelectOpen: Schema.Boolean,
+  toSelectOpen: Schema.Boolean,
+  amount: Schema.NullOr(Schema.Number),
+  amountTouched: Schema.Boolean,
+  frequency: RecurrenceFrequency,
+  startDate: Schema.String,
+  endDate: Schema.String,
+  note: Schema.String,
+  submitted: Schema.Boolean,
+  confirmDeleteId: Schema.NullOr(Schema.String),
+});
+type ScheduleFormModel = typeof ScheduleFormModel.Type;
+
+const blankForm = (members: readonly MemberBalance[]): ScheduleFormModel => {
+  const fromUser = defaultPayer(members);
+  return {
+    formOpen: false,
+    editingId: null,
+    fromUser,
+    toUser: defaultCounterparty(members, fromUser),
+    fromSelectOpen: false,
+    toSelectOpen: false,
+    amount: null,
+    amountTouched: false,
+    frequency: "monthly",
+    startDate: todayIsoDate(),
+    endDate: "",
+    note: "",
+    submitted: false,
+    confirmDeleteId: null,
+  };
+};
+
 const renderPreviewSummary = (
   h: Html.H<ScheduledSettlementsMsg>,
   opts: {
@@ -441,22 +458,10 @@ const renderPreviewSummary = (
 
 const renderScheduleForm = (
   h: Html.H<ScheduledSettlementsMsg>,
-  opts: {
+  opts: ScheduleFormModel & {
     readonly group: GroupSnapshot;
-    readonly editingId: string | null;
     readonly canCancel: boolean;
     readonly disabled: boolean;
-    readonly fromUser: string;
-    readonly toUser: string;
-    readonly fromSelectOpen: boolean;
-    readonly toSelectOpen: boolean;
-    readonly amount: number | null;
-    readonly amountTouched: boolean;
-    readonly submitted: boolean;
-    readonly frequency: RecurrenceFrequency;
-    readonly startDate: string;
-    readonly endDate: string;
-    readonly note: string;
   },
 ) => {
   const exp = currencyExponent(opts.group.baseCurrency);
@@ -583,14 +588,7 @@ const renderScheduleForm = (
           placeholder: "Rent transfer, utilities…",
           onInput: (value) => ScheduledSettlementsMessage.ChangedNote({ value }),
         }),
-        renderPreviewSummary(h, {
-          group: opts.group,
-          fromUser: opts.fromUser,
-          toUser: opts.toUser,
-          amount: opts.amount,
-          frequency: opts.frequency,
-          startDate: opts.startDate,
-        }),
+        renderPreviewSummary(h, opts),
         Inline(h, {
           justify: "end",
           gap: "sm",
@@ -625,62 +623,13 @@ export const ScheduledSettlementsDialog = Html.component({
     online: Schema.Boolean,
     error: Schema.NullOr(Schema.String),
   }),
-  model: Schema.Struct({
-    formOpen: Schema.Boolean,
-    editingId: Schema.NullOr(Schema.String),
-    fromUser: Schema.String,
-    toUser: Schema.String,
-    fromSelectOpen: Schema.Boolean,
-    toSelectOpen: Schema.Boolean,
-    amount: Schema.NullOr(Schema.Number),
-    amountTouched: Schema.Boolean,
-    frequency: RecurrenceFrequency,
-    startDate: Schema.String,
-    endDate: Schema.String,
-    note: Schema.String,
-    submitted: Schema.Boolean,
-    confirmDeleteId: Schema.NullOr(Schema.String),
-  }),
+  model: ScheduleFormModel,
   message: ScheduledSettlementsMessage,
   events: ScheduledSettlementsEvents,
 }).make({
-  init: ({ props }) => {
-    const fromUser = defaultPayer(props.group.members);
-    return {
-      formOpen: false,
-      editingId: null,
-      fromUser,
-      toUser: defaultCounterparty(props.group.members, fromUser),
-      fromSelectOpen: false,
-      toSelectOpen: false,
-      amount: null,
-      amountTouched: false,
-      frequency: "monthly" as const,
-      startDate: todayIsoDate(),
-      endDate: "",
-      note: "",
-      submitted: false,
-      confirmDeleteId: null,
-    };
-  },
+  init: ({ props }) => blankForm(props.group.members),
   update: {
-    OpenedAddForm: ($) => {
-      const fromUser = defaultPayer($.props.group.members);
-      return $.evolve({
-        formOpen: true,
-        editingId: null,
-        fromUser,
-        toUser: defaultCounterparty($.props.group.members, fromUser),
-        amount: null,
-        amountTouched: false,
-        frequency: "monthly",
-        startDate: todayIsoDate(),
-        endDate: "",
-        note: "",
-        submitted: false,
-        confirmDeleteId: null,
-      });
-    },
+    OpenedAddForm: ($) => $.set({ ...blankForm($.props.group.members), formOpen: true }),
     StartedEdit: ($, { schedule }) =>
       $.evolve({
         formOpen: true,
@@ -730,40 +679,27 @@ export const ScheduledSettlementsDialog = Html.component({
         return $.evolve({ submitted: true });
       }
 
-      const baseAmountMinor = toMinorUnits($.model.amount, currency);
-      const trimmedNote = $.model.note.trim();
-      const trimmedEnd = $.model.endDate.trim();
-      const endDate = trimmedEnd.length > 0 ? trimmedEnd : null;
-
-      if ($.model.editingId) {
-        const scheduleId = $.model.editingId;
-        return $.evolve({ formOpen: false, editingId: null, submitted: false }).emit(
-          ScheduledSettlementsEvents.RequestedUpdate({
-            groupId: $.props.group.groupId,
-            scheduleId,
-            fromUser: $.model.fromUser,
-            toUser: $.model.toUser,
-            baseAmountMinor,
-            note: trimmedNote,
-            frequency: $.model.frequency,
-            startDate: $.model.startDate,
-            endDate,
-            clearEndDate: endDate === null,
-          }),
-        );
-      }
-
+      const { editingId, fromUser, toUser, frequency, startDate } = $.model;
+      const note = $.model.note.trim();
+      const endDate = $.model.endDate.trim() || null;
+      const fields = {
+        groupId: $.props.group.groupId,
+        fromUser,
+        toUser,
+        baseAmountMinor: toMinorUnits($.model.amount, currency),
+        frequency,
+        startDate,
+        endDate,
+      };
       return $.evolve({ formOpen: false, editingId: null, submitted: false }).emit(
-        ScheduledSettlementsEvents.RequestedCreate({
-          groupId: $.props.group.groupId,
-          fromUser: $.model.fromUser,
-          toUser: $.model.toUser,
-          baseAmountMinor,
-          note: trimmedNote.length > 0 ? trimmedNote : null,
-          frequency: $.model.frequency,
-          startDate: $.model.startDate,
-          endDate,
-        }),
+        editingId
+          ? ScheduledSettlementsEvents.RequestedUpdate({
+              ...fields,
+              scheduleId: editingId,
+              note,
+              clearEndDate: endDate === null,
+            })
+          : ScheduledSettlementsEvents.RequestedCreate({ ...fields, note: note || null }),
       );
     },
     ToggledStatus: ($, { scheduleId, status }) =>
@@ -825,23 +761,7 @@ export const ScheduledSettlementsDialog = Html.component({
               }),
             showForm && Divider(h),
             showForm &&
-              renderScheduleForm(h, {
-                group,
-                editingId: model.editingId,
-                canCancel: schedules.length > 0,
-                disabled,
-                fromUser: model.fromUser,
-                toUser: model.toUser,
-                fromSelectOpen: model.fromSelectOpen,
-                toSelectOpen: model.toSelectOpen,
-                amount: model.amount,
-                amountTouched: model.amountTouched,
-                submitted: model.submitted,
-                frequency: model.frequency,
-                startDate: model.startDate,
-                endDate: model.endDate,
-                note: model.note,
-              }),
+              renderScheduleForm(h, { ...model, group, canCancel: schedules.length > 0, disabled }),
           ],
         }),
       ],
