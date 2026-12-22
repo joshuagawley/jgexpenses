@@ -1,15 +1,28 @@
-use std::fmt;
-use std::str::FromStr;
-
-use chrono::{Datelike, Days, NaiveDate};
+use chrono::{Datelike, Days, Months, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use crate::DomainError;
 
 /// Recurrence cadence for a scheduled settlement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    strum::EnumString,
+    strum::IntoStaticStr,
+)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
+#[strum(
+    serialize_all = "snake_case",
+    const_into_str,
+    parse_err_ty = DomainError,
+    parse_err_fn = invalid_frequency
+)]
 pub enum RecurrenceFrequency {
     Weekly,
     Fortnightly,
@@ -20,11 +33,7 @@ impl RecurrenceFrequency {
     /// Returns the canonical snake-case string representation stored in Postgres.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Weekly => "weekly",
-            Self::Fortnightly => "fortnightly",
-            Self::Monthly => "monthly",
-        }
+        self.into_str()
     }
 
     /// Parses a persisted database frequency string.
@@ -33,29 +42,30 @@ impl RecurrenceFrequency {
     }
 }
 
-impl fmt::Display for RecurrenceFrequency {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl FromStr for RecurrenceFrequency {
-    type Err = DomainError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "weekly" => Ok(Self::Weekly),
-            "fortnightly" => Ok(Self::Fortnightly),
-            "monthly" => Ok(Self::Monthly),
-            other => Err(DomainError::InvalidRecurrenceFrequency(other.to_owned())),
-        }
-    }
+fn invalid_frequency(raw: &str) -> DomainError {
+    DomainError::InvalidRecurrenceFrequency(raw.to_owned())
 }
 
 /// Lifecycle status of a scheduled settlement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    strum::EnumString,
+    strum::IntoStaticStr,
+)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
+#[strum(
+    serialize_all = "snake_case",
+    const_into_str,
+    parse_err_ty = DomainError,
+    parse_err_fn = invalid_status
+)]
 pub enum ScheduledSettlementStatus {
     Active,
     Paused,
@@ -66,11 +76,7 @@ impl ScheduledSettlementStatus {
     /// Returns the canonical snake-case string representation stored in Postgres.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Active => "active",
-            Self::Paused => "paused",
-            Self::Completed => "completed",
-        }
+        self.into_str()
     }
 
     /// Parses a persisted database status string.
@@ -79,52 +85,13 @@ impl ScheduledSettlementStatus {
     }
 }
 
-impl fmt::Display for ScheduledSettlementStatus {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
+fn invalid_status(raw: &str) -> DomainError {
+    DomainError::InvalidScheduledSettlementStatus(raw.to_owned())
 }
 
-impl FromStr for ScheduledSettlementStatus {
-    type Err = DomainError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "active" => Ok(Self::Active),
-            "paused" => Ok(Self::Paused),
-            "completed" => Ok(Self::Completed),
-            other => Err(DomainError::InvalidScheduledSettlementStatus(
-                other.to_owned(),
-            )),
-        }
-    }
-}
-
-/// Number of calendar days in `(year, month)` (`month` in `1..=12`), handling leap years.
-#[must_use]
-pub const fn days_in_month(year: i32, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        2 => {
-            let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
-            if is_leap { 29 } else { 28 }
-        }
-        // April, June, September, November (and any out-of-range fallback)
-        _ => 30,
-    }
-}
-
-fn clamped_month_date(year: i32, month: u32, anchor_day: u32) -> Option<NaiveDate> {
-    let day = anchor_day.clamp(1, days_in_month(year, month));
-    NaiveDate::from_ymd_opt(year, month, day)
-}
-
-fn next_year_month(year: i32, month: u32) -> Option<(i32, u32)> {
-    if month == 12 {
-        year.checked_add(1).map(|y| (y, 1))
-    } else {
-        Some((year, month + 1))
-    }
+/// `anchor_day` in the month of `date`, or that month's last day if it is shorter.
+fn clamped_month_date(date: NaiveDate, anchor_day: u32) -> Option<NaiveDate> {
+    date.with_day(anchor_day.clamp(1, date.num_days_in_month().into()))
 }
 
 /// Advances `current` by one period of `frequency`, clamping monthly dates to `anchor_day`.
@@ -138,8 +105,7 @@ pub fn advance_occurrence(
         RecurrenceFrequency::Weekly => current.checked_add_days(Days::new(7)),
         RecurrenceFrequency::Fortnightly => current.checked_add_days(Days::new(14)),
         RecurrenceFrequency::Monthly => {
-            let (next_year, next_month) = next_year_month(current.year(), current.month())?;
-            clamped_month_date(next_year, next_month, anchor_day)
+            clamped_month_date(current.checked_add_months(Months::new(1))?, anchor_day)
         }
     }
 }
@@ -191,8 +157,7 @@ pub fn first_occurrence_on_or_after(
         RecurrenceFrequency::Fortnightly => advance_fixed_interval(start_date, on_or_after, 14),
         RecurrenceFrequency::Monthly => {
             let anchor_day = start_date.day();
-            let candidate =
-                clamped_month_date(on_or_after.year(), on_or_after.month(), anchor_day)?;
+            let candidate = clamped_month_date(on_or_after, anchor_day)?;
             if candidate >= on_or_after {
                 Some(candidate)
             } else {
