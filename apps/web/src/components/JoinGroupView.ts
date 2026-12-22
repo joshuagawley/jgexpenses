@@ -1,5 +1,5 @@
 import type { Html } from "@effect/ui/html";
-import { GroupLedgerMessage, type GroupLedgerMsg } from "#/commands/WorkspaceCommands.ts";
+import { GroupLedgerMessage, type GroupLedgerMsg } from "#/commands/messages.ts";
 import { Badge, Button, Stack, Text } from "#/ui/index.ts";
 
 export interface JoinGroupViewProps {

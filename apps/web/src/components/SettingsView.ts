@@ -6,7 +6,7 @@ import {
   GroupLedgerMessage,
   type GroupLedgerMsg,
   type ThemePreference,
-} from "#/commands/WorkspaceCommands.ts";
+} from "#/commands/messages.ts";
 import type { AuthState, UserProfile } from "#/services/AuthService.ts";
 import {
   Button,

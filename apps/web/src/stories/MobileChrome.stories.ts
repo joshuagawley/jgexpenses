@@ -1,7 +1,7 @@
 import { Html } from "@effect/ui/html";
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { Schema } from "effect";
-import { GroupLedgerMessage, type GroupLedgerMsg } from "#/commands/WorkspaceCommands.ts";
+import { GroupLedgerMessage, type GroupLedgerMsg } from "#/commands/messages.ts";
 import {
   MobileGroupSummaryCard,
   MobileGroupsIndex,

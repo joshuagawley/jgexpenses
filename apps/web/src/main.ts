@@ -5,7 +5,7 @@ import { BrowserHost, BrowserRouter } from "@effect/ui/html";
 import { Effect, Layer } from "effect";
 import { DevTools } from "effect/devtools";
 import { FetchHttpClient } from "effect/http";
-import { readSavedTheme } from "#/commands/WorkspaceCommands.ts";
+import { readSavedTheme } from "#/commands/messages.ts";
 import { GroupLedger } from "#/components/GroupLedger.ts";
 import { AppRoute } from "#/routes.ts";
 
