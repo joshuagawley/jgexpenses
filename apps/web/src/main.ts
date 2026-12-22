@@ -7,6 +7,7 @@ import { DevTools } from "effect/devtools";
 import { FetchHttpClient } from "effect/http";
 import { readSavedTheme } from "#/commands/messages.ts";
 import { GroupLedger } from "#/components/GroupLedger.ts";
+import { registerServiceWorker } from "#/pwa/registerSw.ts";
 import { AppRoute } from "#/routes.ts";
 
 const root = document.getElementById("app");
@@ -38,3 +39,4 @@ const Main = BrowserHost.mount(GroupLedger, initialProps, root).pipe(
 );
 
 Layer.launch(Main).pipe(Effect.runFork);
+void registerServiceWorker();

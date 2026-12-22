@@ -1,8 +1,9 @@
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vitest/config";
+import { pwaServiceWorkerPlugin } from "#/pwa/vitePwaPlugin.ts";
 
 export default defineConfig({
-  plugins: [tailwindcss()],
+  plugins: [tailwindcss(), pwaServiceWorkerPlugin()],
   test: { setupFiles: ["vitest.setup.ts"] },
   server: {
     port: 5173,

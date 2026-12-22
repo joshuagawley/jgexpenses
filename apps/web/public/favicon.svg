@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="JGExpenses">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e3a8a" />
+      <stop offset="100%" stop-color="#172e6e" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <g>
+    <rect x="116" y="132" width="280" height="248" rx="40" fill="none" stroke="#ffffff" stroke-width="28" />
+    <line x1="256" y1="132" x2="256" y2="380" stroke="#ffffff" stroke-width="24" />
+    <rect x="156" y="192" width="60" height="26" rx="13" fill="#ffffff" />
+    <rect x="156" y="244" width="60" height="26" rx="13" fill="#ffffff" opacity="0.72" />
+    <rect x="156" y="296" width="60" height="26" rx="13" fill="#ffffff" opacity="0.48" />
+    <rect x="296" y="192" width="60" height="26" rx="13" fill="#34d399" />
+    <rect x="296" y="244" width="60" height="26" rx="13" fill="#ffffff" opacity="0.72" />
+    <rect x="296" y="296" width="60" height="26" rx="13" fill="#34d399" />
+  </g>
+</svg>
