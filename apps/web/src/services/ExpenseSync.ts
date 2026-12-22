@@ -470,6 +470,15 @@ export class ExpenseSync extends Context.Service<
       readonly groupId: string;
       readonly payments: readonly SettlementPayment[];
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    updateSettlement(input: {
+      readonly groupId: string;
+      readonly settlementId: string;
+      readonly amountMinor: number;
+    }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
+    deleteSettlement(input: {
+      readonly groupId: string;
+      readonly settlementId: string;
+    }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
     dismissBankTransaction(input: {
       readonly bankId: string;
     }): Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>;
@@ -1266,6 +1275,31 @@ export class ExpenseSync extends Context.Service<
           ),
         );
 
+      const updateSettlement = (input: {
+        readonly groupId: string;
+        readonly settlementId: string;
+        readonly amountMinor: number;
+      }) =>
+        runAndSnapshot(
+          validatePositiveMinorAmount(input.amountMinor).pipe(
+            Effect.flatMap((amountMinor) =>
+              changeGroup(input.groupId, (client, uid) => {
+                client.update_settlement(uid, input.settlementId, amountMinor);
+              }),
+            ),
+          ),
+        );
+
+      const deleteSettlement = (input: {
+        readonly groupId: string;
+        readonly settlementId: string;
+      }) =>
+        runAndSnapshot(
+          changeGroup(input.groupId, (client, uid) => {
+            client.delete_settlement(uid, input.settlementId);
+          }),
+        );
+
       const dismissBankTransaction = (input: { readonly bankId: string }) =>
         runAndSnapshot(
           Effect.gen(function* () {
@@ -1979,6 +2013,8 @@ export class ExpenseSync extends Context.Service<
         updateExpense: (input) => guarded("updateExpense")(updateExpense(input)),
         deleteExpense: (input) => guarded("deleteExpense")(deleteExpense(input)),
         recordSettlement: (input) => guarded("recordSettlement")(recordSettlement(input)),
+        updateSettlement: (input) => guarded("updateSettlement")(updateSettlement(input)),
+        deleteSettlement: (input) => guarded("deleteSettlement")(deleteSettlement(input)),
         dismissBankTransaction: (input) =>
           guarded("dismissBankTransaction")(dismissBankTransaction(input)),
         importBankStatement: (input) => guarded("importBankStatement")(importBankStatement(input)),

@@ -64,6 +64,15 @@ export const generateInviteLink = async (page: Page) => {
 export const balances = (page: Page) =>
   page.getByRole("complementary", { name: "Balances and details" });
 
+/** Records a payment for the whole debt, or for `amount` of it. */
+export const settleUp = async (page: Page, amount?: string) => {
+  await balances(page).getByRole("button", { name: "Settle up" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settle up" });
+  if (amount) await dialog.getByRole("textbox").fill(amount);
+  await dialog.getByRole("button", { name: "Record payment" }).click();
+  await expect(dialog).toBeHidden();
+};
+
 /** Joshua creates a group and Megan joins it via an invite link, each in their own browser. */
 export const groupWithTwoMembers = async (page: Page, browser: Browser) => {
   const group = uniqueGroupName();

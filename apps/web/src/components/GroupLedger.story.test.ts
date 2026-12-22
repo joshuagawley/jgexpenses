@@ -12,6 +12,7 @@ import {
   CreateGroup,
   CreateGroupInvite,
   DeleteOfflineExpense,
+  DeleteOfflineSettlement,
   DismissBankTx,
   DismissFailedSync,
   GroupLedgerMessage,
@@ -31,11 +32,12 @@ import {
   saveTheme,
   UpdateDisplayName,
   UpdateOfflineExpense,
+  UpdateOfflineSettlement,
 } from "#/commands/WorkspaceCommands.ts";
 import { AddExpenseDialog, AddExpenseEvents } from "#/components/AddExpenseDialog.ts";
 import { CreateGroupDialog, CreateGroupEvents } from "#/components/CreateGroupDialog.ts";
 import { GroupLedgerNoDeps } from "#/components/GroupLedger.ts";
-import { SettleWarningDialog, SettleWarningEvents } from "#/components/SettleWarningDialog.ts";
+import { SettlementDialog, SettlementEvents } from "#/components/SettlementDialog.ts";
 import { SignInEvents, SignInView } from "#/components/SignInView.ts";
 import { SplitBankDialog, SplitBankEvents } from "#/components/SplitBankDialog.ts";
 import { AppRoute } from "#/routes.ts";
@@ -215,85 +217,110 @@ describe("CreateGroupDialog", () => {
   });
 });
 
-describe("SettleWarningDialog", () => {
-  it("renders AlertDialog and emits Confirmed or Dismissed", async () => {
-    const baseGroup = makeWorkspace().groups[0];
-    if (!baseGroup) throw new Error("Expected group fixture");
-    const group = { ...baseGroup, pendingCount: 1, yourSyncedNetMinor: 0 };
+describe("SettlementDialog", () => {
+  const lines = [
+    { id: OTHER_USER, label: "You pay Nicholas", amountMinor: 7_000 },
+    { id: THIRD_USER, label: "You pay Megan", amountMinor: 3_000 },
+  ];
+  const props = {
+    title: "Settle up",
+    submitLabel: "Record payments",
+    currency: "EUR",
+    lines,
+    warning: null,
+  };
 
+  it("starts from the full amounts and records only part of one debt", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(SettleWarningDialog, { group, withUserId: null });
-        yield* play.expect(HtmlLocator.role("alertdialog")).toExist();
-        yield* play.click(HtmlLocator.role("button", { name: "Wait to sync" }));
-        expect(play.root.emitted).toEqual([SettleWarningEvents.Dismissed()]);
+        const play = yield* HtmlPlay.make(SettlementDialog, props);
+        yield* play.click(HtmlLocator.role("button", { name: "Record payments" }));
+        yield* play.type(HtmlLocator.label("You pay Nicholas (EUR)"), "25.50");
+        yield* play.type(HtmlLocator.label("You pay Megan (EUR)"), "0");
+        yield* play.click(HtmlLocator.role("button", { name: "Record payments" }));
+        expect(play.root.emitted).toEqual([
+          SettlementEvents.Submitted({
+            amounts: { [OTHER_USER]: 7_000, [THIRD_USER]: 3_000 },
+          }),
+          SettlementEvents.Submitted({ amounts: { [OTHER_USER]: 2_550 } }),
+        ]);
       }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
     );
+  });
 
+  it("shows the unsynced warning and refuses to record nothing", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(SettleWarningDialog, { group, withUserId: null });
-        yield* play.click(HtmlLocator.role("button", { name: "Settle anyway" }));
-        expect(play.root.emitted).toEqual([SettleWarningEvents.Confirmed()]);
+        const play = yield* HtmlPlay.make(SettlementDialog, {
+          ...props,
+          lines: lines.slice(0, 1),
+          warning: "Other members may see an older balance.",
+        });
+        yield* play.expect(Locator.text("Other members may see an older balance.")).toExist();
+        yield* play.type(HtmlLocator.label("You pay Nicholas (EUR)"), "0");
+        yield* play.click(HtmlLocator.role("button", { name: "Record payments" }));
+        yield* play.expect(Locator.text("Enter an amount.")).toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
+        expect(play.root.emitted).toEqual([SettlementEvents.Cancelled()]);
       }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
     );
   });
 });
 
-describe("SettleWarningDialog with several debts", () => {
-  it("lists every payment before recording them", async () => {
-    const twins = makeWorkspace().groups[0];
-    const me = twins?.members[0];
-    if (!twins || !me) throw new Error("Expected group fixture");
-    const debt = (otherUserId: string, otherName: string, amountMinor: number) => ({
-      otherUserId,
-      otherName,
-      direction: "debt" as const,
-      amountMinor,
-    });
-    const breakdown = [debt(OTHER_USER, "Nicholas", 7_000), debt(THIRD_USER, "Megan", 3_000)];
-    const group = {
-      ...twins,
-      baseCurrency: "EUR",
-      yourNetMinor: -10_000,
-      members: [{ ...me, netMinor: -10_000, breakdown }],
+describe("settlement corrections", () => {
+  it("edits and deletes a recorded payment", async () => {
+    const base = makeWorkspace();
+    const twins = base.groups[0];
+    if (!twins) throw new Error("Expected group fixture");
+    const payment = {
+      id: "settle-1",
+      groupId: GROUP_TWINS,
+      groupName: "Twins",
+      kind: "settlement" as const,
+      isoDate: "2026-12-18T12:00:00Z",
+      title: "Nicholas paid you",
+      payerId: OTHER_USER,
+      payerName: "Nicholas",
+      amountMinor: 500,
+      currency: "GBP",
+      baseCurrency: "GBP",
+      baseAmountMinor: 500,
+      fxRate: null,
+      fxIsEstimate: false,
+      impactType: "settled" as const,
+      impactMinor: 500,
+      unsynced: false,
+      concurrentEditFlagged: false,
+      shares: [],
+      receipt: null,
     };
-    const base = makeWorkspace({ groups: [group] });
-
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(SettleWarningDialog, { group, withUserId: null });
-        yield* play
-          .expect(Locator.text("You pay Nicholas €70.00. You pay Megan €30.00."))
-          .toExist();
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
-    );
+    const workspace = { ...base, groups: [{ ...twins, entries: [payment] }] };
+    const target = { groupId: GROUP_TWINS, settlementId: payment.id };
 
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
-          s.expectExact(LoadWorkspace);
-          s.resolve(LoadWorkspace, GroupLedgerMessage.SucceededWorkspace({ workspace: base }));
+          const done = GroupLedgerMessage.SucceededWorkspace({ workspace });
+          s.resolve(LoadWorkspace, done);
 
+          s.send(GroupLedgerMessage.OpenedEditModal({ entryId: payment.id }));
           s.send(
-            GroupLedgerMessage.RequestedSettleGroup({ groupId: GROUP_TWINS, withUserId: null }),
+            GroupLedgerMessage.SubmittedEditSettlement({ ...target, amountMinor: 200 }),
+          ).expectExact(UpdateOfflineSettlement.make({ ...target, amountMinor: 200 }));
+          expect(s.model.dialog).toBeNull();
+          s.resolve(UpdateOfflineSettlement, done);
+
+          // Saving without a change records nothing.
+          s.send(
+            GroupLedgerMessage.SubmittedEditSettlement({ ...target, amountMinor: 500 }),
+          ).expectExact();
+
+          s.send(GroupLedgerMessage.RequestedDeleteEntry({ entryId: payment.id }));
+          s.send(GroupLedgerMessage.ConfirmedDeleteEntry()).expectExact(
+            DeleteOfflineSettlement.make(target),
           );
-          expect(s.model.dialog).toEqual({
-            _tag: "SettleUp",
-            groupId: GROUP_TWINS,
-            withUserId: null,
-          });
-          s.send(GroupLedgerMessage.ClosedDialog());
-
-          const megan = { fromUserId: CURRENT_USER_ID, toUserId: THIRD_USER, amountMinor: 3_000 };
-          s.send(
-            GroupLedgerMessage.RequestedSettleGroup({
-              groupId: GROUP_TWINS,
-              withUserId: THIRD_USER,
-            }),
-          ).expectExact(RecordSettlement.make({ groupId: GROUP_TWINS, payments: [megan] }));
-          s.resolve(RecordSettlement, GroupLedgerMessage.SucceededWorkspace({ workspace: base }));
+          s.resolve(DeleteOfflineSettlement, done);
         }),
       ),
     );
@@ -508,7 +535,12 @@ describe("GroupLedger", () => {
           );
           expect(s.model.dialog).toMatchObject({ _tag: "SettleUp", groupId: GROUP_TWINS });
 
-          s.send(GroupLedgerMessage.ConfirmedSettleAnyway()).expectExact(RecordSettlement);
+          s.send(
+            GroupLedgerMessage.SubmittedSettleUp({
+              groupId: GROUP_TWINS,
+              payments: [{ fromUserId: OTHER_USER, toUserId: CURRENT_USER_ID, amountMinor: 87 }],
+            }),
+          ).expectExact(RecordSettlement);
           expect(s.model.dialog).toBeNull();
           const settled: WorkspaceSnapshot = {
             ...withPending,
@@ -520,60 +552,6 @@ describe("GroupLedger", () => {
           );
           s.resolve(AutoSyncGroups, GroupLedgerMessage.BackgroundRefreshFailed());
           expect(s.model.workspace.groups[0]?.yourNetMinor).toBe(0);
-        }),
-      ),
-    );
-  });
-
-  it("settles with the member who is owed in a three-person group", async () => {
-    await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const base = makeWorkspace();
-          const twins = base.groups[0];
-          const me = twins?.members[0];
-          const nicholas = twins?.members[1];
-          if (!twins || !me || !nicholas) throw new Error("Expected group fixture");
-          const workspace: WorkspaceSnapshot = {
-            ...base,
-            groups: [
-              {
-                ...twins,
-                yourNetMinor: -10_000,
-                members: [
-                  {
-                    ...me,
-                    netMinor: -10_000,
-                    breakdown: [
-                      {
-                        otherUserId: THIRD_USER,
-                        otherName: "Megan S",
-                        direction: "debt",
-                        amountMinor: 10_000,
-                      },
-                    ],
-                  },
-                  { ...nicholas, netMinor: 0, breakdown: [] },
-                  { ...nicholas, userId: THIRD_USER, name: "Megan S", netMinor: 10_000 },
-                ],
-              },
-            ],
-          };
-          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
-          s.expectExact(LoadWorkspace);
-          s.resolve(LoadWorkspace, GroupLedgerMessage.SucceededWorkspace({ workspace }));
-
-          s.send(
-            GroupLedgerMessage.RequestedSettleGroup({ groupId: GROUP_TWINS, withUserId: null }),
-          ).expectExact(
-            RecordSettlement.make({
-              groupId: GROUP_TWINS,
-              payments: [
-                { fromUserId: CURRENT_USER_ID, toUserId: THIRD_USER, amountMinor: 10_000 },
-              ],
-            }),
-          );
-          s.resolve(RecordSettlement, GroupLedgerMessage.SucceededWorkspace({ workspace }));
         }),
       ),
     );

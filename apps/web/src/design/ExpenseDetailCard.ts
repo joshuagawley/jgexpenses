@@ -111,8 +111,7 @@ export const ExpenseDetailCard = <M, R = never>(
           className: "mt-3",
           message: "Concurrent offline edits were merged on this expense. Review shares.",
         }),
-      entry.kind === "expense" &&
-        (props.onEdit !== undefined || props.onDelete !== undefined) &&
+      (props.onEdit !== undefined || props.onDelete !== undefined) &&
         Inline(h, {
           gap: "sm",
           className: "mt-3",

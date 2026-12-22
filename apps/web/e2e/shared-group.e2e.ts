@@ -5,6 +5,7 @@ import {
   generateInviteLink,
   groupWithTwoMembers,
   Persona,
+  settleUp,
   sync,
   usePersona,
 } from "#e2e/support.ts";
@@ -44,13 +45,44 @@ test("expenses from both members net out, and settling up clears the balance for
   // Megan owes 15.00 for dinner, Joshua owes 5.00 for the taxi.
   await expect(balances(megan)).toContainText("You owe £10.00");
 
-  await megan.getByRole("button", { name: "Settle up" }).click();
+  await settleUp(megan, "4.00");
+  await expect(balances(megan)).toContainText("You owe £6.00");
+  await settleUp(megan);
   await expect(balances(megan)).toContainText("All settled up");
   await sync(megan);
 
   await page.reload();
   await expect(balances(page)).toContainText("All settled up");
   await expect(balances(page).getByRole("button", { name: "Settle up" })).toBeDisabled();
+});
+
+test("a recorded payment can be corrected, then deleted, for everyone", async ({
+  page,
+  browser,
+}) => {
+  const { megan } = await groupWithTwoMembers(page, browser);
+  await addExpense(page, { description: "Dinner", amount: "30.00" });
+  await settleUp(page);
+  await expect(balances(page)).toContainText("All settled up");
+
+  await page.getByRole("button", { name: /Megan paid you/ }).click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit payment" });
+  await edit.getByRole("textbox").fill("5.00");
+  await edit.getByRole("button", { name: "Save changes" }).click();
+  await balances(page).getByRole("button", { name: "Balances" }).click();
+  await expect(balances(page)).toContainText("You are owed £10.00");
+  await sync(page);
+  await megan.reload();
+  await expect(balances(megan)).toContainText("You owe £10.00");
+
+  await megan.getByRole("button", { name: /You paid Joshua/ }).click();
+  await megan.getByRole("button", { name: "Delete" }).click();
+  await megan.getByRole("button", { name: "Delete payment" }).click();
+  await expect(balances(megan)).toContainText("You owe £15.00");
+  await sync(megan);
+  await page.reload();
+  await expect(balances(page)).toContainText("You are owed £15.00");
 });
 
 test("settling up in a three-person group pays the people who are owed", async ({
@@ -76,9 +108,10 @@ test("settling up in a three-person group pays the people who are owed", async (
   // Joshua owes 50.00: Megan is owed 40.00 and Rowan 10.00.
   await page.reload();
   await expect(balances(page)).toContainText(/You owe\s*£50\.00/);
-  await page.getByRole("button", { name: "Settle up" }).click();
-  const confirm = page.getByRole("alertdialog", { name: "Record 2 payments?" });
-  await expect(confirm).toContainText("You pay Megan S £40.00. You pay Rowan Browning £10.00.");
+  await balances(page).getByRole("button", { name: "Settle up" }).click();
+  const confirm = page.getByRole("dialog", { name: "Settle up" });
+  await expect(confirm.getByLabel("You pay Megan S (GBP)")).toHaveValue("40");
+  await expect(confirm.getByLabel("You pay Rowan Browning (GBP)")).toHaveValue("10");
   await confirm.getByRole("button", { name: "Record payments" }).click();
   await expect(balances(page)).toContainText("All settled up");
   await sync(page);

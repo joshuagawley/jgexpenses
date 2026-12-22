@@ -477,14 +477,8 @@ const renderMobileDetailContent = <R = never>(
       entry: props.selectedEntry,
       closeLabel: "Close",
       onClose: GroupLedgerMessage.SelectedEntry({ entryId: null }),
-      onEdit:
-        props.selectedEntry.kind === "expense"
-          ? GroupLedgerMessage.OpenedEditModal({ entryId: props.selectedEntry.id })
-          : undefined,
-      onDelete:
-        props.selectedEntry.kind === "expense"
-          ? GroupLedgerMessage.RequestedDeleteExpense({ entryId: props.selectedEntry.id })
-          : undefined,
+      onEdit: GroupLedgerMessage.OpenedEditModal({ entryId: props.selectedEntry.id }),
+      onDelete: GroupLedgerMessage.RequestedDeleteEntry({ entryId: props.selectedEntry.id }),
       receiptSlot: props.receiptSlot,
     });
   }

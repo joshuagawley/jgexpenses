@@ -66,20 +66,20 @@ export const MAX_EXPENSE_AMOUNT = 1_000_000_000;
 /** Today as `YYYY-MM-DD` in the user's own time zone. */
 const localIsoDate = (): string => new Date().toLocaleDateString("en-CA");
 
-const toMinorUnits = (amount: number, currency: string): number =>
+export const toMinorUnits = (amount: number, currency: string): number =>
   Math.round(amount * 10 ** currencyExponent(currency));
 
-const fromMinorUnits = (minor: number, currency: string): number =>
+export const fromMinorUnits = (minor: number, currency: string): number =>
   minor / 10 ** currencyExponent(currency);
 
-const isSupportedAmount = (amount: number | null, currency: string): amount is number =>
+export const isSupportedAmount = (amount: number | null, currency: string): amount is number =>
   amount !== null &&
   Number.isFinite(amount) &&
   amount > 0 &&
   amount <= MAX_EXPENSE_AMOUNT &&
   Number.isSafeInteger(toMinorUnits(amount, currency));
 
-const validateAmount = (
+export const validateAmount = (
   amount: number | null,
   currency: string,
   showError: boolean,

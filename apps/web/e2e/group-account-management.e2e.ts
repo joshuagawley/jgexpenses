@@ -5,6 +5,7 @@ import {
   createGroup,
   generateInviteLink,
   Persona,
+  settleUp,
   sync,
   uniqueGroupName,
   usePersona,
@@ -69,7 +70,7 @@ test("renames a group, revokes an active invite link, removes a settled member, 
   // Megan settles up, then Joshua removes Megan and deletes the empty group
   await megan.goto("/");
   await megan.getByRole("link", { name: renamed }).click();
-  await megan.getByRole("button", { name: "Settle up" }).click();
+  await settleUp(megan);
   await expect(megan.getByRole("complementary", { name: "Balances and details" })).toContainText(
     "All settled up",
   );

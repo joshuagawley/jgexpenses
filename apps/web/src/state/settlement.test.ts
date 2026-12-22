@@ -65,30 +65,36 @@ const makeGroup = (
 describe("settlementsForGroup", () => {
   it("pays the member who is owed, not the first other member", () => {
     const group = makeGroup("trip", "GBP", -10_000, [owes(CAL, "Cal", 10_000)]);
-    expect(settlementsForGroup(group)).toEqual([
+    expect(settlementsForGroup(group, null, { [CAL]: 10_000 })).toEqual([
       { fromUserId: ME, toUserId: CAL, amountMinor: 10_000 },
     ]);
   });
 
-  it("settles each debt separately, or only the chosen person", () => {
+  it("settles each debt separately, in part, or only the chosen person", () => {
     const group = makeGroup("trip", "GBP", -10_000, [
       owes(CAL, "Cal", 7_000),
       owes(BEA, "Bea", 3_000),
     ]);
-    expect(settlementsForGroup(group)).toEqual([
+    const full = { [CAL]: 7_000, [BEA]: 3_000 };
+    expect(settlementsForGroup(group, null, full)).toEqual([
       { fromUserId: ME, toUserId: CAL, amountMinor: 7_000 },
       { fromUserId: ME, toUserId: BEA, amountMinor: 3_000 },
     ]);
-    expect(settlementsForGroup(group, BEA)).toEqual([
+    expect(settlementsForGroup(group, null, { [CAL]: 2_500 })).toEqual([
+      { fromUserId: ME, toUserId: CAL, amountMinor: 2_500 },
+    ]);
+    expect(settlementsForGroup(group, BEA, full)).toEqual([
       { fromUserId: ME, toUserId: BEA, amountMinor: 3_000 },
     ]);
   });
 
   it("records the other person as payer when you are owed, and nothing when settled", () => {
-    expect(settlementsForGroup(makeGroup("trip", "GBP", 500, [isOwedBy(BEA, "Bea", 500)]))).toEqual(
-      [{ fromUserId: BEA, toUserId: ME, amountMinor: 500 }],
-    );
-    expect(settlementsForGroup(makeGroup("trip", "GBP", 0, []))).toEqual([]);
+    expect(
+      settlementsForGroup(makeGroup("trip", "GBP", 500, [isOwedBy(BEA, "Bea", 500)]), null, {
+        [BEA]: 500,
+      }),
+    ).toEqual([{ fromUserId: BEA, toUserId: ME, amountMinor: 500 }]);
+    expect(settlementsForGroup(makeGroup("trip", "GBP", 0, []), null, {})).toEqual([]);
   });
 });
 

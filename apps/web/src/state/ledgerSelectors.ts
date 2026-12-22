@@ -560,15 +560,19 @@ export const debtsToSettle = (
     (line) => withUserId === null || line.otherUserId === withUserId,
   );
 
+/** Payments between you and each person you owe or are owed, for the amounts entered. */
 export const settlementsForGroup = (
   group: GroupSnapshot,
-  withUserId: string | null = null,
+  withUserId: string | null,
+  amounts: Readonly<Record<string, number>>,
 ): readonly SettlementPayment[] => {
   const me = group.members.find((m) => m.isMe);
   if (!me) return [];
-  return debtsToSettle(group, withUserId).map((line) =>
-    line.direction === "debt"
-      ? { fromUserId: me.userId, toUserId: line.otherUserId, amountMinor: line.amountMinor }
-      : { fromUserId: line.otherUserId, toUserId: me.userId, amountMinor: line.amountMinor },
-  );
+  return debtsToSettle(group, withUserId).flatMap(({ otherUserId, direction }) => {
+    const amountMinor = amounts[otherUserId];
+    if (amountMinor === undefined) return [];
+    return direction === "debt"
+      ? { fromUserId: me.userId, toUserId: otherUserId, amountMinor }
+      : { fromUserId: otherUserId, toUserId: me.userId, amountMinor };
+  });
 };

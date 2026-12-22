@@ -67,8 +67,8 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
     split: SplitSpec,
     occurredOn: Schema.optional(Schema.String),
   },
-  RequestedDeleteExpense: { entryId: Schema.String },
-  ConfirmedDeleteExpense: {},
+  RequestedDeleteEntry: { entryId: Schema.String },
+  ConfirmedDeleteEntry: {},
   RequestedUploadReceipt: {
     groupId: Schema.String,
     expenseId: Schema.String,
@@ -129,7 +129,12 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   DeletedAccountSucceeded: { workspace: WorkspaceSnapshot },
   ClickedSignOut: {},
   RequestedSettleGroup: { groupId: Schema.String, withUserId: Schema.NullOr(Schema.String) },
-  ConfirmedSettleAnyway: {},
+  SubmittedSettleUp: { groupId: Schema.String, payments: Schema.Array(SettlementPayment) },
+  SubmittedEditSettlement: {
+    groupId: Schema.String,
+    settlementId: Schema.String,
+    amountMinor: Schema.Number,
+  },
   OpenedScheduledSettlementsModal: { groupId: Schema.String },
   LoadedScheduledSettlements: {
     groupId: Schema.String,
@@ -408,6 +413,39 @@ export class RecordSettlement extends Command.Service<RecordSettlement>()(
 ) {
   static readonly layer = this.toLayer(
     syncCmd((sync) => (args) => matchSnapshot(sync.recordSettlement(args))),
+  );
+}
+
+export class UpdateOfflineSettlement extends Command.Service<UpdateOfflineSettlement>()(
+  "ledger/UpdateOfflineSettlement",
+  {
+    args: {
+      groupId: Schema.String,
+      settlementId: Schema.String,
+      amountMinor: Schema.Number,
+    },
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    syncCmd((sync) => (args) => matchSnapshot(sync.updateSettlement(args))),
+  );
+}
+
+export class DeleteOfflineSettlement extends Command.Service<DeleteOfflineSettlement>()(
+  "ledger/DeleteOfflineSettlement",
+  {
+    args: {
+      groupId: Schema.String,
+      settlementId: Schema.String,
+    },
+    success: GroupLedgerMessage,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    syncCmd((sync) => (args) => matchSnapshot(sync.deleteSettlement(args))),
   );
 }
 
@@ -995,6 +1033,8 @@ export const LedgerCommandsLayer = Layer.mergeAll(
   LoadReceiptPreview.layer,
   ApplyReceiptSplit.layer,
   RecordSettlement.layer,
+  UpdateOfflineSettlement.layer,
+  DeleteOfflineSettlement.layer,
   ListScheduledSettlements.layer,
   CreateScheduledSettlement.layer,
   UpdateScheduledSettlement.layer,

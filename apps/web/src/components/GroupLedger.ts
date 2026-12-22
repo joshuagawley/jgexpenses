@@ -12,6 +12,7 @@ import {
   DeleteAccount,
   DeleteGroup,
   DeleteOfflineExpense,
+  DeleteOfflineSettlement,
   DeleteScheduledSettlement,
   DismissBankTx,
   DismissFailedSync,
@@ -42,6 +43,7 @@ import {
   ThemePreference,
   UpdateDisplayName,
   UpdateOfflineExpense,
+  UpdateOfflineSettlement,
   UpdateScheduledSettlement,
   UploadReceipt,
   VerifyEmailOtp,
@@ -70,13 +72,14 @@ import {
 import { ReceiptItemAssigner } from "#/components/ReceiptItemAssigner.ts";
 import { ScheduledSettlementsDialog } from "#/components/ScheduledSettlementsDialog.ts";
 import { SettingsView } from "#/components/SettingsView.ts";
-import { SettleWarningDialog } from "#/components/SettleWarningDialog.ts";
+import { SettlementDialog } from "#/components/SettlementDialog.ts";
 import { SignInView } from "#/components/SignInView.ts";
 import { SplitBankDialog } from "#/components/SplitBankDialog.ts";
 import { BankInboxList } from "#/design/BankInboxRow.ts";
 import { ExpenseDetailCard } from "#/design/ExpenseDetailCard.ts";
 import { ExpenseList } from "#/design/ExpenseRow.ts";
 import { GroupBalanceCard, OverallBalancesCard } from "#/design/GroupBalanceCard.ts";
+import { formatMinor } from "#/design/MoneyText.ts";
 import { AppNavigation, AppRoute } from "#/routes.ts";
 import {
   type BankTransaction,
@@ -88,6 +91,7 @@ import {
 } from "#/services/ExpenseSync.ts";
 import {
   allEntriesSorted,
+  debtsToSettle,
   emptyWorkspace,
   type FailedSyncItem,
   findEntry,
@@ -175,8 +179,8 @@ const pageTitleFor = (route: AppRoute, activeGroup: GroupSnapshot | undefined): 
 /** The modal dialog on screen. Data that only matters while a dialog is open lives in it. */
 const OpenDialog = UiSchema.TaggedEnum({
   AddExpense: {},
-  EditExpense: { entryId: Schema.String },
-  DeleteExpense: { entryId: Schema.String },
+  EditEntry: { entryId: Schema.String },
+  DeleteEntry: { entryId: Schema.String },
   CreateGroup: {},
   Invite: { groupId: Schema.String, code: Schema.NullOr(Schema.String) },
   ManageGroup: { groupId: Schema.String, invites: Schema.Array(GroupInviteInfo) },
@@ -538,14 +542,8 @@ const renderRightRail = (
         entry: selectedEntry,
         closeLabel: "Balances",
         onClose: GroupLedgerMessage.SelectedEntry({ entryId: null }),
-        onEdit:
-          selectedEntry.kind === "expense"
-            ? GroupLedgerMessage.OpenedEditModal({ entryId: selectedEntry.id })
-            : undefined,
-        onDelete:
-          selectedEntry.kind === "expense"
-            ? GroupLedgerMessage.RequestedDeleteExpense({ entryId: selectedEntry.id })
-            : undefined,
+        onEdit: GroupLedgerMessage.OpenedEditModal({ entryId: selectedEntry.id }),
+        onDelete: GroupLedgerMessage.RequestedDeleteEntry({ entryId: selectedEntry.id }),
         receiptSlot: renderEntryReceiptSlot(h, model, selectedEntry, activeGroup, "desktop"),
       });
     } else if (model.route._tag === "All") {
@@ -649,6 +647,111 @@ const renderSplitBankExpense = (
   return item && group ? renderNewExpenseDialog(h, workspace, group, item) : false;
 };
 
+const renderEditEntry = (
+  h: Html.H<GroupLedgerMsg>,
+  workspace: WorkspaceSnapshot,
+  entryId: string,
+) => {
+  const entry = findEntry(workspace, entryId);
+  const group = entry && workspace.groups.find((g) => g.groupId === entry.groupId);
+  if (!entry || !group) return false;
+  if (entry.kind === "settlement") {
+    return SettlementDialog(h, {
+      key: `edit:${entry.id}`,
+      props: {
+        title: "Edit payment",
+        submitLabel: "Save changes",
+        currency: entry.currency,
+        lines: [{ id: entry.id, label: entry.title, amountMinor: entry.amountMinor }],
+        warning: null,
+      },
+      onEmit: {
+        Submitted: ({ amounts }) =>
+          GroupLedgerMessage.SubmittedEditSettlement({
+            groupId: entry.groupId,
+            settlementId: entry.id,
+            amountMinor: amounts[entry.id] ?? entry.amountMinor,
+          }),
+        Cancelled: () => GroupLedgerMessage.ClosedDialog(),
+      },
+    });
+  }
+  return AddExpenseDialog(h, {
+    key: `edit:${entry.id}`,
+    props: { group, defaultPayerId: workspace.currentUserId, initialEntry: entry },
+    onEmit: {
+      Submitted: (payload) =>
+        GroupLedgerMessage.SubmittedEditExpense({
+          groupId: payload.groupId,
+          expenseId: payload.expenseId ?? entry.id,
+          paidBy: payload.paidBy,
+          description: payload.description,
+          amountMinor: payload.amountMinor,
+          currency: payload.currency,
+          split: payload.split,
+          occurredOn: payload.occurredOn,
+        }),
+      Cancelled: () => GroupLedgerMessage.ClosedDialog(),
+    },
+  });
+};
+
+const renderDeleteEntry = (
+  h: Html.H<GroupLedgerMsg>,
+  workspace: WorkspaceSnapshot,
+  entryId: string,
+) => {
+  const entry = findEntry(workspace, entryId);
+  if (!entry) return false;
+  const noun = entry.kind === "settlement" ? "payment" : "expense";
+  return ConfirmDialog(h, {
+    title: `Delete ${noun}?`,
+    description: `Remove "${entry.title}" from the group ledger? This queues an offline deletion that syncs to all members.`,
+    cancelLabel: "Cancel",
+    confirmLabel: `Delete ${noun}`,
+    confirmVariant: "danger",
+    onCancel: GroupLedgerMessage.ClosedDialog(),
+    onConfirm: GroupLedgerMessage.ConfirmedDeleteEntry(),
+  });
+};
+
+const unsyncedWarning = (group: GroupSnapshot): string | null =>
+  group.pendingCount === 0
+    ? null
+    : `Other members may see ${formatMinor(group.yourSyncedNetMinor, group.baseCurrency)} until ${group.pendingCount} unsynced ${group.pendingCount === 1 ? "change syncs" : "changes sync"}.`;
+
+const renderSettleUp = (
+  h: Html.H<GroupLedgerMsg>,
+  workspace: WorkspaceSnapshot,
+  { groupId, withUserId }: { readonly groupId: string; readonly withUserId: string | null },
+) => {
+  const group = workspace.groups.find((g) => g.groupId === groupId);
+  if (!group) return false;
+  const debts = debtsToSettle(group, withUserId);
+  return SettlementDialog(h, {
+    key: `settle:${groupId}`,
+    props: {
+      title: "Settle up",
+      submitLabel: debts.length === 1 ? "Record payment" : "Record payments",
+      currency: group.baseCurrency,
+      lines: debts.map((d) => ({
+        id: d.otherUserId,
+        label: d.direction === "debt" ? `You pay ${d.otherName}` : `${d.otherName} pays you`,
+        amountMinor: d.amountMinor,
+      })),
+      warning: unsyncedWarning(group),
+    },
+    onEmit: {
+      Submitted: ({ amounts }) =>
+        GroupLedgerMessage.SubmittedSettleUp({
+          groupId,
+          payments: settlementsForGroup(group, withUserId, amounts),
+        }),
+      Cancelled: () => GroupLedgerMessage.ClosedDialog(),
+    },
+  });
+};
+
 const renderDialog = (
   h: Html.H<GroupLedgerMsg>,
   model: GroupLedgerModel,
@@ -662,47 +765,10 @@ const renderDialog = (
   switch (dialog._tag) {
     case "AddExpense":
       return activeGroup !== undefined && renderNewExpenseDialog(h, workspace, activeGroup);
-    case "EditExpense": {
-      const entry = findEntry(workspace, dialog.entryId);
-      const group = entry && resolveGroup(workspace, entry.groupId, activeGroup);
-      return (
-        entry !== undefined &&
-        group !== undefined &&
-        AddExpenseDialog(h, {
-          key: `edit:${entry.id}`,
-          props: { group, defaultPayerId: workspace.currentUserId, initialEntry: entry },
-          onEmit: {
-            Submitted: (payload) =>
-              GroupLedgerMessage.SubmittedEditExpense({
-                groupId: payload.groupId,
-                expenseId: payload.expenseId ?? entry.id,
-                paidBy: payload.paidBy,
-                description: payload.description,
-                amountMinor: payload.amountMinor,
-                currency: payload.currency,
-                split: payload.split,
-                occurredOn: payload.occurredOn,
-              }),
-            Cancelled: () => closed,
-          },
-        })
-      );
-    }
-    case "DeleteExpense": {
-      const entry = findEntry(workspace, dialog.entryId);
-      return (
-        entry !== undefined &&
-        ConfirmDialog(h, {
-          title: "Delete expense?",
-          description: `Remove "${entry.title}" from the group ledger? This queues an offline deletion that syncs to all members.`,
-          cancelLabel: "Cancel",
-          confirmLabel: "Delete expense",
-          confirmVariant: "danger",
-          onCancel: closed,
-          onConfirm: GroupLedgerMessage.ConfirmedDeleteExpense(),
-        })
-      );
-    }
+    case "EditEntry":
+      return renderEditEntry(h, workspace, dialog.entryId);
+    case "DeleteEntry":
+      return renderDeleteEntry(h, workspace, dialog.entryId);
     case "CreateGroup":
       return CreateGroupDialog(h, {
         key: "create-group",
@@ -788,20 +854,8 @@ const renderDialog = (
     }
     case "SplitBankExpense":
       return renderSplitBankExpense(h, workspace, dialog);
-    case "SettleUp": {
-      const group = groupById(dialog.groupId);
-      return (
-        group !== undefined &&
-        SettleWarningDialog(h, {
-          key: group.groupId,
-          props: { group, withUserId: dialog.withUserId },
-          onEmit: {
-            Confirmed: () => GroupLedgerMessage.ConfirmedSettleAnyway(),
-            Dismissed: () => closed,
-          },
-        })
-      );
-    }
+    case "SettleUp":
+      return renderSettleUp(h, workspace, dialog);
     case "ScheduledSettlements": {
       const group = groupById(dialog.groupId);
       return (
@@ -1109,21 +1163,25 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         AppNavigation.Group.push({ params: { groupId: payload.groupId } }).pipe(Command.asNoop),
       ),
     OpenedEditModal: ($, { entryId }) =>
-      $.evolve({ dialog: OpenDialog.EditExpense({ entryId }), error: null }),
+      $.evolve({ dialog: OpenDialog.EditEntry({ entryId }), error: null }),
     SubmittedEditExpense: ($, payload) =>
       $.evolve({ dialog: null, error: null }).run(UpdateOfflineExpense.make(payload)),
-    RequestedDeleteExpense: ($, { entryId }) =>
-      $.evolve({ dialog: OpenDialog.DeleteExpense({ entryId }), error: null }),
-    ConfirmedDeleteExpense: ($) => {
+    RequestedDeleteEntry: ($, { entryId }) =>
+      $.evolve({ dialog: OpenDialog.DeleteEntry({ entryId }), error: null }),
+    ConfirmedDeleteEntry: ($) => {
       const { dialog } = $.model;
-      if (dialog?._tag !== "DeleteExpense") return $;
+      if (dialog?._tag !== "DeleteEntry") return $;
       const target = findEntry($.model.workspace, dialog.entryId);
       if (!target) return $.evolve({ dialog: null });
       return $.evolve({
         dialog: null,
         selectedEntryId: $.model.selectedEntryId === target.id ? null : $.model.selectedEntryId,
         error: null,
-      }).run(DeleteOfflineExpense.make({ groupId: target.groupId, expenseId: target.id }));
+      }).run(
+        target.kind === "settlement"
+          ? DeleteOfflineSettlement.make({ groupId: target.groupId, settlementId: target.id })
+          : DeleteOfflineExpense.make({ groupId: target.groupId, expenseId: target.id }),
+      );
     },
     RequestedUploadReceipt: ($, { groupId, expenseId, file }) =>
       $.evolve({ error: null, receiptPreview: null }).run(
@@ -1275,27 +1333,21 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     ClickedSignOut: ($) => $.evolve(SESSION_RESET_STATE).run(SignOut.make()),
     RequestedSettleGroup: ($, { groupId, withUserId }) => {
       const group = $.model.workspace.groups.find((g) => g.groupId === groupId);
-      const payments = group ? settlementsForGroup(group, withUserId) : [];
-      if (!group || payments.length === 0) return $;
-      if (group.pendingCount > 0 || payments.length > 1) {
-        return $.evolve({
-          dialog: OpenDialog.SettleUp({ groupId, withUserId }),
-          mobileBalancesOpen: false,
-        });
-      }
-      return $.evolve({ mobileBalancesOpen: false, error: null }).run(
-        RecordSettlement.make({ groupId, payments }),
-      );
+      if (!group || debtsToSettle(group, withUserId).length === 0) return $;
+      return $.evolve({
+        dialog: OpenDialog.SettleUp({ groupId, withUserId }),
+        mobileBalancesOpen: false,
+        error: null,
+      });
     },
-    ConfirmedSettleAnyway: ($) => {
-      const { dialog } = $.model;
-      if (dialog?._tag !== "SettleUp") return $;
-      const group = $.model.workspace.groups.find((g) => g.groupId === dialog.groupId);
-      const payments = group ? settlementsForGroup(group, dialog.withUserId) : [];
-      if (!group || payments.length === 0) return $.evolve({ dialog: null });
-      return $.evolve({ dialog: null, error: null }).run(
-        RecordSettlement.make({ groupId: group.groupId, payments }),
-      );
+    SubmittedSettleUp: ($, { groupId, payments }) =>
+      $.evolve({ dialog: null, error: null }).run(RecordSettlement.make({ groupId, payments })),
+    SubmittedEditSettlement: ($, { groupId, settlementId, amountMinor }) => {
+      const entry = findEntry($.model.workspace, settlementId);
+      const closed = $.evolve({ dialog: null, error: null });
+      return entry?.amountMinor === amountMinor
+        ? closed
+        : closed.run(UpdateOfflineSettlement.make({ groupId, settlementId, amountMinor }));
     },
     OpenedScheduledSettlementsModal: ($, { groupId }) =>
       $.evolve({
