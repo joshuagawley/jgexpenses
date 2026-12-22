@@ -1,3 +1,6 @@
+#[cfg(target_arch = "wasm32")]
+mod app;
+
 use chrono::Utc;
 use jgexpenses_domain::{FxRate, parse_currency};
 use jgexpenses_sync_core::{GroupSyncEngine, SyncResponse, json};

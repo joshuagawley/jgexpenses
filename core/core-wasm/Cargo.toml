@@ -16,5 +16,13 @@ serde_json.workspace = true
 uuid.workspace = true
 wasm-bindgen = "0.2"
 
+# `app` binds browser handles, which only exist (and only compile) on WASM.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+async-trait = "0.1"
+jgexpenses-app-core.workspace = true
+js-sys = "0.3"
+serde.workspace = true
+wasm-bindgen-futures = "0.4"
+
 [lints]
 workspace = true

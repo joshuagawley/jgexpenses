@@ -5,8 +5,14 @@ use jgexpenses_domain::{FxRate, Money, parse_currency};
 use jgexpenses_sync_core::{GroupSyncEngine, SyncResponse, json};
 use uuid::Uuid;
 
+mod app;
 #[cfg(test)]
 mod tests;
+
+pub use app::{
+    MobileApp, MobileAppError, MobileHttpRequest, MobileHttpResponse, MobileIdentityFailure,
+    MobilePlatform,
+};
 
 uniffi::setup_scaffolding!();
 
