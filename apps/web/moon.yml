@@ -99,7 +99,6 @@ tasks:
     command: "pnpm exec playwright test"
     options:
       cache: false
-      runInCI: false
       envFile: false
 
   e2e:
