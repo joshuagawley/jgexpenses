@@ -7,10 +7,10 @@
 - Verify relevant checks and tests pass before committing; avoid committing broken or half-finished code.
 - Stage only the specific files belonging to the logical unit — never sweep unrelated pre-existing dirty or untracked files into a commit.
 
-## Workspace Context & Tasks (Moon MCP + mise)
+## Workspace Context & Tasks (Moon CLI + mise)
 
-- Use the `moon` MCP server (`get_projects`, `get_project`, `get_tasks`, `get_task`, `get_changed_files`) for macro workspace context: project boundaries, descriptions/layers/stacks, cross-language dependencies, and exact build/lint/test targets, instead of guessing commands or grepping build configs.
-- Pair **Moon** and **Serena**: start with Moon MCP to locate the relevant projects and downstream dependents (e.g., `domain` → `sync-core`/`app-core` → `core-wasm`/`core-uniffi` → `web`/`ios`/`android`, `design` → clients, `backend` → `web` OpenAPI), then use Serena MCP for symbol-level navigation and surgical edits.
+- Use the Moon CLI (`moon query projects`, `moon project <id>`, `moon query tasks`, `moon task <project>:<task>`, `moon query touched-files`, `moon query affected --downstream deep`) for macro workspace context: project boundaries, descriptions/layers/stacks, cross-language dependencies, and exact build/lint/test targets, instead of guessing commands or grepping build configs.
+- Pair **Moon** and **Serena**: start with the Moon CLI to locate the relevant projects and downstream dependents (e.g., `domain` → `sync-core`/`app-core` → `core-wasm`/`core-uniffi` → `web`/`ios`/`android`, `design` → clients, `backend` → `web` OpenAPI), then use Serena MCP for symbol-level navigation and surgical edits.
 - Run checks and builds through `moon run <project>:<task>` (e.g., `moon run domain:ci`, `moon run '#core:ci'`, `moon run backend:lint`, `moon run web:ci`, `moon run design:ci`, `moon run infra:ci`) using the `mise.toml`-pinned toolchain (`mise exec -- moon ...` if `mise` shims are not on `PATH`). Check impacted targets with `moon query affected --downstream deep`.
 
 ## Code Navigation & Editing (Serena MCP)

@@ -1,7 +1,0 @@
-{
-  "mcpServers": {
-    "moon": {
-      "command": "/Users/jg/dev/projects/jgexpenses/scripts/agents/moon-mcp.sh"
-    }
-  }
-}

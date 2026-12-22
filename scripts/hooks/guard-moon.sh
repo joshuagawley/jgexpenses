@@ -199,7 +199,7 @@ def check_segment(tokens):
             return (
                 f"Use Moon instead of raw `cargo {sub}`: run `moon run <project>:<task>` "
                 "(e.g. `domain:ci`, `#core:ci`, `backend:lint`, `backend:test -- <filter>`, "
-                "`backend:fmt`, or `root:upgrade-rust`). Use Moon MCP (`get_projects`, `get_tasks`) to inspect targets."
+                "`backend:fmt`, or `root:upgrade-rust`). Run `moon query projects` or `moon query tasks` to inspect targets."
             )
         return None
 
@@ -235,7 +235,7 @@ def check_segment(tokens):
             return (
                 f"Use Moon instead of raw `pnpm {shown}`: run `moon run web:<task>` "
                 "(`fmt`, `fmt-check`, `lint`, `test`, `build`, `dev`, `storybook`, `e2e`, `generate-api`) "
-                "or `moon run design:build`. Use Moon MCP (`get_tasks`) to inspect targets."
+                "or `moon run design:build`. Run `moon query tasks` to inspect targets."
             )
         return None
 
@@ -249,7 +249,7 @@ def check_segment(tokens):
             shown = f"{sub} {arg2}".strip() if sub == "run" else sub
             return (
                 f"Use Moon instead of raw `{bin_name} {shown}`: run `moon run web:<task>` "
-                "or `moon run design:build`. Use Moon MCP (`get_tasks`) to inspect targets."
+                "or `moon run design:build`. Run `moon query tasks` to inspect targets."
             )
         return None
 
