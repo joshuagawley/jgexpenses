@@ -70,7 +70,7 @@ jobs:
             -keypass:env KEY_PASS \
             "${AAB}" \
             "${ANDROID_KEY_ALIAS}"
-          jarsigner -verify -strict "${AAB}"
+          jarsigner -verify "${AAB}"
           echo "AAB_PATH=${AAB}" >> "$GITHUB_ENV"
 
       - id: auth

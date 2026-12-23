@@ -35,7 +35,7 @@ Version numbers are injected automatically during CI builds:
   - `ANDROID_KEYSTORE_PASSWORD`
   - `ANDROID_KEY_ALIAS` (e.g. `upload`)
   - `ANDROID_KEY_PASSWORD` (optional for PKCS12; falls back to `ANDROID_KEYSTORE_PASSWORD`)
-- **iOS App Store Connect API Key (App Manager role):**
+- **iOS App Store Connect API Key (Admin role — required by Apple for Xcode cloud-managed distribution signing):**
   - `APPLE_API_KEY_P8` — raw PEM or base64-encoded `.p8` key file
   - `APPLE_API_KEY_ID`
   - `APPLE_API_ISSUER_ID`
