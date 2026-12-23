@@ -61,3 +61,27 @@ tasks:
         ${args[@]+"${args[@]}"}
     options:
       cache: false
+
+  archive-release:
+    description: 'Create an unsigned Release .xcarchive for generic/platform=iOS (needs ios:build-core first)'
+    script: |
+      set -euo pipefail
+      xcarchive="${IOS_ARCHIVE_PATH:-.build/JGExpenses.xcarchive}"
+      rm -rf "${xcarchive}"
+      args=()
+      if [[ -n "${JG_SERVER_ORIGIN:-}" ]]; then args+=("JG_SERVER_ORIGIN=${JG_SERVER_ORIGIN}"); fi
+      if [[ -n "${JG_VERSION_NAME:-}" ]]; then args+=("MARKETING_VERSION=${JG_VERSION_NAME}"); fi
+      if [[ -n "${JG_VERSION_CODE:-}" ]]; then args+=("CURRENT_PROJECT_VERSION=${JG_VERSION_CODE}"); fi
+      xcodebuild archive -quiet \
+        -project JGExpenses.xcodeproj \
+        -scheme JGExpenses \
+        -configuration Release \
+        -destination "generic/platform=iOS" \
+        -archivePath "${xcarchive}" \
+        -derivedDataPath DerivedData \
+        CODE_SIGNING_ALLOWED=NO \
+        CODE_SIGNING_REQUIRED=NO \
+        CODE_SIGN_IDENTITY="" \
+        ${args[@]+"${args[@]}"}
+    options:
+      cache: false
