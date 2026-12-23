@@ -16,7 +16,7 @@ tasks:
     script: |
       set -euo pipefail
       sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
-      ndk="${ANDROID_NDK_HOME:-$(ls -d "$sdk"/ndk/* | sort -V | tail -1)}"
+      ndk="${ANDROID_NDK_HOME:-$(printf '%s\n' "$sdk"/ndk/* | sort -V | tail -1)}"
       bin="$(echo "$ndk"/toolchains/llvm/prebuilt/*/bin)"
       export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android28-clang"
       rustup target add aarch64-linux-android
