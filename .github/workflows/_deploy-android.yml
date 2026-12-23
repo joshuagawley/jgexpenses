@@ -1,0 +1,106 @@
+name: Deploy Android
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "GitHub deployment environment name"
+        required: true
+        type: string
+      track:
+        description: "Google Play release track"
+        required: false
+        default: "internal"
+        type: string
+      release_name:
+        description: "Release name shown in Google Play Console"
+        required: true
+        type: string
+      display_name:
+        description: "Human-readable environment name for summaries"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-android-${{ inputs.environment }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-aab
+          path: .release-android
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Sign App Bundle
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          AAB="$(find .release-android -name '*.aab' -type f | head -n 1)"
+          if [[ -z "${AAB}" ]]; then
+            echo "::error::No .aab file found in android-aab artifact" >&2
+            exit 1
+          fi
+          KEYSTORE="${RUNNER_TEMP}/upload.keystore"
+          trap 'rm -f "${KEYSTORE}"' EXIT
+          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '\r\n' | base64 --decode > "${KEYSTORE}"
+          chmod 600 "${KEYSTORE}"
+          KEY_PASS="${ANDROID_KEY_PASSWORD:-${ANDROID_KEYSTORE_PASSWORD}}"
+          export KEY_PASS
+          jarsigner \
+            -sigalg SHA256withRSA \
+            -digestalg SHA-256 \
+            -keystore "${KEYSTORE}" \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -keypass:env KEY_PASS \
+            "${AAB}" \
+            "${ANDROID_KEY_ALIAS}"
+          jarsigner -verify -strict "${AAB}"
+          echo "AAB_PATH=${AAB}" >> "$GITHUB_ENV"
+
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Upload to Google Play
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJson: ${{ steps.auth.outputs.credentials_file_path }}
+          packageName: com.jgexpenses
+          releaseFiles: ${{ env.AAB_PATH }}
+          track: ${{ inputs.track }}
+          status: ${{ vars.GOOGLE_PLAY_RELEASE_STATUS || 'draft' }}
+          releaseName: ${{ inputs.release_name }}
+
+      - name: Write deployment summary
+        env:
+          DISPLAY_NAME: ${{ inputs.display_name }}
+          TRACK: ${{ inputs.track }}
+          RELEASE_NAME: ${{ inputs.release_name }}
+          STATUS: ${{ vars.GOOGLE_PLAY_RELEASE_STATUS || 'draft' }}
+        run: |
+          {
+            echo "### ${DISPLAY_NAME} Android Deployment"
+            echo ""
+            echo "- **Package:** \`com.jgexpenses\`"
+            echo "- **Track:** \`${TRACK}\`"
+            echo "- **Status:** \`${STATUS}\`"
+            echo "- **Release:** \`${RELEASE_NAME}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

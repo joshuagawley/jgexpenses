@@ -1,0 +1,54 @@
+# Deploying JGExpenses Mobile Apps (Android & iOS)
+
+Mobile deployments are wired into [ci.yml](../.github/workflows/ci.yml) via two reusable workflows:
+
+- **Android:** [_deploy-android.yml](../.github/workflows/_deploy-android.yml) — signs the `.aab` built by CI with `jarsigner`, authenticates to Google Play via keyless GCP Workload Identity Federation, and uploads to the **Internal testing** track.
+- **iOS:** [_deploy-ios.yml](../.github/workflows/_deploy-ios.yml) — exports the unsigned `.xcarchive` built by CI using Xcode cloud-managed signing (`ExportOptions.plist`) and an App Store Connect API Key, uploading straight to **App Store Connect (TestFlight)**.
+
+Both jobs wait for `deploy-prod` so the production Cloud Run backend is live and smoke-tested before new mobile builds ship.
+
+---
+
+## Triggers
+
+| Event | Mobile deploy? |
+| --- | --- |
+| `release: published` (non-prerelease, e.g. `v0.2.0`) | Yes — Android Internal + TestFlight |
+| `release: published` (prerelease) | No |
+| `workflow_dispatch` with `deploy_environment: production` and `deploy_mobile: true` | Yes |
+| `push` to `main` / pull requests | No (CI builds/tests run when affected) |
+
+Version numbers are injected automatically during CI builds:
+- **Version name (`versionName` / `MARKETING_VERSION`):** release tag without leading `v` (defaults to `0.1.0` when not triggered by a release).
+- **Build number (`versionCode` / `CURRENT_PROJECT_VERSION`):** `github.run_number`.
+
+---
+
+## Required `production` GitHub Environment configuration
+
+### Secrets
+- **Shared GCP WIF (same as Cloud Run):**
+  - `GCP_WORKLOAD_IDENTITY_PROVIDER`
+  - `GCP_DEPLOY_SERVICE_ACCOUNT` (`github-deployer@jgexpenses-prod-jg.iam.gserviceaccount.com`, invited in Play Console with **Release to testing tracks**)
+- **Android upload keystore:**
+  - `ANDROID_KEYSTORE_BASE64` — base64-encoded upload keystore (`.p12` / `.jks`)
+  - `ANDROID_KEYSTORE_PASSWORD`
+  - `ANDROID_KEY_ALIAS` (e.g. `upload`)
+  - `ANDROID_KEY_PASSWORD` (optional for PKCS12; falls back to `ANDROID_KEYSTORE_PASSWORD`)
+- **iOS App Store Connect API Key (App Manager role):**
+  - `APPLE_API_KEY_P8` — raw PEM or base64-encoded `.p8` key file
+  - `APPLE_API_KEY_ID`
+  - `APPLE_API_ISSUER_ID`
+
+### Optional variables
+- `GOOGLE_PLAY_RELEASE_STATUS` — defaults to `draft` so uploads succeed while the Play Console app is still in draft state. Once the app has its first Production release, set this variable to `completed` so Internal testing builds roll out automatically.
+
+---
+
+## Releasing
+
+```bash
+gh release create v0.2.0 --generate-notes
+```
+
+Publishing the release deploys Cloud Run production, signs and uploads the Android `.aab` to Play Internal testing, and uploads the iOS build to TestFlight.

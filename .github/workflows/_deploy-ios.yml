@@ -1,0 +1,80 @@
+name: Deploy iOS
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "GitHub deployment environment name"
+        required: true
+        type: string
+      release_name:
+        description: "Release name for summaries"
+        required: true
+        type: string
+      display_name:
+        description: "Human-readable environment name for summaries"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: macos-26
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-ios-${{ inputs.environment }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ios-xcarchive
+          path: .release-ios
+
+      - name: Export and upload to App Store Connect (TestFlight)
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          ARCHIVE_DIR="${RUNNER_TEMP}/ios-archive"
+          EXPORT_DIR="${RUNNER_TEMP}/ios-export"
+          KEY_PATH="${RUNNER_TEMP}/AuthKey_${APPLE_API_KEY_ID}.p8"
+          trap 'rm -f "${KEY_PATH}"' EXIT
+
+          rm -rf "${ARCHIVE_DIR}" "${EXPORT_DIR}"
+          mkdir -p "${ARCHIVE_DIR}" "${EXPORT_DIR}"
+          tar -xzf .release-ios/JGExpenses.xcarchive.tar.gz -C "${ARCHIVE_DIR}"
+
+          if [[ "${APPLE_API_KEY_P8}" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "${APPLE_API_KEY_P8}" > "${KEY_PATH}"
+          else
+            printf '%s' "${APPLE_API_KEY_P8}" | tr -d '\r\n' | base64 --decode > "${KEY_PATH}"
+          fi
+          chmod 600 "${KEY_PATH}"
+
+          xcodebuild -exportArchive \
+            -archivePath "${ARCHIVE_DIR}/JGExpenses.xcarchive" \
+            -exportPath "${EXPORT_DIR}" \
+            -exportOptionsPlist apps/ios/ExportOptions.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "${KEY_PATH}" \
+            -authenticationKeyID "${APPLE_API_KEY_ID}" \
+            -authenticationKeyIssuerID "${APPLE_API_ISSUER_ID}"
+
+      - name: Write deployment summary
+        env:
+          DISPLAY_NAME: ${{ inputs.display_name }}
+          RELEASE_NAME: ${{ inputs.release_name }}
+        run: |
+          {
+            echo "### ${DISPLAY_NAME} iOS Deployment"
+            echo ""
+            echo "- **Bundle ID:** \`com.jgexpenses\`"
+            echo "- **Destination:** App Store Connect (TestFlight)"
+            echo "- **Release:** \`${RELEASE_NAME}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

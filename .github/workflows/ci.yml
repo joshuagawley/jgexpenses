@@ -26,6 +26,11 @@ on:
         type: boolean
         required: false
         default: false
+      deploy_mobile:
+        description: "Deploy Android and iOS builds to Play Internal / TestFlight (production only)"
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -41,6 +46,7 @@ jobs:
       contents: read
     outputs:
       deploy_target: ${{ steps.target.outputs.deploy_target }}
+      deploy_mobile: ${{ steps.target.outputs.deploy_mobile }}
       domain: ${{ steps.affected.outputs.domain || 'true' }}
       core: ${{ steps.affected.outputs.core || 'true' }}
       backend: ${{ steps.affected.outputs.backend || 'true' }}
@@ -120,6 +126,7 @@ jobs:
           REF: ${{ github.ref }}
           IS_PRERELEASE: ${{ github.event.release.prerelease }}
           INPUT_ENV: ${{ inputs.deploy_environment }}
+          INPUT_DEPLOY_MOBILE: ${{ inputs.deploy_mobile }}
           DEPLOY_DEV: ${{ steps.affected.outputs.deploy_dev }}
         run: |
           if [[ "${EVENT_NAME}" == "push" && "${REF}" == "refs/heads/main" && "${DEPLOY_DEV}" == "true" ]]; then
@@ -131,7 +138,13 @@ jobs:
           else
             TARGET="none"
           fi
+          if [[ "${TARGET}" == "production" && ( "${EVENT_NAME}" == "release" || "${INPUT_DEPLOY_MOBILE}" == "true" ) ]]; then
+            DEPLOY_MOBILE="true"
+          else
+            DEPLOY_MOBILE="false"
+          fi
           echo "deploy_target=${TARGET}" >> "$GITHUB_OUTPUT"
+          echo "deploy_mobile=${DEPLOY_MOBILE}" >> "$GITHUB_OUTPUT"
 
   domain:
     needs: changes
@@ -323,7 +336,7 @@ jobs:
 
   android:
     needs: changes
-    if: needs.changes.outputs.android == 'true'
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.deploy_mobile == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -351,7 +364,7 @@ jobs:
       - name: Build release AAB
         env:
           JG_VERSION_CODE: ${{ github.run_number }}
-          JG_VERSION_NAME: ${{ github.event_name == 'release' && github.ref_name || '' }}
+          JG_VERSION_NAME: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
         run: |
           set -euo pipefail
           export JG_VERSION_NAME="${JG_VERSION_NAME#v}"
@@ -367,7 +380,7 @@ jobs:
 
   ios:
     needs: changes
-    if: needs.changes.outputs.ios == 'true'
+    if: needs.changes.outputs.ios == 'true' || needs.changes.outputs.deploy_mobile == 'true'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
@@ -394,14 +407,23 @@ jobs:
           fi
           echo "Using iOS Simulator: ${IOS_DEVICE}"
           IOS_DEVICE="${IOS_DEVICE}" moon run ios:test
-      - name: Build unsigned Release
+      - name: Archive unsigned Release
         env:
           JG_VERSION_CODE: ${{ github.run_number }}
-          JG_VERSION_NAME: ${{ github.event_name == 'release' && github.ref_name || '' }}
+          JG_VERSION_NAME: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
         run: |
           set -euo pipefail
           export JG_VERSION_NAME="${JG_VERSION_NAME#v}"
-          moon run ios:build-release
+          moon run ios:archive-release
+      - name: Package xcarchive
+        if: needs.changes.outputs.deploy_mobile == 'true'
+        run: tar -czf apps/ios/.build/JGExpenses.xcarchive.tar.gz -C apps/ios/.build JGExpenses.xcarchive
+      - uses: actions/upload-artifact@v7
+        if: needs.changes.outputs.deploy_mobile == 'true'
+        with:
+          name: ios-xcarchive
+          path: apps/ios/.build/JGExpenses.xcarchive.tar.gz
+          retention-days: 1
       - name: Show sccache stats
         if: always()
         run: sccache --show-stats
@@ -442,6 +464,8 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       backend_web_ready: ${{ needs.backend-release.result == 'success' && needs.web.result == 'success' }}
+      android_ready: ${{ needs.android.result == 'success' }}
+      ios_ready: ${{ needs.ios.result == 'success' }}
     steps:
       - name: Verify all CI jobs succeeded or were skipped
         env:
@@ -485,4 +509,30 @@ jobs:
       image_tag: ${{ inputs.image_tag || github.event.release.tag_name || github.sha }}
       display_name: Production
       allow_destroy: ${{ inputs.allow_destroy || false }}
+    secrets: inherit
+
+  deploy-android-prod:
+    needs: [changes, ci-gate, deploy-prod]
+    if: ${{ needs.changes.outputs.deploy_mobile == 'true' && needs.ci-gate.outputs.android_ready == 'true' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_deploy-android.yml
+    with:
+      environment: production
+      track: internal
+      release_name: ${{ inputs.image_tag || github.event.release.tag_name || github.sha }}
+      display_name: Production
+    secrets: inherit
+
+  deploy-ios-prod:
+    needs: [changes, ci-gate, deploy-prod]
+    if: ${{ needs.changes.outputs.deploy_mobile == 'true' && needs.ci-gate.outputs.ios_ready == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/_deploy-ios.yml
+    with:
+      environment: production
+      release_name: ${{ inputs.image_tag || github.event.release.tag_name || github.sha }}
+      display_name: Production
     secrets: inherit
