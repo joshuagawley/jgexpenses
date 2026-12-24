@@ -43,16 +43,7 @@ struct SignInView: View {
             Section {
                 PrimaryButton(title: buttonTitle, isBusy: isBusy, action: submit)
                     .disabled(!canSubmit)
-            }
-            if codeSent {
-                Section {
-                    Button("Resend code") { busy { _ = await model.sendCode(to: trimmedEmail) } }
-                    Button("Use a different email") {
-                        codeSent = false
-                        code = ""
-                    }
-                }
-                .disabled(isBusy)
+                if codeSent { codeActions.disabled(isBusy) }
             }
             if !auth.devUsers.isEmpty {
                 Section("Dev persona") {
@@ -65,6 +56,34 @@ struct SignInView: View {
             }
         }
         .ledgerBackground()
+    }
+
+    private var codeActions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                resendButton
+                Spacer()
+                changeEmailButton
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                resendButton
+                changeEmailButton
+            }
+        }
+        .plainActionRow()
+    }
+
+    private var resendButton: some View {
+        TextButton("Resend code", variant: .link) {
+            busy { _ = await model.sendCode(to: trimmedEmail) }
+        }
+    }
+
+    private var changeEmailButton: some View {
+        TextButton("Use a different email", variant: .ghost) {
+            codeSent = false
+            code = ""
+        }
     }
 
     private var buttonTitle: String {
@@ -121,9 +140,12 @@ struct CompleteProfileView: View {
                     }
                 }
                 .disabled(trimmed.isEmpty || trimmed.count > 80)
-            }
-            Section {
-                Button("Sign out") { Task { await model.perform(.signOut) } }.disabled(isBusy)
+                TextButton("Sign out", variant: .ghost) {
+                    Task { await model.perform(.signOut) }
+                }
+                .disabled(isBusy)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .plainActionRow()
             }
         }
         .ledgerBackground()
@@ -144,5 +166,41 @@ struct PrimaryButton: View {
         .disabled(isBusy)
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
+    }
+}
+
+/// A quiet action beneath a primary button, matching the web app's `link` and `ghost` variants.
+private struct TextButton: View {
+    enum Variant { case link, ghost }
+
+    let title: String
+    let variant: Variant
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(_ title: String, variant: Variant, action: @escaping () -> Void) {
+        self.title = title
+        self.variant = variant
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .fontWeight(variant == .link ? .semibold : .medium)
+                .foregroundStyle(variant == .link ? Theme.link : Theme.textSecondary)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        // Borderless keeps each button's tap target separate within a form row.
+        .buttonStyle(.borderless)
+        .opacity(isEnabled ? 1 : 0.5)
+    }
+}
+
+extension View {
+    /// Lays a form row directly on the canvas, without the card behind it.
+    fileprivate func plainActionRow() -> some View {
+        listRowBackground(Color.clear).listRowSeparator(.hidden)
     }
 }
