@@ -35,6 +35,29 @@ tasks:
       runFromWorkspaceRoot: true
       cache: false
 
+  build-core-device:
+    description: 'Build the device-only Rust core and its Swift bindings for apps/ios releases'
+    script: |
+      set -euo pipefail
+      export IPHONEOS_DEPLOYMENT_TARGET=18.0
+      rustup target add aarch64-apple-ios
+      cargo build --release -p jgexpenses-core-uniffi --lib --target aarch64-apple-ios
+      lib=libjgexpenses_core_uniffi.a
+      out=apps/ios/Core
+      rm -rf "$out"
+      mkdir -p "$out/include"
+      cargo run --quiet -p jgexpenses-core-uniffi --features bindgen --bin uniffi-bindgen -- \
+        generate --language swift --no-format --out-dir "$out" "target/aarch64-apple-ios/release/$lib"
+      mv "$out/jgexpenses_core_uniffiFFI.h" "$out/include/"
+      mv "$out/jgexpenses_core_uniffiFFI.modulemap" "$out/include/module.modulemap"
+      xcodebuild -create-xcframework \
+        -library "target/aarch64-apple-ios/release/$lib" -headers "$out/include" \
+        -output "$out/JGExpensesCore.xcframework"
+      rm -r "$out/include"
+    options:
+      runFromWorkspaceRoot: true
+      cache: false
+
   test:
     description: 'Run iOS unit tests (needs ios:build-core first; override simulator with IOS_DEVICE)'
     script: 'xcodebuild test -quiet -project JGExpenses.xcodeproj -scheme JGExpenses -destination "platform=iOS Simulator,name=${IOS_DEVICE:-iPhone 17 Pro}" -derivedDataPath DerivedData'
