@@ -80,15 +80,23 @@ jobs:
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_BASE_REF: ${{ github.base_ref }}
-          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
             BASE_REV="origin/${GITHUB_BASE_REF}"
           else
-            BASE_REV="${GITHUB_EVENT_BEFORE:-}"
+            # Diff against the last green main push, not the previous one: that may have failed or been cancelled.
+            BASE_REV=""
+            GREEN_SHAS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=50" --jq '.workflow_runs[].head_sha' || true)"
+            for sha in ${GREEN_SHAS}; do
+              if git merge-base --is-ancestor "${sha}" HEAD 2>/dev/null; then
+                BASE_REV="${sha}"
+                break
+              fi
+            done
           fi
-          if [[ -z "${BASE_REV}" || "${BASE_REV}" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "${BASE_REV}^{commit}" 2>/dev/null; then
+          if [[ -z "${BASE_REV}" ]] || ! git cat-file -e "${BASE_REV}^{commit}" 2>/dev/null; then
             cat >> "$GITHUB_OUTPUT" <<'EOF'
           domain=true
           core=true
