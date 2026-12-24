@@ -569,8 +569,9 @@ jobs:
     secrets: inherit
 
   deploy-prod:
-    needs: [changes, ci-gate]
-    if: ${{ !cancelled() && needs.ci-gate.result == 'success' && needs.changes.outputs.deploy_target == 'production' && needs.ci-gate.outputs.backend_web_ready == 'true' }}
+    # Skips ci-gate so the backend does not wait for the mobile builds.
+    needs: [changes, domain, core, backend, backend-release, web, e2e, design, infra]
+    if: ${{ !failure() && !cancelled() && needs.changes.outputs.deploy_target == 'production' && (needs.changes.outputs.reuse_run_id != '' || (needs.backend-release.result == 'success' && needs.web.result == 'success')) }}
     permissions:
       actions: read
       contents: read
