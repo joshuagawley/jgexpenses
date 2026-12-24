@@ -240,6 +240,22 @@ resource "google_cloud_run_v2_service" "app" {
         }
       }
 
+      dynamic "env" {
+        for_each = var.app_store_bundle_id != "" ? [var.app_store_bundle_id] : []
+        content {
+          name  = "APP_STORE_BUNDLE_ID"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.app_store_apple_id != "" ? [var.app_store_apple_id] : []
+        content {
+          name  = "APP_STORE_APPLE_ID"
+          value = env.value
+        }
+      }
+
       env {
         name = "DATABASE_URL"
         value_source {

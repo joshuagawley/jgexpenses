@@ -37,4 +37,6 @@ module "cloud_run" {
   receipt_parser_enabled = var.receipt_parser_enabled
   receipt_parser_api_url = var.receipt_parser_api_url
   receipt_parser_model   = var.receipt_parser_model
+  app_store_bundle_id    = var.app_store_bundle_id
+  app_store_apple_id     = var.app_store_apple_id
 }

@@ -97,3 +97,15 @@ variable "receipt_parser_model" {
   description = "Optional override for the vision receipt parser model ID."
   default     = ""
 }
+
+variable "app_store_bundle_id" {
+  type        = string
+  description = "Optional iOS bundle ID expected on App Store Server Notifications V2 (defaults to com.jgexpenses in the server)."
+  default     = ""
+}
+
+variable "app_store_apple_id" {
+  type        = string
+  description = "Optional numeric App Store appAppleId enforced on Production App Store Server Notifications V2."
+  default     = ""
+}
