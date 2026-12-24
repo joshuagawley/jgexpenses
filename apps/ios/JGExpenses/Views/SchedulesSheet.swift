@@ -21,7 +21,7 @@ struct SchedulesSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            CardList {
                 if let schedules {
                     ForEach(schedules) { schedule in Section { row(schedule) } }
                     if schedules.isEmpty {

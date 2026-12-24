@@ -233,7 +233,7 @@ private struct ItemizeView: View {
 
     var body: some View {
         let result = form.result()
-        Form {
+        CardForm {
             ForEach($form.items) { $item in
                 Section {
                     LabeledContent(item.name, value: Money.format(item.totalMinor, entry.currency))

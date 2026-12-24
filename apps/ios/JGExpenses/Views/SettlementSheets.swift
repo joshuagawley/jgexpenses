@@ -103,7 +103,7 @@ struct FormSheet<Content: View>: View {
 
     var body: some View {
         NavigationStack {
-            Form { content }
+            CardForm { content }
                 .ledgerBackground()
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)

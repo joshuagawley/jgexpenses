@@ -24,7 +24,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CardForm {
                 if let workspace = model.workspace {
                     Section {
                         Picker("Appearance", selection: $appearance) {

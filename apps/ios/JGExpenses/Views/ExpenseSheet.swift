@@ -14,7 +14,7 @@ struct ExpenseSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CardForm {
                 details
                 splitSection
             }

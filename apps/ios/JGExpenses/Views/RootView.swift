@@ -52,6 +52,24 @@ extension View {
     }
 }
 
+/// A form whose rows sit on the design system's card colour. A row can still set its own background.
+struct CardForm<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Form { SwiftUI.Group { content }.listRowBackground(Theme.card) }
+    }
+}
+
+/// A list whose rows sit on the design system's card colour. A row can still set its own background.
+struct CardList<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        List { SwiftUI.Group { content }.listRowBackground(Theme.card) }
+    }
+}
+
 /// A button within a row or list, coloured apart from the text around it.
 struct ActionButton: View {
     let title: String

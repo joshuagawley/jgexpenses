@@ -14,21 +14,19 @@ struct SignInView: View {
     }
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 if codeSent {
                     TextField("Verification code", text: $code)
                         .textContentType(.oneTimeCode)
                         .keyboardType(.numberPad)
                         .monospacedDigit()
-                        .listRowBackground(Theme.card)
                 } else {
                     TextField("Email address", text: $email)
                         .textContentType(.emailAddress)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .listRowBackground(Theme.card)
                 }
             } header: {
                 Text("JGExpenses")
@@ -122,11 +120,9 @@ struct CompleteProfileView: View {
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
-                TextField("Display name", text: $name)
-                    .textContentType(.name)
-                    .listRowBackground(Theme.card)
+                TextField("Display name", text: $name).textContentType(.name)
             } header: {
                 Text("Set your display name")
                     .font(.title.bold())

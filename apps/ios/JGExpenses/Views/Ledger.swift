@@ -156,7 +156,7 @@ struct EntryDetailSheet: View {
     var body: some View {
         let date = LedgerDate(entry.isoDate)
         NavigationStack {
-            List {
+            CardList {
                 if entry.concurrentEditFlagged {
                     Text("Concurrent offline edits were merged on this expense. Review shares.")
                         .foregroundStyle(Theme.pending)

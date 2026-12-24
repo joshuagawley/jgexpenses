@@ -67,7 +67,7 @@ struct InviteSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CardForm {
                 Section {
                     if let invite {
                         InviteLinkRow(code: invite.code)
@@ -161,7 +161,7 @@ struct ManageGroupSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CardForm {
                 Section {
                     HStack {
                         TextField("Group name", text: $name)
@@ -314,7 +314,7 @@ private struct ImportSplitwiseView: View {
     @State private var isBusy = false
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 ActionButton(preview == nil ? "Choose CSV file" : "Choose a different file") {
                     picksFile = true
