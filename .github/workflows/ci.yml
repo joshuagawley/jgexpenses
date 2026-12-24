@@ -542,7 +542,8 @@ jobs:
 
   deploy-dev:
     needs: [changes, ci-gate]
-    if: ${{ needs.changes.outputs.deploy_target == 'dev' && needs.ci-gate.outputs.backend_web_ready == 'true' }}
+    # Without a status function, any skipped upstream job would skip this one too.
+    if: ${{ !cancelled() && needs.ci-gate.result == 'success' && needs.changes.outputs.deploy_target == 'dev' && needs.ci-gate.outputs.backend_web_ready == 'true' }}
     permissions:
       actions: read
       contents: read
@@ -560,7 +561,7 @@ jobs:
 
   deploy-prod:
     needs: [changes, ci-gate]
-    if: ${{ needs.changes.outputs.deploy_target == 'production' && needs.ci-gate.outputs.backend_web_ready == 'true' }}
+    if: ${{ !cancelled() && needs.ci-gate.result == 'success' && needs.changes.outputs.deploy_target == 'production' && needs.ci-gate.outputs.backend_web_ready == 'true' }}
     permissions:
       actions: read
       contents: read
@@ -578,7 +579,7 @@ jobs:
 
   deploy-android-prod:
     needs: [changes, ci-gate, deploy-prod]
-    if: ${{ needs.changes.outputs.deploy_mobile == 'true' && needs.ci-gate.outputs.android_ready == 'true' }}
+    if: ${{ !cancelled() && needs.ci-gate.result == 'success' && needs.deploy-prod.result == 'success' && needs.changes.outputs.deploy_mobile == 'true' && needs.ci-gate.outputs.android_ready == 'true' }}
     permissions:
       contents: read
       id-token: write
@@ -592,7 +593,7 @@ jobs:
 
   deploy-ios-prod:
     needs: [changes, ci-gate, deploy-prod]
-    if: ${{ needs.changes.outputs.deploy_mobile == 'true' && needs.ci-gate.outputs.ios_ready == 'true' }}
+    if: ${{ !cancelled() && needs.ci-gate.result == 'success' && needs.deploy-prod.result == 'success' && needs.changes.outputs.deploy_mobile == 'true' && needs.ci-gate.outputs.ios_ready == 'true' }}
     permissions:
       contents: read
     uses: ./.github/workflows/_deploy-ios.yml
