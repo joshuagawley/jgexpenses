@@ -59,6 +59,10 @@ async fn rejected_request_logs_its_reason_and_route() {
         fx_refresh_token: None,
         fx_scheduler_oidc: None,
         fx_scheduler_service_account: None,
+        app_store_verifier: jgexpenses_backend::app_store::AppStoreVerifier::new(
+            "com.jgexpenses".to_owned(),
+            None,
+        ),
         oidc: None,
         neon_auth_url: None,
         oidc_issuer: None,

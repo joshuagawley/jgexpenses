@@ -6,6 +6,7 @@ license.workspace = true
 default-run = "jgexpenses-backend"
 
 [dependencies]
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "tracing"] }
 base64 = "0.23"
 chrono.workspace = true
@@ -15,6 +16,8 @@ jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_r
 object_store = { version = "0.14", default-features = false, features = ["fs", "gcp"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 rust_decimal.workspace = true
+rustls-pki-types = "1"
+rustls-webpki = { version = "0.103", default-features = false, features = ["alloc", "aws-lc-rs"] }
 serde.workspace = true
 serde_json.workspace = true
 # No `macros`: the proc-macro would build a second host copy of the whole sqlx/tokio/rustls stack.

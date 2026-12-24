@@ -6,6 +6,7 @@ use sqlx::{
 };
 
 use crate::{
+    app_store::AppStoreVerifier,
     config::AppConfig,
     fx::{FrankfurterFxProvider, FxIngestor},
     oidc::OidcVerifier,
@@ -38,6 +39,7 @@ fn migrator() -> Migrator {
         6 => "0006_bank_inbox_source",
         7 => "0007_display_name_onboarding",
         8 => "0008_scheduled_settlements",
+        9 => "0009_app_store_notifications",
     ])
 }
 
@@ -50,6 +52,7 @@ pub struct AppStateInner {
     pub fx_refresh_token: Option<String>,
     pub fx_scheduler_oidc: Option<OidcVerifier>,
     pub fx_scheduler_service_account: Option<String>,
+    pub app_store_verifier: AppStoreVerifier,
     pub oidc: Option<OidcVerifier>,
     pub neon_auth_url: Option<String>,
     pub oidc_issuer: Option<String>,
@@ -133,6 +136,10 @@ impl AppState {
             fx_refresh_token: config.fx_refresh_token,
             fx_scheduler_oidc,
             fx_scheduler_service_account: config.fx_scheduler_service_account,
+            app_store_verifier: AppStoreVerifier::new(
+                config.app_store_bundle_id,
+                config.app_store_apple_id,
+            ),
             oidc,
             neon_auth_url: config.neon_auth_base_url,
             oidc_issuer: config.oidc_issuer,
@@ -155,6 +162,7 @@ impl AppState {
             fx_refresh_token: None,
             fx_scheduler_oidc: None,
             fx_scheduler_service_account: None,
+            app_store_verifier: AppStoreVerifier::new("com.jgexpenses".to_owned(), None),
             oidc: None,
             neon_auth_url: None,
             oidc_issuer: None,

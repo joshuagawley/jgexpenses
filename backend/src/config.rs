@@ -28,6 +28,8 @@ pub struct AppConfig {
     pub fx_scheduler_service_account: Option<String>,
     pub fx_scheduler_audience: Option<String>,
     pub fx_scheduler_jwks_uri: Option<String>,
+    pub app_store_bundle_id: String,
+    pub app_store_apple_id: Option<i64>,
 }
 
 pub(crate) fn origin_of(url: &str) -> Option<String> {
@@ -95,6 +97,15 @@ pub(crate) fn env_bool_or(name: &str, default: bool) -> bool {
     env_trimmed(name).map_or(default, |v| {
         v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("yes")
     })
+}
+
+pub(crate) fn parse_app_store_apple_id(raw: Option<&str>) -> Result<Option<i64>, String> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    raw.parse::<i64>()
+        .map(Some)
+        .map_err(|_| format!("APP_STORE_APPLE_ID must be a valid integer, got {raw:?}"))
 }
 
 impl AppConfig {
@@ -167,6 +178,10 @@ impl AppConfig {
             fx_scheduler_service_account,
             fx_scheduler_audience: env_trimmed("FX_SCHEDULER_AUDIENCE"),
             fx_scheduler_jwks_uri,
+            app_store_bundle_id: env_trimmed_or("APP_STORE_BUNDLE_ID", "com.jgexpenses"),
+            app_store_apple_id: parse_app_store_apple_id(
+                env_trimmed("APP_STORE_APPLE_ID").as_deref(),
+            )?,
         })
     }
 }
@@ -222,5 +237,16 @@ mod tests {
         assert_eq!(explicit_iss.as_deref(), Some("https://custom.issuer"));
         assert_eq!(explicit_aud.as_deref(), Some("custom-aud"));
         assert_eq!(explicit_jwks.as_deref(), Some("https://custom.jwks"));
+    }
+
+    #[test]
+    fn parses_optional_app_store_apple_id() {
+        assert_eq!(parse_app_store_apple_id(None), Ok(None));
+        assert_eq!(parse_app_store_apple_id(Some("  ")), Ok(None));
+        assert_eq!(
+            parse_app_store_apple_id(Some("123456789")),
+            Ok(Some(123_456_789))
+        );
+        assert!(parse_app_store_apple_id(Some("not-an-id")).is_err());
     }
 }

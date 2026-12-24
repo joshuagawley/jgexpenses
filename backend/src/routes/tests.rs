@@ -53,6 +53,8 @@ async fn openapi_json_and_docs_are_served() {
     for excluded in [
         "/v1/internal/fx/refresh",
         "/v1/internal/scheduled-settlements/run",
+        "/v1/webhooks/app-store/production",
+        "/v1/webhooks/app-store/sandbox",
     ] {
         assert!(
             !paths.contains_key(excluded),

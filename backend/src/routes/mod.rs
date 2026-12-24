@@ -1,3 +1,4 @@
+pub mod app_store;
 pub mod auth;
 pub mod bank_inbox;
 pub mod client_errors;
@@ -150,6 +151,20 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/v1/internal/scheduled-settlements/run",
             post(scheduled_settlements::run_scheduled_settlements),
+        )
+        .merge(
+            Router::new()
+                .route(
+                    "/v1/webhooks/app-store/production",
+                    post(app_store::handle_production_notification),
+                )
+                .route(
+                    "/v1/webhooks/app-store/sandbox",
+                    post(app_store::handle_sandbox_notification),
+                )
+                .layer(DefaultBodyLimit::max(
+                    crate::app_store::MAX_NOTIFICATION_BODY_BYTES,
+                )),
         )
         .route(
             "/openapi.json",

@@ -1,3 +1,4 @@
+mod app_store;
 mod bank_inbox;
 mod fx;
 mod groups;

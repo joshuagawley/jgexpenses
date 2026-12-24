@@ -1,3 +1,4 @@
+pub mod app_store;
 pub mod auth;
 pub mod bank_import;
 pub mod cloud_logging;
