@@ -422,7 +422,8 @@ jobs:
         run: moon run android:test
       - name: Build release AAB
         env:
-          JG_VERSION_CODE: ${{ github.run_number }}
+          # Only set when shipping: a per-run value would defeat the Gradle build cache.
+          JG_VERSION_CODE: ${{ needs.changes.outputs.deploy_mobile == 'true' && github.run_number || '' }}
           RAW_VERSION: ${{ github.event.release.tag_name || inputs.image_tag }}
         run: |
           set -euo pipefail
