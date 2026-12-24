@@ -156,10 +156,12 @@ struct PrimaryButton: View {
     let title: String
     let isBusy: Bool
     let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Button(action: action) {
             Text(title).fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 32)
+                .foregroundStyle(isEnabled && !isBusy ? Theme.textInverse : Theme.textPrimary)
         }
         .buttonStyle(.borderedProminent)
         .tint(Theme.action)
