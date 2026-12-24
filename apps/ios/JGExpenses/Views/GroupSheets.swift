@@ -50,6 +50,7 @@ struct JoinGroupSheet: View {
                 PasteButton(payloadType: String.self) { pasted in
                     Task { @MainActor in text = pasted.first ?? "" }
                 }
+                .tint(Theme.action)
             } footer: {
                 Text("Paste the invite someone sent you.")
             }
