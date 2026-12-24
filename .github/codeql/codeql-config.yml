@@ -1,0 +1,15 @@
+name: "JGExpenses CodeQL Config"
+
+queries:
+  - uses: security-extended
+
+paths-ignore:
+  # Generated OpenAPI client and WASM bindings
+  - apps/web/src/api/generated.ts
+  - apps/web/src/wasm/**
+  # Generated UniFFI bindings and native libraries
+  - apps/android/app/core/**
+  - apps/ios/Core/**
+  # Generated Style Dictionary design tokens
+  - apps/android/app/src/main/java/com/jgexpenses/design/generated/**
+  - apps/ios/DesignSystem/Generated/**
