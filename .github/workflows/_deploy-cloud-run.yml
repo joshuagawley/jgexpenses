@@ -28,8 +28,14 @@ on:
         required: false
         default: false
         type: boolean
+      artifact_run_id:
+        description: "Optional prior workflow run ID to reuse backend-binary and web-dist from"
+        required: false
+        default: ""
+        type: string
 
 permissions:
+  actions: read
   contents: read
   id-token: write
 
@@ -45,15 +51,33 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v8
+      - if: inputs.artifact_run_id == ''
+        uses: actions/download-artifact@v8
         with:
           name: backend-binary
           path: .release-context
 
-      - uses: actions/download-artifact@v8
+      - if: inputs.artifact_run_id != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: backend-binary
+          path: .release-context
+          run-id: ${{ inputs.artifact_run_id }}
+          github-token: ${{ github.token }}
+
+      - if: inputs.artifact_run_id == ''
+        uses: actions/download-artifact@v8
         with:
           name: web-dist
           path: .release-context/web
+
+      - if: inputs.artifact_run_id != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: .release-context/web
+          run-id: ${{ inputs.artifact_run_id }}
+          github-token: ${{ github.token }}
 
       - id: auth
         uses: google-github-actions/auth@v3

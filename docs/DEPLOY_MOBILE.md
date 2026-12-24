@@ -19,8 +19,16 @@ Both jobs wait for `deploy-prod` so the production Cloud Run backend is live and
 | `push` to `main` / pull requests | No (CI builds/tests run when affected) |
 
 Version numbers are injected automatically during CI builds:
-- **Version name (`versionName` / `MARKETING_VERSION`):** release tag without leading `v` (defaults to `0.1.0` when not triggered by a release).
+- **Version name (`versionName` / `MARKETING_VERSION`):** release tag (or semver `image_tag` on `workflow_dispatch`) without leading `v` (defaults to `0.1.0` otherwise).
 - **Build number (`versionCode` / `CURRENT_PROJECT_VERSION`):** `github.run_number`.
+
+### Fast path for already-tested commits
+
+On `release: published` and `workflow_dispatch`, CI checks whether the exact `github.sha` already has a successful `push` run of `ci.yml` on `main`:
+- If so, `domain`, `core`, `backend`, `e2e`, `design`, `infra`, and the mobile test/lint steps are skipped; iOS builds only the device slice (`ios:build-core-device`).
+- If that run (or another successful run on the same SHA) still has unexpired `backend-binary` and `web-dist` artifacts, `backend-release` and `web` are skipped too and `_deploy-cloud-run.yml` downloads them directly.
+- Android and iOS release packages are still built/archived on release so the new version name and build number are stamped into the binaries.
+- Pass `force_ci: true` on `workflow_dispatch` to run the full CI suite regardless.
 
 ---
 

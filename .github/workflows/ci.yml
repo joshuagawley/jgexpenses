@@ -31,6 +31,11 @@ on:
         type: boolean
         required: false
         default: true
+      force_ci:
+        description: "Force all CI tests/lints even if this commit already passed CI on main"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -43,10 +48,13 @@ jobs:
   changes:
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: read
     outputs:
       deploy_target: ${{ steps.target.outputs.deploy_target }}
       deploy_mobile: ${{ steps.target.outputs.deploy_mobile }}
+      ci_already_passed: ${{ steps.prior-ci.outputs.ci_already_passed || 'false' }}
+      reuse_run_id: ${{ steps.prior-ci.outputs.reuse_run_id || '' }}
       domain: ${{ steps.affected.outputs.domain || 'true' }}
       core: ${{ steps.affected.outputs.core || 'true' }}
       backend: ${{ steps.affected.outputs.backend || 'true' }}
@@ -146,9 +154,48 @@ jobs:
           echo "deploy_target=${TARGET}" >> "$GITHUB_OUTPUT"
           echo "deploy_mobile=${DEPLOY_MOBILE}" >> "$GITHUB_OUTPUT"
 
+      - name: Check prior CI for commit
+        id: prior-ci
+        if: (github.event_name == 'release' || github.event_name == 'workflow_dispatch') && inputs.force_ci != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          RUNS_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&status=completed&per_page=20")"
+          MAIN_PASSED="$(jq -r 'any(.workflow_runs[]?; .head_branch == "main" and .event == "push" and .conclusion == "success")' <<< "${RUNS_JSON}")"
+          REUSE_RUN_ID=""
+          if [[ "${MAIN_PASSED}" == "true" ]]; then
+            while IFS= read -r run_id; do
+              [[ -z "${run_id}" || "${run_id}" == "${GITHUB_RUN_ID}" ]] && continue
+              ARTIFACTS_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/artifacts?per_page=30")"
+              HAS_BOTH="$(jq -r '([.artifacts[]? | select(.expired == false) | .name] | (index("backend-binary") != null and index("web-dist") != null))' <<< "${ARTIFACTS_JSON}")"
+              if [[ "${HAS_BOTH}" == "true" ]]; then
+                REUSE_RUN_ID="${run_id}"
+                break
+              fi
+            done < <(jq -r '[.workflow_runs[]? | select(.conclusion == "success") | .id] | .[]' <<< "${RUNS_JSON}")
+          fi
+          echo "ci_already_passed=${MAIN_PASSED}" >> "$GITHUB_OUTPUT"
+          echo "reuse_run_id=${REUSE_RUN_ID}" >> "$GITHUB_OUTPUT"
+          if [[ "${MAIN_PASSED}" == "true" ]]; then
+            {
+              echo "### Prior CI fast-path"
+              echo ""
+              echo "- Commit \`${GITHUB_SHA}\` already passed CI on \`main\`; skipping redundant checks and tests."
+              if [[ -n "${REUSE_RUN_ID}" ]]; then
+                echo "- Reusing \`backend-binary\` and \`web-dist\` from run \`${REUSE_RUN_ID}\`."
+              else
+                echo "- No unexpired \`backend-binary\` / \`web-dist\` artifacts found; rebuilding backend and web."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   domain:
     needs: changes
-    if: needs.changes.outputs.domain == 'true'
+    if: needs.changes.outputs.ci_already_passed != 'true' && needs.changes.outputs.domain == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -166,7 +213,7 @@ jobs:
 
   core:
     needs: changes
-    if: needs.changes.outputs.core == 'true'
+    if: needs.changes.outputs.ci_already_passed != 'true' && needs.changes.outputs.core == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -184,7 +231,7 @@ jobs:
 
   backend:
     needs: changes
-    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.openapi == 'true'
+    if: needs.changes.outputs.ci_already_passed != 'true' && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.openapi == 'true')
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -226,7 +273,7 @@ jobs:
   # Build release binary in parallel with tests for e2e and deployment jobs.
   backend-release:
     needs: changes
-    if: needs.changes.outputs.deploy_target != 'none' || needs.changes.outputs.backend == 'true' || needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.reuse_run_id == '' && (needs.changes.outputs.deploy_target != 'none' || (needs.changes.outputs.ci_already_passed != 'true' && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.web == 'true')))
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -249,7 +296,7 @@ jobs:
 
   web:
     needs: changes
-    if: needs.changes.outputs.deploy_target != 'none' || needs.changes.outputs.web == 'true' || needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.reuse_run_id == '' && (needs.changes.outputs.deploy_target != 'none' || (needs.changes.outputs.ci_already_passed != 'true' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.backend == 'true')))
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -265,7 +312,10 @@ jobs:
           dir: apps/web
           cache-name: web
           install-args: --allow-build=esbuild
-      - run: moon run web:ci
+      - if: needs.changes.outputs.ci_already_passed == 'true'
+        run: moon run web:build
+      - if: needs.changes.outputs.ci_already_passed != 'true'
+        run: moon run web:ci
       - uses: actions/upload-artifact@v7
         with:
           name: web-dist
@@ -277,7 +327,7 @@ jobs:
 
   e2e:
     needs: [changes, backend-release, web]
-    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.ci_already_passed != 'true' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.backend == 'true')
     runs-on: ubuntu-24.04
     env:
       E2E_DATABASE_URL: postgres://jgexpenses:jgexpenses_dev_password@127.0.0.1:5432/jgexpenses
@@ -336,7 +386,7 @@ jobs:
 
   android:
     needs: changes
-    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.deploy_mobile == 'true'
+    if: (needs.changes.outputs.ci_already_passed != 'true' && needs.changes.outputs.android == 'true') || needs.changes.outputs.deploy_mobile == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -360,14 +410,18 @@ jobs:
             "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.3.13750724"
           fi
       - run: moon run android:build-core
-      - run: moon run android:test
+      - if: needs.changes.outputs.ci_already_passed != 'true'
+        run: moon run android:test
       - name: Build release AAB
         env:
           JG_VERSION_CODE: ${{ github.run_number }}
-          JG_VERSION_NAME: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
+          RAW_VERSION: ${{ github.event.release.tag_name || inputs.image_tag }}
         run: |
           set -euo pipefail
-          export JG_VERSION_NAME="${JG_VERSION_NAME#v}"
+          RAW_VERSION="${RAW_VERSION#v}"
+          if [[ "${RAW_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            export JG_VERSION_NAME="${RAW_VERSION}"
+          fi
           moon run android:bundle-release
       - uses: actions/upload-artifact@v7
         with:
@@ -380,7 +434,7 @@ jobs:
 
   ios:
     needs: changes
-    if: needs.changes.outputs.ios == 'true' || needs.changes.outputs.deploy_mobile == 'true'
+    if: (needs.changes.outputs.ci_already_passed != 'true' && needs.changes.outputs.ios == 'true') || needs.changes.outputs.deploy_mobile == 'true'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
@@ -391,8 +445,12 @@ jobs:
           tools: moon sccache
           rust: "true"
           sccache: "true"
-      - run: moon run ios:build-core
+      - if: needs.changes.outputs.ci_already_passed == 'true'
+        run: moon run ios:build-core-device
+      - if: needs.changes.outputs.ci_already_passed != 'true'
+        run: moon run ios:build-core
       - name: Run iOS tests
+        if: needs.changes.outputs.ci_already_passed != 'true'
         run: |
           set -euo pipefail
           IOS_DEVICE="$(xcrun simctl list devices available -j | jq -r '
@@ -410,10 +468,13 @@ jobs:
       - name: Archive unsigned Release
         env:
           JG_VERSION_CODE: ${{ github.run_number }}
-          JG_VERSION_NAME: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
+          RAW_VERSION: ${{ github.event.release.tag_name || inputs.image_tag }}
         run: |
           set -euo pipefail
-          export JG_VERSION_NAME="${JG_VERSION_NAME#v}"
+          RAW_VERSION="${RAW_VERSION#v}"
+          if [[ "${RAW_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            export JG_VERSION_NAME="${RAW_VERSION}"
+          fi
           moon run ios:archive-release
       - name: Package xcarchive
         if: needs.changes.outputs.deploy_mobile == 'true'
@@ -430,7 +491,7 @@ jobs:
 
   design:
     needs: changes
-    if: needs.changes.outputs.design == 'true'
+    if: needs.changes.outputs.ci_already_passed != 'true' && needs.changes.outputs.design == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -447,7 +508,7 @@ jobs:
 
   infra:
     needs: changes
-    if: needs.changes.outputs.infra == 'true'
+    if: needs.changes.outputs.ci_already_passed != 'true' && needs.changes.outputs.infra == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -463,7 +524,7 @@ jobs:
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     outputs:
-      backend_web_ready: ${{ needs.backend-release.result == 'success' && needs.web.result == 'success' }}
+      backend_web_ready: ${{ needs.changes.outputs.reuse_run_id != '' || (needs.backend-release.result == 'success' && needs.web.result == 'success') }}
       android_ready: ${{ needs.android.result == 'success' }}
       ios_ready: ${{ needs.ios.result == 'success' }}
     steps:
@@ -483,6 +544,7 @@ jobs:
     needs: [changes, ci-gate]
     if: ${{ needs.changes.outputs.deploy_target == 'dev' && needs.ci-gate.outputs.backend_web_ready == 'true' }}
     permissions:
+      actions: read
       contents: read
       id-token: write
     uses: ./.github/workflows/_deploy-cloud-run.yml
@@ -493,12 +555,14 @@ jobs:
       image_tag: ${{ inputs.image_tag || github.sha }}
       display_name: Dev
       allow_destroy: ${{ inputs.allow_destroy || false }}
+      artifact_run_id: ${{ needs.changes.outputs.reuse_run_id }}
     secrets: inherit
 
   deploy-prod:
     needs: [changes, ci-gate]
     if: ${{ needs.changes.outputs.deploy_target == 'production' && needs.ci-gate.outputs.backend_web_ready == 'true' }}
     permissions:
+      actions: read
       contents: read
       id-token: write
     uses: ./.github/workflows/_deploy-cloud-run.yml
@@ -509,6 +573,7 @@ jobs:
       image_tag: ${{ inputs.image_tag || github.event.release.tag_name || github.sha }}
       display_name: Production
       allow_destroy: ${{ inputs.allow_destroy || false }}
+      artifact_run_id: ${{ needs.changes.outputs.reuse_run_id }}
     secrets: inherit
 
   deploy-android-prod:
