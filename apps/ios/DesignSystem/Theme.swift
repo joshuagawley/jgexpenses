@@ -11,6 +11,8 @@ enum Theme {
     static let link = adaptive(Light.textLink, Dark.textLink)
     static let textPrimary = adaptive(Light.textPrimary, Dark.textPrimary)
     static let textSecondary = adaptive(Light.textSecondary, Dark.textSecondary)
+    /// Text on a filled action button.
+    static let textInverse = adaptive(Light.textInverse, Dark.textInverse)
     static let pending = adaptive(Light.syncPending, Dark.syncPending)
     static let error = adaptive(Light.syncError, Dark.syncError)
 

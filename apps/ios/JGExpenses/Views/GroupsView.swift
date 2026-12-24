@@ -33,7 +33,10 @@ struct GroupsView: View {
                     } description: {
                         Text("Create one to start tracking expenses, or join with an invite.")
                     } actions: {
-                        Button("New group") { isCreating = true }.buttonStyle(.borderedProminent)
+                        Button("New group") { isCreating = true }
+                            .buttonStyle(.borderedProminent)
+                            .tint(Theme.action)
+                            .foregroundStyle(Theme.textInverse)
                         Button("Join with invite") { isJoining = true }
                     }
                 }
