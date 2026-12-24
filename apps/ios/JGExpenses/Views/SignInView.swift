@@ -21,12 +21,14 @@ struct SignInView: View {
                         .textContentType(.oneTimeCode)
                         .keyboardType(.numberPad)
                         .monospacedDigit()
+                        .listRowBackground(Theme.card)
                 } else {
                     TextField("Email address", text: $email)
                         .textContentType(.emailAddress)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .listRowBackground(Theme.card)
                 }
             } header: {
                 Text("JGExpenses")
@@ -122,7 +124,9 @@ struct CompleteProfileView: View {
     var body: some View {
         Form {
             Section {
-                TextField("Display name", text: $name).textContentType(.name)
+                TextField("Display name", text: $name)
+                    .textContentType(.name)
+                    .listRowBackground(Theme.card)
             } header: {
                 Text("Set your display name")
                     .font(.title.bold())
