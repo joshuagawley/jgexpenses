@@ -54,60 +54,8 @@ jobs:
         with:
           category: "/language:${{ matrix.language }}"
 
-  analyze-android:
-    name: Analyze (java-kotlin)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      actions: read
-      contents: read
-      security-events: write
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: ./.github/actions/setup-tools
-        with:
-          tools: moon mold sccache
-          rust: "true"
-          sccache: "true"
-
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - uses: gradle/actions/setup-gradle@v6
-
-      - name: Ensure Android NDK and accept SDK licenses
-        run: |
-          set -euo pipefail
-          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          if [[ -z "${ANDROID_NDK_HOME:-}" ]] && ! compgen -G "${ANDROID_HOME}/ndk/*" > /dev/null; then
-            "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.3.13750724"
-          fi
-
-      - name: Build Rust core and Kotlin UniFFI bindings
-        run: moon run android:build-core
-
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
-        with:
-          languages: java-kotlin
-          build-mode: manual
-          config-file: ./.github/codeql/codeql-config.yml
-
-      - name: Build Android app for CodeQL
-        working-directory: apps/android
-        run: ./gradlew :app:assembleDebug --no-daemon --no-build-cache --no-configuration-cache -Pkotlin.incremental=false
-
-      - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4
-        with:
-          category: "/language:java-kotlin"
-
-      - name: Show sccache stats
-        if: always()
-        run: sccache --show-stats
+  # Kotlin is not analysed: CodeQL only supports versions below 2.4.30 and the Android app uses 2.5.0.
+  # Restore the java-kotlin job (removed in the commit that added this comment) once it is supported.
 
   analyze-ios:
     name: Analyze (swift)
