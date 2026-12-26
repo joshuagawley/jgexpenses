@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { registerServiceWorker, type ServiceWorkerRegistrationLike } from "#/pwa/registerSw.ts";
 import { buildServiceWorkerSource, SW_CACHE_PREFIX } from "#/pwa/swSource.ts";
+import { startupPreloadTags } from "#/pwa/vitePreloadPlugin.ts";
 import {
   collectPublicFiles,
   computeCacheVersion,
@@ -429,5 +430,24 @@ describe("registerServiceWorker", () => {
       serviceWorker: { register },
     });
     expect(result).toBeNull();
+  });
+});
+
+describe("startup preloads", () => {
+  const core = "assets/jgexpenses_core_wasm_bg-abc.wasm";
+  const font = "assets/geist-latin-wght-normal-abc.woff2";
+
+  it("preloads the core and the Latin font, and nothing else", () => {
+    const tags = startupPreloadTags([
+      "assets/index-abc.js",
+      "assets/geist-latin-ext-wght-normal-abc.woff2",
+      font,
+      core,
+    ]);
+    expect(tags.map((tag) => tag.attrs?.href)).toEqual([`/${core}`, `/${font}`]);
+  });
+
+  it("fails the build when a file to preload is missing", () => {
+    expect(() => startupPreloadTags([font])).toThrow("No built file matches");
   });
 });
