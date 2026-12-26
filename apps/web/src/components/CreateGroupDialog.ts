@@ -38,6 +38,8 @@ const CreateGroupMessage = UiSchema.TaggedEnum({
   SelectedCurrency: { value: Schema.Literals(["GBP", "EUR", "USD"]) },
   Submitted: {},
   Cancelled: {},
+  KeptEditing: {},
+  Discarded: {},
 });
 
 export const CreateGroupEvents = UiSchema.TaggedEnum({
@@ -59,6 +61,7 @@ export const CreateGroupDialog = Html.component({
   model: Schema.Struct({
     form: GroupForm.State,
     currencySelectOpen: Schema.Boolean,
+    confirmingDiscard: Schema.Boolean,
   }),
   message: CreateGroupMessage,
   events: CreateGroupEvents,
@@ -69,6 +72,7 @@ export const CreateGroupDialog = Html.component({
       baseCurrency: "GBP",
     }),
     currencySelectOpen: false,
+    confirmingDiscard: false,
   }),
   update: {
     ChangedName: ($, { value }) =>
@@ -81,7 +85,14 @@ export const CreateGroupDialog = Html.component({
         form: GroupForm.change($.model.form, "baseCurrency", value),
         currencySelectOpen: false,
       }),
-    Cancelled: ($) => ($.props.busy ? $ : $.emit(CreateGroupEvents.Cancelled())),
+    Cancelled: ($) => {
+      if ($.props.busy) return $;
+      return $.model.form.values.name.trim() === ""
+        ? $.emit(CreateGroupEvents.Cancelled())
+        : $.evolve({ confirmingDiscard: true });
+    },
+    KeptEditing: ($) => $.evolve({ confirmingDiscard: false }),
+    Discarded: ($) => $.emit(CreateGroupEvents.Cancelled()),
     Submitted: ($) => {
       if ($.props.busy) return $;
       const submittedForm = GroupForm.submit($.model.form);
@@ -106,6 +117,12 @@ export const CreateGroupDialog = Html.component({
     return ModalDialog(h, {
       title: "New group",
       onClose: CreateGroupMessage.Cancelled(),
+      discard: {
+        open: model.confirmingDiscard,
+        what: "group",
+        onKeep: CreateGroupMessage.KeptEditing(),
+        onDiscard: CreateGroupMessage.Discarded(),
+      },
       children: (dialog) =>
         FormSurface(h, {
           onSubmit: CreateGroupMessage.Submitted(),

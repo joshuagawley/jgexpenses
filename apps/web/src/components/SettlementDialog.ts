@@ -12,11 +12,11 @@ import { currencyExponent } from "#/state/splitMath.ts";
 import {
   Alert,
   DialogFooter,
+  FormMessage,
   FormSurface,
   ModalDialog,
   NumberInputField,
   Stack,
-  Text,
 } from "#/ui/index.ts";
 
 export const SettlementLine = Schema.Struct({
@@ -30,6 +30,8 @@ const SettlementMessage = UiSchema.TaggedEnum({
   ChangedAmount: { id: Schema.String, value: Schema.NullOr(Schema.Number) },
   Submitted: {},
   Cancelled: {},
+  KeptEditing: {},
+  Discarded: {},
 });
 
 export const SettlementEvents = UiSchema.TaggedEnum({
@@ -49,6 +51,13 @@ const lineAmount = (
 
 const isSkipped = (amount: number | null): boolean => amount === null || amount === 0;
 
+const isEdited = (
+  lines: readonly SettlementLine[],
+  edited: Readonly<Record<string, number | null>>,
+  currency: string,
+): boolean =>
+  lines.some((line) => lineAmount(line, edited, currency) !== lineAmount(line, {}, currency));
+
 /** Asks how much of each payment to record, starting from the full amounts. */
 export const SettlementDialog = Html.component({
   name: "SettlementDialog",
@@ -62,15 +71,21 @@ export const SettlementDialog = Html.component({
   model: Schema.Struct({
     edited: Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
     submitted: Schema.Boolean,
+    confirmingDiscard: Schema.Boolean,
   }),
   message: SettlementMessage,
   events: SettlementEvents,
 }).make({
-  init: () => ({ edited: {}, submitted: false }),
+  init: () => ({ edited: {}, submitted: false, confirmingDiscard: false }),
   update: {
     ChangedAmount: ($, { id, value }) =>
       $.evolve({ edited: { ...$.model.edited, [id]: value }, submitted: false }),
-    Cancelled: ($) => $.emit(SettlementEvents.Cancelled()),
+    Cancelled: ($) =>
+      isEdited($.props.lines, $.model.edited, $.props.currency)
+        ? $.evolve({ confirmingDiscard: true })
+        : $.emit(SettlementEvents.Cancelled()),
+    KeptEditing: ($) => $.evolve({ confirmingDiscard: false }),
+    Discarded: ($) => $.emit(SettlementEvents.Cancelled()),
     Submitted: ($) => {
       const { currency, lines } = $.props;
       const amounts: Record<string, number> = {};
@@ -93,6 +108,12 @@ export const SettlementDialog = Html.component({
     return ModalDialog(h, {
       title: h.props.title,
       onClose: SettlementMessage.Cancelled(),
+      discard: {
+        open: model.confirmingDiscard,
+        what: "payment",
+        onKeep: SettlementMessage.KeptEditing(),
+        onDiscard: SettlementMessage.Discarded(),
+      },
       children: () =>
         FormSurface(h, {
           onSubmit: SettlementMessage.Submitted(),
@@ -119,14 +140,7 @@ export const SettlementDialog = Html.component({
                     onChange: (value) => SettlementMessage.ChangedAmount({ id: line.id, value }),
                   });
                 }),
-                model.submitted &&
-                  nothingToRecord &&
-                  Text(h, {
-                    as: "p",
-                    variant: "small",
-                    className: "text-money-debt",
-                    children: "Enter an amount.",
-                  }),
+                FormMessage(h, model.submitted && nothingToRecord ? "Enter an amount." : null),
               ],
             }),
             DialogFooter(h, {

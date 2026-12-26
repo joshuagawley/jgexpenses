@@ -1,6 +1,7 @@
 import { type Browser, devices, expect, type Locator, type Page, test } from "@playwright/test";
 import {
   addExpense,
+  balances,
   createGroup,
   generateInviteLink,
   Persona,
@@ -24,6 +25,8 @@ const groupOfFour = async (page: Page, browser: Browser) => {
     await context.close();
   }
   await page.reload();
+  // The page opens with the members it saved, before the others joined.
+  await expect(balances(page)).toContainText(Persona.nicholas);
   await addExpense(page, { description: "Villa deposit", amount: "80" });
   await sync(page);
   return group;

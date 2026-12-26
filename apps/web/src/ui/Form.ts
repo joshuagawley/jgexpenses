@@ -139,8 +139,52 @@ export const TextField = <M, R = never>(
   });
 };
 
+export interface FilePickerProps<M> {
+  /** Names the picker for screen readers. */
+  readonly ariaLabel: string;
+  readonly label: string;
+  readonly accept: string;
+  readonly busy?: boolean | undefined;
+  readonly onPick: (file: File) => M;
+  readonly className?: string | undefined;
+}
+
+/** A file input drawn as a secondary button. The input takes the focus, so the ring follows it. */
+export const FilePicker = <M>(h: Html.H<M>, props: FilePickerProps<M>) =>
+  h.label
+    .class(
+      "inline-flex min-h-[36px] w-fit shrink-0 cursor-pointer items-center justify-center rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-1.5 text-small font-semibold text-text-primary transition-colors hover:bg-surface-canvas has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus-ring",
+      TOUCH_TARGET_CLS,
+      props.busy ? "pointer-events-none opacity-50" : "",
+      props.className ?? "",
+    )
+    .children(
+      h.input
+        .attr("type", "file")
+        .attr("accept", props.accept)
+        .attr("aria-label", props.ariaLabel)
+        .disabled(props.busy === true)
+        .class("sr-only")
+        .value("")
+        .on("change", ({ files }) => {
+          const file = files[0];
+          return file ? props.onPick(file) : undefined;
+        }),
+      h.span.children(props.label),
+    );
+
+/**
+ * A validation message that belongs to no single field. The live region is always there, so screen
+ * readers announce the message when it appears.
+ */
+export const FormMessage = <M>(h: Html.H<M>, message: string | null | undefined) =>
+  h.div
+    .attr("aria-live", "polite")
+    .class(message ? "" : "sr-only")
+    .children(message ? h.p.class(FIELD_ERROR_CLS, "tabular-nums").children(message) : false);
+
 export interface CopyableInputProps<M> {
-  readonly label?: string | undefined;
+  readonly label: string;
   readonly value: string;
   readonly copied: boolean;
   readonly onCopy: M;
@@ -152,10 +196,10 @@ export interface CopyableInputProps<M> {
 
 export const CopyableInput = <M>(h: Html.H<M>, props: CopyableInputProps<M>) =>
   h.div.class("space-y-2", props.className ?? "").children(
-    props.label !== undefined && h.div.class(LABEL_TEXT_CLS).children(props.label),
+    h.div.attr("aria-hidden", "true").class(LABEL_TEXT_CLS).children(props.label),
     h.div.class("flex gap-2").children(
       h.input
-        .attrs({ type: "text", readonly: "" })
+        .attrs({ type: "text", readonly: "", "aria-label": props.label })
         .value(props.value)
         .class(
           "min-w-0 flex-1 rounded-md border border-action-secondary-border bg-surface-subtle px-3 py-2 text-small text-text-primary tabular-nums",

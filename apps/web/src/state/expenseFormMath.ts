@@ -163,7 +163,8 @@ export interface BuildSplitArgs {
   readonly baseCurrency: string;
   readonly paidBy: string;
   readonly targetBaseMinor: number | null;
-  readonly equalMemberIds: readonly string[];
+  /** Null for everyone. */
+  readonly equalMemberIds: readonly string[] | null;
   readonly exactAmounts: Readonly<Record<string, number | null>>;
   readonly shareWeights: Readonly<Record<string, number | null>>;
   readonly percentValues: Readonly<Record<string, number | null>>;
@@ -172,7 +173,7 @@ export interface BuildSplitArgs {
 const buildEqualSplit = (args: BuildSplitArgs): SplitBuildResult => {
   const participants = args.people
     .map((m) => m.userId)
-    .filter((id) => args.equalMemberIds.includes(id));
+    .filter((id) => args.equalMemberIds?.includes(id) ?? true);
   if (participants.length === 0) {
     return { ok: false, error: "Select at least one person to split with.", preview: [] };
   }
@@ -218,7 +219,7 @@ const buildExactSplit = (args: BuildSplitArgs): SplitBuildResult => {
 const buildSharesSplit = (args: BuildSplitArgs): SplitBuildResult => {
   const weights: Array<{ user_id: string; weight: number }> = [];
   for (const member of args.people) {
-    const raw = args.shareWeights[member.userId] ?? 0;
+    const raw = args.shareWeights[member.userId] ?? 1;
     if (!Number.isFinite(raw) || raw < 0 || !Number.isInteger(raw)) {
       return { ok: false, error: "Shares must be whole numbers (0 or more).", preview: [] };
     }

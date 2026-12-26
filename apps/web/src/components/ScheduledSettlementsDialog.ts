@@ -24,6 +24,7 @@ import {
   Badge,
   Button,
   Divider,
+  FormMessage,
   FormSurface,
   Heading,
   Inline,
@@ -149,6 +150,8 @@ const ScheduledSettlementsMessage = UiSchema.TaggedEnum({
   CancelledDelete: {},
   ConfirmedDelete: { scheduleId: Schema.String },
   ClickedClose: {},
+  KeptEditing: {},
+  Discarded: {},
 });
 type ScheduledSettlementsMsg = typeof ScheduledSettlementsMessage.Type;
 
@@ -403,6 +406,7 @@ const ScheduleFormModel = Schema.Struct({
   note: Schema.String,
   submitted: Schema.Boolean,
   confirmDeleteId: Schema.NullOr(Schema.String),
+  confirmingDiscard: Schema.Boolean,
 });
 type ScheduleFormModel = typeof ScheduleFormModel.Type;
 
@@ -423,7 +427,39 @@ const blankForm = (members: readonly MemberBalance[]): ScheduleFormModel => {
     note: "",
     submitted: false,
     confirmDeleteId: null,
+    confirmingDiscard: false,
   };
+};
+
+const scheduleFields = (schedule: ScheduledSettlementInfo, currency: string) => ({
+  fromUser: schedule.fromUser,
+  toUser: schedule.toUser,
+  amount: fromMinorUnits(schedule.baseAmountMinor, currency),
+  frequency: schedule.frequency,
+  startDate: schedule.startDate,
+  endDate: schedule.endDate ?? "",
+  note: schedule.note ?? "",
+});
+
+/** The open form holds something that closing the dialog would lose. */
+const isEdited = (
+  model: ScheduleFormModel,
+  group: GroupSnapshot,
+  schedules: readonly ScheduledSettlementInfo[],
+): boolean => {
+  const editing = schedules.find((s) => s.id === model.editingId);
+  const saved: Partial<ScheduleFormModel> = editing
+    ? scheduleFields(editing, group.baseCurrency)
+    : blankForm(group.members);
+  return (
+    model.fromUser !== saved.fromUser ||
+    model.toUser !== saved.toUser ||
+    model.amount !== saved.amount ||
+    model.frequency !== saved.frequency ||
+    model.startDate !== saved.startDate ||
+    model.endDate !== saved.endDate ||
+    model.note !== saved.note
+  );
 };
 
 const renderPreviewSummary = (
@@ -516,8 +552,7 @@ const renderScheduleForm = (
             onPicked: (userId) => ScheduledSettlementsMessage.SelectedTo({ userId }),
           }),
         ),
-        samePersonError !== null &&
-          Text(h, { as: "p", variant: "small", tone: "debt", children: samePersonError }),
+        FormMessage(h, samePersonError),
         NumberInputField(h, {
           key: "sched-amount",
           label: `Fixed amount (${opts.group.baseCurrency})`,
@@ -634,18 +669,12 @@ export const ScheduledSettlementsDialog = Html.component({
       $.evolve({
         formOpen: true,
         editingId: schedule.id,
-        fromUser: schedule.fromUser,
-        toUser: schedule.toUser,
-        amount: fromMinorUnits(schedule.baseAmountMinor, $.props.group.baseCurrency),
+        ...scheduleFields(schedule, $.props.group.baseCurrency),
         amountTouched: false,
-        frequency: schedule.frequency,
-        startDate: schedule.startDate,
-        endDate: schedule.endDate ?? "",
-        note: schedule.note ?? "",
         submitted: false,
         confirmDeleteId: null,
       }),
-    CancelledForm: ($) => $.evolve({ formOpen: false, editingId: null, submitted: false }),
+    CancelledForm: ($) => $.set(blankForm($.props.group.members)),
     RequestedOpenFrom: ($) => $.evolve({ fromSelectOpen: true }),
     RequestedCloseFrom: ($) => $.evolve({ fromSelectOpen: false }),
     SelectedFrom: ($, { userId }) => {
@@ -691,7 +720,7 @@ export const ScheduledSettlementsDialog = Html.component({
         startDate,
         endDate,
       };
-      return $.evolve({ formOpen: false, editingId: null, submitted: false }).emit(
+      return $.set(blankForm($.props.group.members)).emit(
         editingId
           ? ScheduledSettlementsEvents.RequestedUpdate({
               ...fields,
@@ -719,7 +748,12 @@ export const ScheduledSettlementsDialog = Html.component({
           scheduleId,
         }),
       ),
-    ClickedClose: ($) => $.emit(ScheduledSettlementsEvents.Closed()),
+    ClickedClose: ($) =>
+      isEdited($.model, $.props.group, $.props.schedules)
+        ? $.evolve({ confirmingDiscard: true })
+        : $.emit(ScheduledSettlementsEvents.Closed()),
+    KeptEditing: ($) => $.evolve({ confirmingDiscard: false }),
+    Discarded: ($) => $.emit(ScheduledSettlementsEvents.Closed()),
   },
   view: (h, model) => {
     const { group, schedules, loading, busy, online, error } = h.props;
@@ -732,6 +766,12 @@ export const ScheduledSettlementsDialog = Html.component({
       title: `Scheduled settlements · ${group.name}`,
       closeLabel: "Done",
       onClose: ScheduledSettlementsMessage.ClickedClose(),
+      discard: {
+        open: model.confirmingDiscard,
+        what: "schedule",
+        onKeep: ScheduledSettlementsMessage.KeptEditing(),
+        onDiscard: ScheduledSettlementsMessage.Discarded(),
+      },
       children: () => [
         !online &&
           Alert(h, {

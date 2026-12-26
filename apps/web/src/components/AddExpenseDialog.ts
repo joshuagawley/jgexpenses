@@ -1,6 +1,6 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
-import { Option, Schema } from "effect";
+import { Equal, Option, Schema } from "effect";
 import { formatMinor } from "#/design/MoneyText.ts";
 import { Inputs } from "#/services/expenseSync/inputs.ts";
 import {
@@ -27,6 +27,7 @@ import { currencyExponent, inferSplitDefaults } from "#/state/splitMath.ts";
 import {
   CheckboxField,
   DialogFooter,
+  FormMessage,
   FormSurface,
   Inline,
   KeyValueRow,
@@ -78,6 +79,8 @@ const AddExpenseMessage = UiSchema.TaggedEnum({
   ChangedPercent: { userId: Schema.String, value: Schema.NullOr(Schema.Number) },
   Submitted: {},
   Cancelled: {},
+  KeptEditing: {},
+  Discarded: {},
 });
 
 type AddExpenseMsg = typeof AddExpenseMessage.Type;
@@ -100,11 +103,15 @@ const AddExpenseModel = Schema.Struct({
   currencySelectOpen: Schema.Boolean,
   payerSelectOpen: Schema.Boolean,
   splitMode: SplitMode,
-  equalMemberIds: Schema.Array(Schema.String),
+  /** Null until someone is ticked or unticked: everyone, with whoever joins meanwhile. */
+  equalMemberIds: Schema.NullOr(Schema.Array(Schema.String)),
   exactAmounts: Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
   shareWeights: Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
   percentValues: Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
   splitError: Schema.NullOr(Schema.String),
+  confirmingDiscard: Schema.Boolean,
+  /** The group as it was when the form opened, to tell what has been entered since. */
+  openedGroup: GroupSnapshot,
 });
 type AddExpenseModel = typeof AddExpenseModel.Type;
 
@@ -218,7 +225,7 @@ const renderMemberSplitRow = (
 
   switch (opts.splitMode) {
     case "equal": {
-      const checked = opts.equalMemberIds.includes(member.userId);
+      const checked = opts.equalMemberIds?.includes(member.userId) ?? true;
       const equalLabel =
         targetBaseMinor !== null ? formatMinor(checked ? shareMinor : 0, baseCurrency) : "—";
       return renderEqualRow(h, member, checked, equalLabel);
@@ -261,61 +268,86 @@ const renderMemberSplitRow = (
   }
 };
 
+const AddExpenseProps = Schema.Struct({
+  group: GroupSnapshot,
+  defaultPayerId: Schema.String,
+  initialEntry: Schema.optional(LedgerEntry),
+  /** Prefills a new expense from the inbox row it splits. */
+  bankTransaction: Schema.optional(BankTransaction),
+  dayRate: Schema.optional(Schema.NullOr(DayRate)),
+});
+type AddExpenseProps = typeof AddExpenseProps.Type;
+
+const initialModel = (props: AddExpenseProps): AddExpenseModel => {
+  const entry = props.initialEntry;
+  const group = props.group;
+  const memberIds = expensePeople(group, entry).map((m) => m.userId);
+  const everyone = entry === undefined ? null : memberIds;
+  const { values, amount } = initialFields(
+    entry ?? props.bankTransaction,
+    group.baseCurrency,
+    props.defaultPayerId,
+  );
+
+  const inferred =
+    entry !== undefined
+      ? inferSplitDefaults(entry.baseAmountMinor, entry.payerId, entry.shares, memberIds)
+      : null;
+
+  const exactAmounts: Record<string, number | null> = {};
+  const shareWeights: Record<string, number | null> = {};
+  for (const uid of memberIds) {
+    const existingShare = entry?.shares.find((s) => s.userId === uid);
+    exactAmounts[uid] =
+      entry !== undefined
+        ? fromMinorUnits(existingShare?.amountMinor ?? 0, group.baseCurrency)
+        : null;
+    shareWeights[uid] = entry !== undefined && existingShare === undefined ? 0 : 1;
+  }
+
+  return {
+    form: ExpenseForm.init(values),
+    amount,
+    amountTouched: false,
+    submitted: false,
+    currencySelectOpen: false,
+    payerSelectOpen: false,
+    splitMode: inferred?.mode ?? "equal",
+    equalMemberIds: inferred?.mode === "equal" ? inferred.selectedUserIds : everyone,
+    exactAmounts,
+    shareWeights,
+    percentValues: buildInitialPercentMap(memberIds),
+    splitError: null,
+    confirmingDiscard: false,
+    openedGroup: group,
+  };
+};
+
+const enteredValues = (model: AddExpenseModel) => ({
+  values: model.form.values,
+  amount: model.amount,
+  splitMode: model.splitMode,
+  equalMemberIds: model.equalMemberIds,
+  exactAmounts: model.exactAmounts,
+  shareWeights: model.shareWeights,
+  percentValues: model.percentValues,
+});
+
+/** Something was entered that closing the form would lose. */
+const isEdited = (props: AddExpenseProps, model: AddExpenseModel): boolean =>
+  !Equal.equals(
+    enteredValues(model),
+    enteredValues(initialModel({ ...props, group: model.openedGroup })),
+  );
+
 export const AddExpenseDialog = Html.component({
   name: "AddExpenseDialog",
-  props: Schema.Struct({
-    group: GroupSnapshot,
-    defaultPayerId: Schema.String,
-    initialEntry: Schema.optional(LedgerEntry),
-    /** Prefills a new expense from the inbox row it splits. */
-    bankTransaction: Schema.optional(BankTransaction),
-    dayRate: Schema.optional(Schema.NullOr(DayRate)),
-  }),
+  props: AddExpenseProps,
   model: AddExpenseModel,
   message: AddExpenseMessage,
   events: AddExpenseEvents,
 }).make({
-  init: ($) => {
-    const entry = $.props.initialEntry;
-    const group = $.props.group;
-    const memberIds = expensePeople(group, entry).map((m) => m.userId);
-    const { values, amount } = initialFields(
-      entry ?? $.props.bankTransaction,
-      group.baseCurrency,
-      $.props.defaultPayerId,
-    );
-
-    const inferred =
-      entry !== undefined
-        ? inferSplitDefaults(entry.baseAmountMinor, entry.payerId, entry.shares, memberIds)
-        : null;
-
-    const exactAmounts: Record<string, number | null> = {};
-    const shareWeights: Record<string, number | null> = {};
-    for (const uid of memberIds) {
-      const existingShare = entry?.shares.find((s) => s.userId === uid);
-      exactAmounts[uid] =
-        entry !== undefined
-          ? fromMinorUnits(existingShare?.amountMinor ?? 0, group.baseCurrency)
-          : null;
-      shareWeights[uid] = entry !== undefined && existingShare === undefined ? 0 : 1;
-    }
-
-    return {
-      form: ExpenseForm.init(values),
-      amount,
-      amountTouched: false,
-      submitted: false,
-      currencySelectOpen: false,
-      payerSelectOpen: false,
-      splitMode: inferred?.mode ?? "equal",
-      equalMemberIds: inferred?.mode === "equal" ? [...inferred.selectedUserIds] : [...memberIds],
-      exactAmounts,
-      shareWeights,
-      percentValues: buildInitialPercentMap(memberIds),
-      splitError: null,
-    };
-  },
+  init: ($) => initialModel($.props),
   update: {
     ChangedDescription: ($, { value }) =>
       $.evolve({ form: ExpenseForm.change($.model.form, "description", value) }),
@@ -353,7 +385,9 @@ export const AddExpenseDialog = Html.component({
       }),
     SelectedSplitMode: ($, { mode }) => $.evolve({ splitMode: mode, splitError: null }),
     ToggledEqualMember: ($, { userId, checked }) => {
-      let next = $.model.equalMemberIds;
+      let next =
+        $.model.equalMemberIds ??
+        expensePeople($.props.group, $.props.initialEntry).map((m) => m.userId);
       if (checked && !next.includes(userId)) {
         next = [...next, userId];
       } else if (!checked) {
@@ -376,7 +410,12 @@ export const AddExpenseDialog = Html.component({
         percentValues: { ...$.model.percentValues, [userId]: value },
         splitError: null,
       }),
-    Cancelled: ($) => $.emit(AddExpenseEvents.Cancelled()),
+    Cancelled: ($) =>
+      isEdited($.props, $.model)
+        ? $.evolve({ confirmingDiscard: true })
+        : $.emit(AddExpenseEvents.Cancelled()),
+    KeptEditing: ($) => $.evolve({ confirmingDiscard: false }),
+    Discarded: ($) => $.emit(AddExpenseEvents.Cancelled()),
     Submitted: ($) => {
       const submittedForm = ExpenseForm.submit($.model.form);
       const validated = ExpenseForm.validate(submittedForm);
@@ -462,11 +501,23 @@ export const AddExpenseDialog = Html.component({
     const origExp = currencyExponent(currency);
     const origStep = 1 / 10 ** origExp;
 
+    const showSplitError =
+      !built.ok &&
+      (model.splitMode === "exact" ||
+        model.splitMode === "percent" ||
+        model.submitted ||
+        model.splitError !== null);
     const newTitle = h.props.bankTransaction ? "Split transaction" : "Add expense";
 
     return ModalDialog(h, {
       title: isEdit ? "Edit expense" : newTitle,
       onClose: AddExpenseMessage.Cancelled(),
+      discard: {
+        open: model.confirmingDiscard,
+        what: isEdit ? "edit" : "expense",
+        onKeep: AddExpenseMessage.KeptEditing(),
+        onDiscard: AddExpenseMessage.Discarded(),
+      },
       children: (dialog) =>
         FormSurface(h, {
           onSubmit: AddExpenseMessage.Submitted(),
@@ -585,18 +636,7 @@ export const AddExpenseDialog = Html.component({
                       }),
                     ),
                   }),
-                  !built.ok &&
-                    (model.splitMode === "exact" ||
-                      model.splitMode === "percent" ||
-                      model.submitted ||
-                      model.splitError !== null) &&
-                    Text(h, {
-                      as: "p",
-                      variant: "small",
-                      className: "text-money-debt",
-                      tabular: true,
-                      children: model.splitError ?? built.error,
-                    }),
+                  FormMessage(h, showSplitError ? (model.splitError ?? built.error) : null),
                   built.ok &&
                     targetBaseMinor !== null &&
                     (model.splitMode === "exact" || model.splitMode === "percent") &&

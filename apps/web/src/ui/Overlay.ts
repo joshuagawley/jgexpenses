@@ -26,6 +26,15 @@ export const DIALOG_POPUP_CLS =
 const DIALOG_FOOTER_CLS =
   "sticky -bottom-6 z-10 -mx-6 -mb-6 flex justify-end gap-2 border-t border-surface-hairline bg-surface-card px-6 py-4";
 
+/** Asks before a form with something in it is closed. */
+export interface DiscardPrompt<M> {
+  readonly open: boolean;
+  /** What would be lost, such as "expense". */
+  readonly what: string;
+  readonly onKeep: M;
+  readonly onDiscard: M;
+}
+
 export interface ModalDialogProps<M, C> {
   readonly open?: boolean | undefined;
   readonly onClose: M;
@@ -34,6 +43,7 @@ export interface ModalDialogProps<M, C> {
   readonly title?: string | undefined;
   readonly description?: string | undefined;
   readonly closeLabel?: string | undefined;
+  readonly discard?: DiscardPrompt<M> | undefined;
   readonly children: (dialog: Component.Headless.Parts<typeof Dialog>) => C;
 }
 
@@ -92,26 +102,34 @@ export const ModalDialog = <M, R = never>(
       Settled: () => undefined,
     },
     view: (dialog) =>
-      dialog
-        .portal(h.div)
-        ?.children(
-          dialog.backdrop(h.div.class(DIALOG_BACKDROP_CLS)),
+      dialog.portal(h.div)?.children(
+        dialog.backdrop(h.div.class(DIALOG_BACKDROP_CLS)),
+        dialog.viewport(h.div.class(DIALOG_VIEWPORT_CLS)).children(
           dialog
-            .viewport(h.div.class(DIALOG_VIEWPORT_CLS))
+            .popup(
+              h.div.class(
+                DIALOG_POPUP_CLS,
+                props.maxWidthClass ?? modalWidthClass(props.size ?? "sm"),
+              ),
+            )
             .children(
-              dialog
-                .popup(
-                  h.div.class(
-                    DIALOG_POPUP_CLS,
-                    props.maxWidthClass ?? modalWidthClass(props.size ?? "sm"),
-                  ),
-                )
-                .children(
-                  renderDialogHeader(h, dialog, props.title, props.description, props.closeLabel),
-                  props.children(dialog),
-                ),
+              renderDialogHeader(h, dialog, props.title, props.description, props.closeLabel),
+              props.children(dialog),
+              // Drawn in the popup, it is nested: it alone hears Escape and outside presses.
+              props.discard?.open === true &&
+                ConfirmDialog(h, {
+                  nested: true,
+                  title: `Discard this ${props.discard.what}?`,
+                  description: "What you have entered will be lost.",
+                  cancelLabel: "Keep editing",
+                  confirmLabel: "Discard",
+                  confirmVariant: "danger",
+                  onCancel: props.discard.onKeep,
+                  onConfirm: props.discard.onDiscard,
+                }),
             ),
-        ) ?? View.text(""),
+        ),
+      ) ?? View.text(""),
   });
 
 export interface DialogFooterProps<M> {
@@ -154,6 +172,8 @@ export const DialogFooter = <M>(h: Html.H<M>, props: DialogFooterProps<M>) => {
 };
 
 export interface ConfirmDialogProps<M> {
+  /** Drawn over another dialog, which it also dims. */
+  readonly nested?: boolean | undefined;
   readonly open?: boolean | undefined;
   readonly size?: ModalSize | undefined;
   readonly title: string;
@@ -167,7 +187,7 @@ export interface ConfirmDialogProps<M> {
 
 export const ConfirmDialog = <M>(h: Html.H<M>, props: ConfirmDialogProps<M>) =>
   AlertDialog(h, {
-    props: { open: props.open ?? true },
+    props: { open: props.open ?? true, forceRenderBackdrop: props.nested },
     onEmit: {
       RequestedOpen: () => undefined,
       RequestedClose: () => props.onCancel,

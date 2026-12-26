@@ -1,12 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Route, test } from "@playwright/test";
 import {
   addExpense,
   balances,
+  createGroup,
   generateInviteLink,
   groupWithTwoMembers,
   Persona,
   settleUp,
   sync,
+  uniqueGroupName,
   usePersona,
 } from "#e2e/support.ts";
 
@@ -120,4 +122,36 @@ test("settling up in a three-person group pays the people who are owed", async (
     await other.reload();
     await expect(balances(other)).toContainText("All settled up");
   }
+});
+
+test("an expense started before the server replies includes whoever has joined since", async ({
+  browser,
+  page,
+}) => {
+  const group = uniqueGroupName();
+  await createGroup(page, group);
+  const link = await generateInviteLink(page);
+  const megan = await (await browser.newContext()).newPage();
+  await usePersona(megan, Persona.megan);
+  await megan.goto(link);
+  await megan.getByRole("button", { name: "Join group" }).click();
+  await expect(megan.getByRole("heading", { level: 1, name: group })).toBeVisible();
+
+  const held: Route[] = [];
+  let isHolding = true;
+  await page.route("**/v1/**", async (route) => {
+    if (isHolding) held.push(route);
+    else await route.continue();
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "+ Add expense" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add expense" });
+  await expect(dialog.getByRole("checkbox")).toHaveCount(1);
+  isHolding = false;
+  await Promise.all(held.map((route) => route.continue()));
+  await expect(dialog.getByRole("checkbox", { name: Persona.megan })).toBeChecked();
+
+  // Nothing was entered, so closing it asks nothing.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
 });

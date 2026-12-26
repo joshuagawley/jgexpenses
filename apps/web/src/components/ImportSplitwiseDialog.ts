@@ -6,13 +6,12 @@ import { GroupSnapshot, type MemberBalance, SplitwisePreview } from "#/state/led
 import {
   Alert,
   DialogFooter,
-  FOCUS_RING_CLS,
+  FilePicker,
   FormSurface,
   ModalDialog,
   SelectField,
   Stack,
   Text,
-  TOUCH_TARGET_CLS,
 } from "#/ui/index.ts";
 
 const ImportSplitwiseMessage = UiSchema.TaggedEnum({
@@ -116,27 +115,13 @@ const filePickerLabel = (loading: boolean, hasPreview: boolean) => {
 };
 
 const renderFilePicker = (h: Html.H<ImportSplitwiseMsg>, loading: boolean, hasPreview: boolean) =>
-  h.label
-    .class(
-      "inline-flex min-h-[36px] w-fit cursor-pointer items-center justify-center rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-1.5 text-small font-semibold text-text-primary transition-colors hover:bg-surface-canvas",
-      FOCUS_RING_CLS,
-      TOUCH_TARGET_CLS,
-      loading ? "pointer-events-none opacity-50" : "",
-    )
-    .children(
-      h.input
-        .attr("type", "file")
-        .attr("accept", ".csv,text/csv")
-        .attr("aria-label", "Splitwise export")
-        .disabled(loading)
-        .class("sr-only")
-        .value("")
-        .on("change", ({ files }) => {
-          const file = files[0];
-          return file ? ImportSplitwiseMessage.PickedFile({ file }) : undefined;
-        }),
-      h.span.children(filePickerLabel(loading, hasPreview)),
-    );
+  FilePicker(h, {
+    ariaLabel: "Splitwise export",
+    label: filePickerLabel(loading, hasPreview),
+    accept: ".csv,text/csv",
+    busy: loading,
+    onPick: (file) => ImportSplitwiseMessage.PickedFile({ file }),
+  });
 
 const renderMapping = (
   h: Html.H<ImportSplitwiseMsg>,

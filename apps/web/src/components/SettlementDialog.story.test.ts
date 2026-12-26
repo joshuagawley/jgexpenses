@@ -49,6 +49,7 @@ describe("SettlementDialog", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Record payments" }));
         yield* play.expect(Locator.text("Enter an amount.")).toExist();
         yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Discard" }));
         expect(play.root.emitted).toEqual([SettlementEvents.Cancelled()]);
       }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
     );

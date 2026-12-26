@@ -19,14 +19,15 @@ import {
   Alert,
   Button,
   Divider,
+  FilePicker,
   FOCUS_RING_CLS,
+  FormMessage,
   INPUT_BASE_CLS,
   Inline,
   KeyValueRow,
   NumberInputField,
   Stack,
   Text,
-  TOUCH_TARGET_CLS,
 } from "#/ui/index.ts";
 
 const toMinorUnits = (amount: number | null, currency: string): number => {
@@ -85,27 +86,13 @@ export const ReceiptAssignerEvents = UiSchema.TaggedEnum({
 });
 
 const renderUploadControl = (h: Html.H<ReceiptAssignerMsg>, label: string, uploading: boolean) =>
-  h.label
-    .class(
-      "inline-flex min-h-[44px] sm:min-h-0 cursor-pointer items-center justify-center rounded-md border border-action-secondary-border bg-action-secondary-bg px-2.5 py-1.5 text-small font-medium text-text-primary transition-colors hover:bg-surface-canvas",
-      FOCUS_RING_CLS,
-      TOUCH_TARGET_CLS,
-      uploading ? "pointer-events-none opacity-50" : "",
-    )
-    .children(
-      h.input
-        .attr("type", "file")
-        .attr("accept", "image/jpeg,image/png,image/webp,text/plain,.txt")
-        .attr("aria-label", label)
-        .disabled(uploading)
-        .class("sr-only")
-        .value("")
-        .on("change", ({ files }) => {
-          const file = files[0];
-          return file ? ReceiptAssignerMessage.PickedFile({ file }) : undefined;
-        }),
-      h.span.children(uploading ? "Uploading…" : label),
-    );
+  FilePicker(h, {
+    ariaLabel: label,
+    label: uploading ? "Uploading…" : label,
+    accept: "image/jpeg,image/png,image/webp,text/plain,.txt",
+    busy: uploading,
+    onPick: (file) => ReceiptAssignerMessage.PickedFile({ file }),
+  });
 
 const renderPreviewBody = (h: Html.H<ReceiptAssignerMsg>, preview: ReceiptPreview) => {
   if (preview.contentType === "text/plain") {
@@ -280,14 +267,7 @@ const renderSplitSummaryCard = (
     }> | null;
   },
 ) => {
-  if (!opts.splitResult.ok) {
-    return Text(h, {
-      as: "p",
-      variant: "small",
-      className: "text-money-debt",
-      children: opts.splitResult.error,
-    });
-  }
+  if (!opts.splitResult.ok) return false;
   const { entry, group, splitResult, baseShares } = opts;
   return h.div
     .class("space-y-1.5 rounded-md border border-surface-border bg-surface-canvas p-2.5")
@@ -616,6 +596,7 @@ export const ReceiptItemAssigner = Html.component({
         exp,
         step,
       }),
+      FormMessage(h, splitResult.ok ? null : splitResult.error),
       renderSplitSummaryCard(h, { entry, group, splitResult, baseShares }),
       Button(h, {
         variant: "primary",

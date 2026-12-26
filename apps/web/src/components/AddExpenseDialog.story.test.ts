@@ -62,6 +62,49 @@ describe("AddExpenseDialog", () => {
     );
   });
 
+  it("asks before closing a form that has something in it", async () => {
+    const group = makeWorkspace().groups[0];
+    if (!group) throw new Error("Expected group fixture");
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group,
+          defaultPayerId: CURRENT_USER_ID,
+        });
+        const question = Locator.text("Discard this expense?");
+
+        yield* play.type(HtmlLocator.label("Description"), "Milk");
+        yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
+        yield* play.expect(question).toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Keep editing" }));
+        yield* play.expect(question).toBeAbsent();
+        yield* play.expect(HtmlLocator.label("Description")).toHaveValue("Milk");
+        expect(play.root.emitted).toEqual([]);
+
+        yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Discard" }));
+        expect(play.root.emitted).toEqual([AddExpenseEvents.Cancelled()]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+
+  it("closes an untouched form without asking", async () => {
+    const group = makeWorkspace().groups[0];
+    if (!group) throw new Error("Expected group fixture");
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group,
+          defaultPayerId: CURRENT_USER_ID,
+        });
+        yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
+        expect(play.root.emitted).toEqual([AddExpenseEvents.Cancelled()]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+
   it("supports custom exact and weighted splits", async () => {
     const group = makeWorkspace().groups[0];
     if (!group) throw new Error("Expected group fixture");
