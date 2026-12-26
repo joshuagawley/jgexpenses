@@ -1,22 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum Appearance: String, CaseIterable {
-    static let key = "appearance"
-
-    case system, light, dark
-    var colorScheme: ColorScheme? {
-        switch self {
-        case .system: nil
-        case .light: .light
-        case .dark: .dark
-        }
-    }
-}
-
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var confirmsSignOut = false
     @State private var confirmsDelete = false
     @State private var isBusy = false
@@ -26,11 +12,6 @@ struct SettingsView: View {
         NavigationStack {
             CardForm {
                 if let workspace = model.workspace {
-                    Section {
-                        Picker("Appearance", selection: $appearance) {
-                            ForEach(Appearance.allCases, id: \.self) { Text($0.rawValue.capitalized) }
-                        }
-                    }
                     Section {
                         DisplayNameRow(name: workspace.currentUser.displayName)
                             .id("\(workspace.currentUser.userId):\(workspace.currentUser.displayName)")
