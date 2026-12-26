@@ -40,6 +40,7 @@ private struct MainTabs: View {
                 .badge(model.workspace?.bankInbox.count ?? 0)
             Tab("Settings", systemImage: "gearshape") { SettingsView() }
         }
+        .tabViewStyle(.sidebarAdaptable)
     }
 }
 
@@ -47,8 +48,22 @@ extension View {
     /// Shows the model's failure or notice. A sheet covers the root's alert, so sheets need their own.
     func failureAlert() -> some View { modifier(FailureAlert()) }
 
-    func ledgerBackground() -> some View {
-        scrollContentBackground(.hidden).background(Theme.canvas)
+    func ledgerBackground() -> some View { modifier(LedgerBackground()) }
+}
+
+/// The canvas behind a list, whose rows stop widening before names and amounts drift apart.
+private struct LedgerBackground: ViewModifier {
+    private static let maxWidth: CGFloat = 720
+    @State private var margin: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaPadding(.horizontal, margin)
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { width in
+                margin = max(0, (width - Self.maxWidth) / 2)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.canvas)
     }
 }
 
@@ -74,19 +89,27 @@ struct CardList<Content: View>: View {
 struct ActionButton: View {
     let title: String
     let role: ButtonRole?
+    /// For buttons that share a row, which would otherwise be only as tall as their text.
+    let minHeight: CGFloat?
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
-    init(_ title: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
+    init(
+        _ title: String, role: ButtonRole? = nil, minHeight: CGFloat? = nil,
+        action: @escaping () -> Void
+    ) {
         self.title = title
         self.role = role
+        self.minHeight = minHeight
         self.action = action
     }
 
     var body: some View {
         let color = role == .destructive ? Theme.error : Theme.link
-        Button(title, role: role, action: action)
-            .foregroundStyle(isEnabled ? color : Theme.textSecondary)
+        Button(role: role, action: action) {
+            Text(title).frame(minHeight: minHeight).contentShape(.rect)
+        }
+        .foregroundStyle(isEnabled ? color : Theme.textSecondary)
     }
 }
 

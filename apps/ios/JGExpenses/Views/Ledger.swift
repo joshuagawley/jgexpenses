@@ -6,13 +6,15 @@ struct NetBalance: View {
     let currency: String
     var isMe = true
     var alignment = HorizontalAlignment.trailing
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let impact: Impact = netMinor > 0 ? .credit : netMinor < 0 ? .debt : .settled
-        VStack(alignment: alignment, spacing: 2) {
+        VStack(alignment: typeSize.isAccessibilitySize ? .leading : alignment, spacing: 2) {
             Text(label(impact)).font(.footnote.weight(.medium))
             if impact != .settled {
-                Text(Money.format(netMinor, currency)).fontWeight(.semibold).monospacedDigit()
+                Text(Money.format(netMinor, currency))
+                    .fontWeight(.semibold).monospacedDigit().amountLine()
             }
         }
         .foregroundStyle(Theme.money(impact))
@@ -57,6 +59,21 @@ struct SyncStatusPill: View {
         let unsynced = "\(pending) unsynced"
         if model.isOffline { return pending > 0 ? "Offline · \(unsynced)" : "Offline" }
         return pending > 0 ? unsynced : "Synced"
+    }
+}
+
+/// A section title with the sync status opposite, for screens whose bar has no room for both a name
+/// and a status.
+struct SyncedHeader: View {
+    let title: String
+
+    var body: some View {
+        AdaptiveRow {
+            Text(title)
+        } trailing: {
+            SyncStatusPill().frame(minHeight: 44)
+        }
+        .textCase(nil)
     }
 }
 
@@ -106,39 +123,89 @@ struct LedgerSections: View {
 private struct ExpenseRow: View {
     let entry: LedgerEntry
     let showsGroup: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let date = LedgerDate(entry.isoDate)
-        let detail = entry.detail(showingGroup: showsGroup)
-        HStack(spacing: DesignTokens.spacingSmMd) {
-            VStack(alignment: .leading) {
-                Text(date.day).monospacedDigit()
-                Text(date.month).font(.footnote)
-            }
-            .foregroundStyle(Theme.textSecondary)
-            .frame(minWidth: 32, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.title).fontWeight(.semibold).lineLimit(1)
-                if !detail.isEmpty {
-                    Text(detail)
+        SwiftUI.Group {
+            // Beside each other, neither the name nor the amount would fit at these sizes.
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: DesignTokens.spacingXs) {
+                    Text("\(date.day) \(date.month)")
                         .font(.footnote).monospacedDigit()
                         .foregroundStyle(Theme.textSecondary)
+                    description
+                    share(alignment: .leading)
                 }
-                if entry.unsynced {
-                    Text("• Unsynced").font(.footnote).foregroundStyle(Theme.pending)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(spacing: DesignTokens.spacingSmMd) {
+                    VStack(alignment: .leading) {
+                        Text(date.day).monospacedDigit()
+                        Text(date.month).font(.footnote)
+                    }
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(minWidth: 32, alignment: .leading)
+                    description.lineLimit(1)
+                    Spacer(minLength: 0)
+                    share(alignment: .trailing).fixedSize()
                 }
             }
-            Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(entry.shareLabel).font(.footnote.weight(.medium))
-                Text(entry.shareAmount).fontWeight(.semibold).monospacedDigit()
-            }
-            .foregroundStyle(Theme.money(entry.kind == .settlement ? .settled : entry.impactType))
-            .fixedSize()
         }
         .frame(minHeight: 52)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
+    }
+
+    private var description: some View {
+        let detail = entry.detail(showingGroup: showsGroup)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(entry.title).fontWeight(.semibold)
+            SwiftUI.Group {
+                if !detail.isEmpty {
+                    Text(detail).monospacedDigit().foregroundStyle(Theme.textSecondary)
+                }
+                if entry.unsynced { Text("• Unsynced").foregroundStyle(Theme.pending) }
+            }
+            .font(.footnote)
+            .lineLimit(nil)
+        }
+    }
+
+    private func share(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
+            Text(entry.shareLabel).font(.footnote.weight(.medium))
+            Text(entry.shareAmount).fontWeight(.semibold).monospacedDigit().amountLine()
+        }
+        .foregroundStyle(Theme.money(entry.kind == .settlement ? .settled : entry.impactType))
+    }
+}
+
+extension View {
+    /// Keeps an amount on one line, shrinking it before it would break.
+    func amountLine() -> some View { lineLimit(1).minimumScaleFactor(0.5) }
+}
+
+/// A name and what belongs to it, at either end of a row, or stacked when the text is too large.
+struct AdaptiveRow<Leading: View, Trailing: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: DesignTokens.spacingXs) {
+                leading
+                trailing
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack {
+                leading
+                Spacer()
+                trailing
+            }
+        }
     }
 }
 

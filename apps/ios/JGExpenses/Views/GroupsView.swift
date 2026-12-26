@@ -2,30 +2,30 @@ import SwiftUI
 
 struct GroupsView: View {
     @Environment(AppModel.self) private var model
-    /// Ids of the open groups; at most one.
-    @State private var path: [String] = []
+    @State private var openId: String?
     @State private var isCreating = false
     @State private var isJoining = false
 
     var body: some View {
         let groups = model.workspace?.groups ?? []
-        NavigationStack(path: $path) {
-            List {
+        NavigationSplitView {
+            List(selection: $openId) {
                 ForEach(groups) { group in
                     NavigationLink(value: group.id) {
-                        HStack {
+                        AdaptiveRow {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(group.name).fontWeight(.semibold)
                                 UnsyncedNote(count: group.pendingCount)
                             }
-                            Spacer()
+                        } trailing: {
                             NetBalance(netMinor: group.yourNetMinor, currency: group.baseCurrency)
                         }
                         .frame(minHeight: 44)
                     }
+                    .listRowBackground(group.id == openId ? Theme.selection : Theme.card)
                 }
-                .listRowBackground(Theme.card)
             }
+            .listStyle(.insetGrouped)
             .overlay {
                 if groups.isEmpty {
                     ContentUnavailableView {
@@ -44,7 +44,7 @@ struct GroupsView: View {
             .ledgerBackground()
             .refreshable { await model.sync() }
             .navigationTitle("Groups")
-            .navigationDestination(for: String.self) { GroupView(groupId: $0) }
+            .toolbar(removing: .sidebarToggle)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { SyncStatusPill() }
                 ToolbarItem(placement: .primaryAction) {
@@ -54,11 +54,25 @@ struct GroupsView: View {
                     }
                 }
             }
-            .sheet(isPresented: $isCreating) { CreateGroupSheet { path = [$0] } }
-            .sheet(isPresented: $isJoining) { JoinGroupSheet { path = [$0] } }
+            .sheet(isPresented: $isCreating) { CreateGroupSheet { openId = $0 } }
+            .sheet(isPresented: $isJoining) { JoinGroupSheet { openId = $0 } }
             // Leaving or deleting the open group returns to the list.
-            .onChange(of: groups.map(\.id)) { _, ids in path.removeAll { !ids.contains($0) } }
+            .onChange(of: groups.map(\.id)) { _, ids in
+                if let open = openId, !ids.contains(open) { openId = nil }
+            }
+        } detail: {
+            NavigationStack {
+                if let openId {
+                    // A new identity, so one group's filters never carry over to the next.
+                    GroupView(groupId: openId).id(openId)
+                } else {
+                    ContentUnavailableView("Choose a group", systemImage: "person.2")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Theme.canvas)
+                }
+            }
         }
+        .navigationSplitViewStyle(.balanced)
     }
 }
 
@@ -93,7 +107,6 @@ struct GroupView: View {
             .refreshable { await model.sync() }
             .navigationTitle(group.name)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { SyncStatusPill() }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Add expense", systemImage: "plus") { sheet = .add }
                 }
@@ -131,7 +144,7 @@ struct GroupView: View {
                     case .settled: Text("All settled up")
                     }
                     Text(Money.format(net, group.baseCurrency))
-                        .font(.largeTitle.bold()).monospacedDigit()
+                        .font(.largeTitle.bold()).monospacedDigit().amountLine()
                 }
                 .foregroundStyle(Theme.money(impact))
                 UnsyncedNote(count: group.pendingCount)
@@ -146,7 +159,7 @@ struct GroupView: View {
                         ? "\(group.activeScheduledCount) active" : "Set up")
             }
             ForEach(group.members.filter { !$0.isMe }) { member in
-                HStack {
+                AdaptiveRow {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(member.name)
                         ForEach(member.breakdown) { line in
@@ -154,12 +167,12 @@ struct GroupView: View {
                                 .font(.footnote).foregroundStyle(Theme.textSecondary)
                         }
                     }
-                    Spacer()
+                } trailing: {
                     NetBalance(netMinor: member.netMinor, currency: group.baseCurrency, isMe: false)
                 }
             }
         } header: {
-            Text("Group balances").textCase(nil)
+            SyncedHeader(title: "Group balances")
         }
         .listRowBackground(Theme.card)
     }
@@ -250,7 +263,6 @@ struct AllExpensesView: View {
             .ledgerBackground()
             .refreshable { await model.sync() }
             .navigationTitle("All expenses")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { SyncStatusPill() } }
             .sheet(item: $selected) { EntryDetailSheet(entry: $0) }
             .sheet(item: $settling) { SettleUpSheet(group: $0.group, with: $0.line.otherUserId) }
         }
@@ -266,7 +278,7 @@ struct AllExpensesView: View {
             if workspace.totals.isEmpty { Text("All settled up across all groups.") }
             UnsyncedNote(count: workspace.totalPendingCount)
         } header: {
-            Text("Overall balances").textCase(nil)
+            SyncedHeader(title: "Overall balances")
         }
         .listRowBackground(Theme.card)
     }
@@ -276,7 +288,7 @@ struct AllExpensesView: View {
     }
 
     private func debtRow(_ debt: Debt) -> some View {
-        HStack {
+        AdaptiveRow {
             VStack(alignment: .leading, spacing: 2) {
                 Text(debt.line.otherName)
                 let amount = Money.format(debt.line.amountMinor, debt.group.baseCurrency)
@@ -286,9 +298,10 @@ struct AllExpensesView: View {
                 .font(.footnote).monospacedDigit()
                 .foregroundStyle(Theme.money(debt.line.direction))
             }
-            Spacer()
+        } trailing: {
             Button("Settle") { settling = debt }
                 .buttonStyle(.bordered)
+                .controlSize(.large)
                 .accessibilityLabel("Settle with \(debt.line.otherName) in \(debt.group.name)")
         }
     }
@@ -296,10 +309,11 @@ struct AllExpensesView: View {
     private func total(
         _ label: String, _ minor: Int64, _ currency: String, _ impact: Impact
     ) -> some View {
-        HStack {
+        AdaptiveRow {
             Text(label)
-            Spacer()
-            Text(Money.format(minor, currency)).fontWeight(.semibold).monospacedDigit()
+        } trailing: {
+            Text(Money.format(minor, currency))
+                .fontWeight(.semibold).monospacedDigit().amountLine()
         }
         .foregroundStyle(Theme.money(minor == 0 ? .settled : impact))
         .accessibilityElement(children: .combine)

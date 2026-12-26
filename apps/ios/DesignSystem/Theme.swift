@@ -9,6 +9,8 @@ enum Theme {
     static let card = adaptive(Light.surfaceCard, Dark.surfaceCard)
     static let action = adaptive(Light.actionPrimary, Dark.actionPrimary)
     static let link = adaptive(Light.textLink, Dark.textLink)
+    /// Behind the row whose details are shown beside the list.
+    static let selection = link.opacity(0.16)
     static let textPrimary = adaptive(Light.textPrimary, Dark.textPrimary)
     static let textSecondary = adaptive(Light.textSecondary, Dark.textSecondary)
     /// Text on a filled action button.

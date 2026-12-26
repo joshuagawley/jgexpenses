@@ -57,24 +57,25 @@ struct InboxView: View {
     private func row(_ item: BankTransaction) -> some View {
         let date = LedgerDate(item.isoDate)
         return VStack(alignment: .leading, spacing: DesignTokens.spacingSm) {
-            HStack {
+            AdaptiveRow {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.merchant).fontWeight(.semibold)
                     Text("\(date.day) \(date.month) · \(item.bank)")
                         .font(.footnote).foregroundStyle(Theme.textSecondary)
                 }
-                Spacer()
-                Text(Money.format(item.amountMinor, item.currency)).fontWeight(.semibold)
+            } trailing: {
+                Text(Money.format(item.amountMinor, item.currency))
+                    .fontWeight(.semibold).amountLine()
             }
             .monospacedDigit()
             .accessibilityElement(children: .combine)
             HStack {
                 Spacer()
-                ActionButton("Not shared") {
+                ActionButton("Not shared", minHeight: 44) {
                     Task { await model.perform(.dismissBankTransaction(bankId: item.id)) }
                 }
                 .buttonStyle(.borderless)
-                splitButton(item).buttonStyle(.bordered)
+                splitButton(item).buttonStyle(.bordered).controlSize(.large)
             }
         }
     }
