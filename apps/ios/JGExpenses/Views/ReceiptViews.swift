@@ -192,10 +192,7 @@ private struct ReceiptImageView: View {
                             .monospaced().padding().frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else if let image = UIImage(data: data) {
-                    ScrollView {
-                        Image(uiImage: image).resizable().scaledToFit()
-                            .accessibilityLabel("Uploaded receipt")
-                    }
+                    ZoomableImage(image: image, label: "Uploaded receipt").ignoresSafeArea()
                 }
             } else if failed {
                 ContentUnavailableView("The receipt could not be loaded", systemImage: "doc")
@@ -210,6 +207,69 @@ private struct ReceiptImageView: View {
         .task {
             receipt = await model.load(.loadReceiptImage(groupId: groupId, receiptId: receiptId))
             failed = receipt == nil
+        }
+    }
+}
+
+/// An image as wide as the screen, to pinch or double-tap closer.
+private struct ZoomableImage: UIViewRepresentable {
+    let image: UIImage
+    let label: String
+
+    func makeUIView(context _: Context) -> ZoomView { ZoomView(image: image, label: label) }
+    func updateUIView(_: ZoomView, context _: Context) {}
+}
+
+final class ZoomView: UIScrollView, UIScrollViewDelegate {
+    private static let closest: CGFloat = 6
+    private let picture: UIImageView
+    /// The width the zoom limits were last worked out for.
+    private var fittedWidth: CGFloat = 0
+
+    init(image: UIImage, label: String) {
+        picture = UIImageView(image: image)
+        super.init(frame: .zero)
+        picture.isAccessibilityElement = true
+        picture.accessibilityLabel = label
+        addSubview(picture)
+        contentSize = image.size
+        contentInsetAdjustmentBehavior = .always
+        delegate = self
+        let tap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped))
+        tap.numberOfTapsRequired = 2
+        addGestureRecognizer(tap)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let visible = bounds.inset(by: adjustedContentInset).size
+        guard visible.width > 0, let width = picture.image?.size.width, width > 0 else { return }
+        if visible.width != fittedWidth {
+            // Rotating keeps the image fitted, unless it had been zoomed.
+            let wasFitted = fittedWidth == 0 || zoomScale <= minimumZoomScale
+            let fit = visible.width / width
+            fittedWidth = visible.width
+            minimumZoomScale = fit
+            maximumZoomScale = fit * Self.closest
+            zoomScale = wasFitted ? fit : min(max(zoomScale, fit), maximumZoomScale)
+        }
+        picture.frame.origin.y = max(0, (visible.height - picture.frame.height) / 2)
+    }
+
+    func viewForZooming(in _: UIScrollView) -> UIView? { picture }
+
+    @objc private func doubleTapped(_ tap: UITapGestureRecognizer) {
+        if zoomScale > minimumZoomScale {
+            setZoomScale(minimumZoomScale, animated: true)
+        } else {
+            let point = tap.location(in: picture)
+            let size = CGSize(
+                width: bounds.width / (minimumZoomScale * 3), height: bounds.height / (minimumZoomScale * 3))
+            let corner = CGPoint(x: point.x - size.width / 2, y: point.y - size.height / 2)
+            zoom(to: CGRect(origin: corner, size: size), animated: true)
         }
     }
 }

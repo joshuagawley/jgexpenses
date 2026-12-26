@@ -59,6 +59,27 @@ struct ThemeTests {
     }
 }
 
+@MainActor
+struct ZoomViewTests {
+    @Test func fitsTheWidthAndKeepsItWhenRotated() {
+        let size = CGSize(width: 800, height: 2000)
+        let image = UIGraphicsImageRenderer(size: size).image { _ in }
+        let view = ZoomView(image: image, label: "Receipt")
+        for width in [400.0, 1000] {
+            view.frame = CGRect(x: 0, y: 0, width: width, height: 600)
+            view.layoutIfNeeded()
+            #expect(abs(view.zoomScale - width / 800) < 0.001)
+            #expect(abs(view.contentSize.width - width) < 1)
+        }
+        #expect(view.maximumZoomScale > view.zoomScale)
+
+        view.zoomScale = 2
+        view.frame.size.width = 400
+        view.layoutIfNeeded()
+        #expect(abs(view.zoomScale - 2) < 0.001)
+    }
+}
+
 struct LedgerDateTests {
     @Test func readsTheDayWithoutMovingItBetweenTimeZones() {
         let date = LedgerDate("2026-12-14T23:59:59Z")
