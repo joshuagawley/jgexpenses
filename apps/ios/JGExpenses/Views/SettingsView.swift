@@ -153,7 +153,7 @@ private struct DisplayNameRow: View {
     var body: some View {
         AdaptiveFields {
             TextField("Display name", text: $text).textContentType(.name)
-            ActionButton(isBusy ? "Saving…" : "Save") {
+            ActionButton(isBusy ? "Saving…" : "Save", minHeight: 44) {
                 isBusy = true
                 Task {
                     await model.perform(.updateDisplayName(trimmed))

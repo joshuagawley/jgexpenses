@@ -171,7 +171,7 @@ struct ManageGroupSheet: View {
                 Section {
                     AdaptiveFields {
                         TextField("Group name", text: $name)
-                        ActionButton("Save") {
+                        ActionButton("Save", minHeight: 44) {
                             run { await model.perform(.renameGroup(groupId: group.id, name: trimmed)) }
                         }
                         .buttonStyle(.borderless)
@@ -214,9 +214,11 @@ struct ManageGroupSheet: View {
                             alignment: .leading)
                     }
                 } trailing: {
-                    ActionButton(member.isMe ? "Leave" : "Remove", role: .destructive) { removing = member }
-                        .buttonStyle(.borderless)
-                        .disabled(hasPending || member.netMinor != 0)
+                    ActionButton(
+                        member.isMe ? "Leave" : "Remove", role: .destructive, minHeight: 44
+                    ) { removing = member }
+                    .buttonStyle(.borderless)
+                    .disabled(hasPending || member.netMinor != 0)
                 }
             }
         } header: {
@@ -268,7 +270,7 @@ struct ManageGroupSheet: View {
                                 .font(.footnote).foregroundStyle(Theme.textSecondary)
                         }
                     } trailing: {
-                        ActionButton("Revoke", role: .destructive) {
+                        ActionButton("Revoke", role: .destructive, minHeight: 44) {
                             run {
                                 let revoked = await model.send(
                                     .revokeInvite(groupId: group.id, code: invite.code))

@@ -103,10 +103,12 @@ struct SchedulesSheet: View {
         .monospacedDigit()
         .accessibilityElement(children: .combine)
         AdaptiveRow {
-            AdaptiveFields {
+            AdaptiveFields(spacing: DesignTokens.spacingMd) {
                 if schedule.status != .completed {
-                    if canCreate { ActionButton("Edit") { editing = .existing(schedule) } }
-                    ActionButton(schedule.status == .active ? "Pause" : "Resume") {
+                    if canCreate {
+                        ActionButton("Edit", minHeight: 44) { editing = .existing(schedule) }
+                    }
+                    ActionButton(schedule.status == .active ? "Pause" : "Resume", minHeight: 44) {
                         let status: Schedule.Status = schedule.status == .active ? .paused : .active
                         run {
                             let result: ScheduleSaved? = await model.update(
@@ -117,7 +119,7 @@ struct SchedulesSheet: View {
                 }
             }
         } trailing: {
-            ActionButton("Delete", role: .destructive) { deleting = schedule }
+            ActionButton("Delete", role: .destructive, minHeight: 44) { deleting = schedule }
         }
         .buttonStyle(.borderless)
     }

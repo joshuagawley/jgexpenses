@@ -45,11 +45,16 @@ struct SyncStatusPill: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Button(label) { Task { await model.sync() } }
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(color)
-            .disabled(model.isSyncing)
-            .accessibilityHint("Syncs now")
+        Button {
+            Task { await model.sync() }
+        } label: {
+            // Within the button, as a frame around it would not make it any easier to tap.
+            Text(label).frame(minHeight: 44).contentShape(.rect)
+        }
+        .font(.footnote.weight(.medium))
+        .foregroundStyle(color)
+        .disabled(model.isSyncing)
+        .accessibilityHint("Syncs now")
     }
 
     private var pending: Int { model.workspace?.totalPendingCount ?? 0 }
@@ -78,7 +83,7 @@ struct SyncedHeader: View {
         AdaptiveRow {
             Text(title)
         } trailing: {
-            SyncStatusPill().frame(minHeight: 44)
+            SyncStatusPill()
         }
         .textCase(nil)
     }
@@ -220,13 +225,14 @@ struct AdaptiveRow<Leading: View, Trailing: View>: View {
 /// Unlike `AdaptiveRow` it keeps what is typed and focused when the text size changes.
 struct AdaptiveFields<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    var spacing: CGFloat?
     @ViewBuilder let content: Content
 
     var body: some View {
         let layout =
             typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: DesignTokens.spacingXs))
-            : AnyLayout(HStackLayout())
+            : AnyLayout(HStackLayout(spacing: spacing))
         layout { content }
     }
 }
