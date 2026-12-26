@@ -60,6 +60,8 @@
   - **4-tab navigation** matching Desktop IA: `Groups`, `All expenses`, `Bank inbox`, `Settings`.
   - `Groups` tab opens the Groups index; inside a group, `‹ Groups` returns to the Groups index.
   - Top bar holds `+` (`44pt` target); compact balance card shows hero balance, `Settle up`, and a full-width `Group balances · View all ›` footer row opening a native bottom sheet. Tapping any row opens an expense/receipt detail bottom sheet.
+  - **Wide screens:** the groups list and the open group sit side by side (iPad split view with `sidebarAdaptable` tabs; Android rail from `600dp`, two panes from `840dp`). Other lists stop at `720pt/dp` so names and amounts stay easy to pair. iPhone rotates.
+  - **Large text:** at accessibility sizes (iOS) or `1.5×` and above (Android), a row's amount moves under its name and stays on one line. A group's title never shares its bar with the sync status when space is short.
 
 ---
 
