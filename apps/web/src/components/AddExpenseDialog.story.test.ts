@@ -27,20 +27,20 @@ describe("AddExpenseDialog", () => {
         yield* play
           .expect(HtmlLocator.role("dialog", { name: "Add expense" }))
           .toHaveAttribute("aria-labelledby");
-        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Save" }));
         yield* play.expect(Locator.text("Enter a description.")).toExist();
         yield* play.expect(Locator.text("Enter an amount.")).toExist();
 
         yield* play.type(HtmlLocator.label("Description"), "Milk");
         yield* play.type(HtmlLocator.label("Amount"), "500000000000000");
-        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Save" }));
         yield* play.expect(Locator.text("Enter an amount up to 1,000,000,000.")).toExist();
         expect(play.root.emitted).toEqual([]);
 
         yield* play.type(HtmlLocator.label("Amount"), "1.75");
         yield* play.click(HtmlLocator.role("combobox", { name: "Currency" }));
         yield* play.click(HtmlLocator.role("option", { name: "EUR" }));
-        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Save" }));
         expect(play.root.emitted).toEqual([
           AddExpenseEvents.RequestedDayRate({
             from: "EUR",
@@ -125,11 +125,11 @@ describe("AddExpenseDialog", () => {
         yield* play.type(HtmlLocator.label("You (GBP)"), "20");
         yield* play.type(HtmlLocator.label("Nicholas Gawley (GBP)"), "5");
         yield* play.expect(Locator.text("£5.00 left to assign.")).toExist();
-        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Save" }));
         expect(play.root.emitted).toEqual([]);
 
         yield* play.type(HtmlLocator.label("Nicholas Gawley (GBP)"), "10");
-        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Save" }));
         expect(play.root.emitted).toEqual([
           AddExpenseEvents.Submitted({
             groupId: GROUP_TWINS,
@@ -177,7 +177,7 @@ describe("AddExpenseDialog for a bank transaction", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Exact" }));
         yield* play.type(HtmlLocator.label("You (GBP)"), "6.40");
         yield* play.type(HtmlLocator.label("Nicholas Gawley (GBP)"), "10");
-        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Save" }));
         expect(play.root.emitted).toEqual([
           AddExpenseEvents.Submitted({
             groupId: GROUP_TWINS,
@@ -235,7 +235,7 @@ describe("AddExpenseDialog exchange rates", () => {
         yield* play
           .expect(Locator.text("≈ £8.00 in group currency · ECB rate for 05 Jun"))
           .toExist();
-        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Save" }));
         expect(play.root.emitted).toMatchObject([
           { _tag: "RequestedDayRate", from: "EUR", to: "GBP", date: "2026-06-05" },
           { _tag: "Submitted", amountMinor: 1000, dayRate: june },
@@ -248,7 +248,7 @@ describe("AddExpenseDialog exchange rates", () => {
         // A rate left over from another day is not used: the cached 0.855 is, as an estimate.
         const play = yield* fill(eurRate("2026-06-04", "0.5"));
         yield* play.expect(Locator.text("≈ £8.55 in group currency · estimated rate")).toExist();
-        yield* play.click(HtmlLocator.role("button", { name: "Save offline" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Save" }));
         const submitted = play.root.emitted.at(-1);
         expect(submitted).toMatchObject({ _tag: "Submitted", amountMinor: 1000 });
         expect(submitted).not.toHaveProperty("dayRate.rate");

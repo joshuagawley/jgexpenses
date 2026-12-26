@@ -34,7 +34,7 @@ const splitInto = async (page: Page, merchant: string, group: string) => {
   await page.getByRole("option", { name: group, exact: true }).click();
   await dialog.getByRole("button", { name: "Continue" }).click();
   await expect(dialog.getByLabel("Date")).toHaveValue("2026-12-18");
-  await dialog.getByRole("button", { name: "Save offline" }).click();
+  await dialog.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { level: 1, name: group })).toBeVisible();
   // The save is done once the row shows, so `sync` cannot pass before there is anything to send.
   await expect(page.getByRole("button", { name: merchant }).first()).toBeVisible();

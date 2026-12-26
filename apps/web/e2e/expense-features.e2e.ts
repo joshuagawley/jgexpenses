@@ -14,7 +14,7 @@ test("supports custom exact splits, editing, deleting, and itemized receipt spli
   await addDialog.getByRole("textbox", { name: "Amount" }).fill("10.00");
   await addDialog.getByRole("button", { name: "Exact" }).click();
   await addDialog.getByRole("textbox", { name: "You (GBP)" }).fill("10.00");
-  await addDialog.getByRole("button", { name: "Save offline" }).click();
+  await addDialog.getByRole("button", { name: "Save" }).click();
   await expect(addDialog).toBeHidden();
 
   // Select the expense and edit it
@@ -43,11 +43,11 @@ test("supports custom exact splits, editing, deleting, and itemized receipt spli
     buffer: Buffer.from("Tesco\nMilk £4.00\nBread £6.00\nTotal £10.00\n"),
   });
   await expect(rail.getByText("Milk", { exact: true })).toBeVisible();
-  await rail.getByRole("button", { name: "Re-parse" }).click();
+  await rail.getByRole("button", { name: "Read receipt again" }).click();
   await expect(rail.getByText("Milk", { exact: true })).toBeVisible();
   await rail.getByRole("button", { name: "All for Milk" }).click();
   await rail.getByRole("button", { name: "All for Bread" }).click();
-  await rail.getByRole("button", { name: "Apply itemized split" }).click();
+  await rail.getByRole("button", { name: "Apply item split" }).click();
   await syncFromBalances();
 
   // Delete the expense with confirmation

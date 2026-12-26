@@ -171,7 +171,7 @@ struct ExpenseForm: Equatable {
     var conversionNote: String? {
         guard currency != group.baseCurrency, amountMinor != nil else { return nil }
         guard let baseMinor else {
-            return "No cached exchange rate for \(currency) → \(group.baseCurrency)."
+            return "No saved exchange rate for \(currency) → \(group.baseCurrency)."
         }
         var note = "≈ \(Money.format(baseMinor, group.baseCurrency)) in group currency"
         if !keepsTotal {

@@ -243,7 +243,7 @@ const renderReceiptHeader = (
               size: "sm",
               disabled: opts.uploading || opts.reparsing,
               onPress: ReceiptAssignerMessage.ClickedReparse(),
-              children: opts.reparsing ? "Re-parsing…" : "Re-parse",
+              children: opts.reparsing ? "Reading receipt…" : "Read receipt again",
             }),
           renderUploadControl(
             h,
@@ -274,7 +274,7 @@ const renderSplitSummaryCard = (
     .children(
       KeyValueRow(h, {
         size: "sm",
-        label: "Itemized total",
+        label: "Items total",
         value: formatMinor(splitResult.grandTotalMinor, entry.currency),
       }),
       splitResult.grandTotalMinor !== entry.amountMinor &&
@@ -504,7 +504,7 @@ export const ReceiptItemAssigner = Html.component({
               size: "sm",
               touchTarget: true,
               onPress: ReceiptAssignerMessage.ClickedOpenManual(),
-              children: "Itemize manually",
+              children: "Enter items by hand",
             }),
           ],
         }),
@@ -550,7 +550,7 @@ export const ReceiptItemAssigner = Html.component({
           role: "status",
           message:
             receipt.items.length === 0
-              ? "Receipt saved. Add line items below to split item by item."
+              ? "Receipt saved. Add its items below to split them."
               : "Assign each item below, then apply to update the expense shares.",
         }),
       model.items.length > 0 &&
@@ -605,7 +605,7 @@ export const ReceiptItemAssigner = Html.component({
         touchTarget: true,
         disabled: !splitResult.ok || baseShares === null,
         onPress: ReceiptAssignerMessage.ClickedApply(),
-        children: "Apply itemized split",
+        children: "Apply item split",
       }),
     );
   },

@@ -167,7 +167,7 @@ class ExpenseForm(
     val conversionNote: String?
         get() {
             if (fields.currency == group.baseCurrency || amountMinor == null) return null
-            if (baseMinor == null) return "No cached exchange rate for ${fields.currency} → ${group.baseCurrency}."
+            if (baseMinor == null) return "No saved exchange rate for ${fields.currency} → ${group.baseCurrency}."
             val note = "≈ ${Money.format(baseMinor, group.baseCurrency)} in group currency"
             if (keepsTotal) return note
             val date = fittingDayRate?.let { LedgerDate.of(it.rateDate) }

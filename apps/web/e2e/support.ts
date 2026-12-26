@@ -40,7 +40,7 @@ export const addExpense = async (
     await dialog.getByRole("combobox", { name: "Paid by" }).click();
     await page.getByRole("option", { name: expense.paidBy, exact: true }).click();
   }
-  await dialog.getByRole("button", { name: "Save offline" }).click();
+  await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toBeHidden();
   // The save is done once the row shows, so `sync` cannot pass before there is anything to send.
   await expect(page.getByRole("button", { name: expense.description }).first()).toBeVisible();

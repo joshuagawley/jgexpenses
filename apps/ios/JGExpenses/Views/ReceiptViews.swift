@@ -20,7 +20,7 @@ struct ReceiptSection: View {
                 if receipt.needsReview {
                     Text(
                         receipt.items.isEmpty
-                            ? "Receipt saved. Add line items to split item by item."
+                            ? "Receipt saved. Add its items to split them."
                             : "Assign each item, then apply to update the expense shares."
                     )
                     .foregroundStyle(Theme.pending)
@@ -29,8 +29,8 @@ struct ReceiptSection: View {
                 NavigationLink("View receipt") {
                     ReceiptImageView(groupId: entry.groupId, receiptId: receipt.receiptId)
                 }
-                ActionButton("Re-parse") {
-                    run("Re-parsing…") {
+                ActionButton("Read receipt again") {
+                    run("Reading receipt…") {
                         await model.perform(
                             .reparseReceipt(groupId: entry.groupId, receiptId: receipt.receiptId))
                     }
@@ -38,7 +38,7 @@ struct ReceiptSection: View {
                 addMenu("Replace receipt")
             } else {
                 addMenu("Upload receipt")
-                NavigationLink("Itemize manually") { ItemizeView(entry: entry, group: group) }
+                NavigationLink("Enter items by hand") { ItemizeView(entry: entry, group: group) }
             }
             if let busy {
                 HStack {
@@ -272,7 +272,7 @@ private struct ItemizeView: View {
                 case .failure(let problem): Text(problem.message).foregroundStyle(Theme.error)
                 case .success(let split):
                     LabeledContent(
-                        "Itemized total", value: Money.format(split.totalMinor, entry.currency))
+                        "Items total", value: Money.format(split.totalMinor, entry.currency))
                     ForEach(group.members.filter { split.shares[$0.userId] != nil }) { member in
                         LabeledContent(
                             member.name,

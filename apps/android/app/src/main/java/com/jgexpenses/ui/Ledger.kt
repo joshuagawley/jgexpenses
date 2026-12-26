@@ -245,7 +245,7 @@ fun EntryDetailSheet(model: AppModel, entry: LedgerEntry, group: Group, onClose:
                 )
                 if (entry.concurrentEditFlagged) {
                     Text(
-                        "Concurrent offline edits were merged on this expense. Review shares.",
+                        "This expense was edited in two places at once, and the edits were combined. Check the shares.",
                         Modifier.padding(horizontal = DesignTokens.spacingMd),
                         color = LocalLedgerColors.current.pending,
                     )

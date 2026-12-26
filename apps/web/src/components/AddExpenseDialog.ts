@@ -585,7 +585,7 @@ export const AddExpenseDialog = Html.component({
                     children:
                       targetBaseMinor !== null
                         ? `≈ ${formatMinor(targetBaseMinor, h.props.group.baseCurrency)} in group currency${rateNote(conversion)}`
-                        : `No cached exchange rate for ${currency} → ${h.props.group.baseCurrency}.`,
+                        : `No saved exchange rate for ${currency} → ${h.props.group.baseCurrency}.`,
                   }),
                 SelectField(h, {
                   key: "payer",
@@ -652,7 +652,7 @@ export const AddExpenseDialog = Html.component({
             DialogFooter(h, {
               cancelLabel: "Cancel",
               onCancel: AddExpenseMessage.Cancelled(),
-              submitLabel: isEdit ? "Save changes" : "Save offline",
+              submitLabel: isEdit ? "Save changes" : "Save",
             }),
           ],
         }),

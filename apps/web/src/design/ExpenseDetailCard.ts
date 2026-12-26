@@ -111,7 +111,8 @@ export const ExpenseDetailCard = <M, R = never>(
           tone: "warning",
           role: "status",
           className: "mt-3",
-          message: "Concurrent offline edits were merged on this expense. Review shares.",
+          message:
+            "This expense was edited in two places at once, and the edits were combined. Check the shares.",
         }),
       (props.onEdit !== undefined || props.onDelete !== undefined) &&
         Inline(h, {

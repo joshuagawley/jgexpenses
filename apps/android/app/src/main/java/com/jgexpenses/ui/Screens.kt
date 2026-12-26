@@ -319,7 +319,7 @@ fun SettingsScreen(
                         "Settle all group balances and sync pending changes before deleting your account."
                     } else {
                         "Permanently delete your account and private bank data. " +
-                            "Historical shared expenses are anonymized."
+                            "Shared expenses stay in their groups, with your name removed."
                     },
                 )
                 DangerButton("Delete account", !isBusy && !isBlocked) { confirmsDelete = true }

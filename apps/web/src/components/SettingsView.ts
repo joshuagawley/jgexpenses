@@ -262,7 +262,7 @@ export const SettingsView = (h: Html.H<GroupLedgerMsg>, props: SettingsViewProps
         description:
           props.hasUnsettledBalances || props.hasPendingChanges
             ? "Settle all group balances and sync pending changes before deleting your account."
-            : "Permanently delete your account and private bank data. Historical shared expenses are anonymized.",
+            : "Permanently delete your account and private bank data. Shared expenses stay in their groups, with your name removed.",
         control: Button(h, {
           variant: "danger",
           size: "sm",

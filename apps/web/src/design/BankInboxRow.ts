@@ -23,14 +23,14 @@ const renderImportHeader = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => {
           as: "div",
           variant: "small",
           weight: "semibold",
-          children: "Owner-private statement import",
+          children: "Import a bank statement",
         }),
         Text(h, {
           as: "div",
           variant: "small",
           tone: "secondary",
           children:
-            "Monzo, Starling, Barclays, HSBC, Lloyds, Amex, Revolut, or OFX/QFX. Stays private until split.",
+            "Monzo, Starling, Barclays, HSBC, Lloyds, Amex, Revolut, or an OFX/QFX file. It stays private until you split it.",
         }),
       ),
       FilePicker(h, {

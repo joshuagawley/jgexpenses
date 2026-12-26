@@ -86,7 +86,7 @@ import {
 import { LoadingFrostOverlay } from "#/components/LoadingWorkspace.ts";
 import { AppNavigation, AppRoute } from "#/routes.ts";
 import { debtsToSettle, emptyWorkspace, findEntry } from "#/state/ledgerSelectors.ts";
-import { Alert, Button, CenteredPage, Heading, ToastViewport } from "#/ui/index.ts";
+import { Button, CenteredPage, Heading, Text, ToastViewport } from "#/ui/index.ts";
 
 /** A press of Undo on a toast; `count` tells two presses for the same row apart. */
 const UndoneDismissal = Schema.Struct({ bankId: Schema.String, count: Schema.Number });
@@ -670,9 +670,10 @@ const renderCrashFallback = (h: Html.H<typeof ShellMessage.Type>, cause: Cause.C
     gap: "md",
     children: [
       Heading(h, { level: 1, children: "Something went wrong" }),
-      Alert(h, {
-        tone: "danger",
-        message: Cause.pretty(cause),
+      Text(h, {
+        as: "p",
+        children:
+          "The page stopped working. Everything you had saved is still on this device. Reload to carry on.",
       }),
       Button(h, {
         variant: "primary",
@@ -680,6 +681,14 @@ const renderCrashFallback = (h: Html.H<typeof ShellMessage.Type>, cause: Cause.C
         onPress: ShellMessage.Reloaded(),
         children: "Reload page",
       }),
+      h.details
+        .class("text-small text-text-secondary")
+        .children(
+          h.summary.class("cursor-pointer py-2").children("Technical details"),
+          h.pre
+            .class("max-h-60 overflow-auto whitespace-pre-wrap break-words")
+            .children(Cause.pretty(cause)),
+        ),
     ],
   });
 

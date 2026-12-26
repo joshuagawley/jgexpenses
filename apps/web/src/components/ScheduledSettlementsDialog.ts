@@ -80,7 +80,9 @@ const recurrenceHint = (frequency: RecurrenceFrequency, startDate: string): stri
   const parsed = parseIsoDateUtc(startDate);
   if (!parsed) return FREQUENCY_LABELS[frequency];
   if (frequency === "monthly") {
-    return `Repeats on day ${parsed.getUTCDate()} of each month (clamped to month end)`;
+    const day = parsed.getUTCDate();
+    const shorter = day > 28 ? ", or the last day of shorter months" : "";
+    return `Repeats on day ${day} of each month${shorter}`;
   }
   const weekday = WEEKDAY_FORMATTER.format(parsed);
   return frequency === "weekly" ? `Repeats every ${weekday}` : `Repeats every second ${weekday}`;

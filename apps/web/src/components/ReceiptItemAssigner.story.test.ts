@@ -147,7 +147,7 @@ describe("ReceiptItemAssigner", () => {
         yield* play.expect(Locator.text("£5.40")).toExist();
         yield* play.expect(Locator.text("£3.60")).toExist();
 
-        yield* play.click(HtmlLocator.role("button", { name: "Apply itemized split" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Apply item split" }));
         expect(play.root.emitted).toEqual([
           ReceiptAssignerEvents.Applied({
             receiptId: "rec-1",
@@ -196,7 +196,7 @@ describe("ReceiptItemAssigner", () => {
         });
 
         yield* play.expect(Locator.text("Apples £2.00")).toExist();
-        yield* play.click(HtmlLocator.role("button", { name: "Re-parse" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Read receipt again" }));
         expect(play.root.emitted).toEqual([
           ReceiptAssignerEvents.RequestedReparse({ receiptId: "rec-2" }),
         ]);

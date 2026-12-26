@@ -77,7 +77,7 @@ fun ReceiptSection(model: AppModel, entry: LedgerEntry, group: Group) {
     if (receipt?.needsReview == true) {
         Text(
             if (receipt.items.isEmpty()) {
-                "Receipt saved. Add line items to split item by item."
+                "Receipt saved. Add its items to split them."
             } else {
                 "Assign each item, then apply to update the expense shares."
             },
@@ -87,18 +87,18 @@ fun ReceiptSection(model: AppModel, entry: LedgerEntry, group: Group) {
     }
     FlowRow(Modifier.padding(horizontal = DesignTokens.spacingXs)) {
         TextButton({ isItemizing = true }, enabled = busy == null) {
-            Text(if (receipt == null) "Itemize manually" else "Split by item")
+            Text(if (receipt == null) "Enter items by hand" else "Split by item")
         }
         if (receipt != null) {
             TextButton({ isViewing = true }, enabled = busy == null) { Text("View receipt") }
             TextButton(
                 {
-                    run("Re-parsing…") {
+                    run("Reading receipt…") {
                         model.perform(Operation.ReparseReceipt(entry.groupId, receipt.receiptId))
                     }
                 },
                 enabled = busy == null,
-            ) { Text("Re-parse") }
+            ) { Text("Read receipt again") }
         }
         UploadButton(
             if (receipt == null) "Upload receipt" else "Replace receipt",
@@ -216,7 +216,7 @@ private fun ItemizeSheet(model: AppModel, entry: LedgerEntry, group: Group, onCl
 
     FormSheet(
         "Split by item",
-        "Apply itemized split",
+        "Apply item split",
         values = listOf(form, newName, newPrice),
         canSubmit = split != null,
         onSubmit = { split != null && model.change(split.operation) },
@@ -274,7 +274,7 @@ private fun ItemizeSheet(model: AppModel, entry: LedgerEntry, group: Group, onCl
         result.exceptionOrNull()?.message?.let { Problem(it) }
         if (split != null) {
             Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs)) {
-                FormLabel("Itemized total ${Money.format(split.totalMinor, entry.currency)}")
+                FormLabel("Items total ${Money.format(split.totalMinor, entry.currency)}")
                 group.members.filter { it.userId in split.shares }.forEach {
                     Hint("${it.name} · ${Money.format(split.shares.getValue(it.userId), entry.baseCurrency)}")
                 }

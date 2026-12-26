@@ -245,7 +245,7 @@ struct EntryDetailSheet: View {
         NavigationStack {
             CardList {
                 if entry.concurrentEditFlagged {
-                    Text("Concurrent offline edits were merged on this expense. Review shares.")
+                    Text("This expense was edited in two places at once, and the edits were combined. Check the shares.")
                         .foregroundStyle(Theme.pending)
                 }
                 Section {

@@ -51,7 +51,7 @@ test("every split mode keeps Save on screen in short windows", async ({ page, br
   await page.getByRole("button", { name: "Add expense", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add expense" });
   await dialog.getByRole("textbox", { name: "Amount" }).fill("80");
-  const save = dialog.getByRole("button", { name: "Save offline" });
+  const save = dialog.getByRole("button", { name: "Save" });
 
   // 640×400 is a 1280×800 laptop at 200% zoom.
   for (const size of [
