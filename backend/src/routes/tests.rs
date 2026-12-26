@@ -43,6 +43,7 @@ async fn openapi_json_and_docs_are_served() {
         "/v1/bank-inbox",
         "/v1/bank-inbox/import",
         "/v1/bank-inbox/{tx_id}/dismiss",
+        "/v1/bank-inbox/{tx_id}/restore",
     ] {
         assert!(
             paths.contains_key(expected),

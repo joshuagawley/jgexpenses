@@ -82,6 +82,32 @@ pub async fn dismiss_bank_transaction(
 
 #[utoipa::path(
     post,
+    path = "/v1/bank-inbox/{tx_id}/restore",
+    tag = "Bank inbox",
+    security(("bearer_auth" = [])),
+    params(
+        ("tx_id" = Uuid, Path, description = "Bank transaction identifier")
+    ),
+    responses(
+        (status = 204, description = "Dismissed bank transaction returned to the inbox"),
+        (status = 401, description = "Unauthorized", body = UnauthorizedBody),
+        (status = 404, description = "Bank transaction not found", body = NotFoundBody)
+    )
+)]
+pub async fn restore_bank_transaction(
+    State(state): State<AppState>,
+    user: AuthenticatedUser,
+    Path(tx_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .store
+        .restore_bank_transaction(user.user_id, tx_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
     path = "/v1/bank-inbox/import",
     tag = "Bank inbox",
     security(("bearer_auth" = [])),
@@ -164,6 +190,21 @@ mod tests {
         )
         .await;
         assert_eq!(dismiss_ok.status(), StatusCode::NO_CONTENT);
+
+        // Only the owner can undo that, as often as they like.
+        let restore = format!("/v1/bank-inbox/{}/restore", dev_seed::BANK_TX_1);
+        let cross_restore = send(&app, "POST", restore.as_str(), dev_seed::USER_NICHOLAS).await;
+        assert_eq!(cross_restore.status(), StatusCode::NOT_FOUND);
+        for _ in 0..2 {
+            let restored = send(&app, "POST", restore.as_str(), dev_seed::USER_JOSHUA).await;
+            assert_eq!(restored.status(), StatusCode::NO_CONTENT);
+        }
+        let inbox: BankInboxResponse =
+            json(send(&app, "GET", "/v1/bank-inbox", dev_seed::USER_JOSHUA).await).await;
+        assert_eq!(inbox.transactions.len(), 3);
+        let dismiss = format!("/v1/bank-inbox/{}/dismiss", dev_seed::BANK_TX_1);
+        let again = send(&app, "POST", dismiss.as_str(), dev_seed::USER_JOSHUA).await;
+        assert_eq!(again.status(), StatusCode::NO_CONTENT);
 
         // The other 2 transactions remain in the owner's inbox.
         let after_resp = send(&app, "GET", "/v1/bank-inbox", dev_seed::USER_JOSHUA).await;

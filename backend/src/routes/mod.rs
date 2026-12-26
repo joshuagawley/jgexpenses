@@ -112,6 +112,7 @@ pub fn api_router() -> OpenApiRouter<AppState> {
         .merge(scheduled_settlements_router())
         .routes(routes!(bank_inbox::list_bank_inbox))
         .routes(routes!(bank_inbox::dismiss_bank_transaction))
+        .routes(routes!(bank_inbox::restore_bank_transaction))
         .merge(
             OpenApiRouter::new()
                 .routes(routes!(bank_inbox::import_bank_statement))

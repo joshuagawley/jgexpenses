@@ -269,6 +269,18 @@ export type DismissBankTransaction404 = NotFoundBody
 
 export const DismissBankTransaction404 = NotFoundBody
 
+export type RestoreBankTransactionPathParams = { readonly "tx_id": string }
+
+export const RestoreBankTransactionPathParams = Schema.Struct({ "tx_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type RestoreBankTransaction401 = UnauthorizedBody
+
+export const RestoreBankTransaction401 = UnauthorizedBody
+
+export type RestoreBankTransaction404 = NotFoundBody
+
+export const RestoreBankTransaction404 = NotFoundBody
+
 export type ReportClientErrorRequestJson = ClientErrorReport
 
 export const ReportClientErrorRequestJson = ClientErrorReport
@@ -784,7 +796,10 @@ class BankInboxGroup extends HttpApiGroup.make("Bank inbox")
       .annotate(OpenApi.Identifier, "import_bank_statement"), 
     HttpApiEndpoint.post("dismissBankTransaction", "/v1/bank-inbox/:tx_id/dismiss", { params: DismissBankTransactionPathParams, success: HttpApiSchema.Empty(204).annotate({ description: "Bank transaction dismissed" }), error: [DismissBankTransaction401.pipe(HttpApiSchema.status(401)), DismissBankTransaction404.pipe(HttpApiSchema.status(404))] })
       .middleware(BearerAuthSecurityMiddleware)
-      .annotate(OpenApi.Identifier, "dismiss_bank_transaction"))
+      .annotate(OpenApi.Identifier, "dismiss_bank_transaction"), 
+    HttpApiEndpoint.post("restoreBankTransaction", "/v1/bank-inbox/:tx_id/restore", { params: RestoreBankTransactionPathParams, success: HttpApiSchema.Empty(204).annotate({ description: "Dismissed bank transaction returned to the inbox" }), error: [RestoreBankTransaction401.pipe(HttpApiSchema.status(401)), RestoreBankTransaction404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "restore_bank_transaction"))
   .annotate(OpenApi.Description, "Strictly owner-private UK Open Banking transaction inbox") {}
 
 class DiagnosticsGroup extends HttpApiGroup.make("Diagnostics")

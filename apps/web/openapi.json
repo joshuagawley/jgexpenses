@@ -190,6 +190,56 @@
         ]
       }
     },
+    "/v1/bank-inbox/{tx_id}/restore": {
+      "post": {
+        "tags": [
+          "Bank inbox"
+        ],
+        "operationId": "restore_bank_transaction",
+        "parameters": [
+          {
+            "name": "tx_id",
+            "in": "path",
+            "description": "Bank transaction identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Dismissed bank transaction returned to the inbox"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Bank transaction not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/v1/client-errors": {
       "post": {
         "tags": [

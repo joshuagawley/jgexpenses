@@ -101,6 +101,25 @@ impl PgLedgerStore {
         Ok((imported, duplicates))
     }
 
+    /// Puts a dismissed transaction back in the inbox. One that is already there stays there.
+    pub async fn restore_bank_transaction(
+        &self,
+        actor_id: Uuid,
+        tx_id: Uuid,
+    ) -> Result<(), ApiError> {
+        let res = sqlx::query(
+            "UPDATE bank_transactions
+             SET status = 'booked'
+             WHERE id = $1 AND user_id = $2 AND promoted_expense_id IS NULL",
+        )
+        .bind(tx_id)
+        .bind(actor_id)
+        .execute(&self.pool)
+        .await?;
+
+        require_affected(res.rows_affected(), tx_id)
+    }
+
     pub async fn dismiss_bank_transaction(
         &self,
         actor_id: Uuid,
