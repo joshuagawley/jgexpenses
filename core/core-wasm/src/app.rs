@@ -198,3 +198,9 @@ pub fn check_upload(kind: &str, name: &str, mime_type: &str, size: usize) -> Res
         .map(drop)
         .map_err(|e| to_js(&e))
 }
+
+/// Ids of the ledger entries that match a filter, both given as JSON. Works offline.
+#[wasm_bindgen]
+pub fn filter_ledger(entries: &str, filter: &str) -> Result<Vec<String>, JsValue> {
+    jgexpenses_app_core::filter_ledger(entries, filter).map_err(|e| to_js(&e))
+}

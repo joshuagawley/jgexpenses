@@ -227,6 +227,13 @@ impl MobileApp {
     }
 }
 
+/// Ids of the ledger entries that match a filter, both given as JSON. Works offline.
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)]
+pub fn filter_ledger(entries: String, filter: String) -> Result<Vec<String>, MobileAppError> {
+    Ok(jgexpenses_app_core::filter_ledger(&entries, &filter)?)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
