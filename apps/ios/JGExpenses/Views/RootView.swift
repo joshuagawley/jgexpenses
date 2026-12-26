@@ -185,7 +185,7 @@ struct ActionButton: View {
         Button(role: role, action: action) {
             Text(title).frame(minHeight: minHeight).contentShape(.rect)
         }
-        .foregroundStyle(isEnabled ? color : Theme.textSecondary)
+        .foregroundStyle(isEnabled ? AnyShapeStyle(color) : AnyShapeStyle(.tertiary))
     }
 }
 
