@@ -64,6 +64,7 @@ import {
   isDataRoute,
   isNonGroupRoute,
   loadedWorkspace,
+  NO_LEDGER_FILTER_STATE,
   OpenDialog,
   pushGroupCommand,
   SESSION_RESET_STATE,
@@ -101,6 +102,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       lastUsedGroupId: $.props.route._tag === "Group" ? $.props.route.params.groupId : "",
       mobileBalancesOpen: false,
       selectedEntryId: null,
+      ...NO_LEDGER_FILTER_STATE,
       dialog: null,
       dayRate: null,
       receiptPreview: null,
@@ -143,6 +145,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
   update: {
     ChangedRoute: ($, { route }) => {
       const evolved = $.evolve({
+        ...NO_LEDGER_FILTER_STATE,
         route,
         lastUsedGroupId: route._tag === "Group" ? route.params.groupId : $.model.lastUsedGroupId,
         mobileBalancesOpen: false,
@@ -192,6 +195,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         receiptPreview: null,
         manualItemizerEntryId: null,
       }),
+    ChangedLedgerFilter: ($, { filter }) => $.evolve({ ledgerFilter: filter }),
+    ToggledLedgerFilters: ($) => $.evolve({ ledgerFiltersOpen: !$.model.ledgerFiltersOpen }),
     ToggledMobileBalancesSheet: ($, { open }) => $.evolve({ mobileBalancesOpen: open }),
     OpenedAddModal: ($) => {
       if (

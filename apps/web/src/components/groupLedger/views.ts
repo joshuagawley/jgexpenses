@@ -42,7 +42,9 @@ import { BankInboxList } from "#/design/BankInboxRow.ts";
 import { ExpenseDetailCard } from "#/design/ExpenseDetailCard.ts";
 import { ExpenseList } from "#/design/ExpenseRow.ts";
 import { GroupBalanceCard, OverallBalancesCard } from "#/design/GroupBalanceCard.ts";
+import { LedgerFilterBar, NoLedgerMatches } from "#/design/LedgerFilterBar.ts";
 import type { AppRoute } from "#/routes.ts";
+import { filterCurrencies, filterEntries, filterMembers } from "#/state/ledgerFilter.ts";
 import type { GroupSnapshot, WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 import {
   allEntriesSorted,
@@ -102,6 +104,39 @@ const renderEmptyGroupsState = (h: Html.H<GroupLedgerMsg>) =>
     }),
   });
 
+const renderLedger = (
+  h: Html.H<GroupLedgerMsg>,
+  model: GroupLedgerModel,
+  activeGroup: GroupSnapshot | undefined,
+) => {
+  const isAll = model.route._tag === "All";
+  const activeGroups = activeGroup === undefined ? [] : [activeGroup];
+  const groups = isAll ? model.workspace.groups : activeGroups;
+  const entries = isAll ? allEntriesSorted(model.workspace) : (activeGroup?.entries ?? []);
+  const shown = filterEntries(entries, model.ledgerFilter);
+  return h.div.children(
+    entries.length > 0 &&
+      LedgerFilterBar(h, {
+        filter: model.ledgerFilter,
+        open: model.ledgerFiltersOpen,
+        members: filterMembers(groups),
+        currencies: filterCurrencies(entries),
+        shownCount: shown.length,
+        totalCount: entries.length,
+        onToggle: GroupLedgerMessage.ToggledLedgerFilters(),
+        onChange: (filter) => GroupLedgerMessage.ChangedLedgerFilter({ filter }),
+      }),
+    entries.length > 0 && shown.length === 0
+      ? NoLedgerMatches(h)
+      : ExpenseList(h, {
+          entries: shown,
+          selectedEntryId: model.selectedEntryId,
+          showGroupName: isAll,
+          onSelectEntry: (entry) => GroupLedgerMessage.SelectedEntry({ entryId: entry.id }),
+        }),
+  );
+};
+
 const renderRouteBody = (
   h: Html.H<GroupLedgerMsg>,
   model: GroupLedgerModel,
@@ -138,15 +173,7 @@ const renderRouteBody = (
       if (model.workspace.groups.length === 0) {
         return renderEmptyGroupsState(h);
       }
-      return ExpenseList(h, {
-        entries:
-          model.route._tag === "All"
-            ? allEntriesSorted(model.workspace)
-            : (activeGroup?.entries ?? []),
-        selectedEntryId: model.selectedEntryId,
-        showGroupName: model.route._tag === "All",
-        onSelectEntry: (entry) => GroupLedgerMessage.SelectedEntry({ entryId: entry.id }),
-      });
+      return renderLedger(h, model, activeGroup);
   }
 };
 

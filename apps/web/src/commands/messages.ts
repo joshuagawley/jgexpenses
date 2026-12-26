@@ -3,6 +3,7 @@ import { Effect, Option, Schema } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { AppRoute } from "#/routes.ts";
 import { Inputs } from "#/services/expenseSync/inputs.ts";
+import { LedgerFilter } from "#/state/ledgerFilter.ts";
 import {
   DayRate,
   GroupInviteInfo,
@@ -37,6 +38,8 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   ChangedVisibility: { visible: Schema.Boolean },
   SelectedTheme: { theme: ThemePreference },
   SelectedEntry: { entryId: Schema.NullOr(Schema.String) },
+  ChangedLedgerFilter: { filter: LedgerFilter },
+  ToggledLedgerFilters: {},
   ToggledMobileBalancesSheet: { open: Schema.Boolean },
   OpenedAddModal: {},
   ClosedDialog: {},

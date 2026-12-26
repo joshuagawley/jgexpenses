@@ -131,6 +131,8 @@ export const LedgerEntry = Schema.Struct({
   title: Schema.String,
   payerId: Schema.String,
   payerName: Schema.String,
+  /** Who a settlement went to. */
+  payeeId: Schema.optional(Schema.String),
   amountMinor: Schema.Number,
   currency: Schema.String,
   baseCurrency: Schema.String,

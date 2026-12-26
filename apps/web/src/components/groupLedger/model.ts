@@ -10,6 +10,7 @@ import {
 } from "#/commands/WorkspaceCommands.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
 import { AppNavigation, AppRoute } from "#/routes.ts";
+import { LedgerFilter, NO_FILTER } from "#/state/ledgerFilter.ts";
 import {
   DayRate,
   type FailedSyncItem,
@@ -41,7 +42,13 @@ export const isDataRoute = (route: AppRoute): boolean =>
   route._tag === "All" ||
   route._tag === "Inbox";
 
+export const NO_LEDGER_FILTER_STATE = {
+  ledgerFilter: NO_FILTER,
+  ledgerFiltersOpen: false,
+} as const;
+
 export const SESSION_RESET_STATE = {
+  ...NO_LEDGER_FILTER_STATE,
   selectedEntryId: null,
   receiptPreview: null,
   manualItemizerEntryId: null,
@@ -137,6 +144,8 @@ export const GroupLedgerModel = Schema.Struct({
   lastUsedGroupId: Schema.String,
   mobileBalancesOpen: Schema.Boolean,
   selectedEntryId: Schema.NullOr(Schema.String),
+  ledgerFilter: LedgerFilter,
+  ledgerFiltersOpen: Schema.Boolean,
   dialog: Schema.NullOr(OpenDialog),
   /** Last exchange rate looked up; the expense form uses it only if it fits. */
   dayRate: Schema.NullOr(DayRate),
