@@ -199,6 +199,29 @@ struct ActionButton: View {
     }
 }
 
+/// What a row opens and where that stands now, with a chevron to show that it can be tapped.
+struct DisclosureRow<Label: View>: View {
+    let value: String
+    let action: () -> Void
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                LabeledContent {
+                    Text(value).foregroundStyle(Theme.textSecondary)
+                } label: {
+                    label
+                }
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
 /// Rows that stand in for a list that could not be loaded, so that it is not taken for an empty one.
 struct LoadFailedRows: View {
     let what: String

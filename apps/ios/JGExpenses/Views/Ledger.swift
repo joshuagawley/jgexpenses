@@ -75,6 +75,14 @@ struct SyncStatusPill: View {
     }
 }
 
+/// The sync status in a bar, held apart from the actions beside it.
+struct SyncStatusItem: ToolbarContent {
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) { SyncStatusPill() }
+        if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
+    }
+}
+
 /// A section title with the sync status opposite, for screens whose bar has no room for both a name
 /// and a status.
 struct SyncedHeader: View {

@@ -9,12 +9,10 @@ struct LedgerFilterBar: View {
 
     var body: some View {
         Section {
-            Button { isChoosing = true } label: {
-                LabeledContent {
-                    Text(filter.conditionCount == 0 ? "None" : "\(filter.conditionCount) on")
-                } label: {
-                    Label("Filters", systemImage: "line.3.horizontal.decrease")
-                }
+            DisclosureRow(value: filter.conditionCount == 0 ? "None" : "\(filter.conditionCount) on") {
+                isChoosing = true
+            } label: {
+                Label("Filters", systemImage: "line.3.horizontal.decrease")
             }
             if filter.isActive {
                 HStack {

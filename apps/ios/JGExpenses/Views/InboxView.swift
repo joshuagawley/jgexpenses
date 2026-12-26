@@ -35,7 +35,7 @@ struct InboxView: View {
             .refreshable { await model.sync() }
             .navigationTitle("Bank inbox")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { SyncStatusPill() }
+                SyncStatusItem()
                 ToolbarItem(placement: .primaryAction) {
                     Button(
                         isImporting ? "Importing…" : "Import statement",

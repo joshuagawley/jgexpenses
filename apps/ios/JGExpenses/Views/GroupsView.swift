@@ -46,7 +46,7 @@ struct GroupsView: View {
             .navigationTitle("Groups")
             .toolbar(removing: .sidebarToggle)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { SyncStatusPill() }
+                SyncStatusItem()
                 ToolbarItem(placement: .primaryAction) {
                     Menu("Add group", systemImage: "plus") {
                         Button("New group", systemImage: "plus") { isCreating = true }
@@ -96,6 +96,10 @@ private enum GroupSheet: Identifiable {
 }
 
 struct GroupView: View {
+    /// Bars draw their own container around a symbol from iOS 26.
+    private static let optionsSymbol =
+        if #available(iOS 26, *) { "ellipsis" } else { "ellipsis.circle" }
+
     let groupId: String
     @Environment(AppModel.self) private var model
     @State private var selected: LedgerEntry?
@@ -125,7 +129,7 @@ struct GroupView: View {
                     Button("Add expense", systemImage: "plus") { sheet = .add }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Menu("Group options", systemImage: "ellipsis.circle") {
+                    Menu("Group options", systemImage: Self.optionsSymbol) {
                         Button("Invite", systemImage: "person.badge.plus") { sheet = .invite }
                         Button("Manage group", systemImage: "gearshape") { sheet = .manage }
                     }
@@ -166,11 +170,13 @@ struct GroupView: View {
             if !group.debts().isEmpty {
                 ActionButton("Settle up") { sheet = .settleUp }
             }
-            Button { sheet = .schedules } label: {
-                LabeledContent(
-                    "Scheduled settlements",
-                    value: group.activeScheduledCount > 0
-                        ? "\(group.activeScheduledCount) active" : "Set up")
+            DisclosureRow(
+                value: group.activeScheduledCount > 0
+                    ? "\(group.activeScheduledCount) active" : "Set up"
+            ) {
+                sheet = .schedules
+            } label: {
+                Text("Scheduled settlements")
             }
             ForEach(group.members.filter { !$0.isMe }) { member in
                 AdaptiveRow {
