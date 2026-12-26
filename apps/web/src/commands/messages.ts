@@ -36,6 +36,7 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
   ChangedConnectivity: { online: Schema.Boolean },
   ChangedVisibility: { visible: Schema.Boolean },
+  ChangedWideScreen: { wideScreen: Schema.Boolean },
   SelectedTheme: { theme: ThemePreference },
   SelectedEntry: { entryId: Schema.NullOr(Schema.String) },
   ChangedLedgerFilter: { filter: LedgerFilter },

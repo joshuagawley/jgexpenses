@@ -1,5 +1,5 @@
 import type { Html } from "@effect/ui/html";
-import { Avatar as KitAvatar } from "@effect/ui-kit";
+import { Avatar as KitAvatar, Tooltip } from "@effect/ui-kit";
 import { FOCUS_RING_CLS, type Size, type UiChildren } from "#/ui/tokens.ts";
 
 export interface AvatarProps {
@@ -174,7 +174,11 @@ export const SettingRow = <M, R = never>(h: Html.H<M>, props: SettingRowProps<Ui
       props.control,
     );
 
-export interface HoverCardProps<T, C> {
+export interface HoverCardProps<M, T, C> {
+  readonly key?: string | undefined;
+  readonly open: boolean;
+  readonly onOpen: M;
+  readonly onClose: M;
   readonly trigger: T;
   readonly content: C;
   readonly side?: "left" | "right" | undefined;
@@ -183,32 +187,55 @@ export interface HoverCardProps<T, C> {
   readonly contentClassName?: string | undefined;
 }
 
+/**
+ * Shows more about its trigger on hover, keyboard focus or tap. Escape closes it, it flips to
+ * stay on screen, and screen readers get the content as the trigger's description.
+ */
 export const HoverCard = <M, R1 = never, R2 = never>(
   h: Html.H<M>,
-  props: HoverCardProps<UiChildren<M, R1>, UiChildren<M, R2>>,
-) => {
-  const sideCls =
-    props.side === "right"
-      ? "left-[calc(100%+14px)] -translate-x-1 group-hover/bal:translate-x-0 group-focus-within/bal:translate-x-0"
-      : "right-[calc(100%+14px)] translate-x-1 group-hover/bal:translate-x-0 group-focus-within/bal:translate-x-0";
-
-  return h.div
-    .attr("tabindex", "0")
-    .class(
-      "group/bal relative rounded-md transition-colors",
-      FOCUS_RING_CLS,
-      props.triggerClassName ?? "",
-    )
-    .children(
-      props.trigger,
-      h.div
-        .attr("role", "tooltip")
-        .class(
-          "pointer-events-none invisible absolute top-1/2 z-30 -translate-y-1/2 rounded-lg border border-surface-border bg-surface-popover p-4 text-text-inverse opacity-0 shadow-xl transition-all duration-150 group-hover/bal:visible group-hover/bal:opacity-100 group-focus-within/bal:visible group-focus-within/bal:opacity-100",
-          props.widthClass ?? "w-[268px]",
-          sideCls,
-          props.contentClassName ?? "",
-        )
-        .children(props.content),
-    );
-};
+  props: HoverCardProps<M, UiChildren<M, R1>, UiChildren<M, R2>>,
+) =>
+  Tooltip(h, {
+    ...(props.key !== undefined ? { key: props.key } : {}),
+    props: {
+      open: props.open,
+      delay: 100,
+      closeOnClick: false,
+      describesTrigger: true,
+      side: props.side ?? "left",
+      sideOffset: 14,
+    },
+    onEmit: {
+      RequestedOpen: () => props.onOpen,
+      RequestedClose: () => props.onClose,
+    },
+    view: (tooltip) =>
+      h.div.children(
+        tooltip
+          .trigger(
+            h.button
+              .attr("type", "button")
+              .class(
+                "w-full rounded-md text-left transition-colors",
+                FOCUS_RING_CLS,
+                props.triggerClassName ?? "",
+              )
+              // A touch screen has no hover, so a tap opens it too.
+              .on("click", props.onOpen),
+          )
+          .children(props.trigger),
+        tooltip
+          .positioner(h.div.class("m-0 overflow-visible border-0 bg-transparent p-0"))
+          .children(
+            tooltip
+              .popup(
+                h.div.class(
+                  "rounded-lg border border-surface-border bg-surface-popover p-4 text-text-inverse shadow-xl",
+                  props.widthClass ?? "w-[268px]",
+                  props.contentClassName ?? "",
+                ),
+              )
+              .children(props.content),
+          ),
+      ),
+  });

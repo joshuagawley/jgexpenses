@@ -5,6 +5,7 @@ export const Persona = {
   joshua: "Joshua Gawley",
   megan: "Megan S",
   rowan: "Rowan Browning",
+  nicholas: "Nicholas Gawley",
 } as const;
 
 /** Switch the dev-auth user via Settings. New browser contexts default to Joshua. */

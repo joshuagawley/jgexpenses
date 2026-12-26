@@ -99,6 +99,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       theme: $.props.initialTheme ?? "system",
       online: true,
       visible: true,
+      wideScreen: true,
       lastUsedGroupId: $.props.route._tag === "Group" ? $.props.route.params.groupId : "",
       mobileBalancesOpen: false,
       selectedEntryId: null,
@@ -125,6 +126,10 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     ),
     HtmlSubscription.onConnectivity((online) => GroupLedgerMessage.ChangedConnectivity({ online })),
     HtmlSubscription.onVisibility((visible) => GroupLedgerMessage.ChangedVisibility({ visible })),
+    // Tailwind's `lg` breakpoint, where the right rail appears.
+    HtmlSubscription.onMediaQuery("(min-width: 64rem)", (wideScreen) =>
+      GroupLedgerMessage.ChangedWideScreen({ wideScreen }),
+    ),
     HtmlSubscription.onWindow("focus", () => GroupLedgerMessage.FocusedWindow()),
     ...(canBackgroundRefresh(model) && model.visible
       ? [
@@ -139,7 +144,16 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       : []),
     HtmlSubscription.shortcuts([
       { key: "n", message: GroupLedgerMessage.OpenedAddModal() },
-      { key: "Escape", message: GroupLedgerMessage.PressedEscape(), whileTyping: true },
+      // Only while there is something to close: a matched key is taken from an open popover.
+      ...(model.selectedEntryId === null
+        ? []
+        : [
+            {
+              key: "Escape",
+              message: GroupLedgerMessage.PressedEscape(),
+              whileTyping: true,
+            } as const,
+          ]),
     ]),
   ],
   update: {
@@ -187,6 +201,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       }
       return evolved;
     },
+    ChangedWideScreen: ($, { wideScreen }) => $.evolve({ wideScreen }),
     SelectedTheme: ($, { theme }) =>
       $.evolve({ theme }).run(PersistTheme.make({ theme }).pipe(Command.asNoop)),
     SelectedEntry: ($, { entryId }) =>
@@ -547,12 +562,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       }
       return $;
     },
-    PressedEscape: ($) => {
-      if ($.model.selectedEntryId !== null || $.model.mobileBalancesOpen) {
-        return $.evolve({ selectedEntryId: null, mobileBalancesOpen: false });
-      }
-      return $;
-    },
+    PressedEscape: ($) => $.evolve({ selectedEntryId: null }),
     SucceededWorkspace: ($, { workspace }) => {
       const next = $.evolve(loadedWorkspace($.model, workspace));
       const shown = clearErrorToast($, next);

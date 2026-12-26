@@ -35,7 +35,6 @@ import {
   IconButton,
   Inline,
   NavList,
-  Stack,
   Stat,
   StatusDot,
   TabBar,
@@ -449,25 +448,6 @@ export interface MobileDetailSheetProps<R = never> {
   readonly receiptSlot?: UiChildren<GroupLedgerMsg, R> | undefined;
 }
 
-type MobileSheetCard = ReturnType<typeof OverallBalancesCard<GroupLedgerMsg>>;
-
-const wrapMobileBalanceSheet = (h: Html.H<GroupLedgerMsg>, card: MobileSheetCard) =>
-  Stack(h, {
-    gap: "sm-md",
-    children: [
-      Inline(h, {
-        justify: "end",
-        children: Button(h, {
-          variant: "link",
-          size: "sm",
-          onPress: GroupLedgerMessage.ToggledMobileBalancesSheet({ open: false }),
-          children: "Close",
-        }),
-      }),
-      card,
-    ],
-  });
-
 const renderMobileDetailContent = <R = never>(
   h: Html.H<GroupLedgerMsg>,
   props: MobileDetailSheetProps<R>,
@@ -475,38 +455,31 @@ const renderMobileDetailContent = <R = never>(
   if (props.selectedEntry !== undefined) {
     return ExpenseDetailCard(h, {
       entry: props.selectedEntry,
-      closeLabel: "Close",
-      onClose: GroupLedgerMessage.SelectedEntry({ entryId: null }),
       onEdit: GroupLedgerMessage.OpenedEditModal({ entryId: props.selectedEntry.id }),
       onDelete: GroupLedgerMessage.RequestedDeleteEntry({ entryId: props.selectedEntry.id }),
       receiptSlot: props.receiptSlot,
     });
   }
   if (props.route._tag === "All") {
-    return wrapMobileBalanceSheet(
-      h,
-      OverallBalancesCard(h, {
-        groups: props.groups,
-        totalPendingCount: props.totalPendingCount,
-        onSettlePerson: ({ groupId, userId }) =>
-          GroupLedgerMessage.RequestedSettleGroup({ groupId, withUserId: userId }),
-      }),
-    );
+    return OverallBalancesCard(h, {
+      groups: props.groups,
+      totalPendingCount: props.totalPendingCount,
+      onSettlePerson: ({ groupId, userId }) =>
+        GroupLedgerMessage.RequestedSettleGroup({ groupId, withUserId: userId }),
+    });
   }
   if (props.activeGroup !== undefined) {
-    return wrapMobileBalanceSheet(
-      h,
-      GroupBalanceCard(h, {
-        group: props.activeGroup,
-        onSettleUp: GroupLedgerMessage.RequestedSettleGroup({
-          groupId: props.activeGroup.groupId,
-          withUserId: null,
-        }),
-        onScheduled: GroupLedgerMessage.OpenedScheduledSettlementsModal({
-          groupId: props.activeGroup.groupId,
-        }),
+    return GroupBalanceCard(h, {
+      group: props.activeGroup,
+      inlineBreakdown: true,
+      onSettleUp: GroupLedgerMessage.RequestedSettleGroup({
+        groupId: props.activeGroup.groupId,
+        withUserId: null,
       }),
-    );
+      onScheduled: GroupLedgerMessage.OpenedScheduledSettlementsModal({
+        groupId: props.activeGroup.groupId,
+      }),
+    });
   }
   return false;
 };
@@ -516,5 +489,10 @@ export const MobileDetailSheet = <R = never>(
   props: MobileDetailSheetProps<R>,
 ) =>
   BottomSheet(h, {
+    title: props.selectedEntry !== undefined ? "Expense details" : "Balances",
+    onClose:
+      props.selectedEntry !== undefined
+        ? GroupLedgerMessage.SelectedEntry({ entryId: null })
+        : GroupLedgerMessage.ToggledMobileBalancesSheet({ open: false }),
     children: renderMobileDetailContent(h, props),
   });

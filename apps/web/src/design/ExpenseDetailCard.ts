@@ -16,8 +16,8 @@ import {
 
 export interface ExpenseDetailCardProps<M, R = never> {
   readonly entry: LedgerEntry;
-  readonly closeLabel: string;
-  readonly onClose: M;
+  /** The way back from the right rail; the phone sheet has its own Close button. */
+  readonly back?: { readonly label: string; readonly onPress: M } | undefined;
   readonly onEdit?: M | undefined;
   readonly onDelete?: M | undefined;
   readonly receiptSlot?: UiChildren<M, R> | undefined;
@@ -77,12 +77,13 @@ export const ExpenseDetailCard = <M, R = never>(
         gap: "sm-md",
         className: "mb-3",
         children: [
-          Button(h, {
-            variant: "link",
-            size: "sm",
-            onPress: props.onClose,
-            children: `← ${props.closeLabel}`,
-          }),
+          props.back !== undefined &&
+            Button(h, {
+              variant: "link",
+              size: "sm",
+              onPress: props.back.onPress,
+              children: `← ${props.back.label}`,
+            }),
           Text(h, {
             variant: "small",
             tone: "secondary",

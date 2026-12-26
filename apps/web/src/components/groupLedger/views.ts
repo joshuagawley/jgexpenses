@@ -358,8 +358,7 @@ const renderRightRail = (
     if (selectedEntry !== undefined) {
       content = ExpenseDetailCard(h, {
         entry: selectedEntry,
-        closeLabel: "Balances",
-        onClose: GroupLedgerMessage.SelectedEntry({ entryId: null }),
+        back: { label: "Balances", onPress: GroupLedgerMessage.SelectedEntry({ entryId: null }) },
         onEdit: GroupLedgerMessage.OpenedEditModal({ entryId: selectedEntry.id }),
         onDelete: GroupLedgerMessage.RequestedDeleteEntry({ entryId: selectedEntry.id }),
         receiptSlot: renderEntryReceiptSlot(h, model, selectedEntry, activeGroup, "desktop"),
@@ -493,7 +492,9 @@ export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedg
         inboxCount,
       }),
 
+      // On a wide screen the right rail shows this, and an open sheet would block the page.
       model.workspaceLoaded &&
+        !model.wideScreen &&
         (selectedEntry !== undefined || model.mobileBalancesOpen) &&
         MobileDetailSheet(h, {
           route: model.route,

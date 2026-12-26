@@ -43,8 +43,7 @@ const DetailShowcase = Html.component({
       children: [
         ExpenseDetailCard(h, {
           entry: h.props.entry,
-          closeLabel: "Balances",
-          onClose: DetailMsg.Action({ label: "Closed detail" }),
+          back: { label: "Balances", onPress: DetailMsg.Action({ label: "Closed detail" }) },
           onEdit: h.props.editable ? DetailMsg.Action({ label: "Opened edit modal" }) : undefined,
           onDelete: h.props.editable
             ? DetailMsg.Action({ label: "Requested delete confirmation" })

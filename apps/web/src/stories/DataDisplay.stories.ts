@@ -227,62 +227,59 @@ export const SettingRows: Story = {
   render: () => mountComponentStory(SettingsRowsShowcase, {}),
 };
 
-export const HoverCards: Story = {
-  render: () =>
-    mountViewStory((h) =>
-      storySection(
-        h,
-        "HoverCard (Hover or focus triggers to reveal pairwise popovers)",
-        h.div.class("flex flex-col items-center gap-8 py-12").children(
-          Card(h, {
-            className: "w-[280px]",
-            children: Stack(h, {
-              gap: "md",
-              children: [
-                HoverCard(h, {
-                  side: "right",
-                  triggerClassName: "p-2 hover:bg-surface-subtle",
-                  trigger: Text(h, {
-                    weight: "semibold",
-                    children: "Hover / focus → right popover",
-                  }),
-                  content: Stack(h, {
-                    gap: "xs",
-                    children: [
-                      Text(h, {
-                        variant: "small",
-                        tone: "inverse",
-                        weight: "bold",
-                        children: "Nicholas Patel",
-                      }),
-                      Text(h, { variant: "small", tone: "inverse", children: "Owes you £21.46" }),
-                    ],
-                  }),
+const HoverCardMsg = UiSchema.TaggedEnum({
+  Opened: { side: Schema.Literals(["left", "right"]) },
+  Closed: {},
+});
+
+const HoverCardShowcase = Html.component({
+  name: "HoverCardShowcase",
+  model: Schema.Struct({ open: Schema.NullOr(Schema.Literals(["left", "right"])) }),
+  message: HoverCardMsg,
+}).make({
+  init: () => ({ open: null }),
+  update: {
+    Opened: ($, { side }) => $.evolve({ open: side }),
+    Closed: ($) => $.evolve({ open: null }),
+  },
+  view: (h, model) =>
+    storySection(
+      h,
+      "HoverCard (hover, focus or tap to reveal pairwise popovers)",
+      h.div.class("flex flex-col items-center gap-8 py-12").children(
+        Card(h, {
+          className: "w-[280px]",
+          children: Stack(h, {
+            gap: "md",
+            children: (
+              [
+                { side: "right", name: "Nicholas Patel", owes: "Owes you £21.46" },
+                { side: "left", name: "Priya Shah", owes: "Owes you £14.00" },
+              ] as const
+            ).map(({ side, name, owes }) =>
+              HoverCard(h, {
+                key: side,
+                side,
+                open: model.open === side,
+                onOpen: HoverCardMsg.Opened({ side }),
+                onClose: HoverCardMsg.Closed(),
+                triggerClassName: "p-2 hover:bg-surface-subtle",
+                trigger: Text(h, { weight: "semibold", children: `Popover on the ${side}` }),
+                content: Stack(h, {
+                  gap: "xs",
+                  children: [
+                    Text(h, { variant: "small", tone: "inverse", weight: "bold", children: name }),
+                    Text(h, { variant: "small", tone: "inverse", children: owes }),
+                  ],
                 }),
-                HoverCard(h, {
-                  side: "left",
-                  triggerClassName: "p-2 hover:bg-surface-subtle",
-                  trigger: Text(h, {
-                    weight: "semibold",
-                    children: "← Hover / focus left popover",
-                  }),
-                  content: Stack(h, {
-                    gap: "xs",
-                    children: [
-                      Text(h, {
-                        variant: "small",
-                        tone: "inverse",
-                        weight: "bold",
-                        children: "Priya Shah",
-                      }),
-                      Text(h, { variant: "small", tone: "inverse", children: "Owes you £14.00" }),
-                    ],
-                  }),
-                }),
-              ],
-            }),
+              }),
+            ),
           }),
-        ),
+        }),
       ),
     ),
+});
+
+export const HoverCards: Story = {
+  render: () => mountComponentStory(HoverCardShowcase, {}),
 };

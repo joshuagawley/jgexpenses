@@ -249,21 +249,12 @@ const BottomSheetShowcase = Html.component({
       }),
       model.open &&
         BottomSheet(h, {
+          title: "Balances",
+          onClose: SheetMsg.SetOpen({ open: false }),
           children: Stack(h, {
             gap: "md",
             children: [
-              Inline(h, {
-                justify: "between",
-                children: [
-                  Text(h, { variant: "title", weight: "bold", children: "Group balances" }),
-                  Button(h, {
-                    variant: "link",
-                    size: "sm",
-                    onPress: SheetMsg.SetOpen({ open: false }),
-                    children: "Close",
-                  }),
-                ],
-              }),
+              Text(h, { variant: "title", weight: "bold", children: "Group balances" }),
               Text(h, {
                 as: "p",
                 variant: "small",

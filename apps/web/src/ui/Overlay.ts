@@ -2,7 +2,7 @@ import { type Component, View } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import { AlertDialog, Dialog } from "@effect/ui-kit";
 import { Button } from "#/ui/Button.ts";
-import type { UiChildren } from "#/ui/tokens.ts";
+import { FOCUS_RING_CLS, TOUCH_TARGET_CLS, type UiChildren } from "#/ui/tokens.ts";
 
 export type ModalSize = "sm" | "md" | "lg";
 
@@ -19,8 +19,12 @@ const modalWidthClass = (size: ModalSize): string => {
 
 export const DIALOG_BACKDROP_CLS = "fixed inset-0 bg-surface-popover/45 backdrop-blur-[2px]";
 export const DIALOG_VIEWPORT_CLS = "fixed inset-0 grid place-items-center p-4";
+/** The popup scrolls itself, so a dialog taller than the window never runs out of reach. */
 export const DIALOG_POPUP_CLS =
-  "w-full rounded-lg border border-surface-border bg-surface-card p-6 text-text-primary shadow-xl";
+  "max-h-[calc(100dvh-2rem)] w-full scroll-pb-24 overflow-y-auto overscroll-contain rounded-lg border border-surface-border bg-surface-card p-6 text-text-primary shadow-xl";
+/** Stays at the popup's bottom edge, past its padding, so its actions are always on screen. */
+const DIALOG_FOOTER_CLS =
+  "sticky -bottom-6 z-10 -mx-6 -mb-6 flex justify-end gap-2 border-t border-surface-hairline bg-surface-card px-6 py-4";
 
 export interface ModalDialogProps<M, C> {
   readonly open?: boolean | undefined;
@@ -55,7 +59,11 @@ const renderDialogHeader = <M>(
               .close(
                 h.button
                   .attr("type", "button")
-                  .class("text-small font-semibold text-text-link hover:underline"),
+                  .class(
+                    "rounded-sm text-small font-semibold text-text-link hover:underline",
+                    FOCUS_RING_CLS,
+                    TOUCH_TARGET_CLS,
+                  ),
               )
               .children(closeLabel),
           )
@@ -134,7 +142,7 @@ export const DialogFooter = <M>(h: Html.H<M>, props: DialogFooterProps<M>) => {
           children: props.submitLabel,
         });
 
-  return h.div.class("flex justify-end gap-2", props.marginTopClass ?? "mt-5").children(
+  return h.div.class(DIALOG_FOOTER_CLS, props.marginTopClass ?? "mt-5").children(
     Button(h, {
       variant: "secondary",
       type: "button",
@@ -178,7 +186,7 @@ export const ConfirmDialog = <M>(h: Html.H<M>, props: ConfirmDialogProps<M>) =>
               alertDialog
                 .description(h.p.class("mb-5 text-body text-text-secondary tabular-nums"))
                 .children(props.description),
-              h.div.class("flex justify-end gap-2").children(
+              h.div.class(DIALOG_FOOTER_CLS).children(
                 Button(h, {
                   variant: "secondary",
                   element: alertDialog.initialFocus(alertDialog.close(h.button)),
@@ -195,22 +203,58 @@ export const ConfirmDialog = <M>(h: Html.H<M>, props: ConfirmDialogProps<M>) =>
       ) ?? View.text(""),
   });
 
-export interface BottomSheetProps<C> {
-  readonly className?: string | undefined;
+export interface BottomSheetProps<M, C> {
+  /** Names the sheet for screen readers; the content shows its own heading. */
+  readonly title: string;
+  readonly onClose: M;
   readonly children: C;
 }
 
+/** A modal dialog that rises from the bottom edge, for phones. */
 export const BottomSheet = <M, R = never>(
   h: Html.H<M>,
-  props: BottomSheetProps<UiChildren<M, R>>,
+  props: BottomSheetProps<M, UiChildren<M, R>>,
 ) =>
-  h.div
-    .class(
-      "fixed inset-0 z-40 flex items-end bg-surface-popover/40 lg:hidden",
-      props.className ?? "",
-    )
-    .children(
-      h.div
-        .class("max-h-[80vh] w-full overflow-y-auto rounded-t-2xl bg-surface-card p-4 pb-8")
-        .children(props.children),
-    );
+  Dialog(h, {
+    key: "bottom-sheet",
+    props: { open: true },
+    onEmit: {
+      RequestedOpen: () => undefined,
+      RequestedClose: () => props.onClose,
+      Settled: () => undefined,
+    },
+    view: (dialog) =>
+      dialog
+        .portal(h.div)
+        ?.children(
+          dialog.backdrop(h.div.class("fixed inset-0 bg-surface-popover/40")),
+          dialog
+            .viewport(h.div.class("fixed inset-0 flex items-end"))
+            .children(
+              dialog
+                .popup(
+                  h.div.class(
+                    "max-h-[85dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl bg-surface-card px-4 pt-2 pb-8 text-text-primary",
+                  ),
+                )
+                .children(
+                  h.div
+                    .class("mb-1 flex justify-end")
+                    .children(
+                      dialog.title(h.h2.class("sr-only")).children(props.title),
+                      dialog
+                        .close(
+                          h.button
+                            .attr("type", "button")
+                            .class(
+                              "min-h-[44px] min-w-[44px] rounded-md px-2 text-small font-semibold text-text-link hover:underline",
+                              FOCUS_RING_CLS,
+                            ),
+                        )
+                        .children("Close"),
+                    ),
+                  props.children,
+                ),
+            ),
+        ) ?? View.text(""),
+  });

@@ -141,6 +141,8 @@ export const GroupLedgerModel = Schema.Struct({
   theme: ThemePreference,
   online: Schema.Boolean,
   visible: Schema.Boolean,
+  /** Wide enough for the right rail, which replaces the phone sheet. */
+  wideScreen: Schema.Boolean,
   lastUsedGroupId: Schema.String,
   mobileBalancesOpen: Schema.Boolean,
   selectedEntryId: Schema.NullOr(Schema.String),
