@@ -81,7 +81,8 @@ private struct RowBackground: View {
     let isSelected: Bool
 
     var body: some View {
-        Theme.card.overlay(alignment: .leading) {
+        ZStack(alignment: .leading) {
+            Theme.card
             if isSelected {
                 Theme.selection
                 Theme.link.frame(width: 4)
