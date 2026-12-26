@@ -61,11 +61,18 @@ fun MoneyText(
     weight: FontWeight = FontWeight.SemiBold,
 ) = Text(Money.format(minor, currency), color = color, style = style.tabular, fontWeight = weight)
 
-/** "You are owed" over the amount, in the colour of its direction. */
+/**
+ * "You are owed" over the amount, in the colour of its direction. Only your own balances are
+ * coloured: what another member owes is no debt of yours, and may even be owed to you.
+ */
 @Composable
 fun NetBalance(netMinor: Long, currency: String, isMe: Boolean) {
     val impact = Impact.of(netMinor)
-    val color = LocalLedgerColors.current.of(impact)
+    val color = if (isMe || impact == Impact.Settled) {
+        LocalLedgerColors.current.of(impact)
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
     Column(horizontalAlignment = Alignment.End) {
         val label = when (impact) {
             Impact.Credit -> if (isMe) "You are owed" else "Is owed"
