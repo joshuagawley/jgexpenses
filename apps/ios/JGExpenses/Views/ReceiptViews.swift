@@ -302,6 +302,7 @@ private struct ItemizeView: View {
                         isSaving = false
                     }
                 }
+                .prominentAction()
                 .disabled(isSaving || (try? result.get()) == nil)
             }
         }

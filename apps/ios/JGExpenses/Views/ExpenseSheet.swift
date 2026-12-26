@@ -29,7 +29,8 @@ struct ExpenseSheet: View {
             .cancellable(isEdited: form.hasEdits(since: opened), isBusy: isSaving)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save).disabled(isSaving || form.input == nil)
+                    Button("Save", action: save).prominentAction()
+                        .disabled(isSaving || form.input == nil)
                 }
             }
             .onAppear { isTitleFocused = form.entry == nil && form.bank == nil }

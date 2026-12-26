@@ -53,6 +53,16 @@ extension View {
 
     func ledgerBackground() -> some View { modifier(LedgerBackground()) }
 
+    /// Sets a bar's main action apart from Cancel and the rest.
+    @ViewBuilder
+    func prominentAction() -> some View {
+        if #available(iOS 26, *) {
+            buttonStyle(.glassProminent).tint(Theme.action)
+        } else {
+            fontWeight(.semibold)
+        }
+    }
+
     /// Adds Cancel to a form in a sheet, which asks first once something would be lost.
     func cancellable(isEdited: Bool, isBusy: Bool) -> some View {
         modifier(Cancellable(isEdited: isEdited, isBusy: isBusy))

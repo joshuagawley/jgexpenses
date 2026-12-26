@@ -134,6 +134,7 @@ struct FormSheet<Content: View>: View {
                                 isBusy = false
                             }
                         }
+                        .prominentAction()
                         .disabled(isBusy || !canSubmit)
                     }
                 }

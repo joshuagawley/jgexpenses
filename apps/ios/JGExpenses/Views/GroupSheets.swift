@@ -130,7 +130,9 @@ struct DoneButton: ToolbarContent {
     @Environment(\.dismiss) private var dismiss
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+        ToolbarItem(placement: .confirmationAction) {
+            Button("Done") { dismiss() }.prominentAction()
+        }
     }
 }
 
