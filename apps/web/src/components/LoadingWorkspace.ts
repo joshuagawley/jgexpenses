@@ -22,8 +22,8 @@ const LEDGER_PLACEHOLDER_ROWS = [
 ] as const;
 
 const MEMBER_PLACEHOLDER_ROWS = [
-  { name: "w-28", balance: "w-24", tone: "bg-money-credit/25" },
-  { name: "w-24", balance: "w-20", tone: "bg-money-debt/25" },
+  { name: "w-28", balance: "w-24" },
+  { name: "w-24", balance: "w-20" },
 ] as const;
 
 export const LoadingSidebarGroups = <M>(h: Html.H<M>) =>
@@ -170,7 +170,7 @@ export const LoadingRightRail = <M>(h: Html.H<M>, props: LoadingRightRailProps) 
                       .class("min-w-0 flex-1 space-y-1.5")
                       .children(
                         h.div.class("h-3.5 rounded-sm bg-surface-border/70", member.name),
-                        h.div.class("h-3 rounded-sm", member.tone, member.balance),
+                        h.div.class("h-3 rounded-sm bg-surface-border/70", member.balance),
                       ),
                   ),
               ),

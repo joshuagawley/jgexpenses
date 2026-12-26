@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeOverallBalances } from "#/design/GroupBalanceCard.ts";
+import { balancePresentation, computeOverallBalances } from "#/design/GroupBalanceCard.ts";
 import {
   type BreakdownLine,
   type GroupSnapshot,
@@ -114,6 +114,21 @@ describe("computeOverallBalances", () => {
     expect(totals).toEqual([
       { currency: "GBP", owedToYouMinor: 250, youOweMinor: 1_000 },
       { currency: "EUR", owedToYouMinor: 400, youOweMinor: 0 },
+    ]);
+  });
+});
+
+describe("balancePresentation", () => {
+  it("colours only your own balances", () => {
+    expect([1, -1, 0].map((minor) => balancePresentation(minor, "you").tone)).toEqual([
+      "credit",
+      "debt",
+      "secondary",
+    ]);
+    expect([1, -1, 0].map((minor) => balancePresentation(minor, "member").tone)).toEqual([
+      "primary",
+      "primary",
+      "secondary",
     ]);
   });
 });

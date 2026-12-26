@@ -1,6 +1,7 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
+import { balancePresentation } from "#/design/GroupBalanceCard.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
 import { GroupInviteInfo, GroupSnapshot, type MemberBalance } from "#/state/ledgerSelectors.ts";
 import {
@@ -143,11 +144,6 @@ const confirmRemoveMessage = (
   return `Leave "${groupName}"? You can only rejoin with a new invite.`;
 };
 
-const memberStatusTone = (netMinor: number): "secondary" | "credit" | "debt" => {
-  if (netMinor === 0) return "secondary";
-  return netMinor > 0 ? "credit" : "debt";
-};
-
 const renderMemberConfirmBar = (
   h: Html.H<GroupSettingsMsg>,
   group: GroupSnapshot,
@@ -240,7 +236,8 @@ const renderMembersSection = (
                     Text(h, {
                       as: "div",
                       variant: "small",
-                      tone: memberStatusTone(member.netMinor),
+                      tone: balancePresentation(member.netMinor, member.isMe ? "you" : "member")
+                        .tone,
                       tabular: true,
                       children: memberStatusText(member, group.baseCurrency),
                     }),

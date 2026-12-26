@@ -19,41 +19,41 @@ import {
   Text,
 } from "#/ui/index.ts";
 
-export const balancePresentation = (
-  minor: number,
-  subject: "you" | "member",
-): {
-  readonly tone: "credit" | "debt" | "secondary";
+interface BalancePresentation {
+  readonly tone: "credit" | "debt" | "primary" | "secondary";
   readonly heroTone: "credit" | "debt" | "primary";
   readonly label: string;
   readonly shortLabel: string;
   readonly prefix: string;
-} => {
-  if (minor > 0) {
+}
+
+const outstanding = (tone: "credit" | "debt" | "primary", label: string): BalancePresentation => ({
+  tone,
+  heroTone: tone,
+  label,
+  shortLabel: label,
+  prefix: `${label} `,
+});
+
+/**
+ * Only your own balances are coloured: what another member owes is no debt of yours, and may even
+ * be owed to you.
+ */
+export const balancePresentation = (
+  minor: number,
+  subject: "you" | "member",
+): BalancePresentation => {
+  if (minor === 0) {
     return {
-      tone: "credit",
-      heroTone: "credit",
-      label: subject === "you" ? "You are owed" : "Is owed",
-      shortLabel: subject === "you" ? "You are owed" : "Is owed",
-      prefix: subject === "you" ? "You are owed " : "Is owed ",
+      tone: "secondary",
+      heroTone: "primary",
+      label: subject === "you" ? "All settled up" : "Settled up",
+      shortLabel: "Settled up",
+      prefix: "Settled up",
     };
   }
-  if (minor < 0) {
-    return {
-      tone: "debt",
-      heroTone: "debt",
-      label: subject === "you" ? "You owe" : "Owes",
-      shortLabel: subject === "you" ? "You owe" : "Owes",
-      prefix: subject === "you" ? "You owe " : "Owes ",
-    };
-  }
-  return {
-    tone: "secondary",
-    heroTone: "primary",
-    label: subject === "you" ? "All settled up" : "Settled up",
-    shortLabel: "Settled up",
-    prefix: "Settled up",
-  };
+  if (subject === "member") return outstanding("primary", minor > 0 ? "Is owed" : "Owes");
+  return minor > 0 ? outstanding("credit", "You are owed") : outstanding("debt", "You owe");
 };
 
 const syncButtonLabel = (syncing: boolean | undefined, online: boolean | undefined): string => {
@@ -111,6 +111,7 @@ const renderBreakdownLine = <M>(
   const isCredit = b.direction === "credit";
   const verb = breakdownVerb(isMe, isCredit);
   const prep = isCredit ? " by " : " to ";
+  const tone = isCredit ? "text-money-credit" : "text-money-debt";
 
   return h.li
     .class("flex items-baseline gap-2")
@@ -119,7 +120,7 @@ const renderBreakdownLine = <M>(
       h.span.children(
         verb,
         h.span
-          .class("font-semibold tabular-nums", isCredit ? "text-money-credit" : "text-money-debt")
+          .class("font-semibold tabular-nums", isMe ? tone : "")
           .children(formatMinor(b.amountMinor, currency)),
         `${prep}${b.otherName}`,
       ),
