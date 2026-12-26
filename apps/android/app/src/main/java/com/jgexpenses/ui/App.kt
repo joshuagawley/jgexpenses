@@ -2,8 +2,16 @@ package com.jgexpenses.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -15,27 +23,39 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.jgexpenses.R
+import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.AppState
 import com.jgexpenses.model.AuthMode
@@ -111,94 +131,120 @@ private fun MainScreen(
         if (group != null) openGroupId = null else destination = Destination.Groups
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(group?.name ?: destination.label) },
-                navigationIcon = {
-                    if (group != null) {
-                        IconButton({ openGroupId = null }) {
-                            Icon(painterResource(R.drawable.ic_back), "Back to groups")
-                        }
-                    }
-                },
-                actions = {
-                    SyncStatusPill(state, model::requestSync)
-                    if (group != null) {
-                        IconButton({ sheet = Sheet.AddExpense }) {
-                            Icon(painterResource(R.drawable.ic_add), "Add expense")
-                        }
-                        ActionMenu(
-                            R.drawable.ic_more,
-                            "Group options",
-                            "Invite" to { sheet = Sheet.Invite },
-                            "Manage group" to { sheet = Sheet.Manage },
-                        )
-                    } else if (destination == Destination.Groups) {
-                        ActionMenu(
-                            R.drawable.ic_add,
-                            "Add group",
-                            "New group" to { sheet = Sheet.NewGroup },
-                            "Join with invite" to { sheet = Sheet.JoinGroup },
-                        )
-                    }
-                },
-            )
-        },
-        bottomBar = {
-            NavigationBar {
-                Destination.entries.forEach {
-                    NavigationBarItem(
-                        selected = it == destination,
-                        onClick = {
-                            // Choosing the current tab again returns to its first screen.
-                            if (it == destination) openGroupId = null
-                            destination = it
-                        },
-                        icon = {
-                            val badge = if (it == Destination.Inbox) workspace.bankInbox.size else 0
-                            BadgedBox({ if (badge > 0) Badge { Text("$badge") } }) {
-                                Icon(painterResource(it.icon), null)
+    val showsRail = windowWidth() >= RAIL_MIN_WIDTH
+    val showsPanes = destination == Destination.Groups && windowWidth() >= PANES_MIN_WIDTH
+    val choose = { chosen: Destination ->
+        // Choosing the current tab again returns to its first screen.
+        if (chosen == destination) openGroupId = null
+        destination = chosen
+    }
+    val addGroup: @Composable () -> Unit = {
+        ActionMenu(
+            R.drawable.ic_add,
+            "Add group",
+            "New group" to { sheet = Sheet.NewGroup },
+            "Join with invite" to { sheet = Sheet.JoinGroup },
+        )
+    }
+    val groups: @Composable () -> Unit = {
+        GroupsScreen(
+            workspace.groups,
+            openGroupId.takeIf { showsPanes },
+            onCreate = { sheet = Sheet.NewGroup },
+            onJoin = { sheet = Sheet.JoinGroup },
+        ) { openGroupId = it.groupId }
+    }
+
+    Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+        if (showsRail) DestinationRail(destination, workspace.bankInbox.size, choose)
+        if (showsPanes) {
+            Scaffold(
+                Modifier.width(360.dp),
+                topBar = { TopAppBar(title = { BarTitle("Groups") }, actions = { addGroup() }) },
+            ) { padding -> Box(Modifier.padding(padding)) { groups() } }
+            VerticalDivider()
+        }
+        Scaffold(
+            Modifier.weight(1f),
+            topBar = {
+                // A name needs the room more than the status does.
+                val isTight = windowWidth() / LocalDensity.current.fontScale < TIGHT_WIDTH
+                val statusBelow = isTight || group != null && !showsRail
+                Column {
+                    TopAppBar(
+                        title = { BarTitle(group?.name ?: if (showsPanes) "" else destination.label) },
+                        navigationIcon = {
+                            if (group != null && !showsPanes) {
+                                IconButton({ openGroupId = null }) {
+                                    Icon(painterResource(R.drawable.ic_back), "Back to groups")
+                                }
                             }
                         },
-                        label = { Text(it.label) },
+                        actions = {
+                            if (!statusBelow) SyncStatusPill(state, model::requestSync)
+                            if (group != null) {
+                                IconButton({ sheet = Sheet.AddExpense }) {
+                                    Icon(painterResource(R.drawable.ic_add), "Add expense")
+                                }
+                                ActionMenu(
+                                    R.drawable.ic_more,
+                                    "Group options",
+                                    "Invite" to { sheet = Sheet.Invite },
+                                    "Manage group" to { sheet = Sheet.Manage },
+                                )
+                            } else if (destination == Destination.Groups && !showsPanes) {
+                                addGroup()
+                            }
+                        },
                     )
-                }
-            }
-        },
-    ) { padding ->
-        PullToRefreshBox(
-            isRefreshing = state.isSyncing,
-            onRefresh = model::requestSync,
-            modifier = Modifier.padding(padding).fillMaxSize(),
-        ) {
-            when (destination) {
-                Destination.Groups ->
-                    if (group == null) {
-                        GroupsScreen(
-                            workspace.groups,
-                            onCreate = { sheet = Sheet.NewGroup },
-                            onJoin = { sheet = Sheet.JoinGroup },
-                        ) { openGroupId = it.groupId }
-                    } else {
-                        GroupScreen(
-                            model,
-                            group,
-                            isUnreadable = group.groupId in workspace.unreadableGroupIds,
-                            onSettle = { sheet = Sheet.SettleUp },
-                            onSchedules = { sheet = Sheet.Schedules },
-                        ) { openEntryId = it.id }
+                    if (statusBelow) {
+                        Row(Modifier.padding(horizontal = DesignTokens.spacingXs)) {
+                            SyncStatusPill(state, model::requestSync)
+                        }
                     }
-                Destination.AllExpenses -> AllExpensesScreen(
-                    model,
-                    workspace,
-                    onSettle = { group, line ->
-                        settlingGroupId = group.groupId
-                        settlingUserId = line.otherUserId
-                    },
-                ) { openEntryId = it.id }
-                Destination.Inbox -> InboxScreen(model, workspace)
-                Destination.Settings -> SettingsScreen(model, state, workspace, appearance, onAppearance)
+                }
+            },
+            bottomBar = {
+                if (!showsRail) DestinationBar(destination, workspace.bankInbox.size, choose)
+            },
+        ) { padding ->
+            PullToRefreshBox(
+                isRefreshing = state.isSyncing,
+                onRefresh = model::requestSync,
+                modifier = Modifier.padding(padding).fillMaxSize(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                when (destination) {
+                    Destination.Groups ->
+                        if (group != null) {
+                            // A new identity, so one group's filters never carry over to the next.
+                            key(group.groupId) {
+                                GroupScreen(
+                                    model,
+                                    group,
+                                    isUnreadable = group.groupId in workspace.unreadableGroupIds,
+                                    onSettle = { sheet = Sheet.SettleUp },
+                                    onSchedules = { sheet = Sheet.Schedules },
+                                ) { openEntryId = it.id }
+                            }
+                        } else if (showsPanes) {
+                            if (workspace.groups.isNotEmpty()) {
+                                Hint("Choose a group", Modifier.align(Alignment.Center))
+                            }
+                        } else {
+                            groups()
+                        }
+                    Destination.AllExpenses -> AllExpensesScreen(
+                        model,
+                        workspace,
+                        onSettle = { group, line ->
+                            settlingGroupId = group.groupId
+                            settlingUserId = line.otherUserId
+                        },
+                    ) { openEntryId = it.id }
+                    Destination.Inbox -> InboxScreen(model, workspace)
+                    Destination.Settings -> SettingsScreen(model, state, workspace, appearance, onAppearance)
+                }
             }
         }
     }
@@ -223,6 +269,63 @@ private fun MainScreen(
         EntryDetailSheet(model, entry, itsGroup) { openEntryId = null }
     }
 }
+
+private val RAIL_MIN_WIDTH = 600.dp
+private val PANES_MIN_WIDTH = 840.dp
+
+/** Below this many dp per unit of font scale, a name and a status do not fit one bar. */
+private val TIGHT_WIDTH = 340.dp
+
+@Composable
+private fun windowWidth(): Dp =
+    with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+
+@Composable
+private fun BarTitle(text: String) = Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+@Composable
+private fun DestinationBar(current: Destination, inboxCount: Int, onChoose: (Destination) -> Unit) =
+    NavigationBar {
+        Destination.entries.forEach {
+            NavigationBarItem(
+                selected = it == current,
+                onClick = { onChoose(it) },
+                icon = { DestinationIcon(it, inboxCount) },
+                label = { DestinationLabel(it) },
+            )
+        }
+    }
+
+@Composable
+private fun DestinationRail(current: Destination, inboxCount: Int, onChoose: (Destination) -> Unit) =
+    NavigationRail {
+        Destination.entries.forEach {
+            NavigationRailItem(
+                selected = it == current,
+                onClick = { onChoose(it) },
+                icon = { DestinationIcon(it, inboxCount) },
+                label = { DestinationLabel(it) },
+            )
+        }
+    }
+
+@Composable
+private fun DestinationIcon(destination: Destination, inboxCount: Int) {
+    val badge = if (destination == Destination.Inbox) inboxCount else 0
+    BadgedBox({ if (badge > 0) Badge { Text("$badge") } }) {
+        Icon(painterResource(destination.icon), null)
+    }
+}
+
+/** Four labels share the width, so past a point larger text would only break them mid-word. */
+@Composable
+private fun DestinationLabel(destination: Destination) {
+    val density = LocalDensity.current
+    val capped = Density(density.density, density.fontScale.coerceAtMost(MAX_LABEL_SCALE))
+    CompositionLocalProvider(LocalDensity provides capped) { BarTitle(destination.label) }
+}
+
+private const val MAX_LABEL_SCALE = 1.2f
 
 /** An icon that opens a menu of [actions]. */
 @Composable

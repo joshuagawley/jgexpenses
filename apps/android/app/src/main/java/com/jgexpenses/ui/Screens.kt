@@ -8,13 +8,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -46,13 +49,18 @@ import com.jgexpenses.model.debts
 import com.jgexpenses.platform.write
 import kotlinx.coroutines.launch
 
+/** Fills the screen up to a width where names and amounts are still easy to pair up. */
+fun Modifier.listWidth() = widthIn(max = 720.dp).fillMaxSize()
+
 @Composable
 fun GroupsScreen(
     groups: List<Group>,
+    /** The group shown beside this list, if one is. */
+    openGroupId: String?,
     onCreate: () -> Unit,
     onJoin: () -> Unit,
     onOpen: (Group) -> Unit,
-) = LazyColumn(Modifier.fillMaxSize()) {
+) = LazyColumn(Modifier.listWidth()) {
     if (groups.isEmpty()) {
         item {
             Column(Modifier.padding(DesignTokens.spacingMd)) {
@@ -73,7 +81,14 @@ fun GroupsScreen(
                 null
             },
             trailingContent = { NetBalance(group.yourNetMinor, group.baseCurrency, isMe = true) },
-            modifier = Modifier.heightIn(min = 68.dp).clickable { onOpen(group) },
+            modifier = Modifier
+                .heightIn(min = 68.dp)
+                .selectable(selected = group.groupId == openGroupId) { onOpen(group) },
+            colors = if (group.groupId == openGroupId) {
+                ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+            } else {
+                ListItemDefaults.colors()
+            },
         ) { Text(group.name, fontWeight = FontWeight.SemiBold) }
         HorizontalDivider()
     }
@@ -91,7 +106,7 @@ fun GroupScreen(
     var filter by rememberForm { LedgerFilter() }
     var choosesFilters by rememberSaveable { mutableStateOf(false) }
     val shown = remember(group.entries, filter) { filter.matches(group.entries) }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.listWidth()) {
         // While searching, the results come first.
         if (filter.text.isBlank()) {
             item {
@@ -180,7 +195,7 @@ fun AllExpensesScreen(
     var choosesFilters by rememberSaveable { mutableStateOf(false) }
     val entries = remember(workspace) { workspace.entries }
     val shown = remember(entries, filter) { filter.matches(entries) }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.listWidth()) {
         // While searching, the results come first.
         if (filter.text.isBlank()) {
             item { SectionHeader("Overall balances") }
@@ -258,7 +273,7 @@ fun SettingsScreen(
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.listWidth()) {
         item {
             SectionHeader("Appearance")
             Column(Modifier.padding(horizontal = DesignTokens.spacingMd)) {

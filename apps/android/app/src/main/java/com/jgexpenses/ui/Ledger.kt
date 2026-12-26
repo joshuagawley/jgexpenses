@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -160,12 +161,48 @@ private fun ExpenseRow(entry: LedgerEntry, showsGroup: Boolean, onOpen: () -> Un
     val date = LedgerDate.of(entry.isoDate)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val small = MaterialTheme.typography.bodySmall
+    val isLargeText = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
+    val description = @Composable {
+        Text(
+            entry.title,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = if (isLargeText) Int.MAX_VALUE else 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val detail = entry.detail(showsGroup)
+        if (detail.isNotEmpty()) Text(detail, color = muted, style = small.tabular)
+        if (entry.unsynced) {
+            Text("• Unsynced", color = LocalLedgerColors.current.pending, style = small)
+        }
+    }
+    val share = @Composable {
+        val isSettlement = entry.kind == EntryKind.Settlement
+        val impact = if (isSettlement) Impact.Settled else entry.impactType
+        val color = LocalLedgerColors.current.of(impact)
+        val label = if (isSettlement) "Settled" else impact.label
+        Text(label, color = color, style = MaterialTheme.typography.labelMedium)
+        if (isSettlement) {
+            MoneyText(entry.amountMinor, entry.currency, color)
+        } else {
+            MoneyText(entry.impactMinor, entry.baseCurrency, color)
+        }
+    }
+    val row = Modifier
+        .fillMaxWidth()
+        .clickable(onClick = onOpen)
+        .heightIn(min = 68.dp)
+        .padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm)
+    if (isLargeText) {
+        // Beside each other, neither the name nor the amount would fit.
+        Column(row) {
+            Text("${date.day} ${date.month}", color = muted, style = small.tabular)
+            description()
+            share()
+        }
+        return
+    }
     Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .heightIn(min = 68.dp)
-            .padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm),
+        row,
         horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSmMd),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -173,28 +210,12 @@ private fun ExpenseRow(entry: LedgerEntry, showsGroup: Boolean, onOpen: () -> Un
             Text(date.day, color = muted, style = MaterialTheme.typography.bodyLarge.tabular)
             Text(date.month, color = muted, style = small)
         }
-        Column(Modifier.weight(1f)) {
-            Text(entry.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val detail = entry.detail(showsGroup)
-            if (detail.isNotEmpty()) Text(detail, color = muted, style = small.tabular)
-            if (entry.unsynced) {
-                Text("• Unsynced", color = LocalLedgerColors.current.pending, style = small)
-            }
-        }
-        val isSettlement = entry.kind == EntryKind.Settlement
-        val impact = if (isSettlement) Impact.Settled else entry.impactType
-        val color = LocalLedgerColors.current.of(impact)
-        Column(horizontalAlignment = Alignment.End) {
-            val label = if (isSettlement) "Settled" else impact.label
-            Text(label, color = color, style = MaterialTheme.typography.labelMedium)
-            if (isSettlement) {
-                MoneyText(entry.amountMinor, entry.currency, color)
-            } else {
-                MoneyText(entry.impactMinor, entry.baseCurrency, color)
-            }
-        }
+        Column(Modifier.weight(1f)) { description() }
+        Column(horizontalAlignment = Alignment.End) { share() }
     }
 }
+
+private const val LARGE_TEXT_SCALE = 1.5f
 
 private val Impact.label get() = if (this == Impact.Credit) "You lent" else "You borrowed"
 
