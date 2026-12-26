@@ -153,7 +153,7 @@ const renderExactRow = (
   baseExp: number,
   baseStep: number,
 ) =>
-  h.div.class("grid grid-cols-[1fr_112px] items-center gap-2").children(
+  h.div.class("grid grid-cols-[1fr_7rem] items-center gap-2").children(
     Text(h, { variant: "body", children: member.name }),
     NumberInputField(h, {
       key: `exact-${member.userId}`,
@@ -186,7 +186,7 @@ const renderWeightedRow = (
     readonly onChange: (value: number | null) => AddExpenseMsg;
   },
 ) =>
-  h.div.class("grid grid-cols-[1fr_84px_76px] items-center gap-2").children(
+  h.div.class("grid grid-cols-[1fr_5.25rem_4.75rem] items-center gap-2").children(
     Text(h, { variant: "body", children: opts.memberName }),
     NumberInputField(h, {
       key: opts.key,
@@ -547,7 +547,7 @@ export const AddExpenseDialog = Html.component({
                   error: dateError,
                   onInput: (value) => AddExpenseMessage.ChangedDate({ value }),
                 }),
-                h.div.class("grid grid-cols-[1fr_96px] gap-2").children(
+                h.div.class("grid grid-cols-[1fr_6rem] gap-2").children(
                   NumberInputField(h, {
                     key: "amount",
                     label: "Amount",
@@ -606,6 +606,7 @@ export const AddExpenseDialog = Html.component({
                     justify: "between",
                     align: "center",
                     gap: "sm",
+                    wrap: true,
                     children: [
                       Text(h, {
                         variant: "small",

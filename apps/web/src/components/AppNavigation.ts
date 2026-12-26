@@ -285,6 +285,7 @@ export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSn
       Inline(h, {
         justify: "between",
         gap: "sm-md",
+        wrap: true,
         className: "p-4",
         children: [
           h.div.children(

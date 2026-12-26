@@ -29,6 +29,7 @@
   - `Title` (`20px`, bold `700`) — Page title (`Twins`, `All expenses`, `Bank inbox`).
   - `Body` (`14px`, semibold `600` for row titles, card titles, and your share; medium `500` for buttons; regular `400` for day numbers and sidebar items).
   - `Small` (`12px`, medium/regular) — Paid totals, column labels, subtitles, month headers, dates, and pills.
+- **Web sizes follow the browser:** Font tokens are generated in `rem`, and columns that hold text are sized in `rem`. Fields use `16px` text on touch screens, because iOS zooms the page into anything smaller.
 - **Mobile type scale & targets:** Map roles to native **Apple HIG Dynamic Type** (`32 / 28 / 16–17 / 13 pt`) on iOS and **Material 3** typography on Android. Enforce minimum **`44 × 44 pt` (iOS)** / **`48 × 48 dp` (Android)** hit targets on every interactive control (`+`, `Settle up`, `Split`, `Not shared`, `View all`, back button).
 - **Spacing & radii:** Strict spacing scale `4, 8, 12, 16, 24, 32, 48px`; radii `6px` (`sm`), `8px` (`md`), `12px` (`lg`), `9999px` (`pill`). Preserve generous outer margins around the centered Desktop workspace.
 - **Sentence case everywhere:** Never use Title Case or ALL CAPS in UI chrome (`Bank inbox`, `Group balances`, `All expenses`, `December 2026`, `14 Dec`, `You lent`, `You borrowed`, `Settled`).

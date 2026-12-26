@@ -20,11 +20,14 @@ import {
   type UiChildren,
 } from "#/ui/tokens.ts";
 
-export const INPUT_BASE_CLS = `w-full rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary placeholder:text-text-placeholder ${FOCUS_RING_TIGHT_CLS} ${TOUCH_TARGET_CLS}`;
+/** iOS zooms the page when a field with text under 16px gets focus. */
+const FIELD_TEXT_CLS = "text-body pointer-coarse:text-base";
+
+export const INPUT_BASE_CLS = `w-full rounded-md border bg-surface-input px-3 py-2 ${FIELD_TEXT_CLS} text-text-primary placeholder:text-text-placeholder ${FOCUS_RING_TIGHT_CLS} ${TOUCH_TARGET_CLS}`;
 export const LABEL_TEXT_CLS = "text-small font-semibold text-text-secondary";
 export const FIELD_ERROR_CLS = "block text-small text-sync-error";
 
-export const SELECT_TRIGGER_CLS = `flex w-full items-center justify-between gap-2 rounded-md border border-surface-input-border bg-surface-input px-3 py-2 text-left text-body text-text-primary ${FOCUS_RING_TIGHT_CLS} ${TOUCH_TARGET_CLS}`;
+export const SELECT_TRIGGER_CLS = `flex w-full items-center justify-between gap-2 rounded-md border border-surface-input-border bg-surface-input px-3 py-2 text-left ${FIELD_TEXT_CLS} text-text-primary ${FOCUS_RING_TIGHT_CLS} ${TOUCH_TARGET_CLS}`;
 const SELECT_POSITIONER_CLS = "m-0 overflow-visible border-0 bg-transparent p-0";
 const SELECT_POPUP_CLS =
   "max-h-60 min-w-[var(--anchor-width)] overflow-y-auto rounded-md border border-surface-border bg-surface-card p-1 shadow-lg";
@@ -202,7 +205,7 @@ export const CopyableInput = <M>(h: Html.H<M>, props: CopyableInputProps<M>) =>
         .attrs({ type: "text", readonly: "", "aria-label": props.label })
         .value(props.value)
         .class(
-          "min-w-0 flex-1 rounded-md border border-surface-input-border bg-surface-subtle px-3 py-2 text-small text-text-primary tabular-nums",
+          "min-w-0 flex-1 rounded-md border border-surface-input-border bg-surface-subtle px-3 py-2 text-small text-text-primary tabular-nums pointer-coarse:text-base",
           FOCUS_RING_TIGHT_CLS,
         ),
       Button(h, {
@@ -384,7 +387,8 @@ export const NativeSelect = <M>(h: Html.H<M>, props: NativeSelectProps<M>) => {
   return builder
     .disabled(props.disabled === true)
     .class(
-      "min-h-[36px] rounded-md border border-surface-input-border bg-surface-input px-3 py-1.5 text-body text-text-primary placeholder:text-text-placeholder",
+      "min-h-[36px] rounded-md border border-surface-input-border bg-surface-input px-3 py-1.5 text-text-primary",
+      FIELD_TEXT_CLS,
       FOCUS_RING_TIGHT_CLS,
       TOUCH_TARGET_CLS,
       props.className ?? "",
@@ -438,7 +442,8 @@ export const OtpInputField = <M>(h: Html.H<M>, props: OtpInputFieldProps<M>) => 
                 otpField.input({
                   element: field.member(
                     h.input.class(
-                      "h-11 w-full rounded-md border bg-surface-input text-center text-body font-semibold text-text-primary tabular-nums",
+                      "h-11 w-full rounded-md border bg-surface-input text-center font-semibold text-text-primary tabular-nums",
+                      FIELD_TEXT_CLS,
                       FOCUS_RING_TIGHT_CLS,
                       props.error ? "border-sync-error" : "border-surface-input-border",
                     ),
@@ -473,7 +478,10 @@ export const SegmentedControl = <M, V extends string>(
   h.div
     .attr("role", "group")
     .attr("aria-label", props.ariaLabel)
-    .class("inline-flex rounded-md bg-surface-subtle p-1", props.className ?? "")
+    .class(
+      "inline-flex max-w-full flex-wrap rounded-md bg-surface-subtle p-1",
+      props.className ?? "",
+    )
     .children(
       ...props.options.map((option) => {
         const active = props.value === option.value;
@@ -538,7 +546,7 @@ export const CheckboxField = <M>(h: Html.H<M>, props: CheckboxFieldProps<M>) =>
             .children(
               checkbox.checked
                 ? checkbox
-                    .indicator(h.span.class("text-[11px] leading-none font-bold"))
+                    .indicator(h.span.class("text-[0.6875rem] leading-none font-bold"))
                     .children("✓")
                 : checkbox.indicator(h.span),
             ),

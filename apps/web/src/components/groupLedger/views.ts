@@ -88,7 +88,7 @@ const renderMainHeaderActions = (
         }),
       Button(h, {
         variant: "primary",
-        className: "hidden lg:inline-flex",
+        className: "max-lg:hidden",
         onPress: GroupLedgerMessage.OpenedAddModal(),
         children: "+ Add expense",
       }),
@@ -470,7 +470,7 @@ export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedg
 
       h.div
         .class(
-          "mx-auto max-w-[1160px] px-4 py-3 lg:grid lg:grid-cols-[204px_minmax(0,560px)_264px] lg:justify-center lg:gap-6 lg:px-8 lg:py-8",
+          "mx-auto max-w-[72.5rem] px-4 py-3 lg:grid lg:grid-cols-[12.75rem_minmax(0,35rem)_16.5rem] lg:justify-center lg:gap-6 lg:px-8 lg:py-8",
         )
         .children(
           DesktopSidebar(h, {

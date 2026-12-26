@@ -181,11 +181,15 @@ export const CardHeader = <M, R = never>(
 ) =>
   h.div
     .class(
-      "flex items-center justify-between gap-3 border-b border-surface-border",
+      "flex flex-wrap items-center justify-between gap-3 border-b border-surface-border",
       props.compact ? "px-4 py-3" : "px-4 py-4 lg:px-6",
       props.className ?? "",
     )
-    .children(props.title, props.action ?? false);
+    .children(
+      // The actions move under the title once it would have less room than this.
+      h.div.class("min-w-0 flex-[1_1_8rem]").children(props.title),
+      props.action ?? false,
+    );
 
 export interface CenteredPageProps<C> {
   readonly gap?: Space | undefined;

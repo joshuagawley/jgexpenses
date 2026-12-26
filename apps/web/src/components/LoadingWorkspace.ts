@@ -81,7 +81,7 @@ const renderLedgerPlaceholderRow = <M>(
 ) =>
   h.div
     .class(
-      "grid min-h-[68px] grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-3 border-b border-surface-hairline px-4 py-3 last:border-b-0 lg:gap-4 lg:px-6",
+      "grid min-h-[68px] grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-3 border-b border-surface-hairline px-4 py-3 last:border-b-0 lg:gap-4 lg:px-6",
     )
     .children(
       h.div

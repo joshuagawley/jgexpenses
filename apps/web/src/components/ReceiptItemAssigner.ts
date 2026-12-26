@@ -560,7 +560,7 @@ export const ReceiptItemAssigner = Html.component({
             renderLineItemRow(h, { index, item, currency, members: group.members }),
           ),
         }),
-      h.div.class("grid grid-cols-[1fr_84px_auto] items-center gap-1.5").children(
+      h.div.class("grid grid-cols-[1fr_5.25rem_auto] items-center gap-1.5").children(
         h.input
           .attr("type", "text")
           .attr("aria-label", "Item name")

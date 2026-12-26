@@ -22,7 +22,7 @@ export interface BadgeProps<C> {
 const badgeSizeClass = (size: NonNullable<BadgeProps<unknown>["size"]>): string => {
   switch (size) {
     case "xs":
-      return "px-1.5 text-[10px]";
+      return "px-1.5 text-[0.625rem]";
     case "sm":
       return "px-2 py-0.5 text-small";
     case "md":

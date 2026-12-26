@@ -13,10 +13,10 @@
   --radius-lg: 12px;
   --radius-pill: 9999px;
   --font-sans: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-  --text-display: 32px;
-  --text-title: 20px;
-  --text-body: 14px;
-  --text-small: 12px;
+  --text-display: 2rem;
+  --text-title: 1.25rem;
+  --text-body: 0.875rem;
+  --text-small: 0.75rem;
   --color-surface-canvas: #f8fafc;
   --color-surface-card: #ffffff;
   --color-surface-subtle: #f1f5f9;

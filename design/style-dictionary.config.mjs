@@ -35,6 +35,7 @@ const sortedTokenGroups = (dictionary) => ({
     .sort((a, b) => toCamel(a.path.slice(1)).localeCompare(toCamel(b.path.slice(1)))),
 });
 
+/** Font sizes are in rem on the web, so they follow the browser's text size. */
 const formatWebLightToken = (token) => {
   const top = token.path[0];
   if (token.$type === "color") {
@@ -50,7 +51,7 @@ const formatWebLightToken = (token) => {
     return `  --font-${token.path.slice(2).map(toKebab).join("-")}: ${token.$value};`;
   }
   if (top === "font" && token.path[1] === "size") {
-    return `  --text-${token.path.slice(2).map(toKebab).join("-")}: ${token.$value};`;
+    return `  --text-${token.path.slice(2).map(toKebab).join("-")}: ${pxValue(token) / 16}rem;`;
   }
   return null;
 };

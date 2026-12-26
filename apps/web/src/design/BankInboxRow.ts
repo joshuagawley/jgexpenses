@@ -65,7 +65,7 @@ export const BankInboxList = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => 
       const transaction = `${tx.merchant}, ${amount}`;
       return h.div
         .class(
-          "flex flex-col gap-2 border-b border-surface-hairline px-4 py-3 last:border-b-0 sm:grid sm:min-h-[68px] sm:grid-cols-[36px_minmax(0,1fr)_auto_auto] sm:items-center sm:gap-4 lg:px-6",
+          "flex flex-col gap-2 border-b border-surface-hairline px-4 py-3 last:border-b-0 sm:grid sm:min-h-[68px] sm:grid-cols-[2.25rem_minmax(0,1fr)_auto_auto] sm:items-center sm:gap-4 lg:px-6",
         )
         .children(
           h.div.class("flex items-center gap-3 sm:contents").children(
