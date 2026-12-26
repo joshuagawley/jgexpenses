@@ -3,14 +3,18 @@ import { TOUCH_TARGET_CLS } from "#/ui/index.ts";
 
 export interface SyncStatusPillProps<M> {
   readonly pendingCount: number;
+  /** Changes the server refused, which stay on this device until dismissed. */
+  readonly failedCount?: number | undefined;
   readonly syncing: boolean;
   readonly online?: boolean;
   readonly hasError: boolean;
   readonly onClick: M;
 }
 
+const failedCount = <M>(props: SyncStatusPillProps<M>): number => props.failedCount ?? 0;
+
 const syncToneClass = <M>(props: SyncStatusPillProps<M>): string => {
-  if (props.hasError) {
+  if (props.hasError || failedCount(props) > 0) {
     return "border-sync-error-border bg-sync-error-bg text-sync-error";
   }
   if (props.online === false || props.pendingCount > 0) {
@@ -24,6 +28,7 @@ const syncStatusLabel = <M>(props: SyncStatusPillProps<M>): string => {
   if (props.online === false) {
     return props.pendingCount > 0 ? `Offline · ${props.pendingCount} unsynced` : "Offline";
   }
+  if (failedCount(props) > 0) return `${failedCount(props)} could not sync`;
   return props.pendingCount > 0 ? `${props.pendingCount} unsynced` : "Synced";
 };
 

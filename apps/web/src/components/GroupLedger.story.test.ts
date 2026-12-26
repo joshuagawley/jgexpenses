@@ -19,6 +19,7 @@ import {
   RecordOfflineExpense,
   RecordSettlement,
   RefreshWorkspace,
+  RestoreBankTx,
   SwitchDevUser,
   SyncAllGroups,
   UpdateDisplayName,
@@ -234,15 +235,35 @@ describe("GroupLedger", () => {
           s.resolve(Router.Push, "navigated");
           expect(s.model.workspace.bankInbox).toHaveLength(0);
 
+          s.send(GroupLedgerMessage.AutoSynced({ workspace: makeWorkspace() }));
           s.send(GroupLedgerMessage.ClickedDismissBank({ bankId: "bank-1" })).expectExact(
             DismissBankTx,
           );
           s.resolve(
             DismissBankTx,
-            GroupLedgerMessage.SucceededWorkspace({
+            GroupLedgerMessage.DismissedBankSucceeded({
               workspace: makeWorkspace({ bankInbox: [] }),
+              bankId: "bank-1",
             }),
           );
+          s.sent(ToastProvider, {
+            _tag: "RequestedAdd",
+            toast: {
+              id: "bank-dismissed:bank-1",
+              title: "Sainsbury's Local marked as not shared",
+              type: "info",
+              timeout: 10_000,
+            },
+          });
+          s.send(GroupLedgerMessage.UndidDismissBank({ bankId: "bank-1" })).expectExact(
+            RestoreBankTx,
+          );
+          s.sent(ToastProvider, { _tag: "RequestedClose", id: "bank-dismissed:bank-1" });
+          s.resolve(
+            RestoreBankTx,
+            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          );
+          expect(s.model.workspace.bankInbox).toHaveLength(1);
 
           const csvFile = new File(
             ["Date,Description,Amount\n2026-12-18,Cafe,-12.50\n"],

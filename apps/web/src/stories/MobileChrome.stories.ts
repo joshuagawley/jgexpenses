@@ -62,6 +62,7 @@ export const MobileTopBarStates: Story = {
             MobileTopBar(h, {
               route: AppRoute.Groups(),
               totalPendingCount: 0,
+              totalFailedCount: 0,
               online: true,
               hasError: false,
             }),
@@ -72,6 +73,7 @@ export const MobileTopBarStates: Story = {
             MobileTopBar(h, {
               route: AppRoute.Group({ params: { groupId: "g-twins" } }),
               totalPendingCount: 2,
+              totalFailedCount: 0,
               online: true,
               hasError: false,
             }),
@@ -82,6 +84,7 @@ export const MobileTopBarStates: Story = {
             MobileTopBar(h, {
               route: AppRoute.All(),
               totalPendingCount: 3,
+              totalFailedCount: 0,
               online: false,
               hasError: false,
             }),
@@ -91,9 +94,10 @@ export const MobileTopBarStates: Story = {
             "Group Detail (Sync Error)",
             MobileTopBar(h, {
               route: AppRoute.Group({ params: { groupId: "g-twins" } }),
-              totalPendingCount: 1,
+              totalPendingCount: 0,
+              totalFailedCount: 1,
               online: true,
-              hasError: true,
+              hasError: false,
             }),
           ),
           storySection(
@@ -102,6 +106,7 @@ export const MobileTopBarStates: Story = {
             MobileTopBar(h, {
               route: AppRoute.Inbox(),
               totalPendingCount: 0,
+              totalFailedCount: 0,
               online: true,
               hasError: false,
             }),
@@ -186,14 +191,13 @@ export const MobileGroupsIndexStates: Story = {
           storySection(
             h,
             "Populated Groups Index",
-            MobileGroupsIndex(h, [
-              sampleGroupOwed,
-              sampleGroupOwing,
-              sampleGroupSettled,
-              sampleGroupLisbon,
-            ]),
+            MobileGroupsIndex(
+              h,
+              [sampleGroupOwed, sampleGroupOwing, sampleGroupSettled, sampleGroupLisbon],
+              false,
+            ),
           ),
-          storySection(h, "Empty Groups Index", MobileGroupsIndex(h, [])),
+          storySection(h, "Empty Groups Index", MobileGroupsIndex(h, [], false)),
           lastAction !== null &&
             Text(h, { variant: "small", tone: "secondary", children: `Action: ${lastAction}` }),
         ],

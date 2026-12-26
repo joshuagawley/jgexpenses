@@ -112,9 +112,16 @@ export const EmptyState = <M, R = never>(h: Html.H<M>, props: EmptyStateProps<Ui
       props.action ?? false,
     );
 
-export interface ToastViewportProps {
+export interface ToastAction<M> {
+  readonly label: string;
+  readonly onPress: M;
+}
+
+export interface ToastViewportProps<M> {
   readonly provider: Component.Headless.Parts<typeof ToastProvider>;
   readonly dismissLabel?: string | undefined;
+  /** The button a toast offers besides Dismiss, chosen by its `id`. */
+  readonly actionFor?: ((toastId: string) => ToastAction<M> | undefined) | undefined;
   readonly className?: string | undefined;
 }
 
@@ -131,7 +138,9 @@ const toastToneClass = (type: string | undefined): string => {
   }
 };
 
-export const ToastViewport = <M>(h: Html.H<M>, props: ToastViewportProps) => {
+const TOAST_BUTTON_CLS = `shrink-0 rounded-sm font-semibold hover:underline ${FOCUS_RING_CLS} ${TOUCH_TARGET_CLS}`;
+
+export const ToastViewport = <M>(h: Html.H<M>, props: ToastViewportProps<M>) => {
   const { provider } = props;
   const dismissLabel = props.dismissLabel ?? "Dismiss";
   return provider
@@ -144,8 +153,9 @@ export const ToastViewport = <M>(h: Html.H<M>, props: ToastViewportProps) => {
       ),
     )
     .children(
-      ...provider.toasts.map((toast) =>
-        provider
+      ...provider.toasts.map((toast) => {
+        const action = props.actionFor?.(toast.id);
+        return provider
           .root({
             element: h.div.class(
               "flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-small shadow-lg",
@@ -166,20 +176,18 @@ export const ToastViewport = <M>(h: Html.H<M>, props: ToastViewportProps) => {
                     .description({ element: h.div.class("mt-0.5 text-text-secondary"), toast })
                     .children(toast.description),
               ),
+            action !== undefined &&
+              provider
+                .action({ element: h.button.class(TOAST_BUTTON_CLS), toast })
+                .on("click", action.onPress)
+                .children(action.label),
             provider
               .close({
-                element: h.button
-                  .attr("type", "button")
-                  .attr("aria-label", dismissLabel)
-                  .class(
-                    "shrink-0 rounded-sm font-semibold hover:underline",
-                    FOCUS_RING_CLS,
-                    TOUCH_TARGET_CLS,
-                  ),
+                element: h.button.attr("aria-label", dismissLabel).class(TOAST_BUTTON_CLS),
                 toast,
               })
               .children(dismissLabel),
-          ),
-      ),
+          );
+      }),
     );
 };

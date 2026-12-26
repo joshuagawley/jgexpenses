@@ -6,6 +6,13 @@ export const DismissBankTx = ledgerCommand(
   "DismissBankTx",
   Inputs.bankRow,
   (sync, args) => sync.dismissBankTransaction(args),
+  (workspace, { bankId }) => GroupLedgerMessage.DismissedBankSucceeded({ workspace, bankId }),
+);
+
+export const RestoreBankTx = ledgerCommand(
+  "RestoreBankTx",
+  Inputs.bankRow,
+  (sync, args) => sync.restoreBankTransaction(args),
   succeeded,
 );
 

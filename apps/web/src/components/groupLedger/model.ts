@@ -139,6 +139,10 @@ export const OpenDialog = UiSchema.TaggedEnum({
 export const GroupLedgerModel = Schema.Struct({
   route: AppRoute,
   theme: ThemePreference,
+  /** Single-key shortcuts, which Settings can turn off. */
+  shortcuts: Schema.Boolean,
+  /** The page changed since the app opened, so its heading takes the focus. */
+  navigated: Schema.Boolean,
   online: Schema.Boolean,
   visible: Schema.Boolean,
   /** Wide enough for the right rail, which replaces the phone sheet. */
@@ -191,6 +195,29 @@ export const loadedWorkspace = (model: GroupLedgerModel, workspace: WorkspaceSna
     error: null,
   };
 };
+
+const DISMISSED_TOAST_PREFIX = "bank-dismissed:";
+
+/** The inbox row a toast offers to put back. */
+export const dismissedBankId = (toastId: string): string | undefined =>
+  toastId.startsWith(DISMISSED_TOAST_PREFIX)
+    ? toastId.slice(DISMISSED_TOAST_PREFIX.length)
+    : undefined;
+
+export const dismissedToast = (bankId: string, merchant: string) => ({
+  _tag: "RequestedAdd" as const,
+  toast: {
+    id: `${DISMISSED_TOAST_PREFIX}${bankId}`,
+    title: `${merchant} marked as not shared`,
+    type: "info" as const,
+    timeout: 10_000,
+  },
+});
+
+export const closeDismissedToast = (bankId: string) => ({
+  _tag: "RequestedClose" as const,
+  id: `${DISMISSED_TOAST_PREFIX}${bankId}`,
+});
 
 const WORKSPACE_ERROR_TOAST_ID = "workspace-error";
 

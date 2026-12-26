@@ -13,7 +13,7 @@ export * from "#/commands/importCommands.ts";
 export * from "#/commands/messages.ts";
 export * from "#/commands/settlementCommands.ts";
 
-const { PersistTheme, ...commands } = {
+const { PersistTheme, PersistShortcuts, ...commands } = {
   ...account,
   ...expense,
   ...group,
@@ -23,5 +23,6 @@ const { PersistTheme, ...commands } = {
 
 export const LedgerCommandsLayer = Layer.mergeAll(
   PersistTheme.layer,
+  PersistShortcuts.layer,
   ...Object.values(commands).map((command) => command.layer),
 ).pipe(Layer.provide(ExpenseSync.layerWasm));

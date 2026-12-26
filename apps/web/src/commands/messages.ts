@@ -32,12 +32,31 @@ export const saveTheme = (
 ): Effect.Effect<void, never, KeyValueStore.KeyValueStore> =>
   KeyValueStore.KeyValueStore.use((kv) => kv.set(THEME_STORAGE_KEY, theme)).pipe(Effect.ignore);
 
+const SHORTCUTS_STORAGE_KEY = "jgexpenses:shortcuts";
+
+/** Single-key shortcuts are on unless they were turned off in Settings. */
+export const readSavedShortcuts: Effect.Effect<boolean, never, KeyValueStore.KeyValueStore> =
+  KeyValueStore.KeyValueStore.use((kv) => kv.get(SHORTCUTS_STORAGE_KEY)).pipe(
+    Effect.map((saved) => saved !== "off"),
+    Effect.orElseSucceed(() => true),
+  );
+
+export const saveShortcuts = (
+  enabled: boolean,
+): Effect.Effect<void, never, KeyValueStore.KeyValueStore> =>
+  KeyValueStore.KeyValueStore.use((kv) =>
+    kv.set(SHORTCUTS_STORAGE_KEY, enabled ? "on" : "off"),
+  ).pipe(Effect.ignore);
+
 export const GroupLedgerMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
   ChangedConnectivity: { online: Schema.Boolean },
   ChangedVisibility: { visible: Schema.Boolean },
   ChangedWideScreen: { wideScreen: Schema.Boolean },
   SelectedTheme: { theme: ThemePreference },
+  ToggledShortcuts: { enabled: Schema.Boolean },
+  SkippedToContent: {},
+  FocusedContent: {},
   SelectedEntry: { entryId: Schema.NullOr(Schema.String) },
   ChangedLedgerFilter: { filter: LedgerFilter },
   ToggledLedgerFilters: {},
@@ -125,6 +144,8 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   ClickedSplitBank: Inputs.bankRow,
   PickedSplitBankGroup: { bankId: Schema.String, groupId: Schema.String },
   ClickedDismissBank: Inputs.bankRow,
+  DismissedBankSucceeded: { workspace: WorkspaceSnapshot, ...Inputs.bankRow },
+  UndidDismissBank: Inputs.bankRow,
   RequestedImportBankStatement: Inputs.file,
   AutoSynced: { workspace: WorkspaceSnapshot },
   OpenedImportSplitwiseModal: Inputs.group,

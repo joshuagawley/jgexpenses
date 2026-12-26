@@ -277,7 +277,7 @@ describe("ExpenseSync local data", () => {
         expect(server.dismissed).toBe(false);
 
         server.online = true;
-        const online = yield* openApp(kv, (sync) => sync.loadWorkspace);
+        const online = yield* openApp(kv, (sync) => sync.refreshWorkspace);
         expect(online.bankInbox).toEqual([]);
         expect(server.dismissed).toBe(true);
       }),

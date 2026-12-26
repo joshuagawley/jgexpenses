@@ -106,6 +106,8 @@ export const Text = <M, R = never>(h: Html.H<M>, props: TextProps<UiChildren<M, 
 
 export interface HeadingProps<C> {
   readonly level?: 1 | 2 | 3 | 4 | undefined;
+  /** Takes the focus after a navigation, so the keyboard and screen readers start at the new page. */
+  readonly autoFocus?: boolean | undefined;
   readonly variant?: "display" | "title" | "body" | undefined;
   readonly weight?: "semibold" | "bold" | undefined;
   readonly tone?: TextTone | undefined;
@@ -127,7 +129,12 @@ export const Heading = <M, R = never>(h: Html.H<M>, props: HeadingProps<UiChildr
 
   switch (level) {
     case 1:
-      return h.h1.class(...cls).children(props.children);
+      return props.autoFocus
+        ? h.h1
+            .attrs({ autofocus: "", tabindex: "-1" })
+            .class(...cls, "focus:outline-none")
+            .children(props.children)
+        : h.h1.class(...cls).children(props.children);
     case 2:
       return h.h2.class(...cls).children(props.children);
     case 3:

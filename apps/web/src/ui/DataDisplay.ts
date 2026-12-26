@@ -145,7 +145,7 @@ export interface ListSectionHeaderProps {
 }
 
 export const ListSectionHeader = <M>(h: Html.H<M>, props: ListSectionHeaderProps) =>
-  h.div
+  h.h2
     .class(
       "border-b border-surface-hairline bg-surface-canvas px-4 py-1.5 text-small font-semibold text-text-secondary lg:px-6",
       props.className ?? "",
@@ -167,7 +167,7 @@ export const SettingRow = <M, R = never>(h: Html.H<M>, props: SettingRowProps<Ui
     )
     .children(
       h.div.children(
-        h.div.class("text-body font-semibold text-text-primary").children(props.title),
+        h.h2.class("text-body font-semibold text-text-primary").children(props.title),
         props.description !== undefined &&
           h.div.class("mt-0.5 text-small text-text-secondary").children(props.description),
       ),

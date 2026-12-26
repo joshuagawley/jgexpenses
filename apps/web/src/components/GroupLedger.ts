@@ -1,5 +1,5 @@
 import { Command, Component, Head, Router, Subscription, UiSchema } from "@effect/ui";
-import { Html, HtmlHead, HtmlSubscription } from "@effect/ui/html";
+import { Html, HtmlCommand, HtmlHead, HtmlSubscription } from "@effect/ui/html";
 import { Toaster, ToasterRelay, ToastProvider } from "@effect/ui-kit";
 import { Cause, Layer, Schema, Stream } from "effect";
 import {
@@ -26,6 +26,7 @@ import {
   ListScheduledSettlements,
   LoadReceiptPreview,
   LoadWorkspace,
+  PersistShortcuts,
   PersistTheme,
   PreviewSplitwise,
   RecordOfflineExpense,
@@ -34,6 +35,7 @@ import {
   RemoveGroupMember,
   RenameGroup,
   ReparseReceipt,
+  RestoreBankTx,
   RevokeGroupInvite,
   SendEmailOtp,
   SignOut,
@@ -53,10 +55,13 @@ import {
   bankRateCommands,
   canBackgroundRefresh,
   clearErrorToast,
+  closeDismissedToast,
   closeIf,
   closeWorkspaceErrorToast,
   countOf,
   dayRateCommands,
+  dismissedBankId,
+  dismissedToast,
   documentTitleFor,
   errorToast,
   GroupLedgerModel,
@@ -73,6 +78,7 @@ import {
   withSchedules,
 } from "#/components/groupLedger/model.ts";
 import {
+  MainContent,
   renderCompleteProfileView,
   renderSignInView,
   renderWorkspaceShell,
@@ -82,11 +88,21 @@ import { AppNavigation, AppRoute } from "#/routes.ts";
 import { debtsToSettle, emptyWorkspace, findEntry } from "#/state/ledgerSelectors.ts";
 import { Alert, Button, CenteredPage, Heading, ToastViewport } from "#/ui/index.ts";
 
+/** A press of Undo on a toast; `count` tells two presses for the same row apart. */
+const UndoneDismissal = Schema.Struct({ bankId: Schema.String, count: Schema.Number });
+
+const shellProps = {
+  route: AppRoute,
+  initialTheme: Schema.optional(ThemePreference),
+  initialShortcuts: Schema.optional(Schema.Boolean),
+};
+
 const GroupLedgerDef = Html.component({
   name: "GroupLedger",
   props: Schema.Struct({
-    route: AppRoute,
-    initialTheme: Schema.optional(ThemePreference),
+    ...shellProps,
+    // The shell draws the toasts, and can only reach the ledger through its props.
+    undoneDismissal: Schema.optional(UndoneDismissal),
   }),
   model: GroupLedgerModel,
   message: GroupLedgerMessage,
@@ -97,6 +113,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     $.set({
       route: $.props.route,
       theme: $.props.initialTheme ?? "system",
+      shortcuts: $.props.initialShortcuts ?? true,
+      navigated: false,
       online: true,
       visible: true,
       wideScreen: true,
@@ -120,7 +138,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       ...(model.theme === "system" ? [] : [HtmlHead.htmlData("data-theme", model.theme)]),
     ];
   },
-  subscriptions: ({ model }) => [
+  subscriptions: ({ model, props }) => [
     Router.subscription(AppRoute, model.route, (route) =>
       GroupLedgerMessage.ChangedRoute({ route }),
     ),
@@ -131,6 +149,20 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       GroupLedgerMessage.ChangedWideScreen({ wideScreen }),
     ),
     HtmlSubscription.onWindow("focus", () => GroupLedgerMessage.FocusedWindow()),
+    // What is saved on the device shows first, so the server is asked as soon as it is on screen.
+    ...(canBackgroundRefresh(model)
+      ? [Subscription.make("refresh-on-open", Stream.succeed(GroupLedgerMessage.PolledWorkspace()))]
+      : []),
+    ...(props.undoneDismissal === undefined
+      ? []
+      : [
+          Subscription.make(
+            `undone-dismissal:${props.undoneDismissal.count}`,
+            Stream.succeed(
+              GroupLedgerMessage.UndidDismissBank({ bankId: props.undoneDismissal.bankId }),
+            ),
+          ),
+        ]),
     ...(canBackgroundRefresh(model) && model.visible
       ? [
           Subscription.make(
@@ -143,7 +175,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         ]
       : []),
     HtmlSubscription.shortcuts([
-      { key: "n", message: GroupLedgerMessage.OpenedAddModal() },
+      ...(model.shortcuts ? [{ key: "n", message: GroupLedgerMessage.OpenedAddModal() }] : []),
       // Only while there is something to close: a matched key is taken from an open popover.
       ...(model.selectedEntryId === null
         ? []
@@ -161,6 +193,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       const evolved = $.evolve({
         ...NO_LEDGER_FILTER_STATE,
         route,
+        navigated: true,
         lastUsedGroupId: route._tag === "Group" ? route.params.groupId : $.model.lastUsedGroupId,
         mobileBalancesOpen: false,
         selectedEntryId: null,
@@ -204,6 +237,11 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     ChangedWideScreen: ($, { wideScreen }) => $.evolve({ wideScreen }),
     SelectedTheme: ($, { theme }) =>
       $.evolve({ theme }).run(PersistTheme.make({ theme }).pipe(Command.asNoop)),
+    ToggledShortcuts: ($, { enabled }) =>
+      $.evolve({ shortcuts: enabled }).run(PersistShortcuts.make({ enabled }).pipe(Command.asNoop)),
+    SkippedToContent: ($) =>
+      $.run(HtmlCommand.focus(MainContent, () => GroupLedgerMessage.FocusedContent())),
+    FocusedContent: ($) => $,
     SelectedEntry: ($, { entryId }) =>
       $.evolve({
         selectedEntryId: $.model.selectedEntryId === entryId ? null : entryId,
@@ -525,6 +563,16 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       }).run(...bankRateCommands($.model.workspace, bankId, groupId)),
     ClickedDismissBank: ($, { bankId }) =>
       $.evolve({ error: null }).run(DismissBankTx.make({ bankId })),
+    DismissedBankSucceeded: ($, { workspace, bankId }) => {
+      const row = $.model.workspace.bankInbox.find((tx) => tx.id === bankId);
+      const next = clearErrorToast($, $.evolve({ workspace, error: null }));
+      const shown = row ? next.send(ToastProvider, dismissedToast(bankId, row.merchant)) : next;
+      return shouldAutoSync($.model, workspace) ? shown.run(AutoSyncGroups.make()) : shown;
+    },
+    UndidDismissBank: ($, { bankId }) =>
+      $.evolve({ error: null })
+        .run(RestoreBankTx.make({ bankId }))
+        .send(ToastProvider, closeDismissedToast(bankId)),
     RequestedImportBankStatement: ($, args) =>
       $.evolve({ error: null }).run(ImportBankStatement.make(args)),
     ImportedBankStatementSucceeded: (
@@ -614,6 +662,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
 
 const ShellMessage = UiSchema.TaggedEnum({
   Reloaded: {},
+  PressedUndo: { bankId: Schema.String },
 });
 
 const renderCrashFallback = (h: Html.H<typeof ShellMessage.Type>, cause: Cause.Cause<unknown>) =>
@@ -636,14 +685,11 @@ const renderCrashFallback = (h: Html.H<typeof ShellMessage.Type>, cause: Cause.C
 
 const GroupLedgerShell = Html.component({
   name: "GroupLedgerShell",
-  props: Schema.Struct({
-    route: AppRoute,
-    initialTheme: Schema.optional(ThemePreference),
-  }),
-  model: Schema.Null,
+  props: Schema.Struct(shellProps),
+  model: Schema.Struct({ undoneDismissal: Schema.UndefinedOr(UndoneDismissal) }),
   message: ShellMessage,
 }).make({
-  init: () => null,
+  init: () => ({ undoneDismissal: undefined }),
   update: {
     Reloaded: ($) => {
       if (typeof globalThis.window !== "undefined") {
@@ -651,8 +697,11 @@ const GroupLedgerShell = Html.component({
       }
       return $.model;
     },
+    PressedUndo: ($, { bankId }) => ({
+      undoneDismissal: { bankId, count: ($.model.undoneDismissal?.count ?? 0) + 1 },
+    }),
   },
-  view: (h) =>
+  view: (h, model) =>
     ToastProvider(h, {
       props: { timeout: 6000 },
       view: (toastProvider) =>
@@ -660,10 +709,18 @@ const GroupLedgerShell = Html.component({
           ToasterRelay(h, {}),
           GroupLedgerNoDeps(h, {
             key: "ledger",
-            props: h.props,
+            props: { ...h.props, undoneDismissal: model.undoneDismissal },
             fallback: (failure) => renderCrashFallback(h, failure.cause),
           }),
-          ToastViewport(h, { provider: toastProvider }),
+          ToastViewport(h, {
+            provider: toastProvider,
+            actionFor: (toastId) => {
+              const bankId = dismissedBankId(toastId);
+              return bankId === undefined
+                ? undefined
+                : { label: "Undo", onPress: ShellMessage.PressedUndo({ bankId }) };
+            },
+          }),
         ),
     }),
 });

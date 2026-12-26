@@ -138,6 +138,10 @@ const makeExpenseSync = Effect.gen(function* () {
       "dismissBankTransaction",
       WorkspaceSnapshot,
     ),
+    restoreBankTransaction: operation<InputOf<"bankRow">>()(
+      "restoreBankTransaction",
+      WorkspaceSnapshot,
+    ),
     importBankStatement: ({ file }: InputOf<"file">) =>
       readFile("statement", file, () => file.text()).pipe(
         Effect.flatMap((content) =>

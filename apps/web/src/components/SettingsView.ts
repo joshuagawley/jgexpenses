@@ -21,6 +21,7 @@ import {
 
 export interface SettingsViewProps {
   readonly theme: ThemePreference;
+  readonly shortcuts?: boolean | undefined;
   readonly currentUser: UserProfile;
   readonly auth: AuthState;
   readonly savingName?: boolean | undefined;
@@ -143,6 +144,11 @@ const THEME_OPTIONS = [
   { value: "dark", label: "Dark" },
 ] as const;
 
+const SHORTCUT_OPTIONS = [
+  { value: "on", label: "On" },
+  { value: "off", label: "Off" },
+] as const;
+
 const renderAccountAction = (h: Html.H<GroupLedgerMsg>, auth: AuthState) => {
   if (!auth.oidcEnabled) return false;
   if (auth.mode === "oidc") {
@@ -163,18 +169,33 @@ const renderAccountAction = (h: Html.H<GroupLedgerMsg>, auth: AuthState) => {
   });
 };
 
+const renderPreferences = (h: Html.H<GroupLedgerMsg>, props: SettingsViewProps) => [
+  SettingRow(h, {
+    title: "Appearance",
+    description: "Choose light, dark, or match your system setting.",
+    control: SegmentedControl(h, {
+      ariaLabel: "Appearance theme",
+      options: THEME_OPTIONS,
+      value: props.theme,
+      onSelect: (theme) => GroupLedgerMessage.SelectedTheme({ theme }),
+    }),
+  }),
+
+  SettingRow(h, {
+    title: "Keyboard shortcut",
+    description: "Press N to add an expense.",
+    control: SegmentedControl(h, {
+      ariaLabel: "Keyboard shortcut",
+      options: SHORTCUT_OPTIONS,
+      value: props.shortcuts === false ? "off" : "on",
+      onSelect: (choice) => GroupLedgerMessage.ToggledShortcuts({ enabled: choice === "on" }),
+    }),
+  }),
+];
+
 export const SettingsView = (h: Html.H<GroupLedgerMsg>, props: SettingsViewProps) =>
   h.div.class("divide-y divide-surface-hairline").children(
-    SettingRow(h, {
-      title: "Appearance",
-      description: "Choose light, dark, or match your system setting.",
-      control: SegmentedControl(h, {
-        ariaLabel: "Appearance theme",
-        options: THEME_OPTIONS,
-        value: props.theme,
-        onSelect: (theme) => GroupLedgerMessage.SelectedTheme({ theme }),
-      }),
-    }),
+    ...renderPreferences(h, props),
 
     SettingRow(h, {
       title: "Account",

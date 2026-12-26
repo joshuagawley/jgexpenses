@@ -2,7 +2,12 @@ import { Command } from "@effect/ui";
 import { Effect, Schema } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { ledgerCommand, succeeded } from "#/commands/commandHelpers.ts";
-import { GroupLedgerMessage, saveTheme, ThemePreference } from "#/commands/messages.ts";
+import {
+  GroupLedgerMessage,
+  saveShortcuts,
+  saveTheme,
+  ThemePreference,
+} from "#/commands/messages.ts";
 import { Inputs } from "#/services/expenseSync/inputs.ts";
 
 export const SwitchDevUser = ledgerCommand(
@@ -77,6 +82,23 @@ export class PersistTheme extends Command.Service<PersistTheme>()("ledger/Persis
       const kv = yield* KeyValueStore.KeyValueStore;
       return (args: { readonly theme: ThemePreference }) =>
         Effect.provideService(saveTheme(args.theme), KeyValueStore.KeyValueStore, kv);
+    }),
+  );
+}
+
+export class PersistShortcuts extends Command.Service<PersistShortcuts>()(
+  "ledger/PersistShortcuts",
+  {
+    args: { enabled: Schema.Boolean },
+    success: Schema.Void,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const kv = yield* KeyValueStore.KeyValueStore;
+      return (args: { readonly enabled: boolean }) =>
+        Effect.provideService(saveShortcuts(args.enabled), KeyValueStore.KeyValueStore, kv);
     }),
   );
 }

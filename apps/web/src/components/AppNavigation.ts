@@ -168,6 +168,7 @@ export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarP
 export interface MobileTopBarProps {
   readonly route: AppRoute;
   readonly totalPendingCount: number;
+  readonly totalFailedCount: number;
   readonly online: boolean;
   readonly hasError: boolean;
 }
@@ -196,6 +197,7 @@ export const MobileTopBar = (h: Html.H<GroupLedgerMsg>, props: MobileTopBarProps
           showLedgerActions &&
             SyncStatusPill(h, {
               pendingCount: props.totalPendingCount,
+              failedCount: props.totalFailedCount,
               syncing: h.isRunning(SyncAllGroups),
               online: props.online,
               hasError: props.hasError,
@@ -411,7 +413,11 @@ const renderMobileGroupRow = (h: Html.H<GroupLedgerMsg>, grp: GroupSnapshot) => 
     );
 };
 
-export const MobileGroupsIndex = (h: Html.H<GroupLedgerMsg>, groups: readonly GroupSnapshot[]) =>
+export const MobileGroupsIndex = (
+  h: Html.H<GroupLedgerMsg>,
+  groups: readonly GroupSnapshot[],
+  navigated: boolean,
+) =>
   Card(h, {
     as: "section",
     padding: "none",
@@ -419,7 +425,7 @@ export const MobileGroupsIndex = (h: Html.H<GroupLedgerMsg>, groups: readonly Gr
     children: [
       CardHeader(h, {
         compact: true,
-        title: Heading(h, { level: 1, children: "Groups" }),
+        title: Heading(h, { level: 1, autoFocus: navigated, children: "Groups" }),
         action: Button(h, {
           variant: "primary",
           size: "sm",

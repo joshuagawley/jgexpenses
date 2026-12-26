@@ -1,7 +1,7 @@
 import type { Html } from "@effect/ui/html";
 import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
 import type { BankTransaction } from "#/state/ledgerSelectors.ts";
-import { Button, EmptyState, FOCUS_RING_CLS, Inline, Text, TOUCH_TARGET_CLS } from "#/ui/index.ts";
+import { Button, EmptyState, FilePicker, Inline, Text } from "#/ui/index.ts";
 
 export interface BankInboxListProps<M> {
   readonly transactions: readonly BankTransaction[];
@@ -10,33 +10,6 @@ export interface BankInboxListProps<M> {
   readonly onDismiss: (bankId: string) => M;
   readonly onSplit: (bankId: string) => M;
 }
-
-const renderImportControl = <M>(
-  h: Html.H<M>,
-  importing: boolean,
-  onImportFile: (file: File) => M,
-) =>
-  h.label
-    .class(
-      "inline-flex min-h-[36px] shrink-0 cursor-pointer items-center justify-center rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-1.5 text-small font-semibold text-text-primary transition-colors hover:bg-surface-canvas",
-      FOCUS_RING_CLS,
-      TOUCH_TARGET_CLS,
-      importing ? "pointer-events-none opacity-50" : "",
-    )
-    .children(
-      h.input
-        .attr("type", "file")
-        .attr("accept", ".csv,.ofx,.qfx,text/csv,application/x-ofx,text/plain")
-        .attr("aria-label", "Import bank statement")
-        .disabled(importing)
-        .class("sr-only")
-        .value("")
-        .on("change", ({ files }) => {
-          const file = files[0];
-          return file ? onImportFile(file) : undefined;
-        }),
-      h.span.children(importing ? "Importing…" : "Import statement"),
-    );
 
 const renderImportHeader = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => {
   if (!props.onImportFile) return false;
@@ -60,7 +33,13 @@ const renderImportHeader = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => {
             "Monzo, Starling, Barclays, HSBC, Lloyds, Amex, Revolut, or OFX/QFX. Stays private until split.",
         }),
       ),
-      renderImportControl(h, props.importing ?? false, props.onImportFile),
+      FilePicker(h, {
+        ariaLabel: "Import bank statement",
+        label: props.importing ? "Importing…" : "Import statement",
+        accept: ".csv,.ofx,.qfx,text/csv,application/x-ofx,text/plain",
+        busy: props.importing,
+        onPick: props.onImportFile,
+      }),
     );
 };
 
@@ -82,6 +61,8 @@ export const BankInboxList = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => 
     renderImportHeader(h, props),
     ...props.transactions.map((tx) => {
       const { day, monthShort } = formatDateParts(tx.isoDate);
+      const amount = formatMinor(tx.amountMinor, tx.currency);
+      const transaction = `${tx.merchant}, ${amount}`;
       return h.div
         .class(
           "flex flex-col gap-2 border-b border-surface-hairline px-4 py-3 last:border-b-0 sm:grid sm:min-h-[68px] sm:grid-cols-[36px_minmax(0,1fr)_auto_auto] sm:items-center sm:gap-4 lg:px-6",
@@ -109,7 +90,7 @@ export const BankInboxList = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => 
               as: "div",
               weight: "semibold",
               tabular: true,
-              children: formatMinor(tx.amountMinor, tx.currency),
+              children: amount,
             }),
           ),
           Inline(h, {
@@ -120,6 +101,7 @@ export const BankInboxList = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => 
                 size: "sm",
                 touchTarget: true,
                 className: "sm:py-2",
+                ariaLabel: `Not shared: ${transaction}`,
                 onPress: props.onDismiss(tx.id),
                 children: "Not shared",
               }),
@@ -127,6 +109,7 @@ export const BankInboxList = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => 
                 variant: "secondary",
                 touchTarget: true,
                 className: "sm:py-1.5",
+                ariaLabel: `Split: ${transaction}`,
                 onPress: props.onSplit(tx.id),
                 children: "Split",
               }),

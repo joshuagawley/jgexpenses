@@ -1,4 +1,4 @@
-import type { Html } from "@effect/ui/html";
+import { Html } from "@effect/ui/html";
 import {
   DeleteAccount,
   ExportAccountData,
@@ -54,6 +54,9 @@ import {
   type LedgerEntry,
 } from "#/state/ledgerSelectors.ts";
 import { Alert, Button, Card, CardHeader, EmptyState, Heading, Inline, Stack } from "#/ui/index.ts";
+
+/** Where the skip link goes. */
+export const MainContent = Html.ref("MainContent", "main");
 
 const renderMainHeaderActions = (
   h: Html.H<GroupLedgerMsg>,
@@ -147,6 +150,7 @@ const renderRouteBody = (
     case "Settings":
       return SettingsView(h, {
         theme: model.theme,
+        shortcuts: model.shortcuts,
         currentUser: model.workspace.currentUser,
         auth: model.workspace.auth,
         savingName: h.isRunning(UpdateDisplayName),
@@ -245,10 +249,11 @@ const renderMainColumn = (
     readonly joiningInvite: boolean;
   },
 ) =>
-  Stack(h, {
-    as: "main",
-    gap: "md",
-    children: [
+  h.main
+    .ref(MainContent)
+    .attr("tabindex", "-1")
+    .class("flex flex-col gap-4 focus:outline-none")
+    .children(
       opts.showGroupSummary && activeGroup !== undefined && MobileGroupSummaryCard(h, activeGroup),
 
       model.route._tag === "All" && MobileOverallSummaryCard(h, model.workspace.groups),
@@ -262,7 +267,7 @@ const renderMainColumn = (
       ),
 
       model.route._tag === "Groups"
-        ? MobileGroupsIndex(h, model.workspace.groups)
+        ? MobileGroupsIndex(h, model.workspace.groups, model.navigated)
         : Card(h, {
             as: "section",
             padding: "none",
@@ -271,6 +276,7 @@ const renderMainColumn = (
               CardHeader(h, {
                 title: Heading(h, {
                   level: 1,
+                  autoFocus: model.navigated,
                   children: pageTitleFor(model.route, activeGroup),
                 }),
                 action: renderMainHeaderActions(h, model.route, activeGroup, opts.showRightRail),
@@ -278,8 +284,7 @@ const renderMainColumn = (
               renderRouteBody(h, model, activeGroup, opts.joiningInvite),
             ],
           }),
-    ],
-  });
+    );
 
 const resolveGroup = (
   workspace: WorkspaceSnapshot,
@@ -447,11 +452,20 @@ export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedg
     })
     .class("min-h-screen bg-surface-canvas pb-20 lg:pb-0")
     .children(
+      Button(h, {
+        variant: "primary",
+        className:
+          "sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3.5 focus:py-2",
+        onPress: GroupLedgerMessage.SkippedToContent(),
+        children: "Skip to content",
+      }),
+
       MobileTopBar(h, {
         route: model.route,
         totalPendingCount: model.workspace.totalPendingCount,
+        totalFailedCount: model.workspace.totalFailedCount,
         online: model.online,
-        hasError: model.error !== null || model.workspace.totalFailedCount > 0,
+        hasError: model.error !== null,
       }),
 
       h.div
