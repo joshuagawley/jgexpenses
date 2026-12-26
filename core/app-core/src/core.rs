@@ -58,6 +58,10 @@ pub struct State {
     /// Views built since each group last changed, for `snapshot_user`.
     pub snapshots: HashMap<String, Arc<GroupSnapshot>>,
     snapshot_user: String,
+    /// Whether the workspace was opened from saved data and the server has yet to confirm the user.
+    unverified: bool,
+    /// Rows dismissed since the app opened, so that a dismissal can be undone.
+    pub dismissed_rows: Vec<BankTransaction>,
     /// Active schedules of each group whose schedules have been listed.
     pub active_schedules: HashMap<String, HashSet<String>>,
 }
@@ -92,6 +96,8 @@ pub struct AppCore {
     /// One sync per group at a time.
     group_syncs: Mutex<HashMap<String, Arc<AsyncMutex<()>>>>,
     initialized: AsyncMutex<bool>,
+    /// Held while the server is asked who the user is.
+    verifying: AsyncMutex<()>,
     pub(crate) reported: Mutex<HashSet<(String, AppErrorKey)>>,
 }
 
@@ -112,6 +118,7 @@ impl AppCore {
             dismissals: AsyncMutex::default(),
             group_syncs: Mutex::default(),
             initialized: AsyncMutex::default(),
+            verifying: AsyncMutex::default(),
             reported: Mutex::default(),
         }
     }
@@ -371,28 +378,108 @@ impl AppCore {
         Ok(())
     }
 
-    /// Loads the workspace on first use. Concurrent callers wait for the same load.
+    /// Opens the last user's workspace from this device alone, so a slow connection cannot hold it
+    /// up. Returns whether there was one.
+    async fn open_saved(&self) -> bool {
+        if !self.auth.restore().await {
+            return false;
+        }
+        let key = StorageKeys::new(&self.user_id()).groups();
+        if self.read::<Vec<GroupConfig>>(&key).await.is_none() {
+            return false;
+        }
+        self.hydrate(None, true).await;
+        self.state().unverified = true;
+        true
+    }
+
+    /// Asks the server who the user is, if the workspace was opened without doing so.
+    async fn verify_user(&self) -> Result<(), AppError> {
+        let _verifying = self.verifying.lock().await;
+        if !self.state().unverified {
+            return Ok(());
+        }
+        let opened_for = self.user_id();
+        let mode = self.auth.verify().await?;
+        if mode == AuthMode::Unauthenticated {
+            self.state().reset();
+        } else if self.user_id() != opened_for {
+            self.state().reset();
+            self.hydrate(None, true).await;
+        }
+        self.state().unverified = false;
+        Ok(())
+    }
+
+    /// Loads the workspace on first use, from this device if it can. Concurrent callers wait for
+    /// the same load.
     pub(crate) async fn ensure_initialized(&self) -> Result<(), AppError> {
         let mut initialized = self.initialized.lock().await;
         if !*initialized {
-            self.bootstrap().await?;
+            if !self.open_saved().await {
+                self.bootstrap().await?;
+            }
             *initialized = true;
         }
         Ok(())
     }
 
+    /// Opens the workspace the first time, and reloads it from the server after that.
     pub(crate) async fn load_workspace(&self) -> Result<Workspace, AppError> {
-        *self.initialized.lock().await = false;
+        if *self.initialized.lock().await {
+            return self.reload().await;
+        }
         self.ensure_initialized().await?;
+        self.workspace().await
+    }
+
+    async fn reload(&self) -> Result<Workspace, AppError> {
+        {
+            let mut initialized = self.initialized.lock().await;
+            *initialized = false;
+            self.bootstrap().await?;
+            self.state().unverified = false;
+            *initialized = true;
+        }
         self.workspace().await
     }
 
     pub(crate) async fn reset_and_reload(&self) -> Result<Workspace, AppError> {
         self.state().reset();
-        self.load_workspace().await
+        self.reload().await
     }
 
     // --- Bank inbox ---
+
+    /// Puts a dismissed row back in the inbox.
+    pub(crate) async fn restore_bank_row(&self, bank_id: &str) -> Result<(), AppError> {
+        let _sending = self.dismissals.lock().await;
+        let key = StorageKeys::new(&self.user_id()).bank_dismissals();
+        let mut queued: Vec<String> = self.read(&key).await.unwrap_or_default();
+        if queued.iter().any(|id| id == bank_id) {
+            // The server has not heard of the dismissal, so there is nothing to undo there.
+            queued.retain(|id| id != bank_id);
+            self.save(&key, &queued).await;
+        } else {
+            let path = format!("/v1/bank-inbox/{}/restore", api::segment(bank_id));
+            self.send("POST", &path, None::<&()>, 0).await?;
+        }
+        {
+            let mut state = self.state();
+            let at = state.dismissed_rows.iter().position(|r| r.id == bank_id);
+            if let Some(row) = at.map(|i| state.dismissed_rows.remove(i))
+                && state.bank_inbox.iter().all(|r| r.id != bank_id)
+            {
+                // Newest first, as the server lists them.
+                let i = state
+                    .bank_inbox
+                    .partition_point(|r| r.iso_date > row.iso_date);
+                state.bank_inbox.insert(i, row);
+            }
+        }
+        self.save_bank_inbox().await;
+        Ok(())
+    }
 
     /// Sends dismissals the server has not confirmed and returns those still waiting.
     pub(crate) async fn send_bank_dismissals(&self, added: Option<&str>) -> Vec<String> {
@@ -564,6 +651,7 @@ impl AppCore {
 
     pub(crate) async fn sync_all_groups(&self) -> Result<Workspace, AppError> {
         self.ensure_initialized().await?;
+        self.verify_user().await?;
         let (server_groups, _) = join(self.fetch_groups(), self.refresh_bank_inbox()).await;
         let online = server_groups.is_ok();
         if let Ok(groups) = server_groups {
@@ -597,6 +685,11 @@ impl AppCore {
     /// Pulls what changed on the server without sending local changes.
     pub(crate) async fn refresh_workspace(&self) -> Result<Workspace, AppError> {
         self.ensure_initialized().await?;
+        if let Err(e) = self.verify_user().await {
+            self.platform
+                .warn(&format!("Failed to check who is signed in: {e}"));
+            return self.workspace().await;
+        }
         let (server_groups, _) = join(self.fetch_groups(), self.refresh_bank_inbox()).await;
         match server_groups {
             Ok(groups) => {

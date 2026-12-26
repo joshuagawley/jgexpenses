@@ -131,6 +131,10 @@ impl Device {
                 self.dismissed.store(true, Ordering::SeqCst);
                 (204, Value::Null)
             }
+            ("POST", path) if path == format!("/v1/bank-inbox/{ROW}/restore") => {
+                self.dismissed.store(false, Ordering::SeqCst);
+                (204, Value::Null)
+            }
             _ => (503, json!({"error": "unavailable"})),
         }
     }
@@ -303,6 +307,83 @@ fn saved_groups_load_offline() {
 }
 
 #[test]
+fn a_saved_workspace_opens_without_waiting_for_the_server() {
+    let device = Device::new();
+    serve_auth(&device, auth_config(None, true, &[]));
+    run(&device.open(), dinner());
+    lock(&device.requests).clear();
+
+    let app = device.open();
+    let opened = run(&app, json!({"op": "loadWorkspace"}));
+    assert_eq!(opened["groups"][0]["entries"][0]["title"], "Dinner");
+    assert_eq!(opened["bankInbox"][0]["merchant"], "Waitrose");
+    assert_eq!(opened["currentUser"]["displayName"], "Alice Prod");
+    assert!(lock(&device.requests).is_empty());
+
+    run(&app, json!({"op": "refreshWorkspace"}));
+    run(&app, json!({"op": "refreshWorkspace"}));
+    assert_eq!(device.sent("GET", "/v1/me").len(), 1);
+    assert_eq!(device.sent("GET", "/v1/groups").len(), 2);
+}
+
+#[test]
+fn a_saved_workspace_gives_way_when_the_server_names_someone_else() {
+    let device = Device::new();
+    serve_auth(&device, auth_config(None, false, &[]));
+    device.set(SESSION_KEY, session("jwt", 300_000));
+    run(&device.open(), dinner());
+
+    let app = device.open();
+    run(&app, json!({"op": "loadWorkspace"}));
+    device.serve(|r| match r.path.as_str() {
+        "/v1/auth/config" => Some((200, auth_config(None, false, &[]))),
+        "/v1/me" => Some((
+            200,
+            json!({
+                "user_id": BOB,
+                "display_name": "Bob",
+                "email": "bob@example.com",
+                "needs_display_name": false,
+            }),
+        )),
+        "/v1/groups" => Some((200, json!({"groups": []}))),
+        _ => None,
+    });
+    let refreshed = run(&app, json!({"op": "refreshWorkspace"}));
+    assert_eq!(refreshed["currentUser"]["userId"], BOB);
+    assert_eq!(refreshed["groups"], json!([]));
+    assert!(device.get(&group_key()).unwrap().contains("Dinner"));
+}
+
+#[test]
+fn a_dismissal_can_be_undone_before_and_after_it_is_sent() {
+    let device = Device::new();
+    let app = device.open();
+    let dismiss = json!({"op": "dismissBankTransaction", "bankId": ROW});
+    let restore = json!({"op": "restoreBankTransaction", "bankId": ROW});
+    run(&app, json!({"op": "loadWorkspace"}));
+
+    device.offline.store(true, Ordering::SeqCst);
+    run(&app, dismiss.clone());
+    let undone = run(&app, restore.clone());
+    assert_eq!(undone["bankInbox"][0]["merchant"], "Waitrose");
+    device.offline.store(false, Ordering::SeqCst);
+    let refreshed = run(&app, json!({"op": "refreshWorkspace"}));
+    assert_eq!(refreshed["bankInbox"][0]["merchant"], "Waitrose");
+    assert!(!device.dismissed.load(Ordering::SeqCst));
+
+    run(&app, dismiss);
+    assert!(device.dismissed.load(Ordering::SeqCst));
+    device.offline.store(true, Ordering::SeqCst);
+    let unreachable = try_run(&app, restore.clone()).unwrap_err();
+    assert_eq!(unreachable.kind, ErrorKind::Network);
+    device.offline.store(false, Ordering::SeqCst);
+    let undone = run(&app, restore);
+    assert_eq!(undone["bankInbox"][0]["merchant"], "Waitrose");
+    assert!(!device.dismissed.load(Ordering::SeqCst));
+}
+
+#[test]
 fn a_split_bank_row_stays_out_of_the_inbox_until_it_syncs() {
     let device = Device::new();
     let app = device.open();
@@ -334,7 +415,7 @@ fn an_offline_dismissal_is_sent_once_the_server_is_reachable() {
     assert!(!device.dismissed.load(Ordering::SeqCst));
 
     device.offline.store(false, Ordering::SeqCst);
-    let online = run(&device.open(), json!({"op": "loadWorkspace"}));
+    let online = run(&device.open(), json!({"op": "refreshWorkspace"}));
     assert_eq!(online["bankInbox"], json!([]));
     assert!(device.dismissed.load(Ordering::SeqCst));
     assert_eq!(

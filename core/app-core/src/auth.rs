@@ -365,9 +365,53 @@ impl Auth {
             })
     }
 
+    /// Signs in as the last user from what is saved, without asking the server. Returns whether
+    /// that worked; `verify` checks it once the server answers.
+    pub async fn restore(&self) -> bool {
+        let Some(config) = self.read::<AuthConfig>(CONFIG_KEY).await else {
+            return false;
+        };
+        let session = self.read::<Session>(SESSION_KEY).await;
+        let credential = match session {
+            // An expired session still says who the user is. `headers` renews it before use.
+            Some(session)
+                if config.neon_auth_url.is_some()
+                    || !config.allow_dev_auth
+                    || !session.is_expired() =>
+            {
+                Credential::Oidc(session)
+            }
+            _ if config.allow_dev_auth && config.neon_auth_url.is_none() => {
+                self.dev_credential(&config.dev_users).await
+            }
+            _ => return false,
+        };
+        let user = self.offline_profile(&credential, &config).await;
+        if user.user_id.is_empty() {
+            return false;
+        }
+        *self.state() = AuthState {
+            config: Some(config),
+            credential,
+            user,
+        };
+        true
+    }
+
+    /// Checks a restored sign-in with the server. Fails, changing nothing, if it cannot be reached.
+    pub async fn verify(&self) -> Result<AuthMode, AppError> {
+        let config = self.fetch_config().await?;
+        self.write(CONFIG_KEY, &config).await;
+        Ok(self.sign_in(Some(config)).await)
+    }
+
     /// Works out who is signed in and returns how.
     pub async fn bootstrap(&self) -> AuthMode {
         let known = self.load_config().await;
+        self.sign_in(known).await
+    }
+
+    async fn sign_in(&self, known: Option<AuthConfig>) -> AuthMode {
         let config = known.clone().unwrap_or_default();
         let credential = self.resolve(&config).await;
         let user = if credential == Credential::Unauthenticated {

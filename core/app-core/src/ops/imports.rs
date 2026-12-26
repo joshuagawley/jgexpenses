@@ -49,8 +49,17 @@ impl AppCore {
                 })
             }
             Operation::DismissBankTransaction { bank_id } => {
+                {
+                    let mut state = self.state();
+                    let row = state.bank_inbox.iter().find(|r| r.id == bank_id).cloned();
+                    state.dismissed_rows.extend(row);
+                }
                 self.remove_bank_row(&bank_id).await;
                 self.send_bank_dismissals(Some(&bank_id)).await;
+                json(&self.workspace().await?)
+            }
+            Operation::RestoreBankTransaction { bank_id } => {
+                self.restore_bank_row(&bank_id).await?;
                 json(&self.workspace().await?)
             }
             Operation::ImportBankStatement { file_name, content } => {

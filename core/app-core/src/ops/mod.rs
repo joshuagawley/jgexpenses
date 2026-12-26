@@ -87,6 +87,7 @@ impl AppCore {
         match operation {
             op @ (Op::LoadDayRate { .. }
             | Op::DismissBankTransaction { .. }
+            | Op::RestoreBankTransaction { .. }
             | Op::ImportBankStatement { .. }
             | Op::PreviewSplitwise { .. }
             | Op::ImportSplitwise { .. }) => self.import_op(op).await,

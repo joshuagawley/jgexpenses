@@ -221,6 +221,10 @@ pub enum Operation {
     DismissBankTransaction {
         bank_id: String,
     },
+    /// Undoes `DismissBankTransaction`.
+    RestoreBankTransaction {
+        bank_id: String,
+    },
     ImportBankStatement {
         file_name: String,
         content: String,
