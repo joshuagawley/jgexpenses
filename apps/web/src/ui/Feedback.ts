@@ -137,8 +137,9 @@ export const ToastViewport = <M>(h: Html.H<M>, props: ToastViewportProps) => {
   return provider
     .viewport(
       h.div.class(
-        // `top-auto` undoes the browser's `inset: 0` for popovers, which would pin toasts to the top.
-        "fixed top-auto right-4 bottom-20 left-4 z-50 m-0 flex flex-col gap-2 overflow-visible border-0 bg-transparent p-0 sm:left-auto sm:w-[360px] lg:bottom-4",
+        // `top-auto` undoes the browser's `inset: 0` for popovers, which would pin toasts to the top,
+        // and `w-auto` its shrink-to-fit width.
+        "fixed top-auto right-4 bottom-20 left-4 z-50 w-auto m-0 flex flex-col gap-2 overflow-visible border-0 bg-transparent p-0 sm:left-auto sm:w-[360px] lg:bottom-4",
         props.className ?? "",
       ),
     )
@@ -147,7 +148,7 @@ export const ToastViewport = <M>(h: Html.H<M>, props: ToastViewportProps) => {
         provider
           .root({
             element: h.div.class(
-              "flex items-start justify-between gap-3 rounded-lg border px-4 py-3 text-small shadow-lg",
+              "flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-small shadow-lg",
               toastToneClass(toast.type),
             ),
             toast,
