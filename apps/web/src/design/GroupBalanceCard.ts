@@ -307,9 +307,9 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
             variant: "ghost",
             size: "sm",
             fullWidth: true,
-            className: "mt-1.5 justify-between border border-surface-hairline px-3 py-1.5",
+            className: "mt-1.5 border border-surface-hairline px-3 py-1.5",
             onPress: props.onScheduled,
-            children: [
+            children: h.span.class("flex w-full items-center justify-between gap-2").children(
               h.span.children("Scheduled settlements"),
               activeCount > 0
                 ? Badge(h, {
@@ -324,7 +324,7 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
                     tone: "secondary",
                     children: "Set up ›",
                   }),
-            ],
+            ),
           });
         })(),
       Divider(h, { spacing: "lg" }),

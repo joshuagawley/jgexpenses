@@ -398,7 +398,7 @@ const renderMobileGroupRow = (h: Html.H<GroupLedgerMsg>, grp: GroupSnapshot) => 
           as: "div",
           variant: "small",
           tone: "secondary",
-          children: `${grp.members.length} people`,
+          children: grp.members.length === 1 ? "1 person" : `${grp.members.length} people`,
         }),
       ),
       h.div.class("text-right tabular-nums").children(
