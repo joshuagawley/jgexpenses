@@ -2,6 +2,11 @@ import initWasm from "#/wasm/jgexpenses_core_wasm.js";
 
 const wasmUrl = new URL("../wasm/jgexpenses_core_wasm_bg.wasm", import.meta.url).href;
 
+declare global {
+  /** Set in the page's head by `startupPreloadPlugin`. */
+  var ledgerCoreResponse: Promise<Response> | undefined;
+}
+
 const RETRY_DELAYS_MS = [250, 750] as const;
 const STALE_RELOAD_STORAGE_KEY = "jgexpenses:wasm-stale-reload";
 
@@ -10,7 +15,11 @@ let inFlight: Promise<void> | null = null;
 
 export interface LedgerCoreLoadDeps {
   readonly wasmUrl: string;
-  readonly init: (opts?: { readonly module_or_path?: string | BufferSource }) => Promise<unknown>;
+  readonly init: (opts?: {
+    readonly module_or_path?: string | BufferSource | Promise<Response>;
+  }) => Promise<unknown>;
+  /** The request the page started before this script loaded, if it did. */
+  readonly earlyResponse?: Promise<Response> | undefined;
   readonly fetchWasm: (url: string) => Promise<Response>;
   readonly sleep: (ms: number) => Promise<void>;
   readonly getStaleReloadUrl: () => string | null;
@@ -62,6 +71,7 @@ const safeRemoveSessionItem = (key: string): void => {
 const browserDeps = (): LedgerCoreLoadDeps => ({
   wasmUrl,
   init: (opts) => initWasm(opts),
+  earlyResponse: globalThis.ledgerCoreResponse,
   fetchWasm: (url) => fetch(url, { cache: "reload" }),
   sleep: defaultSleep,
   getStaleReloadUrl: () => safeGetSessionItem(STALE_RELOAD_STORAGE_KEY),
@@ -103,7 +113,7 @@ export const loadLedgerCoreWith = async (
 
   let lastError: unknown;
   try {
-    await deps.init({ module_or_path: deps.wasmUrl });
+    await deps.init({ module_or_path: deps.earlyResponse ?? deps.wasmUrl });
     deps.clearStaleReloadUrl();
     ready = true;
     return;

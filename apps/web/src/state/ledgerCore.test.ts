@@ -41,8 +41,26 @@ describe("loadLedgerCoreWith", () => {
     expect(cleared).toBe(true);
   });
 
+  it("uses the request the page already started, and retries by itself if that failed", async () => {
+    const earlyResponse = Promise.reject<Response>(new TypeError("offline"));
+    const initArgs: unknown[] = [];
+
+    await loadLedgerCoreWith(
+      makeDeps({
+        earlyResponse,
+        init: async (opts) => {
+          initArgs.push(opts?.module_or_path);
+          await opts?.module_or_path;
+        },
+      }),
+    );
+
+    expect(initArgs[0]).toBe(earlyResponse);
+    expect(initArgs[1]).toBeInstanceOf(ArrayBuffer);
+  });
+
   it("falls back to reload-cached arrayBuffer fetch when streaming init fails", async () => {
-    const initArgs: Array<string | BufferSource | undefined> = [];
+    const initArgs: unknown[] = [];
     let fetches = 0;
 
     await loadLedgerCoreWith(

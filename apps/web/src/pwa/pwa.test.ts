@@ -437,14 +437,16 @@ describe("startup preloads", () => {
   const core = "assets/jgexpenses_core_wasm_bg-abc.wasm";
   const font = "assets/geist-latin-wght-normal-abc.woff2";
 
-  it("preloads the core and the Latin font, and nothing else", () => {
+  it("starts the core and the Latin font, and nothing else", () => {
     const tags = startupPreloadTags([
       "assets/index-abc.js",
       "assets/geist-latin-ext-wght-normal-abc.woff2",
       font,
       core,
     ]);
-    expect(tags.map((tag) => tag.attrs?.href)).toEqual([`/${core}`, `/${font}`]);
+    expect(tags).toHaveLength(2);
+    expect(tags[0]?.children).toContain(`fetch("/${core}")`);
+    expect(tags[1]?.attrs?.href).toBe(`/${font}`);
   });
 
   it("fails the build when a file to preload is missing", () => {
