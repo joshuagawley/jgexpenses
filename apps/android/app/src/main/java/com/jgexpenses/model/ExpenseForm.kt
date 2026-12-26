@@ -26,11 +26,14 @@ data class ExpenseFields(
     val day: String = LocalDate.now().toString(),
     val paidBy: String,
     val mode: SplitMode = SplitMode.Equal,
-    val included: Set<String>,
+    /** Null until someone is ticked or unticked: everyone, with whoever joins meanwhile. */
+    val included: Set<String>? = null,
     val exact: Map<String, String> = emptyMap(),
     val shares: Map<String, String>,
     val percents: Map<String, String>,
 ) {
+    fun includes(id: String) = included?.contains(id) ?: true
+
     companion object {
         /** The fields for a new expense in [group], for [entry], or for splitting [bank]. */
         fun of(group: Group, entry: LedgerEntry? = null, bank: BankTransaction? = null): ExpenseFields {
@@ -39,7 +42,6 @@ data class ExpenseFields(
             val blank = ExpenseFields(
                 currency = group.baseCurrency,
                 paidBy = group.me?.userId.orEmpty(),
-                included = ids.toSet(),
                 shares = ids.associateWith { "1" },
                 percents = ids.withIndex().associate { (index, id) ->
                     id to percentText(base + if (index == 0) 10_000L - base * ids.size else 0L)
@@ -66,7 +68,7 @@ data class ExpenseFields(
                 day = entry.isoDate.take(10),
                 paidBy = entry.payerId,
                 mode = if (isEqual) SplitMode.Equal else SplitMode.Exact,
-                included = if (isEqual) current.keys else blank.included,
+                included = if (isEqual) current.keys else ids.toSet(),
                 exact = ids.associateWith { Money.input(current[it] ?: 0, exponent) },
                 shares = ids.associateWith { if (it in current) "1" else "0" },
             )
@@ -180,7 +182,7 @@ class ExpenseForm(
     }
 
     private fun equalSplit(): Split {
-        val participants = people.map { it.id }.filter { it in fields.included }
+        val participants = people.map { it.id }.filter(fields::includes)
         if (participants.isEmpty()) return Split(problem = "Select at least one person to split with.")
         return Split(SplitSpec.Equal(participants), amounts = amounts(participants.map { Weight(it, 1) }))
     }

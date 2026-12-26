@@ -33,6 +33,7 @@ fun SettleUpSheet(model: AppModel, group: Group, withUserId: String? = null, onC
     FormSheet(
         "Settle up",
         if (lines.size == 1) "Record" else "Record all",
+        values = amounts,
         canSubmit = null !in minors && payments.isNotEmpty(),
         onSubmit = { model.change(Operation.RecordSettlement(group.groupId, payments)) },
         onClose = onClose,
@@ -59,6 +60,7 @@ fun EditPaymentSheet(model: AppModel, entry: LedgerEntry, onClose: () -> Unit) {
     FormSheet(
         "Edit payment",
         "Save",
+        values = amount,
         canSubmit = minor != null,
         onSubmit = {
             minor == entry.amountMinor ||

@@ -26,6 +26,10 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -131,6 +135,19 @@ private fun MainScreen(
         if (group != null) openGroupId = null else destination = Destination.Groups
     }
 
+    val snackbars = remember { SnackbarHostState() }
+    LaunchedEffect(state.banner) {
+        val banner = state.banner ?: return@LaunchedEffect
+        val result = snackbars.showSnackbar(
+            banner.message,
+            actionLabel = banner.undo?.let { "Undo" },
+            withDismissAction = true,
+            duration = SnackbarDuration.Long,
+        )
+        if (result == SnackbarResult.ActionPerformed) banner.undo?.let(model::undo)
+        model.close(banner)
+    }
+
     val showsRail = windowWidth() >= RAIL_MIN_WIDTH
     val showsPanes = destination == Destination.Groups && windowWidth() >= PANES_MIN_WIDTH
     val choose = { chosen: Destination ->
@@ -204,6 +221,7 @@ private fun MainScreen(
                     }
                 }
             },
+            snackbarHost = { SnackbarHost(snackbars) },
             bottomBar = {
                 if (!showsRail) DestinationBar(destination, workspace.bankInbox.size, choose)
             },

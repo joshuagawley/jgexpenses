@@ -58,6 +58,7 @@ fun CreateGroupSheet(model: AppModel, onOpen: (String) -> Unit, onClose: () -> U
     FormSheet(
         "New group",
         "Create",
+        values = listOf(name, currency),
         canSubmit = trimmed.length in 1..MAX_NAME_LENGTH,
         onSubmit = {
             model.update<InGroup>(Operation.CreateGroup(trimmed, currency))?.also { onOpen(it.groupId) } != null
@@ -85,6 +86,7 @@ fun JoinGroupSheet(model: AppModel, onOpen: (String) -> Unit, onClose: () -> Uni
     FormSheet(
         "Join group",
         "Join",
+        values = text,
         canSubmit = code != null,
         onSubmit = {
             code != null &&
@@ -334,6 +336,7 @@ private fun SplitwiseSheet(model: AppModel, group: Group, onClose: () -> Unit) {
     FormSheet(
         "Import from Splitwise",
         "Import",
+        values = memberIds,
         canSubmit = isComplete && shown.expenses + shown.settlements > 0,
         onSubmit = {
             val result =

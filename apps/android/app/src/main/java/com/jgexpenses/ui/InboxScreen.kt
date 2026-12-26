@@ -27,6 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
@@ -87,7 +89,7 @@ fun InboxScreen(model: AppModel, workspace: Workspace) {
             BankRow(
                 item,
                 workspace.groups,
-                onDismiss = { scope.launch { model.perform(Operation.DismissBankTransaction(item.id)) } },
+                onDismiss = { scope.launch { model.dismiss(item) } },
                 onSplit = {
                     splittingId = item.id
                     splitGroupId = it.groupId
@@ -121,10 +123,13 @@ private fun BankRow(
         MoneyText(item.amountMinor, item.currency)
     }
     Row(Modifier.fillMaxWidth(), Arrangement.End) {
-        TextButton(onDismiss) { Text("Not shared") }
+        TextButton(onDismiss, Modifier.semantics { contentDescription = "Not shared: ${item.merchant}" }) {
+            Text("Not shared")
+        }
         Box {
             OutlinedButton(
                 { groups.singleOrNull()?.let(onSplit) ?: run { isChoosing = true } },
+                Modifier.semantics { contentDescription = "Split: ${item.merchant}" },
                 enabled = groups.isNotEmpty(),
             ) { Text("Split") }
             DropdownMenu(isChoosing, { isChoosing = false }) {

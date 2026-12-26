@@ -119,6 +119,9 @@ sealed interface Operation {
     @Serializable @SerialName("dismissBankTransaction")
     data class DismissBankTransaction(val bankId: String) : Operation
 
+    @Serializable @SerialName("restoreBankTransaction")
+    data class RestoreBankTransaction(val bankId: String) : Operation
+
     @Serializable @SerialName("importBankStatement")
     data class ImportBankStatement(val fileName: String, val content: String) : Operation
 

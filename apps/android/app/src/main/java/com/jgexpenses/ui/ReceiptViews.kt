@@ -217,6 +217,7 @@ private fun ItemizeSheet(model: AppModel, entry: LedgerEntry, group: Group, onCl
     FormSheet(
         "Split by item",
         "Apply itemized split",
+        values = listOf(form, newName, newPrice),
         canSubmit = split != null,
         onSubmit = { split != null && model.change(split.operation) },
         onClose = onClose,

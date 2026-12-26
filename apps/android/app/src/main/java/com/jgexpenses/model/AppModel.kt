@@ -24,9 +24,14 @@ data class AppState(
     val failure: String? = null,
     /** Good news to show the user, cleared the same way. */
     val notice: String? = null,
+    /** Something just done, shown for a few seconds without getting in the way. */
+    val banner: Banner? = null,
 ) {
     val isSignedIn get() = workspace != null && workspace.auth.mode != AuthMode.Unauthenticated
 }
+
+/** Says what was done, with the operation that takes it back if there is one. */
+class Banner(val message: String, val undo: Operation? = null)
 
 class AppModel(private val app: MobileAppInterface) : ViewModel() {
     private val mutableState = MutableStateFlow(AppState())
@@ -110,6 +115,20 @@ class AppModel(private val app: MobileAppInterface) : ViewModel() {
 
     /** Runs an operation that returns nothing, and says whether it worked. */
     suspend fun send(operation: Operation): Boolean = attempt { execute(operation) }
+
+    /** Takes a transaction out of the inbox, with a chance to put it back. */
+    suspend fun dismiss(item: BankTransaction) {
+        if (!perform(Operation.DismissBankTransaction(item.id))) return
+        val banner = Banner("${item.merchant} marked as not shared", Operation.RestoreBankTransaction(item.id))
+        mutableState.update { it.copy(banner = banner) }
+    }
+
+    /** Clears [banner] unless another has replaced it. */
+    fun close(banner: Banner) = mutableState.update { if (it.banner === banner) it.copy(banner = null) else it }
+
+    fun undo(operation: Operation) {
+        viewModelScope.launch { perform(operation) }
+    }
 
     suspend fun sendCode(email: String): Boolean = send(Operation.SendEmailOtp(email))
 

@@ -51,7 +51,14 @@ fun ExpenseSheet(
         else -> "Add expense"
     }
     val operation = form.operation
-    FormSheet(title, "Save", operation != null, { operation != null && model.change(operation) }, onClose) {
+    FormSheet(
+        title,
+        "Save",
+        values = fields,
+        canSubmit = operation != null,
+        onSubmit = { operation != null && model.change(operation) },
+        onClose = onClose,
+    ) {
         OutlinedTextField(
             fields.title,
             { fields = fields.copy(title = it) },
@@ -83,8 +90,9 @@ fun ExpenseSheet(
             val id = person.id
             val share = form.split.amounts[id]?.let { Money.format(it, group.baseCurrency) }
             when (fields.mode) {
-                SplitMode.Equal -> CheckRow(person.name, id in fields.included, share) {
-                    fields = fields.copy(included = if (it) fields.included + id else fields.included - id)
+                SplitMode.Equal -> CheckRow(person.name, fields.includes(id), share) {
+                    val before = fields.included ?: form.people.map { it.id }.toSet()
+                    fields = fields.copy(included = if (it) before + id else before - id)
                 }
                 SplitMode.Exact -> AmountField(
                     "${person.name} (${group.baseCurrency})", fields.exact[id].orEmpty(), form.baseExponent,

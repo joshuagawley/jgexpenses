@@ -229,6 +229,7 @@ private fun ScheduleForm(
     FormSheet(
         if (schedule == null) "New schedule" else "Edit schedule",
         "Save",
+        values = fields,
         canSubmit = minor != null && problem == null,
         onSubmit = ::save,
         onClose = onClose,

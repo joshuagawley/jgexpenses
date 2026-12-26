@@ -140,6 +140,16 @@ class FormsTest {
     private fun ExpenseForm.added() = operation as Operation.RecordExpense?
 
     @Test
+    fun includesWhoeverJoinsWhileTheFormIsOpen() {
+        val joined = trip.copy(members = trip.members + member(DOM, "Dom"))
+        val fields = ExpenseFields.of(trip).copy(title = "Lunch", amount = "9")
+        fun people(fields: ExpenseFields) =
+            ExpenseForm(joined, null, null, fields, null).split.amounts.keys
+        assertEquals(setOf(ME, MEGAN, DOM), people(fields))
+        assertEquals(setOf(ME), people(fields.copy(included = setOf(ME))))
+    }
+
+    @Test
     fun givesTheOddPennyToThePayer() {
         val form = form("10.01")
         assertEquals(mapOf(ME to 501L, MEGAN to 500L), form.split.amounts)

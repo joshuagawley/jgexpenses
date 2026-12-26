@@ -90,14 +90,22 @@ fun UnsyncedNote(count: Int) {
 @Composable
 fun SyncStatusPill(state: AppState, onSync: () -> Unit) {
     val pending = state.workspace?.totalPendingCount ?: 0
+    val failed = state.workspace?.totalFailedCount ?: 0
+    val showsFailed = failed > 0 && pending == 0 && !state.isSyncing && !state.isOffline
     val label = when {
         state.isSyncing -> "Syncing…"
         state.isOffline -> if (pending > 0) "Offline · $pending unsynced" else "Offline"
+        showsFailed -> "$failed could not sync"
         else -> if (pending > 0) "$pending unsynced" else "Synced"
     }
     TextButton(onSync, enabled = !state.isSyncing) {
         val colors = LocalLedgerColors.current
-        Text(label, color = if (pending > 0) colors.pending else colors.settled)
+        val color = when {
+            showsFailed -> MaterialTheme.colorScheme.error
+            pending > 0 -> colors.pending
+            else -> colors.settled
+        }
+        Text(label, color = color)
     }
 }
 

@@ -13,8 +13,10 @@ fun send(method: String, url: String, headers: Map<String, String>, body: String
     val connection = URL(url).openConnection() as HttpURLConnection
     try {
         connection.requestMethod = method
-        connection.connectTimeout = TIMEOUT_MS
-        connection.readTimeout = TIMEOUT_MS
+        // Sending can carry a photo. Reading does not, and the app works from saved data meanwhile.
+        val timeout = if (method == "GET") 15_000 else 30_000
+        connection.connectTimeout = timeout
+        connection.readTimeout = timeout
         connection.useCaches = false
         if (body != null) connection.setRequestProperty("Content-Type", "application/json")
         headers.forEach(connection::setRequestProperty)
@@ -30,5 +32,3 @@ fun send(method: String, url: String, headers: Map<String, String>, body: String
         connection.disconnect()
     }
 }
-
-private const val TIMEOUT_MS = 30_000

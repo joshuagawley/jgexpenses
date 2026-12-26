@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -64,8 +65,19 @@ inline fun <reified T : Any> rememberForm(crossinline initial: () -> T): Mutable
 /** A sheet that shows its whole content at once, without a half-open stop. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FullSheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+fun FullSheet(
+    title: String,
+    onClose: () -> Unit,
+    /** Asked before a swipe, Back or a tap outside closes the sheet. */
+    mayClose: () -> Boolean = { true },
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val currentMayClose by rememberUpdatedState(mayClose)
+    val sheet = rememberBottomSheetState(
+        SheetValue.Hidden,
+        setOf(SheetValue.Hidden, SheetValue.Expanded),
+        confirmValueChange = { it != SheetValue.Hidden || currentMayClose() },
+    )
     ModalBottomSheet(onClose, sheetState = sheet) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = DesignTokens.spacingMd)) {
             Text(
@@ -78,11 +90,12 @@ fun FullSheet(title: String, onClose: () -> Unit, content: @Composable ColumnSco
     }
 }
 
-/** A form in a sheet that closes once [onSubmit] says it worked. */
+/** A form in a sheet that closes once [onSubmit] says it worked, and asks before losing [values]. */
 @Composable
 fun FormSheet(
     title: String,
     action: String,
+    values: Any,
     canSubmit: Boolean,
     onSubmit: suspend () -> Boolean,
     onClose: () -> Unit,
@@ -90,12 +103,29 @@ fun FormSheet(
 ) {
     var isBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    FullSheet(title, onClose) {
+    // As text, so that it outlives the activity being recreated.
+    val opened = rememberSaveable { values.toString() }
+    var asksToDiscard by rememberSaveable { mutableStateOf(false) }
+    val mayClose = {
+        val isEdited = values.toString() != opened
+        if (isEdited) asksToDiscard = true
+        !isEdited && !isBusy
+    }
+    FullSheet(title, onClose, mayClose) {
         Column(
             Modifier.padding(horizontal = DesignTokens.spacingMd),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
         ) {
             content()
+            if (asksToDiscard) {
+                ConfirmDialog(
+                    "Discard what you have entered?",
+                    "Discard",
+                    cancel = "Keep editing",
+                    onClose = { asksToDiscard = false },
+                    onConfirm = onClose,
+                )
+            }
             Button(
                 {
                     isBusy = true
@@ -107,6 +137,7 @@ fun FormSheet(
                 Modifier.fillMaxWidth().padding(top = DesignTokens.spacingMd),
                 enabled = canSubmit && !isBusy,
             ) { Text(action) }
+            TextButton({ if (mayClose()) onClose() }, Modifier.fillMaxWidth(), enabled = !isBusy) { Text("Cancel") }
         }
     }
 }
@@ -246,7 +277,14 @@ fun DangerButton(text: String, enabled: Boolean = true, onClick: () -> Unit) =
     }
 
 @Composable
-fun ConfirmDialog(title: String, action: String, text: String? = null, onClose: () -> Unit, onConfirm: () -> Unit) =
+fun ConfirmDialog(
+    title: String,
+    action: String,
+    text: String? = null,
+    cancel: String = "Cancel",
+    onClose: () -> Unit,
+    onConfirm: () -> Unit,
+) =
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(title) },
@@ -257,5 +295,5 @@ fun ConfirmDialog(title: String, action: String, text: String? = null, onClose: 
                 onConfirm()
             }) { Text(action) }
         },
-        dismissButton = { TextButton(onClose) { Text("Cancel") } },
+        dismissButton = { TextButton(onClose) { Text(cancel) } },
     )
