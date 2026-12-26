@@ -72,6 +72,7 @@ Implement these components with matching names and states on Web, iOS, and Andro
 | `MoneyText` | Formats integer minor units with ISO-4217 currency, uniform pence, tabular lining digits, and credit/debt/neutral tone | `money.credit`, `money.debt`, `money.neutral`, `font.family.sans` |
 | `SyncStatusPill` | Interactive sync indicator (mobile nav bar) & inline row `Unsynced` badge | `sync.synced*`, `sync.pending*`, `sync.error*` |
 | `ExpenseRow` | Uniform-height month-grouped ledger item (day-first date, title, paid/FX/group metadata, coloured `You lent`/`You borrowed` share, or muted `Settled` payment) | `surface.card`, `surface.hairline`, `text.*`, `money.*` |
+| `LedgerFilterBar` | Search by description or merchant plus member, date, type, and currency filters above a ledger, with a shown count, `Clear filters`, and an empty-results message; balances always cover the whole ledger | `surface.card`, `surface.input`, `text.*`, `action.secondary*` |
 | `GroupBalanceCard` | Hero net balance + unsynced disclaimer + `Settle up` + per-member list with hover/focus pairwise popover (Desktop) or bottom sheet (Mobile) | `surface.card`, `surface.popover`, `money.*`, `action.secondary*` |
 | `QuickAddExpense` | Zero-friction offline-capable expense form (modal on Desktop Web, bottom sheet on iOS/Android) | `surface.card`, `surface.input`, `action.primary` |
 | `ReceiptItemAssigner` | Line-item checklist inside expense detail with participant chips and live fair-rounded split preview | `surface.card`, `action.primary`, `money.*` |
