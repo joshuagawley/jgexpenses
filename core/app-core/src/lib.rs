@@ -6,6 +6,7 @@ mod api;
 mod auth;
 mod core;
 mod error;
+mod filter;
 mod operation;
 mod ops;
 mod platform;
@@ -16,6 +17,7 @@ mod workspace;
 
 pub use crate::core::AppCore;
 pub use error::{AppError, ErrorKind};
+pub use filter::filter_ledger;
 pub use operation::Operation;
 pub use platform::{HttpRequest, HttpResponse, IdentityFailure, Platform, PlatformBounds};
 pub use upload::{UploadKind, check_upload};

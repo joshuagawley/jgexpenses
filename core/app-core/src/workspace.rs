@@ -146,7 +146,7 @@ impl From<&ReceiptDetails> for ReceiptView {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EntryKind {
     Expense,
@@ -164,6 +164,9 @@ pub struct LedgerEntry {
     pub title: String,
     pub payer_id: String,
     pub payer_name: String,
+    /// Who a settlement went to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payee_id: Option<String>,
     pub amount_minor: i64,
     pub currency: String,
     pub base_currency: String,
@@ -396,6 +399,7 @@ impl Projection<'_> {
             title: e.description.clone(),
             payer_name: self.short_name(&payer_id),
             payer_id,
+            payee_id: None,
             amount_minor: e.original_amount.amount_minor,
             currency: e.original_amount.currency.code().to_owned(),
             base_currency: self.config.base_currency.clone(),
@@ -434,6 +438,7 @@ impl Projection<'_> {
             title: format!("{payer_name} paid {payee}"),
             payer_id: from,
             payer_name,
+            payee_id: Some(to),
             amount_minor: s.amount_minor,
             currency: self.config.base_currency.clone(),
             base_currency: self.config.base_currency.clone(),
@@ -733,6 +738,19 @@ mod tests {
         assert_eq!(
             shop["receipt"]["items"],
             json!([{"name": "Wine", "totalMinor": 600, "assignedTo": [ME]}])
+        );
+    }
+
+    #[test]
+    fn entries_can_be_filtered_as_shown() {
+        let entries = trip()["entries"].to_string();
+        let found = |filter: &Value| crate::filter_ledger(&entries, &filter.to_string()).unwrap();
+        // I only received this payment, so its payee has to count as a member.
+        let payments_to_me = json!({"memberId": ME, "kind": "settlement"});
+        assert_eq!(found(&payments_to_me), [SETTLEMENT]);
+        assert_eq!(
+            found(&json!({"text": "coffee", "to": "2026-12-13"})),
+            [EXPENSE]
         );
     }
 
