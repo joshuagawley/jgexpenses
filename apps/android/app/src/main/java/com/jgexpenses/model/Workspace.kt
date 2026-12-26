@@ -121,6 +121,8 @@ data class LedgerEntry(
     val title: String,
     val payerId: String,
     val payerName: String,
+    /** Who a settlement went to. */
+    val payeeId: String? = null,
     val amountMinor: Long,
     val currency: String,
     val baseCurrency: String,

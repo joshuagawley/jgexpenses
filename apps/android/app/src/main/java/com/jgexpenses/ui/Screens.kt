@@ -38,6 +38,7 @@ import com.jgexpenses.model.BreakdownLine
 import com.jgexpenses.model.Group
 import com.jgexpenses.model.Impact
 import com.jgexpenses.model.LedgerEntry
+import com.jgexpenses.model.LedgerFilter
 import com.jgexpenses.model.Money
 import com.jgexpenses.model.Operation
 import com.jgexpenses.model.Workspace
@@ -87,44 +88,53 @@ fun GroupScreen(
     onSchedules: () -> Unit,
     onOpen: (LedgerEntry) -> Unit,
 ) {
+    var filter by rememberForm { LedgerFilter() }
+    var choosesFilters by rememberSaveable { mutableStateOf(false) }
+    val shown = remember(group.entries, filter) { filter.matches(group.entries) }
     LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            val impact = Impact.of(group.yourNetMinor)
-            val color = LocalLedgerColors.current.of(impact)
-            Column(Modifier.padding(DesignTokens.spacingMd)) {
-                val label = when (impact) {
-                    Impact.Credit -> "You are owed"
-                    Impact.Debt -> "You owe"
-                    Impact.Settled -> "All settled up"
+        // While searching, the results come first.
+        if (filter.text.isBlank()) {
+            item {
+                val impact = Impact.of(group.yourNetMinor)
+                val color = LocalLedgerColors.current.of(impact)
+                Column(Modifier.padding(DesignTokens.spacingMd)) {
+                    val label = when (impact) {
+                        Impact.Credit -> "You are owed"
+                        Impact.Debt -> "You owe"
+                        Impact.Settled -> "All settled up"
+                    }
+                    Text(label, color = color)
+                    MoneyText(
+                        group.yourNetMinor,
+                        group.baseCurrency,
+                        color,
+                        MaterialTheme.typography.headlineLarge,
+                        FontWeight.Bold,
+                    )
+                    UnsyncedNote(group.pendingCount)
+                    if (group.debts().isNotEmpty()) Button(onSettle) { Text("Settle up") }
                 }
-                Text(label, color = color)
-                MoneyText(
-                    group.yourNetMinor,
-                    group.baseCurrency,
-                    color,
-                    MaterialTheme.typography.headlineLarge,
-                    FontWeight.Bold,
-                )
-                UnsyncedNote(group.pendingCount)
-                if (group.debts().isNotEmpty()) Button(onSettle) { Text("Settle up") }
+                LabeledRow("Scheduled settlements", Modifier.clickable(onClick = onSchedules)) {
+                    val active = group.activeScheduledCount
+                    Text(if (active > 0) "$active active" else "Set up", color = MaterialTheme.colorScheme.primary)
+                }
             }
-            LabeledRow("Scheduled settlements", Modifier.clickable(onClick = onSchedules)) {
-                val active = group.activeScheduledCount
-                Text(if (active > 0) "$active active" else "Set up", color = MaterialTheme.colorScheme.primary)
+            items(group.members.filterNot { it.isMe }, key = { "member-${it.userId}" }) {
+                LabeledRow(it.name) { NetBalance(it.netMinor, group.baseCurrency, isMe = false) }
+                it.breakdown.forEach { line ->
+                    val direction = if (line.direction == Impact.Debt) "to" else "from"
+                    Hint(
+                        "${Money.format(line.amountMinor, group.baseCurrency)} $direction ${line.otherName}",
+                        Modifier.padding(horizontal = DesignTokens.spacingMd),
+                    )
+                }
             }
+            troubles(model, listOf(group), if (isUnreadable) listOf(group) else emptyList())
         }
-        items(group.members.filterNot { it.isMe }, key = { "member-${it.userId}" }) {
-            LabeledRow(it.name) { NetBalance(it.netMinor, group.baseCurrency, isMe = false) }
-            it.breakdown.forEach { line ->
-                val direction = if (line.direction == Impact.Debt) "to" else "from"
-                Hint(
-                    "${Money.format(line.amountMinor, group.baseCurrency)} $direction ${line.otherName}",
-                    Modifier.padding(horizontal = DesignTokens.spacingMd),
-                )
-            }
-        }
-        troubles(model, listOf(group), if (isUnreadable) listOf(group) else emptyList())
-        ledger(group.entries, showsGroup = false, onOpen)
+        ledger(group.entries, shown, filter, { filter = it }, { choosesFilters = true }, showsGroup = false, onOpen)
+    }
+    if (choosesFilters) {
+        LedgerFilterSheet(filter, listOf(group), group.entries, { filter = it }) { choosesFilters = false }
     }
 }
 
@@ -166,43 +176,53 @@ fun AllExpensesScreen(
     onOpen: (LedgerEntry) -> Unit,
 ) {
     val colors = LocalLedgerColors.current
+    var filter by rememberForm { LedgerFilter() }
+    var choosesFilters by rememberSaveable { mutableStateOf(false) }
+    val entries = remember(workspace) { workspace.entries }
+    val shown = remember(entries, filter) { filter.matches(entries) }
     LazyColumn(Modifier.fillMaxSize()) {
-        item { SectionHeader("Overall balances") }
-        val totals = workspace.totals
-        if (totals.isEmpty()) {
-            item { LabeledRow("All settled up across all groups.") {} }
-        }
-        items(totals, key = { "total-${it.currency}" }) {
-            val lines = listOf(
-                Triple("You are owed", it.owedMinor, Impact.Credit),
-                Triple("You owe", it.oweMinor, Impact.Debt),
-            )
-            lines.forEach { (label, minor, impact) ->
-                LabeledRow(label) {
-                    MoneyText(minor, it.currency, colors.of(if (minor == 0L) Impact.Settled else impact))
+        // While searching, the results come first.
+        if (filter.text.isBlank()) {
+            item { SectionHeader("Overall balances") }
+            val totals = workspace.totals
+            if (totals.isEmpty()) {
+                item { LabeledRow("All settled up across all groups.") {} }
+            }
+            items(totals, key = { "total-${it.currency}" }) {
+                val lines = listOf(
+                    Triple("You are owed", it.owedMinor, Impact.Credit),
+                    Triple("You owe", it.oweMinor, Impact.Debt),
+                )
+                lines.forEach { (label, minor, impact) ->
+                    LabeledRow(label) {
+                        MoneyText(minor, it.currency, colors.of(if (minor == 0L) Impact.Settled else impact))
+                    }
                 }
             }
-        }
-        val debts = workspace.groups.flatMap { group -> group.debts().map { group to it } }
-        items(debts, key = { (group, line) -> "debt-${group.groupId}-${line.otherUserId}" }) { (group, line) ->
-            val owes = if (line.direction == Impact.Debt) "You owe" else "Owes you"
-            ListItem(
-                supportingContent = {
-                    Text(
-                        "$owes ${Money.format(line.amountMinor, group.baseCurrency)} · ${group.name}",
-                        color = colors.of(line.direction),
-                    )
-                },
-                trailingContent = { OutlinedButton({ onSettle(group, line) }) { Text("Settle") } },
-            ) { Text(line.otherName) }
-        }
-        item {
-            Column(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
-                UnsyncedNote(workspace.totalPendingCount)
+            val debts = workspace.groups.flatMap { group -> group.debts().map { group to it } }
+            items(debts, key = { (group, line) -> "debt-${group.groupId}-${line.otherUserId}" }) { (group, line) ->
+                val owes = if (line.direction == Impact.Debt) "You owe" else "Owes you"
+                ListItem(
+                    supportingContent = {
+                        Text(
+                            "$owes ${Money.format(line.amountMinor, group.baseCurrency)} · ${group.name}",
+                            color = colors.of(line.direction),
+                        )
+                    },
+                    trailingContent = { OutlinedButton({ onSettle(group, line) }) { Text("Settle") } },
+                ) { Text(line.otherName) }
             }
+            item {
+                Column(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
+                    UnsyncedNote(workspace.totalPendingCount)
+                }
+            }
+            troubles(model, workspace.groups, workspace.groups.filter { it.groupId in workspace.unreadableGroupIds })
         }
-        troubles(model, workspace.groups, workspace.groups.filter { it.groupId in workspace.unreadableGroupIds })
-        ledger(workspace.entries, showsGroup = true, onOpen)
+        ledger(entries, shown, filter, { filter = it }, { choosesFilters = true }, showsGroup = true, onOpen)
+    }
+    if (choosesFilters) {
+        LedgerFilterSheet(filter, workspace.groups, entries, { filter = it }) { choosesFilters = false }
     }
 }
 

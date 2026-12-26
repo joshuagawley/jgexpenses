@@ -43,6 +43,7 @@ import com.jgexpenses.model.Group
 import com.jgexpenses.model.Impact
 import com.jgexpenses.model.LedgerDate
 import com.jgexpenses.model.LedgerEntry
+import com.jgexpenses.model.LedgerFilter
 import com.jgexpenses.model.Money
 import com.jgexpenses.model.Operation
 import kotlinx.coroutines.launch
@@ -119,22 +120,36 @@ fun LabeledRow(label: String, modifier: Modifier = Modifier, value: @Composable 
     value()
 }
 
-/** Month sections of ledger rows. [entries] are already newest first. */
+/** The filters over [entries], then month sections of the [shown] ones, already newest first. */
 fun LazyListScope.ledger(
     entries: List<LedgerEntry>,
+    shown: List<LedgerEntry>,
+    filter: LedgerFilter,
+    onFilter: (LedgerFilter) -> Unit,
+    onChooseFilters: () -> Unit,
     showsGroup: Boolean,
     onOpen: (LedgerEntry) -> Unit,
 ) {
-    if (entries.isEmpty()) {
+    if (entries.isNotEmpty()) {
+        // The key keeps the keyboard open when the balances above make way for results.
+        item(key = "filters") {
+            LedgerFilterBar(filter, shown.size, entries.size, onFilter, onChooseFilters)
+        }
+    }
+    if (shown.isEmpty()) {
         item {
             Text(
-                "No expenses yet. Add one offline to get started.",
+                if (entries.isEmpty()) {
+                    "No expenses yet. Add one offline to get started."
+                } else {
+                    "Nothing in this ledger matches your search and filters."
+                },
                 Modifier.padding(DesignTokens.spacingMd),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
-    entries.groupBy { LedgerDate.of(it.isoDate).monthYear }.forEach { (month, inMonth) ->
+    shown.groupBy { LedgerDate.of(it.isoDate).monthYear }.forEach { (month, inMonth) ->
         item(key = month) { SectionHeader(month) }
         items(inMonth, key = { it.id }) { ExpenseRow(it, showsGroup) { onOpen(it) } }
     }

@@ -11,17 +11,21 @@ import com.jgexpenses.model.Group
 import com.jgexpenses.model.Impact
 import com.jgexpenses.model.InviteLink
 import com.jgexpenses.model.LedgerEntry
+import com.jgexpenses.model.LedgerFilter
 import com.jgexpenses.model.Member
 import com.jgexpenses.model.Money
 import com.jgexpenses.model.Operation
 import com.jgexpenses.model.Payment
+import com.jgexpenses.model.Receipt
 import com.jgexpenses.model.ReceiptForm
 import com.jgexpenses.model.Share
 import com.jgexpenses.model.SplitMode
 import com.jgexpenses.model.SplitSpec
 import com.jgexpenses.model.payment
+import com.jgexpenses.model.people
 import com.jgexpenses.model.suggestMembers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -74,6 +78,52 @@ private fun expense(
     concurrentEditFlagged = false,
     shares = shares.map { (id, minor) -> Share(id, "Someone", minor) },
 )
+
+/** The core decides what matches; these check that it reads what Kotlin sends. */
+class LedgerFilterTest {
+    private val lunch = expense(ME to 500, MEGAN to 500).copy(
+        id = "lunch",
+        receipt = Receipt("r", "Pingo Doce", emptyList(), 0, 0, 0, needsReview = false),
+    )
+    private val hotel = expense(ME to 500, DOM to 500, currency = "EUR")
+        .copy(id = "hotel", title = "Hotel", isoDate = "2026-11-30T00:00:00Z")
+    private val payment = expense().copy(
+        id = "payment",
+        kind = EntryKind.Settlement,
+        title = "Dom paid Megan",
+        payerId = DOM,
+        payeeId = MEGAN,
+    )
+
+    private fun found(filter: LedgerFilter) = filter.matches(listOf(lunch, payment, hotel)).map { it.id }
+
+    @Test
+    fun appliesEachConditionAndCombinations() {
+        assertEquals(listOf("lunch", "payment", "hotel"), found(LedgerFilter()))
+        assertEquals(listOf("lunch"), found(LedgerFilter(text = "PINGO")))
+        assertEquals(listOf("lunch", "payment"), found(LedgerFilter(memberId = MEGAN)))
+        assertEquals(listOf("payment"), found(LedgerFilter(kind = EntryKind.Settlement)))
+        assertEquals(listOf("hotel"), found(LedgerFilter(currency = "EUR")))
+        assertEquals(listOf("lunch", "payment"), found(LedgerFilter(from = "2026-12-04")))
+        assertEquals(listOf("hotel"), found(LedgerFilter(to = "2026-11-30")))
+        assertEquals(listOf("hotel"), found(LedgerFilter(memberId = DOM, kind = EntryKind.Expense)))
+        assertEquals(emptyList<String>(), found(LedgerFilter(text = "hotel", currency = "GBP")))
+    }
+
+    @Test
+    fun countsConditionsApartFromTheText() {
+        assertFalse(LedgerFilter(text = " ").isActive)
+        assertTrue(LedgerFilter(text = "x").isActive)
+        assertEquals(0, LedgerFilter(text = "x").conditionCount)
+        assertEquals(2, LedgerFilter(kind = EntryKind.Expense, from = "2026-12-04").conditionCount)
+    }
+
+    @Test
+    fun offersEachMemberOnceWithYouFirst() {
+        val other = trip.copy(members = listOf(member(DOM, "Dom"), member(ME, "You", isMe = true)))
+        assertEquals(listOf(ME, DOM, MEGAN), listOf(trip, other).people.map { it.userId })
+    }
+}
 
 /** These use the core's own sums through its Kotlin binding. */
 class FormsTest {
