@@ -222,6 +222,26 @@ struct DisclosureRow<Label: View>: View {
     }
 }
 
+/// Asks which group an action is for, unless there is only one.
+struct GroupMenu<Label: View>: View {
+    let groups: [Group]
+    let action: (Group) -> Void
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        if groups.count == 1, let group = groups.first {
+            Button { action(group) } label: { label }
+        } else {
+            Menu {
+                ForEach(groups) { group in Button(group.name) { action(group) } }
+            } label: {
+                label
+            }
+            .disabled(groups.isEmpty)
+        }
+    }
+}
+
 /// Rows that stand in for a list that could not be loaded, so that it is not taken for an empty one.
 struct LoadFailedRows: View {
     let what: String

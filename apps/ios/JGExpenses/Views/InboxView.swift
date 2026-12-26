@@ -76,24 +76,14 @@ struct InboxView: View {
                 }
                 .accessibilityLabel("Not shared: \(item.merchant)")
                 .buttonStyle(.borderless)
-                splitButton(item).buttonStyle(.bordered).controlSize(.large)
-                    .accessibilityLabel("Split: \(item.merchant)")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func splitButton(_ item: BankTransaction) -> some View {
-        let groups = model.workspace?.groups ?? []
-        if groups.count == 1, let group = groups.first {
-            Button("Split") { splitting = Splitting(item: item, group: group) }
-        } else {
-            Menu("Split") {
-                ForEach(groups) { group in
-                    Button(group.name) { splitting = Splitting(item: item, group: group) }
+                GroupMenu(groups: model.workspace?.groups ?? []) {
+                    splitting = Splitting(item: item, group: $0)
+                } label: {
+                    Text("Split")
                 }
+                .buttonStyle(.bordered).controlSize(.large)
+                .accessibilityLabel("Split: \(item.merchant)")
             }
-            .disabled(groups.isEmpty)
         }
     }
 

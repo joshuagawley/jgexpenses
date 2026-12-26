@@ -269,6 +269,7 @@ struct AllExpensesView: View {
 
     @Environment(AppModel.self) private var model
     @State private var settling: Debt?
+    @State private var adding: Group?
     @State private var selected: LedgerEntry?
     @State private var filter = LedgerFilter()
     @State private var isChoosingFilters = false
@@ -294,6 +295,16 @@ struct AllExpensesView: View {
             .ledgerBackground()
             .refreshable { await model.sync() }
             .navigationTitle("All expenses")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    GroupMenu(groups: model.workspace?.groups ?? []) {
+                        adding = $0
+                    } label: {
+                        Label("Add expense", systemImage: "plus")
+                    }
+                }
+            }
+            .sheet(item: $adding) { ExpenseSheet(group: $0) }
             .sheet(item: $selected) { EntryDetailSheet(entry: $0) }
             .sheet(item: $settling) { SettleUpSheet(group: $0.group, with: $0.line.otherUserId) }
         }
