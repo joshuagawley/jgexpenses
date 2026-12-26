@@ -1,4 +1,5 @@
 import type { Html } from "@effect/ui/html";
+import { TOUCH_TARGET_CLS } from "#/ui/index.ts";
 
 export interface SyncStatusPillProps<M> {
   readonly pendingCount: number;
@@ -37,6 +38,7 @@ export const SyncStatusPill = <M>(h: Html.H<M>, props: SyncStatusPillProps<M>) =
     .attr("type", "button")
     .class(
       "rounded-pill border px-3 py-1.5 text-small font-semibold tabular-nums transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-50",
+      TOUCH_TARGET_CLS,
       syncToneClass(props),
     )
     .disabled(props.syncing || isOffline)

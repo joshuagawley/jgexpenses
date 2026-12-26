@@ -26,6 +26,7 @@ import {
   NumberInputField,
   Stack,
   Text,
+  TOUCH_TARGET_CLS,
 } from "#/ui/index.ts";
 
 const toMinorUnits = (amount: number | null, currency: string): number => {
@@ -88,6 +89,7 @@ const renderUploadControl = (h: Html.H<ReceiptAssignerMsg>, label: string, uploa
     .class(
       "inline-flex min-h-[44px] sm:min-h-0 cursor-pointer items-center justify-center rounded-md border border-action-secondary-border bg-action-secondary-bg px-2.5 py-1.5 text-small font-medium text-text-primary transition-colors hover:bg-surface-canvas",
       FOCUS_RING_CLS,
+      TOUCH_TARGET_CLS,
       uploading ? "pointer-events-none opacity-50" : "",
     )
     .children(

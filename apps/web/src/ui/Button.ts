@@ -1,6 +1,6 @@
 import type { Html } from "@effect/ui/html";
 import { type ButtonElement, Button as KitButton } from "@effect/ui-kit";
-import { FOCUS_RING_CLS, type UiChildren } from "#/ui/tokens.ts";
+import { FOCUS_RING_CLS, TOUCH_TARGET_CLS, type UiChildren } from "#/ui/tokens.ts";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "link" | "danger";
 export type ButtonSize = "sm" | "md" | "lg";
@@ -54,6 +54,7 @@ export const buttonClasses = (opts: ButtonStyleOptions = {}): string => {
   return [
     "inline-flex items-center justify-center gap-1.5 transition-colors",
     FOCUS_RING_CLS,
+    TOUCH_TARGET_CLS,
     variantClass(variant),
     sizeClass(variant, size),
     opts.fullWidth ? "w-full" : "",

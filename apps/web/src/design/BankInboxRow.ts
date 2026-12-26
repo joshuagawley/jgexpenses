@@ -1,7 +1,7 @@
 import type { Html } from "@effect/ui/html";
 import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
 import type { BankTransaction } from "#/state/ledgerSelectors.ts";
-import { Button, EmptyState, FOCUS_RING_CLS, Inline, Text } from "#/ui/index.ts";
+import { Button, EmptyState, FOCUS_RING_CLS, Inline, Text, TOUCH_TARGET_CLS } from "#/ui/index.ts";
 
 export interface BankInboxListProps<M> {
   readonly transactions: readonly BankTransaction[];
@@ -20,6 +20,7 @@ const renderImportControl = <M>(
     .class(
       "inline-flex min-h-[36px] shrink-0 cursor-pointer items-center justify-center rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-1.5 text-small font-semibold text-text-primary transition-colors hover:bg-surface-canvas",
       FOCUS_RING_CLS,
+      TOUCH_TARGET_CLS,
       importing ? "pointer-events-none opacity-50" : "",
     )
     .children(

@@ -2,6 +2,8 @@ import type { Component } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import type { ToastProvider } from "@effect/ui-kit";
 import {
+  FOCUS_RING_CLS,
+  TOUCH_TARGET_CLS,
   type Tone,
   toneDotClass,
   toneSurfaceClass,
@@ -135,7 +137,8 @@ export const ToastViewport = <M>(h: Html.H<M>, props: ToastViewportProps) => {
   return provider
     .viewport(
       h.div.class(
-        "fixed right-4 bottom-20 left-4 z-50 m-0 flex flex-col gap-2 overflow-visible border-0 bg-transparent p-0 sm:left-auto sm:w-[360px] lg:bottom-4",
+        // `top-auto` undoes the browser's `inset: 0` for popovers, which would pin toasts to the top.
+        "fixed top-auto right-4 bottom-20 left-4 z-50 m-0 flex flex-col gap-2 overflow-visible border-0 bg-transparent p-0 sm:left-auto sm:w-[360px] lg:bottom-4",
         props.className ?? "",
       ),
     )
@@ -167,7 +170,11 @@ export const ToastViewport = <M>(h: Html.H<M>, props: ToastViewportProps) => {
                 element: h.button
                   .attr("type", "button")
                   .attr("aria-label", dismissLabel)
-                  .class("shrink-0 font-semibold hover:underline"),
+                  .class(
+                    "shrink-0 rounded-sm font-semibold hover:underline",
+                    FOCUS_RING_CLS,
+                    TOUCH_TARGET_CLS,
+                  ),
                 toast,
               })
               .children(dismissLabel),

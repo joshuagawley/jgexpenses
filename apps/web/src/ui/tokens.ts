@@ -9,6 +9,9 @@ export const FOCUS_RING_INSET_CLS =
   "focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring";
 export const FOCUS_RING_TIGHT_CLS = "focus-visible:outline-2 focus-visible:outline-focus-ring";
 
+/** Raises a control to the 44px minimum on touch screens, keeping it compact for a mouse. */
+export const TOUCH_TARGET_CLS = "pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]";
+
 export type Tone = "neutral" | "primary" | "success" | "warning" | "danger" | "info";
 export type Space = "none" | "xs" | "sm" | "sm-md" | "md" | "lg" | "xl";
 export type Size = "sm" | "md" | "lg";

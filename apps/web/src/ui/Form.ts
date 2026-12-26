@@ -13,18 +13,23 @@ import {
 } from "@effect/ui-kit";
 import { Redacted } from "effect";
 import { Button } from "#/ui/Button.ts";
-import { FOCUS_RING_CLS, FOCUS_RING_TIGHT_CLS, type UiChildren } from "#/ui/tokens.ts";
+import {
+  FOCUS_RING_CLS,
+  FOCUS_RING_TIGHT_CLS,
+  TOUCH_TARGET_CLS,
+  type UiChildren,
+} from "#/ui/tokens.ts";
 
-export const INPUT_BASE_CLS = `w-full rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary ${FOCUS_RING_TIGHT_CLS}`;
+export const INPUT_BASE_CLS = `w-full rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary ${FOCUS_RING_TIGHT_CLS} ${TOUCH_TARGET_CLS}`;
 export const LABEL_TEXT_CLS = "text-small font-semibold text-text-secondary";
 export const FIELD_ERROR_CLS = "block text-small text-sync-error";
 
-export const SELECT_TRIGGER_CLS = `flex w-full items-center justify-between gap-2 rounded-md border border-action-secondary-border bg-surface-input px-3 py-2 text-left text-body text-text-primary ${FOCUS_RING_TIGHT_CLS}`;
+export const SELECT_TRIGGER_CLS = `flex w-full items-center justify-between gap-2 rounded-md border border-action-secondary-border bg-surface-input px-3 py-2 text-left text-body text-text-primary ${FOCUS_RING_TIGHT_CLS} ${TOUCH_TARGET_CLS}`;
 const SELECT_POSITIONER_CLS = "m-0 overflow-visible border-0 bg-transparent p-0";
 const SELECT_POPUP_CLS =
   "max-h-60 min-w-[var(--anchor-width)] overflow-y-auto rounded-md border border-surface-border bg-surface-card p-1 shadow-lg";
 const SELECT_ITEM_CLS =
-  "flex cursor-pointer items-center justify-between gap-2 rounded-sm px-2.5 py-1.5 text-body text-text-primary data-[highlighted]:bg-surface-subtle data-[selected]:font-semibold";
+  "flex cursor-pointer items-center justify-between gap-2 rounded-sm px-2.5 py-1.5 text-body text-text-primary pointer-coarse:min-h-[44px] data-[highlighted]:bg-surface-subtle data-[selected]:font-semibold";
 
 export interface FormSurfaceProps<M, C> {
   readonly onSubmit: M;
@@ -337,6 +342,7 @@ export const NativeSelect = <M>(h: Html.H<M>, props: NativeSelectProps<M>) => {
     .class(
       "min-h-[36px] rounded-md border border-action-secondary-border bg-surface-input px-3 py-1.5 text-body text-text-primary",
       FOCUS_RING_TIGHT_CLS,
+      TOUCH_TARGET_CLS,
       props.className ?? "",
     )
     .value(props.value)
@@ -433,6 +439,7 @@ export const SegmentedControl = <M, V extends string>(
           .class(
             "min-h-[36px] rounded-sm px-3 py-1.5 text-small font-semibold transition-colors",
             FOCUS_RING_CLS,
+            TOUCH_TARGET_CLS,
             active
               ? "bg-surface-card text-text-primary shadow-xs"
               : "text-text-secondary hover:text-text-primary",
@@ -469,6 +476,7 @@ export const CheckboxField = <M>(h: Html.H<M>, props: CheckboxFieldProps<M>) =>
       h.label
         .class(
           "inline-flex cursor-pointer items-center gap-2.5 text-body text-text-primary select-none",
+          TOUCH_TARGET_CLS,
           checkbox.disabled ? "cursor-default opacity-50" : "",
           props.className ?? "",
         )
@@ -516,6 +524,7 @@ export const SwitchField = <M>(h: Html.H<M>, props: SwitchFieldProps<M>) =>
       h.label
         .class(
           "inline-flex cursor-pointer items-center justify-between gap-3 select-none",
+          TOUCH_TARGET_CLS,
           parts.disabled ? "cursor-default opacity-50" : "",
           props.className ?? "",
         )
