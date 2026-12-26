@@ -265,14 +265,38 @@ struct EntryDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmsDelete = false
     @State private var isEditing = false
+    @State private var detent = PresentationDetent.medium
 
     init(entry: LedgerEntry) { tapped = entry }
 
     private var entry: LedgerEntry { model.entry(tapped.id) ?? tapped }
 
     var body: some View {
+        SwiftUI.Group {
+            if isEditing {
+                editor.environment(\.returnFromForm) { isEditing = false }
+            } else {
+                details
+            }
+        }
+        .presentationDetents([.medium, .large], selection: $detent)
+        .failureAlert()
+    }
+
+    @ViewBuilder
+    private var editor: some View {
+        if entry.kind == .settlement {
+            EditPaymentSheet(entry: entry)
+        } else if let group = model.group(entry.groupId) {
+            ExpenseSheet(group: group, entry: entry)
+        } else {
+            details
+        }
+    }
+
+    private var details: some View {
         let date = LedgerDate(entry.isoDate)
-        NavigationStack {
+        return NavigationStack {
             CardList {
                 if entry.concurrentEditFlagged {
                     Text("This expense was edited in two places at once, and the edits were combined. Check the shares.")
@@ -327,18 +351,14 @@ struct EntryDetailSheet: View {
             .navigationTitle(entry.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Edit") { isEditing = true } }
-                DoneButton()
-            }
-            .sheet(isPresented: $isEditing) {
-                if entry.kind == .settlement {
-                    EditPaymentSheet(entry: entry)
-                } else if let group = model.group(entry.groupId) {
-                    ExpenseSheet(group: group, entry: entry)
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Edit") {
+                        detent = .large
+                        isEditing = true
+                    }
                 }
             }
         }
-        .presentationDetents([.medium, .large])
-        .failureAlert()
     }
 }

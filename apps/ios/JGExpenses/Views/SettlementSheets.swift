@@ -101,7 +101,7 @@ struct FormSheet<Content: View>: View {
     let canSubmit: Bool
     let submit: () async -> Bool
     let content: Content
-    @Environment(\.dismiss) private var dismiss
+    private let close = CloseForm()
     @State private var opened: [String]
     @State private var isBusy = false
 
@@ -130,7 +130,7 @@ struct FormSheet<Content: View>: View {
                         Button(action) {
                             isBusy = true
                             Task {
-                                if await submit() { dismiss() }
+                                if await submit() { close() }
                                 isBusy = false
                             }
                         }

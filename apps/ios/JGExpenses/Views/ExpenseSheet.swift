@@ -3,7 +3,7 @@ import SwiftUI
 /// Adds an expense, edits one, or splits a bank transaction.
 struct ExpenseSheet: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
+    private let close = CloseForm()
     @State private var form: ExpenseForm
     /// The form as it opened, to tell what has been entered since.
     @State private var opened: ExpenseForm
@@ -116,7 +116,7 @@ struct ExpenseSheet: View {
         guard let input = form.input else { return }
         isSaving = true
         Task {
-            if await model.change(.saveExpense(input)) { dismiss() }
+            if await model.change(.saveExpense(input)) { close() }
             isSaving = false
         }
     }

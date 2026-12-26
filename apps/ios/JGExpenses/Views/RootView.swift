@@ -69,6 +69,23 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    /// Set by a sheet that shows a form in place of its own content, and wants that content back
+    /// when the form closes.
+    @Entry var returnFromForm: (@MainActor () -> Void)?
+}
+
+/// Closes a form: back to what its sheet showed before, or else the whole sheet.
+@MainActor
+struct CloseForm: DynamicProperty {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.returnFromForm) private var returnFromForm
+
+    func callAsFunction() {
+        if let returnFromForm { returnFromForm() } else { dismiss() }
+    }
+}
+
 /// The canvas behind a list, whose rows stop widening before names and amounts drift apart.
 private struct LedgerBackground: ViewModifier {
     private static let maxWidth: CGFloat = 720
@@ -90,19 +107,19 @@ private struct LedgerBackground: ViewModifier {
 private struct Cancellable: ViewModifier {
     let isEdited: Bool
     let isBusy: Bool
-    @Environment(\.dismiss) private var dismiss
+    private let close = CloseForm()
     @State private var asksToDiscard = false
 
     func body(content: Content) -> some View {
         content
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { if isEdited { asksToDiscard = true } else { dismiss() } }
+                    Button("Cancel") { if isEdited { asksToDiscard = true } else { close() } }
                         .confirmationDialog(
                             "Discard what you have entered?", isPresented: $asksToDiscard,
                             titleVisibility: .visible
                         ) {
-                            Button("Discard", role: .destructive) { dismiss() }
+                            Button("Discard", role: .destructive) { close() }
                             Button("Keep editing", role: .cancel) {}
                         }
                 }
