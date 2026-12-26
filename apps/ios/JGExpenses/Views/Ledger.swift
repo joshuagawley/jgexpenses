@@ -274,7 +274,7 @@ struct EntryDetailSheet: View {
     var body: some View {
         SwiftUI.Group {
             if isEditing {
-                editor.environment(\.returnFromForm) { isEditing = false }
+                editor.environment(\.isEditingInPlace, $isEditing)
             } else {
                 details
             }

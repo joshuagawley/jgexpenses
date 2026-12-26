@@ -70,19 +70,19 @@ extension View {
 }
 
 extension EnvironmentValues {
-    /// Set by a sheet that shows a form in place of its own content, and wants that content back
-    /// when the form closes.
-    @Entry var returnFromForm: (@MainActor () -> Void)?
+    /// Whether a sheet is showing a form in place of its own content, which comes back when the
+    /// form closes.
+    @Entry var isEditingInPlace: Binding<Bool>?
 }
 
 /// Closes a form: back to what its sheet showed before, or else the whole sheet.
 @MainActor
 struct CloseForm: DynamicProperty {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.returnFromForm) private var returnFromForm
+    @Environment(\.isEditingInPlace) private var isEditingInPlace
 
     func callAsFunction() {
-        if let returnFromForm { returnFromForm() } else { dismiss() }
+        if let isEditingInPlace { isEditingInPlace.wrappedValue = false } else { dismiss() }
     }
 }
 
