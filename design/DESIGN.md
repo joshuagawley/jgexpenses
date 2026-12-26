@@ -49,7 +49,7 @@
 8. **Clear Row Hierarchy & Colour Semantics:**
    - Paid totals sit in calm muted metadata (`Nicholas paid £38.96`, `You paid £40.00`); **your share** leads on the right with both label (`You lent` / `You borrowed`) and amount coloured emerald/rose.
    - Repayments use the same row height and left text edge as expenses, showing `Settled` over the muted amount on the right.
-   - In `Group balances`, colour every member's net status and pairwise hover/sheet breakdown in emerald (`Is owed` / `You are owed`) and rose (`Owes` / `You owe`).
+   - In `Group balances`, colour only your own net status and pairwise breakdown, in emerald (`You are owed`) and rose (`You owe`). Other members' (`Is owed` / `Owes`) stay in neutral `text.primary`: their debts are not yours, and may even be owed to you.
 
 ---
 
