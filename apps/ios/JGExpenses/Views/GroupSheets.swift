@@ -98,7 +98,7 @@ struct InviteSheet: View {
                                 .addMemberByEmail(groupId: group.id, email: address))
                             if added {
                                 email = ""
-                                model.notice = "\(address) is now in \(group.name)."
+                                model.announce("\(address) is now in \(group.name).")
                             }
                         }
                     }
@@ -114,6 +114,7 @@ struct InviteSheet: View {
             .toolbar { DoneButton() }
         }
         .failureAlert()
+        .banner()
     }
 
     private func run(_ work: @escaping () async -> Void) {
@@ -198,6 +199,7 @@ struct ManageGroupSheet: View {
             .task { invites = await model.load(.listInvites(groupId: group.id)) ?? [] }
         }
         .failureAlert()
+        .banner()
     }
 
     private var members: some View {
@@ -380,9 +382,9 @@ private struct ImportSplitwiseView: View {
                     guard let summary = result?.summary else { return }
                     let imported =
                         "Imported \(countOf(summary.expenses, "expense")) and \(countOf(summary.settlements, "payment")) from Splitwise"
-                    model.notice =
+                    model.announce(
                         summary.alreadyRecorded > 0
-                        ? "\(imported) · \(summary.alreadyRecorded) already here" : imported
+                            ? "\(imported) · \(summary.alreadyRecorded) already here" : imported)
                     self.preview = nil
                     Task { await model.sync() }
                 }

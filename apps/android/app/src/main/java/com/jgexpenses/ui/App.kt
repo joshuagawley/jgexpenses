@@ -86,15 +86,17 @@ fun App(model: AppModel, appearance: Appearance, onAppearance: (Appearance) -> U
             workspace == null -> Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             workspace.auth.mode == AuthMode.Unauthenticated -> SignInScreen(model, workspace.auth)
             workspace.currentUser.needsDisplayName == true -> CompleteProfileScreen(model)
-            else -> MainScreen(model, state, workspace, appearance, onAppearance)
+            else -> CompositionLocalProvider(LocalSnackbars provides remember { SnackbarHostState() }) {
+                MainScreen(model, state, workspace, appearance, onAppearance)
+            }
         }
     }
 
-    (state.failure ?: state.notice)?.let { message ->
+    state.failure?.let { message ->
         AlertDialog(
-            onDismissRequest = model::dismissMessage,
-            confirmButton = { TextButton(model::dismissMessage) { Text("OK") } },
-            title = { Text(if (state.failure == null) "Done" else "Something needs your attention") },
+            onDismissRequest = model::dismissFailure,
+            confirmButton = { TextButton(model::dismissFailure) { Text("OK") } },
+            title = { Text("Something needs your attention") },
             text = { Text(message) },
         )
     }
@@ -135,7 +137,7 @@ private fun MainScreen(
         if (group != null) openGroupId = null else destination = Destination.Groups
     }
 
-    val snackbars = remember { SnackbarHostState() }
+    val snackbars = LocalSnackbars.current
     LaunchedEffect(state.banner) {
         val banner = state.banner ?: return@LaunchedEffect
         val result = snackbars.showSnackbar(

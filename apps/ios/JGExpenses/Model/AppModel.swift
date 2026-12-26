@@ -10,12 +10,10 @@ final class AppModel {
     private(set) var isOffline = false
     /// A failure to show the user, cleared when they dismiss it.
     var failure: String?
-    /// Good news to show the user, cleared the same way.
-    var notice: String?
+    /// The views able to show a failure, topmost last. Only that one does.
+    var alertHosts: [UUID] = []
     /// Something just done, shown for a few seconds without getting in the way.
     private(set) var banner: Banner?
-    /// The views able to show those, topmost last. Only that one does.
-    var alertHosts: [UUID] = []
 
     @ObservationIgnored private let app: any MobileAppProtocol
 
@@ -125,6 +123,9 @@ final class AppModel {
                 message: "\(item.merchant) marked as not shared",
                 undo: .restoreBankTransaction(bankId: item.id)))
     }
+
+    /// Says that something worked, without asking for an answer.
+    func announce(_ message: String) { show(Banner(message: message, undo: nil)) }
 
     private func show(_ new: Banner) {
         banner = new

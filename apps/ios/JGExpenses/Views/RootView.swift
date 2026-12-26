@@ -44,10 +44,11 @@ private struct MainTabs: View {
 }
 
 extension View {
-    /// Shows the model's failure or notice. A sheet covers the root's alert, so sheets need their own.
+    /// Shows the model's failure. A sheet covers the root's alert, so sheets need their own.
     func failureAlert() -> some View { modifier(FailureAlert()) }
 
-    /// Shows the model's banner above the tab bar.
+    /// Shows the model's banner at the bottom. A sheet covers the tabs' banner, so one that stays
+    /// open after something worked needs its own.
     func banner() -> some View { modifier(BannerHost()) }
 
     func ledgerBackground() -> some View { modifier(LedgerBackground()) }
@@ -197,11 +198,11 @@ private struct FailureAlert: ViewModifier {
             .onAppear { model.alertHosts.append(id) }
             .onDisappear { model.alertHosts.removeAll { $0 == id } }
             .alert(
-                model.failure == nil ? "Done" : "Something needs your attention",
+                "Something needs your attention",
                 isPresented: Binding(
-                    get: { model.alertHosts.last == id && (model.failure ?? model.notice) != nil },
-                    set: { if !$0 { (model.failure, model.notice) = (nil, nil) } }),
+                    get: { model.alertHosts.last == id && model.failure != nil },
+                    set: { if !$0 { model.failure = nil } }),
                 actions: { Button("OK") {} },
-                message: { Text(model.failure ?? model.notice ?? "") })
+                message: { Text(model.failure ?? "") })
     }
 }

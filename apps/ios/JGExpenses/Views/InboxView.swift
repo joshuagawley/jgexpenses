@@ -102,7 +102,7 @@ struct InboxView: View {
         Task {
             let result: StatementImported? = await model.update(
                 .importBankStatement(fileName: name, content: content))
-            if let result { model.notice = result.summary }
+            if let result { model.announce(result.summary) }
             isImporting = false
         }
     }

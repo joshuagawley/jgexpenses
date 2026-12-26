@@ -31,6 +31,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -45,6 +47,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -67,6 +70,9 @@ inline fun <reified T : Any> rememberForm(crossinline initial: () -> T): Mutable
     return rememberSaveable(stateSaver = saver) { mutableStateOf(initial()) }
 }
 
+/** What was just done. Sheets show it too, as they cover the screen that does. */
+val LocalSnackbars = staticCompositionLocalOf { SnackbarHostState() }
+
 /** A sheet that shows its whole content at once, without a half-open stop. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,7 +90,8 @@ fun FullSheet(
         confirmValueChange = { it != SheetValue.Hidden || currentMayClose() },
     )
     ModalBottomSheet(onClose, sheetState = sheet) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = DesignTokens.spacingMd)) {
+        val scrolling = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+        Column(scrolling.padding(bottom = DesignTokens.spacingMd)) {
             Text(
                 title,
                 Modifier.padding(horizontal = DesignTokens.spacingMd).padding(bottom = DesignTokens.spacingSm),
@@ -92,6 +99,7 @@ fun FullSheet(
             )
             content()
         }
+        SnackbarHost(LocalSnackbars.current)
     }
 }
 

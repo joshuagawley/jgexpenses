@@ -70,6 +70,7 @@ struct SchedulesSheet: View {
             }
         }
         .failureAlert()
+        .banner()
     }
 
     @ViewBuilder
@@ -114,8 +115,8 @@ struct SchedulesSheet: View {
             schedules?.insert(result.schedule, at: 0)
         }
         if result.materializedCount > 0 {
-            model.notice =
-                "Scheduled settlement saved · \(countOf(result.materializedCount, "payment")) recorded"
+            model.announce(
+                "Scheduled settlement saved · \(countOf(result.materializedCount, "payment")) recorded")
         }
     }
 

@@ -22,8 +22,6 @@ data class AppState(
     val isOffline: Boolean = false,
     /** A failure to show the user, cleared when they dismiss it. */
     val failure: String? = null,
-    /** Good news to show the user, cleared the same way. */
-    val notice: String? = null,
     /** Something just done, shown for a few seconds without getting in the way. */
     val banner: Banner? = null,
 ) {
@@ -136,9 +134,10 @@ class AppModel(private val app: MobileAppInterface) : ViewModel() {
 
     fun fail(message: String) = mutableState.update { it.copy(failure = message) }
 
-    fun announce(message: String) = mutableState.update { it.copy(notice = message) }
+    /** Says that something worked, without asking for an answer. */
+    fun announce(message: String) = mutableState.update { it.copy(banner = Banner(message)) }
 
-    fun dismissMessage() = mutableState.update { it.copy(failure = null, notice = null) }
+    fun dismissFailure() = mutableState.update { it.copy(failure = null) }
 
     private suspend fun attempt(work: suspend () -> Unit): Boolean = try {
         work()
