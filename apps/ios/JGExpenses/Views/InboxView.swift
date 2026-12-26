@@ -11,6 +11,8 @@ struct InboxView: View {
 
     @Environment(AppModel.self) private var model
     @State private var splitting: Splitting?
+    /// The transaction to split once its group is chosen, after swiping.
+    @State private var choosingGroup: String?
     @State private var picksFile = false
     @State private var isImporting = false
 
@@ -19,7 +21,23 @@ struct InboxView: View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(items) { row($0) }
+                    ForEach(items) { item in
+                        row(item)
+                            .swipeActions(allowsFullSwipe: false) { swipeActions(item) }
+                            .confirmationDialog(
+                                "Split “\(item.merchant)” with which group?",
+                                isPresented: Binding(
+                                    get: { choosingGroup == item.id },
+                                    set: { if !$0 { choosingGroup = nil } }),
+                                titleVisibility: .visible
+                            ) {
+                                ForEach(model.workspace?.groups ?? []) { group in
+                                    Button(group.name) {
+                                        splitting = Splitting(item: item, group: group)
+                                    }
+                                }
+                            }
+                    }
                     if items.isEmpty {
                         Text("Unsplit bank transactions will appear here.")
                             .foregroundStyle(Theme.textSecondary)
@@ -84,6 +102,24 @@ struct InboxView: View {
                 .buttonStyle(.bordered).controlSize(.large)
                 .accessibilityLabel("Split: \(item.merchant)")
             }
+        }
+    }
+
+    @ViewBuilder
+    private func swipeActions(_ item: BankTransaction) -> some View {
+        let groups = model.workspace?.groups ?? []
+        Button("Not shared", systemImage: "person.slash") { Task { await model.dismiss(item) } }
+            .tint(.gray)
+        if let first = groups.first {
+            Button("Split", systemImage: "person.2") {
+                // A menu cannot open from a swipe action.
+                if groups.count == 1 {
+                    splitting = Splitting(item: item, group: first)
+                } else {
+                    choosingGroup = item.id
+                }
+            }
+            .tint(Theme.action)
         }
     }
 
