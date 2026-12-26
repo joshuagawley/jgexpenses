@@ -16,15 +16,15 @@ const walkDirectory = (
   currentDir: string,
   entries: Array<{ readonly url: string; readonly content: Uint8Array }>,
 ): void => {
-  for (const name of readdirSync(currentDir)) {
+  for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+    const { name } = entry;
     if (EXCLUDED_FILES.has(name) || name.endsWith(".map")) {
       continue;
     }
     const fullPath = path.join(currentDir, name);
-    const stat = statSync(fullPath);
-    if (stat.isDirectory()) {
+    if (entry.isDirectory()) {
       walkDirectory(rootDir, fullPath, entries);
-    } else if (stat.isFile()) {
+    } else if (entry.isFile()) {
       const relative = path.relative(rootDir, fullPath).split(path.sep).join("/");
       entries.push({ url: `/${relative}`, content: readFileSync(fullPath) });
     }
