@@ -21,20 +21,22 @@
   --color-surface-card: #ffffff;
   --color-surface-subtle: #f1f5f9;
   --color-surface-input: #ffffff;
+  --color-surface-input-border: #64748b;
   --color-surface-border: #e2e8f0;
   --color-surface-hairline: #f1f5f9;
   --color-surface-popover: #0f172a;
   --color-text-primary: #0f172a;
-  --color-text-secondary: #64748b;
-  --color-text-tertiary: #475569;
+  --color-text-secondary: #475569;
+  --color-text-tertiary: #334155;
   --color-text-inverse: #ffffff;
   --color-text-link: #1e3a8a;
+  --color-text-placeholder: #64748b;
   --color-action-primary: #1e3a8a;
   --color-action-primary-hover: #172e6e;
   --color-action-secondary-bg: #ffffff;
   --color-action-secondary-border: #cbd5e1;
   --color-money-credit: #047857;
-  --color-money-debt: #e11d48;
+  --color-money-debt: #be123c;
   --color-money-neutral: #0f172a;
   --color-sync-synced: #047857;
   --color-sync-synced-bg: #ecfdf5;
@@ -42,7 +44,7 @@
   --color-sync-pending: #92400e;
   --color-sync-pending-bg: #fef3c7;
   --color-sync-pending-border: #fde68a;
-  --color-sync-error: #e11d48;
+  --color-sync-error: #be123c;
   --color-sync-error-bg: #fff1f2;
   --color-sync-error-border: #fecdd3;
   --color-bank-private-accent: #0369a1;
@@ -57,6 +59,7 @@
     --color-surface-card: #111520;
     --color-surface-subtle: #161c2c;
     --color-surface-input: #090b10;
+    --color-surface-input-border: #64748b;
     --color-surface-border: #1e2433;
     --color-surface-hairline: #181e2c;
     --color-surface-popover: #1b2234;
@@ -64,6 +67,7 @@
     --color-text-secondary: #94a3b8;
     --color-text-tertiary: #cbd5e1;
     --color-text-inverse: #ffffff;
+    --color-text-placeholder: #94a3b8;
     --color-text-link: #818cf8;
     --color-action-primary: #4f46e5;
     --color-action-primary-hover: #4338ca;
@@ -93,6 +97,7 @@
   --color-surface-card: #111520;
   --color-surface-subtle: #161c2c;
   --color-surface-input: #090b10;
+  --color-surface-input-border: #64748b;
   --color-surface-border: #1e2433;
   --color-surface-hairline: #181e2c;
   --color-surface-popover: #1b2234;
@@ -100,6 +105,7 @@
   --color-text-secondary: #94a3b8;
   --color-text-tertiary: #cbd5e1;
   --color-text-inverse: #ffffff;
+  --color-text-placeholder: #94a3b8;
   --color-text-link: #818cf8;
   --color-action-primary: #4f46e5;
   --color-action-primary-hover: #4338ca;

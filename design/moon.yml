@@ -19,9 +19,19 @@ tasks:
     options:
       cache: false
 
+  check-contrast:
+    description: 'Check the token colour pairs against WCAG 2.1 AA in both themes'
+    command: 'pnpm run check-contrast'
+    inputs:
+      - 'tokens/**/*'
+      - 'check-contrast.mjs'
+      - 'package.json'
+      - '/mise.toml'
+
   ci:
     deps:
       - 'build'
+      - 'check-contrast'
     command: 'git diff --exit-code apps/web/src/styles/tokens.css apps/ios/DesignSystem/Generated/DesignTokens.swift apps/android/app/src/main/java/com/jgexpenses/design/generated/DesignTokens.kt'
     inputs:
       - 'tokens/**/*'

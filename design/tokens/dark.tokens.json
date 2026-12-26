@@ -21,6 +21,11 @@
         "$value": "{color.obsidian.950}",
         "$description": "Form input background"
       },
+      "inputBorder": {
+        "$type": "color",
+        "$value": "{color.slate.500}",
+        "$description": "Form field border, at least 3:1 on every surface"
+      },
       "border": {
         "$type": "color",
         "$value": "{color.obsidian.800}",
@@ -41,12 +46,12 @@
       "primary": {
         "$type": "color",
         "$value": "{color.slate.50}",
-        "$description": "Primary body and heading ink (17.42:1 on card)"
+        "$description": "Primary body and heading ink"
       },
       "secondary": {
         "$type": "color",
         "$value": "{color.slate.400}",
-        "$description": "Muted metadata, dates, and labels (7.11:1 on card)"
+        "$description": "Muted metadata, dates, and labels"
       },
       "tertiary": {
         "$type": "color",
@@ -58,6 +63,11 @@
         "$value": "{color.white}",
         "$description": "Text on primary solid action buttons"
       },
+      "placeholder": {
+        "$type": "color",
+        "$value": "{color.slate.400}",
+        "$description": "Example text in an empty field"
+      },
       "link": {
         "$type": "color",
         "$value": "{color.indigo.400}",
@@ -68,7 +78,7 @@
       "primary": {
         "$type": "color",
         "$value": "{color.indigo.600}",
-        "$description": "Primary CTA fill (6.29:1 with white text)"
+        "$description": "Primary CTA fill"
       },
       "primaryHover": {
         "$type": "color",
@@ -83,19 +93,19 @@
       "secondaryBorder": {
         "$type": "color",
         "$value": "{color.obsidian.750}",
-        "$description": "Secondary button and form input border"
+        "$description": "Secondary button border"
       }
     },
     "money": {
       "credit": {
         "$type": "color",
         "$value": "{color.emerald.400}",
-        "$description": "Amount owed to the current user or lent (9.48:1 on card)"
+        "$description": "Amount owed to the current user or lent"
       },
       "debt": {
         "$type": "color",
         "$value": "{color.rose.400}",
-        "$description": "Amount owed by a member or borrowed (6.77:1 on card)"
+        "$description": "Amount owed by a member or borrowed"
       },
       "neutral": {
         "$type": "color",

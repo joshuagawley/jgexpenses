@@ -6,9 +6,11 @@
 
 ## 1. Visual Direction & Themes
 
-- **Light default — City Ledger (`semantic.tokens.json`):** Calm `#F8FAFC` canvas, crisp `#FFFFFF` cards (`1px` `#E2E8F0` borders, `12px` radius), deep navy `#1E3A8A` primary actions, accessible emerald `#047857` credit, and rose `#E11D48` debt.
+- **Light default — City Ledger (`semantic.tokens.json`):** Calm `#F8FAFC` canvas, crisp `#FFFFFF` cards (`1px` `#E2E8F0` borders, `12px` radius), deep navy `#1E3A8A` primary actions, accessible emerald `#047857` credit, and rose `#BE123C` debt.
 - **Dark pair — Obsidian Precision (`dark.tokens.json`):** Deep `#090B10` canvas, `#111520` cards (`1px` `#1E2433` borders), indigo `#4F46E5` primary actions, emerald `#34D399` credit, and rose `#FB7185` debt.
-- **Accessibility floor:** Every text/background pair meets **WCAG 2.1 AA** (`≥ 4.5:1` normal text, `≥ 3.0:1` UI components). Never lighten light-mode debt (`#E11D48`, `4.70:1`) or secondary ink (`#64748B`, `4.55:1` on canvas / `4.76:1` on card).
+- **Accessibility floor:** Every text/background pair meets **WCAG 2.1 AA** (`≥ 4.5:1` normal text, `≥ 3.0:1` UI components such as field borders). `design/check-contrast.mjs` measures the pairs in both themes and fails `design:ci`; add a pair there when a colour is drawn on a new surface. Never fade text with opacity to make it quieter: use `text.secondary`.
+- **Selected states:** Never rely on a pale fill alone. Add a tick, an edge bar, or a solid `action.primary` fill, and expose the state to assistive technology.
+- **Popover:** `surface.popover` is dark in both themes, so its content uses the dark theme's colours.
 - **Single-source tokens (`design/tokens/*.tokens.json`):**
   - Authored in **W3C DTCG** JSON (`base.tokens.json`, `semantic.tokens.json`, `dark.tokens.json`).
   - Compiled via `moon run design:build` into:
@@ -39,10 +41,11 @@
 1. **Tabular Numerals Everywhere:** All monetary amounts align vertically across ledger rows and balance cards.
 2. **Fair Odd-Penny Rounding:** When an expense splits with an odd penny, assign the extra penny to the payer's own share so counterparties are never overcharged (e.g. `£1.75 ÷ 2` paid by you → your share `£0.88`, `You lent £0.87`). Expense detail views list individual shares explicitly so they visibly sum to the total.
 3. **Never Net Debts Across Different People:** On `All expenses`, show separate **`You are owed`** (emerald) and **`You owe`** (rose) totals alongside per-person balances and individual settle actions.
-4. **Offline-First Honesty:** Never block entry on network state. Mark unsynced rows inline (`• Unsynced`), display `Includes N unsynced expenses` under affected balances, and warn before settling while unsynced changes exist (showing what the counterparty currently sees). Keep Desktop sidebars uncluttered—do not place a global sync button in the sidebar footer.
+4. **Offline-First Honesty:** Never block entry on network state. Mark unsynced rows inline (`• Unsynced`), display `Includes N unsynced expenses` under affected balances, and warn before settling while unsynced changes exist (showing what the counterparty currently sees). Keep Desktop sidebars uncluttered—do not place a global sync button in the sidebar footer. A change the server refuses shows as `N could not sync` in `sync.error`, with its reason, and stays on the device until dismissed.
 5. **Owner-Private Bank Inbox:** `Bank inbox` is a dedicated top-level navigation destination (inbox tray icon + subtle sky count badge), never embedded inside shared group ledgers. Every row provides `Split` (opening a group picker defaulting to the last-used group) and `Not shared` (dismissing personal transactions). Keep transaction amounts right-aligned and prominent on every platform.
 6. **Original + Converted FX Clarity:** Display original and converted amounts inline on one line (`€10.00 (£8.55)`), paired with plain-English `Est. rate` metadata when using an offline rate (avoid jargon like `"Cached FX"`).
-7. **Clear Row Hierarchy & Colour Semantics:**
+7. **Nothing Entered Is Lost by Accident:** Closing a form with edits asks before discarding them; an untouched form just closes. `Not shared` acts at once and offers `Undo`.
+8. **Clear Row Hierarchy & Colour Semantics:**
    - Paid totals sit in calm muted metadata (`Nicholas paid £38.96`, `You paid £40.00`); **your share** leads on the right with both label (`You lent` / `You borrowed`) and amount coloured emerald/rose.
    - Repayments use the same row height and left text edge as expenses, showing `Settled` over the muted amount on the right.
    - In `Group balances`, colour every member's net status and pairwise hover/sheet breakdown in emerald (`Is owed` / `You are owed`) and rose (`Owes` / `You owe`).
@@ -86,4 +89,4 @@ Implement these components with matching names and states on Web, iOS, and Andro
 
 1. Update primitives or semantic mappings in `design/tokens/base.tokens.json`, `design/tokens/semantic.tokens.json`, and `design/tokens/dark.tokens.json`.
 2. Run `moon run design:build` to regenerate Web CSS, SwiftUI, and Jetpack Compose token files.
-3. Run `moon run :fmt-check :lint :test` (and `moon run design:ci`) to verify all platforms stay green.
+3. Run `moon run :fmt-check :lint :test` (and `moon run design:ci`, which also checks contrast) to verify all platforms stay green.

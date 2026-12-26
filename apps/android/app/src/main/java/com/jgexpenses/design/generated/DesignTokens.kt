@@ -25,7 +25,7 @@ object DesignTokens {
     val fontSizeSmall = 12.0.sp
     val fontSizeTitle = 20.0.sp
     val moneyCredit = Color(0xff047857)
-    val moneyDebt = Color(0xffe11d48)
+    val moneyDebt = Color(0xffbe123c)
     val moneyNeutral = Color(0xff0f172a)
     val radiusLg = 12.0.dp
     val radiusMd = 8.0.dp
@@ -43,9 +43,10 @@ object DesignTokens {
     val surfaceCard = Color(0xffffffff)
     val surfaceHairline = Color(0xfff1f5f9)
     val surfaceInput = Color(0xffffffff)
+    val surfaceInputBorder = Color(0xff64748b)
     val surfacePopover = Color(0xff0f172a)
     val surfaceSubtle = Color(0xfff1f5f9)
-    val syncError = Color(0xffe11d48)
+    val syncError = Color(0xffbe123c)
     val syncErrorBg = Color(0xfffff1f2)
     val syncErrorBorder = Color(0xfffecdd3)
     val syncPending = Color(0xff92400e)
@@ -56,9 +57,10 @@ object DesignTokens {
     val syncSyncedBorder = Color(0xffa7f3d0)
     val textInverse = Color(0xffffffff)
     val textLink = Color(0xff1e3a8a)
+    val textPlaceholder = Color(0xff64748b)
     val textPrimary = Color(0xff0f172a)
-    val textSecondary = Color(0xff64748b)
-    val textTertiary = Color(0xff475569)
+    val textSecondary = Color(0xff475569)
+    val textTertiary = Color(0xff334155)
 
     object Dark {
         val actionPrimary = Color(0xff4f46e5)
@@ -77,6 +79,7 @@ object DesignTokens {
         val surfaceCard = Color(0xff111520)
         val surfaceHairline = Color(0xff181e2c)
         val surfaceInput = Color(0xff090b10)
+        val surfaceInputBorder = Color(0xff64748b)
         val surfacePopover = Color(0xff1b2234)
         val surfaceSubtle = Color(0xff161c2c)
         val syncError = Color(0xfffb7185)
@@ -90,6 +93,7 @@ object DesignTokens {
         val syncSyncedBorder = Color(0xff164e3b)
         val textInverse = Color(0xffffffff)
         val textLink = Color(0xff818cf8)
+        val textPlaceholder = Color(0xff94a3b8)
         val textPrimary = Color(0xfff8fafc)
         val textSecondary = Color(0xff94a3b8)
         val textTertiary = Color(0xffcbd5e1)

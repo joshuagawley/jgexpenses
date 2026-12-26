@@ -8,7 +8,8 @@
   },
   "type": "module",
   "scripts": {
-    "build": "style-dictionary build --config style-dictionary.config.mjs"
+    "build": "style-dictionary build --config style-dictionary.config.mjs",
+    "check-contrast": "node check-contrast.mjs"
   },
   "devDependencies": {
     "style-dictionary": "^5.8.1"

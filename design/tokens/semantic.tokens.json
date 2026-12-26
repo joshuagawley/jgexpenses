@@ -20,6 +20,11 @@
       "$value": "{color.white}",
       "$description": "Form input background"
     },
+    "inputBorder": {
+      "$type": "color",
+      "$value": "{color.slate.500}",
+      "$description": "Form field border, at least 3:1 on every surface"
+    },
     "border": {
       "$type": "color",
       "$value": "{color.slate.200}",
@@ -40,16 +45,16 @@
     "primary": {
       "$type": "color",
       "$value": "{color.slate.900}",
-      "$description": "Primary body and heading ink (17.85:1 on card)"
+      "$description": "Primary body and heading ink"
     },
     "secondary": {
       "$type": "color",
-      "$value": "{color.slate.500}",
-      "$description": "Muted metadata, dates, and labels (4.76:1 on card, 4.55:1 on canvas)"
+      "$value": "{color.slate.600}",
+      "$description": "Muted metadata, dates, and labels"
     },
     "tertiary": {
       "$type": "color",
-      "$value": "{color.slate.600}",
+      "$value": "{color.slate.700}",
       "$description": "Subordinate body text and neutral avatars"
     },
     "inverse": {
@@ -61,13 +66,18 @@
       "$type": "color",
       "$value": "{color.navy.800}",
       "$description": "Inline links and iOS navigation back/action labels"
+    },
+    "placeholder": {
+      "$type": "color",
+      "$value": "{color.slate.500}",
+      "$description": "Example text in an empty field"
     }
   },
   "action": {
     "primary": {
       "$type": "color",
       "$value": "{color.navy.800}",
-      "$description": "Primary CTA fill (10.36:1 with white text)"
+      "$description": "Primary CTA fill"
     },
     "primaryHover": {
       "$type": "color",
@@ -82,19 +92,19 @@
     "secondaryBorder": {
       "$type": "color",
       "$value": "{color.slate.300}",
-      "$description": "Secondary button and form input border"
+      "$description": "Secondary button border"
     }
   },
   "money": {
     "credit": {
       "$type": "color",
       "$value": "{color.emerald.700}",
-      "$description": "Amount owed to the current user or lent (5.48:1 on card)"
+      "$description": "Amount owed to the current user or lent"
     },
     "debt": {
       "$type": "color",
-      "$value": "{color.rose.600}",
-      "$description": "Amount owed by a member or borrowed (4.70:1 on card)"
+      "$value": "{color.rose.700}",
+      "$description": "Amount owed by a member or borrowed"
     },
     "neutral": {
       "$type": "color",
@@ -121,7 +131,7 @@
     "pending": {
       "$type": "color",
       "$value": "{color.amber.800}",
-      "$description": "Unsynced outbox text and inline row indicator (6.37:1 on pendingBg)"
+      "$description": "Unsynced outbox text and inline row indicator"
     },
     "pendingBg": {
       "$type": "color",
@@ -135,7 +145,7 @@
     },
     "error": {
       "$type": "color",
-      "$value": "{color.rose.600}",
+      "$value": "{color.rose.700}",
       "$description": "Sync or validation error text"
     },
     "errorBg": {
@@ -153,7 +163,7 @@
     "privateAccent": {
       "$type": "color",
       "$value": "{color.sky.700}",
-      "$description": "Distinct visual accent for owner-private UK Bank inbox badges (5.17:1 on privateBg)"
+      "$description": "Distinct visual accent for owner-private UK Bank inbox badges"
     },
     "privateBg": {
       "$type": "color",
