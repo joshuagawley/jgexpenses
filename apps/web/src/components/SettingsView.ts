@@ -117,7 +117,7 @@ export const DisplayNameForm = Html.component({
                 .class(
                   "min-w-0 flex-1",
                   INPUT_BASE_CLS,
-                  nameError ? "border-sync-error" : "border-action-secondary-border",
+                  nameError ? "border-sync-error" : "border-surface-input-border",
                 )
                 .value(model.form.values.displayName)
                 .on("input", ({ value }) => DisplayNameFormMessage.ChangedName({ value }))

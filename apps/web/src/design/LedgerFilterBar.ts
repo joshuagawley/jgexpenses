@@ -105,7 +105,7 @@ export const LedgerFilterBar = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>)
             placeholder: "Description or merchant",
             autocomplete: "off",
           })
-          .class(INPUT_BASE_CLS, "min-w-0 flex-1 border-action-secondary-border")
+          .class(INPUT_BASE_CLS, "min-w-0 flex-1 border-surface-input-border")
           .value(filter.text)
           .on("input", ({ value }) => props.onChange({ ...filter, text: value })),
         h.button

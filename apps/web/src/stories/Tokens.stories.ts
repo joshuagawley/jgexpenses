@@ -27,7 +27,7 @@ const SURFACE_SWATCHES: readonly TokenSwatch[] = [
   { token: "surface.canvas", bgClass: "bg-surface-canvas border border-surface-border" },
   { token: "surface.card", bgClass: "bg-surface-card border border-surface-border" },
   { token: "surface.subtle", bgClass: "bg-surface-subtle border border-surface-border" },
-  { token: "surface.input", bgClass: "bg-surface-input border border-action-secondary-border" },
+  { token: "surface.input", bgClass: "bg-surface-input border border-surface-input-border" },
   { token: "surface.border", bgClass: "bg-surface-border" },
   { token: "surface.hairline", bgClass: "bg-surface-hairline border border-surface-border" },
   { token: "surface.popover", bgClass: "bg-surface-popover" },

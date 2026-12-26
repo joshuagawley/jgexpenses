@@ -42,7 +42,7 @@ export const SyncStatusPill = <M>(h: Html.H<M>, props: SyncStatusPillProps<M>) =
   return h.button
     .attr("type", "button")
     .class(
-      "rounded-pill border px-3 py-1.5 text-small font-semibold tabular-nums transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-50",
+      "rounded-pill border px-3 py-1.5 text-small font-semibold tabular-nums transition-opacity enabled:hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
       TOUCH_TARGET_CLS,
       syncToneClass(props),
     )

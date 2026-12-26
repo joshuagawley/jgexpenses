@@ -230,12 +230,13 @@ export const HoverCard = <M, R1 = never, R2 = never>(
             tooltip
               .popup(
                 h.div.class(
-                  "rounded-lg border border-surface-border bg-surface-popover p-4 text-text-inverse shadow-xl",
+                  "rounded-lg border border-surface-border bg-surface-popover p-4 shadow-xl",
                   props.widthClass ?? "w-[268px]",
                   props.contentClassName ?? "",
                 ),
               )
-              .children(props.content),
+              // Dark in both themes, so its content takes the dark theme's colours.
+              .children(h.div.attr("data-theme", "dark").children(props.content)),
           ),
       ),
   });

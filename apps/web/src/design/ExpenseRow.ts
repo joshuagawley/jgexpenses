@@ -73,8 +73,11 @@ const renderLedgerRowShell = <M>(
     .class(
       "grid min-h-[68px] w-full grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-3 border-b border-surface-hairline px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-surface-canvas lg:gap-4 lg:px-6",
       FOCUS_RING_INSET_CLS,
-      opts.isSelected ? "bg-surface-subtle" : "bg-transparent",
+      opts.isSelected
+        ? "bg-surface-subtle shadow-[inset_3px_0_0_var(--color-focus-ring)]"
+        : "bg-transparent",
     )
+    .attr("aria-current", opts.isSelected ? "true" : "false")
     .on("click", opts.onClick)
     .children(opts.dateBlock, opts.body, opts.trailing);
 

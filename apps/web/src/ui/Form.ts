@@ -20,11 +20,11 @@ import {
   type UiChildren,
 } from "#/ui/tokens.ts";
 
-export const INPUT_BASE_CLS = `w-full rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary ${FOCUS_RING_TIGHT_CLS} ${TOUCH_TARGET_CLS}`;
+export const INPUT_BASE_CLS = `w-full rounded-md border bg-surface-input px-3 py-2 text-body text-text-primary placeholder:text-text-placeholder ${FOCUS_RING_TIGHT_CLS} ${TOUCH_TARGET_CLS}`;
 export const LABEL_TEXT_CLS = "text-small font-semibold text-text-secondary";
 export const FIELD_ERROR_CLS = "block text-small text-sync-error";
 
-export const SELECT_TRIGGER_CLS = `flex w-full items-center justify-between gap-2 rounded-md border border-action-secondary-border bg-surface-input px-3 py-2 text-left text-body text-text-primary ${FOCUS_RING_TIGHT_CLS} ${TOUCH_TARGET_CLS}`;
+export const SELECT_TRIGGER_CLS = `flex w-full items-center justify-between gap-2 rounded-md border border-surface-input-border bg-surface-input px-3 py-2 text-left text-body text-text-primary ${FOCUS_RING_TIGHT_CLS} ${TOUCH_TARGET_CLS}`;
 const SELECT_POSITIONER_CLS = "m-0 overflow-visible border-0 bg-transparent p-0";
 const SELECT_POPUP_CLS =
   "max-h-60 min-w-[var(--anchor-width)] overflow-y-auto rounded-md border border-surface-border bg-surface-card p-1 shadow-lg";
@@ -91,7 +91,7 @@ const buildTextFieldControl = <M, T>(
       INPUT_BASE_CLS,
       props.tabular ? "tabular-nums" : "",
       props.inputClassName ?? "",
-      props.error ? "border-sync-error" : "border-action-secondary-border",
+      props.error ? "border-sync-error" : "border-surface-input-border",
     )
     .value(props.value);
 
@@ -202,7 +202,7 @@ export const CopyableInput = <M>(h: Html.H<M>, props: CopyableInputProps<M>) =>
         .attrs({ type: "text", readonly: "", "aria-label": props.label })
         .value(props.value)
         .class(
-          "min-w-0 flex-1 rounded-md border border-action-secondary-border bg-surface-subtle px-3 py-2 text-small text-text-primary tabular-nums",
+          "min-w-0 flex-1 rounded-md border border-surface-input-border bg-surface-subtle px-3 py-2 text-small text-text-primary tabular-nums",
           FOCUS_RING_TIGHT_CLS,
         ),
       Button(h, {
@@ -267,7 +267,7 @@ export const NumberInputField = <M>(h: Html.H<M>, props: NumberInputFieldProps<M
               INPUT_BASE_CLS,
               "tabular-nums",
               props.inputClassName ?? "",
-              props.error ? "border-sync-error" : "border-action-secondary-border",
+              props.error ? "border-sync-error" : "border-surface-input-border",
             );
           if (props.placeholder !== undefined) {
             inputEl = inputEl.attr("placeholder", props.placeholder);
@@ -384,7 +384,7 @@ export const NativeSelect = <M>(h: Html.H<M>, props: NativeSelectProps<M>) => {
   return builder
     .disabled(props.disabled === true)
     .class(
-      "min-h-[36px] rounded-md border border-action-secondary-border bg-surface-input px-3 py-1.5 text-body text-text-primary",
+      "min-h-[36px] rounded-md border border-surface-input-border bg-surface-input px-3 py-1.5 text-body text-text-primary placeholder:text-text-placeholder",
       FOCUS_RING_TIGHT_CLS,
       TOUCH_TARGET_CLS,
       props.className ?? "",
@@ -440,7 +440,7 @@ export const OtpInputField = <M>(h: Html.H<M>, props: OtpInputFieldProps<M>) => 
                     h.input.class(
                       "h-11 w-full rounded-md border bg-surface-input text-center text-body font-semibold text-text-primary tabular-nums",
                       FOCUS_RING_TIGHT_CLS,
-                      props.error ? "border-sync-error" : "border-action-secondary-border",
+                      props.error ? "border-sync-error" : "border-surface-input-border",
                     ),
                   ),
                   index,
@@ -532,7 +532,7 @@ export const CheckboxField = <M>(h: Html.H<M>, props: CheckboxFieldProps<M>) =>
                 FOCUS_RING_CLS,
                 checkbox.checked
                   ? "border-action-primary bg-action-primary text-text-inverse"
-                  : "border-action-secondary-border bg-surface-input",
+                  : "border-surface-input-border bg-surface-input",
               ),
             )
             .children(
@@ -587,7 +587,7 @@ export const SwitchField = <M>(h: Html.H<M>, props: SwitchFieldProps<M>) =>
                 FOCUS_RING_CLS,
                 parts.checked
                   ? "border-action-primary bg-action-primary"
-                  : "border-action-secondary-border bg-surface-subtle",
+                  : "border-surface-input-border bg-surface-subtle",
               ),
             )
             .children(

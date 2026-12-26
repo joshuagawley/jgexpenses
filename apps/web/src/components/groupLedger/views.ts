@@ -207,7 +207,7 @@ const renderFailedSyncBanner = (
                   h.div
                     .class("font-medium")
                     .children(showGroupName ? `${item.groupName}: ${item.summary}` : item.summary),
-                  h.div.class("text-xs opacity-90").children(item.reason),
+                  h.div.class("text-small").children(item.reason),
                 ),
               Button(h, {
                 variant: "secondary",

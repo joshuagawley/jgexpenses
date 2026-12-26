@@ -107,25 +107,19 @@ const renderBreakdownLine = <M>(
   b: BreakdownLine,
   isMe: boolean,
   currency: string,
-  surface: "popover" | "card",
 ) => {
   const isCredit = b.direction === "credit";
   const verb = breakdownVerb(isMe, isCredit);
   const prep = isCredit ? " by " : " to ";
-  const popoverAmtCls = isCredit ? "text-emerald-400" : "text-rose-400";
-  const cardAmtCls = isCredit ? "text-money-credit" : "text-money-debt";
 
   return h.li
     .class("flex items-baseline gap-2")
     .children(
-      h.span.class(
-        "h-1 w-1 shrink-0 -translate-y-0.5 rounded-full",
-        surface === "popover" ? "bg-slate-400" : "bg-text-tertiary",
-      ),
+      h.span.class("h-1 w-1 shrink-0 -translate-y-0.5 rounded-full bg-text-tertiary"),
       h.span.children(
         verb,
         h.span
-          .class("font-semibold tabular-nums", surface === "popover" ? popoverAmtCls : cardAmtCls)
+          .class("font-semibold tabular-nums", isCredit ? "text-money-credit" : "text-money-debt")
           .children(formatMinor(b.amountMinor, currency)),
         `${prep}${b.otherName}`,
       ),
@@ -138,17 +132,15 @@ const renderPopoverContent = <M>(
   groupName: string,
   baseCurrency: string,
 ) => [
-  h.div.class("text-body font-bold text-white").children(member.fullName),
-  h.div.class("mt-0.5 text-small text-slate-400").children(member.email),
-  h.div.class("my-2.5 h-px bg-slate-700/60"),
+  h.div.class("text-body font-bold text-text-primary").children(member.fullName),
+  h.div.class("mt-0.5 text-small text-text-secondary").children(member.email),
+  h.div.class("my-2.5 h-px bg-text-secondary/30"),
   h.ul
-    .class("space-y-1.5 text-small text-slate-200")
+    .class("space-y-1.5 text-small text-text-primary")
     .children(
       ...(member.breakdown.length === 0
         ? [h.li.children(`All settled up in ${groupName}`)]
-        : member.breakdown.map((b) =>
-            renderBreakdownLine(h, b, member.isMe, baseCurrency, "popover"),
-          )),
+        : member.breakdown.map((b) => renderBreakdownLine(h, b, member.isMe, baseCurrency))),
     ),
 ];
 
@@ -158,9 +150,7 @@ const renderInlineBreakdown = <M>(h: Html.H<M>, member: MemberBalance, group: Gr
   h.ul
     .class("space-y-1.5 text-small text-text-primary", member.isMe ? "mt-2" : "pb-2 pl-[54px]")
     .children(
-      ...member.breakdown.map((b) =>
-        renderBreakdownLine(h, b, member.isMe, group.baseCurrency, "card"),
-      ),
+      ...member.breakdown.map((b) => renderBreakdownLine(h, b, member.isMe, group.baseCurrency)),
     );
 
 const renderHeroStat = <M>(h: Html.H<M>, netMinor: number, baseCurrency: string) => {
