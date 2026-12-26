@@ -1,8 +1,10 @@
-// Measures the colour pairs the clients draw against WCAG 2.1 AA, in both themes.
+// Measures the colour pairs the clients draw against WCAG 2.1 AA, in both themes, and the colours for
+// increased contrast against AAA.
 import { readFileSync } from "node:fs";
 
 const TEXT = 4.5;
 const CONTROL = 3;
+const MORE = 7;
 
 const read = (name) => JSON.parse(readFileSync(new URL(`tokens/${name}.tokens.json`, import.meta.url), "utf8"));
 const at = (tree, path) => path.split(".").reduce((node, key) => node?.[key], tree);
@@ -10,6 +12,7 @@ const at = (tree, path) => path.split(".").reduce((node, key) => node?.[key], tr
 const base = read("base");
 const light = read("semantic");
 const { dark } = read("dark");
+const { contrast: more } = read("contrast");
 
 const hexOf = (theme, path) => {
   const value = at(theme, path)?.$value;
@@ -75,6 +78,22 @@ const results = Object.entries({ light, dark }).flatMap(([themeName, theme]) => 
       TEXT,
       `${themeName}: dark ${fg} on surface.popover`,
     ),
+  ),
+  ...["text.secondary", "text.link", "money.credit", "money.debt", "sync.pending", "sync.error"].flatMap((fg) =>
+    SURFACES.map((bg) =>
+      measure(
+        hexOf(more[themeName], fg),
+        hexOf(theme, bg),
+        MORE,
+        `${themeName}, increased contrast: ${fg} on ${bg}`,
+      ),
+    ),
+  ),
+  measure(
+    hexOf(theme, "text.inverse"),
+    hexOf(more[themeName], "action.primary"),
+    MORE,
+    `${themeName}, increased contrast: text.inverse on action.primary`,
   ),
 ]);
 

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import JGExpenses
@@ -23,6 +24,38 @@ struct MoneyTests {
     @Test func formatsWithTheLedgersDecimalPlaces() {
         #expect(Money.format(-3546, "GBP") == "£35.46")
         #expect(Money.format(1640, "JPY") == "JP¥1,640")
+    }
+}
+
+@MainActor
+struct ThemeTests {
+    /// The groups list shows balances on the tinted card of the open group.
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark], [UIAccessibilityContrast.normal, .high])
+    func balancesAreReadableOnTheSelectedRow(style: UIUserInterfaceStyle, contrast: UIAccessibilityContrast) {
+        let traits = UITraitCollection {
+            $0.userInterfaceStyle = style
+            $0.accessibilityContrast = contrast
+        }
+        func parts(_ color: Color) -> (rgb: [Double], alpha: Double) {
+            var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+            UIColor(color).resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return ([r, g, b], a)
+        }
+        func luminance(_ rgb: [Double]) -> Double {
+            zip([0.2126, 0.7152, 0.0722], rgb).reduce(0) { sum, next in
+                let (weight, channel) = next
+                let linear = channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+                return sum + weight * linear
+            }
+        }
+        let tint = parts(Theme.selection)
+        let row = luminance(
+            zip(tint.rgb, parts(Theme.card).rgb).map { $0 * tint.alpha + $1 * (1 - tint.alpha) })
+        for text in [Theme.money(.credit), Theme.money(.debt), Theme.textSecondary, Theme.pending] {
+            let ink = luminance(parts(text).rgb)
+            let ratio = (max(ink, row) + 0.05) / (min(ink, row) + 0.05)
+            #expect(ratio >= (contrast == .high ? 6 : 4.5))
+        }
     }
 }
 

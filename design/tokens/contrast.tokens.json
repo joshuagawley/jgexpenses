@@ -1,0 +1,94 @@
+{
+  "contrast": {
+    "light": {
+      "text": {
+        "secondary": {
+          "$type": "color",
+          "$value": "{color.slate.700}",
+          "$description": "Muted metadata, dates, and labels"
+        },
+        "link": {
+          "$type": "color",
+          "$value": "{color.navy.900}",
+          "$description": "Inline links and action labels"
+        }
+      },
+      "action": {
+        "primary": {
+          "$type": "color",
+          "$value": "{color.navy.900}",
+          "$description": "Primary CTA fill"
+        }
+      },
+      "money": {
+        "credit": {
+          "$type": "color",
+          "$value": "{color.emerald.800}",
+          "$description": "Amount owed to the current user or lent"
+        },
+        "debt": {
+          "$type": "color",
+          "$value": "{color.rose.800}",
+          "$description": "Amount owed by the current user or borrowed"
+        }
+      },
+      "sync": {
+        "pending": {
+          "$type": "color",
+          "$value": "{color.amber.850}",
+          "$description": "Unsynced outbox text"
+        },
+        "error": {
+          "$type": "color",
+          "$value": "{color.rose.800}",
+          "$description": "Sync or validation error text"
+        }
+      }
+    },
+    "dark": {
+      "text": {
+        "secondary": {
+          "$type": "color",
+          "$value": "{color.slate.300}",
+          "$description": "Muted metadata, dates, and labels"
+        },
+        "link": {
+          "$type": "color",
+          "$value": "{color.indigo.300}",
+          "$description": "Inline links and action labels"
+        }
+      },
+      "action": {
+        "primary": {
+          "$type": "color",
+          "$value": "{color.indigo.700}",
+          "$description": "Primary CTA fill"
+        }
+      },
+      "money": {
+        "credit": {
+          "$type": "color",
+          "$value": "{color.emerald.300}",
+          "$description": "Amount owed to the current user or lent"
+        },
+        "debt": {
+          "$type": "color",
+          "$value": "{color.rose.300}",
+          "$description": "Amount owed by the current user or borrowed"
+        }
+      },
+      "sync": {
+        "pending": {
+          "$type": "color",
+          "$value": "{color.amber.400}",
+          "$description": "Unsynced outbox text"
+        },
+        "error": {
+          "$type": "color",
+          "$value": "{color.rose.300}",
+          "$description": "Sync or validation error text"
+        }
+      }
+    }
+  }
+}

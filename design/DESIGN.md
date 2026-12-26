@@ -8,14 +8,14 @@
 
 - **Light default — City Ledger (`semantic.tokens.json`):** Calm `#F8FAFC` canvas, crisp `#FFFFFF` cards (`1px` `#E2E8F0` borders, `12px` radius), deep navy `#1E3A8A` primary actions, accessible emerald `#047857` credit, and rose `#BE123C` debt.
 - **Dark pair — Obsidian Precision (`dark.tokens.json`):** Deep `#090B10` canvas, `#111520` cards (`1px` `#1E2433` borders), indigo `#4F46E5` primary actions, emerald `#34D399` credit, and rose `#FB7185` debt.
-- **Accessibility floor:** Every text/background pair meets **WCAG 2.1 AA** (`≥ 4.5:1` normal text, `≥ 3.0:1` UI components such as field borders). `design/check-contrast.mjs` measures the pairs in both themes and fails `design:ci`; add a pair there when a colour is drawn on a new surface. Never fade text with opacity to make it quieter: use `text.secondary`.
+- **Accessibility floor:** Every text/background pair meets **WCAG 2.1 AA** (`≥ 4.5:1` normal text, `≥ 3.0:1` UI components such as field borders). `design/check-contrast.mjs` measures the pairs in both themes and fails `design:ci`; add a pair there when a colour is drawn on a new surface. Never fade text with opacity to make it quieter: use `text.secondary`. When the user asks iOS for more contrast, `contrast.tokens.json` replaces the coloured and muted text with pairs of at least `7:1`.
 - **Selected states:** Never rely on a pale fill alone. Add a tick, an edge bar, or a solid `action.primary` fill, and expose the state to assistive technology.
 - **Popover:** `surface.popover` is dark in both themes, so its content uses the dark theme's colours.
 - **Single-source tokens (`design/tokens/*.tokens.json`):**
-  - Authored in **W3C DTCG** JSON (`base.tokens.json`, `semantic.tokens.json`, `dark.tokens.json`).
+  - Authored in **W3C DTCG** JSON (`base.tokens.json`, `semantic.tokens.json`, `dark.tokens.json`, `contrast.tokens.json`).
   - Compiled via `moon run design:build` into:
     - **Web:** `apps/web/src/styles/tokens.css` (Tailwind v4 `@theme` Light defaults + `prefers-color-scheme: dark` / `[data-theme="dark"]` overrides).
-    - **iOS:** `apps/ios/DesignSystem/Generated/DesignTokens.swift` (`DesignTokens` + `DesignTokens.Dark`).
+    - **iOS:** `apps/ios/DesignSystem/Generated/DesignTokens.swift` (`DesignTokens` + `DesignTokens.Dark`, `LightContrast` and `DarkContrast`).
     - **Android:** `apps/android/app/src/main/java/com/jgexpenses/design/generated/DesignTokens.kt` (`DesignTokens` + `DesignTokens.Dark`).
   - **Rule:** UI components consume **semantic** tokens (`surface.*`, `text.*`, `action.*`, `money.*`, `sync.*`, `bank.*`, `focus.*`), never raw hex values or palette primitives.
 

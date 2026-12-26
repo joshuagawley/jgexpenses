@@ -22,7 +22,7 @@ struct GroupsView: View {
                         }
                         .frame(minHeight: 44)
                     }
-                    .listRowBackground(group.id == openId ? Theme.selection : Theme.card)
+                    .listRowBackground(RowBackground(isSelected: group.id == openId))
                 }
             }
             .listStyle(.insetGrouped)
@@ -73,6 +73,20 @@ struct GroupsView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+    }
+}
+
+/// Marks the open group with an edge bar too, as its tint alone is too pale to tell.
+private struct RowBackground: View {
+    let isSelected: Bool
+
+    var body: some View {
+        Theme.card.overlay(alignment: .leading) {
+            if isSelected {
+                Theme.selection
+                Theme.link.frame(width: 4)
+            }
+        }
     }
 }
 

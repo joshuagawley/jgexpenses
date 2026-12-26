@@ -97,4 +97,24 @@ public enum DesignTokens {
         public static let textSecondary = Color(red: 0.580, green: 0.639, blue: 0.722, opacity: 1) /** Muted metadata, dates, and labels */
         public static let textTertiary = Color(red: 0.796, green: 0.835, blue: 0.882, opacity: 1) /** Subordinate body text and neutral avatars */
     }
+
+    public enum LightContrast {
+        public static let actionPrimary = Color(red: 0.090, green: 0.180, blue: 0.431, opacity: 1) /** Primary CTA fill */
+        public static let moneyCredit = Color(red: 0.024, green: 0.373, blue: 0.275, opacity: 1) /** Amount owed to the current user or lent */
+        public static let moneyDebt = Color(red: 0.624, green: 0.071, blue: 0.224, opacity: 1) /** Amount owed by the current user or borrowed */
+        public static let syncError = Color(red: 0.624, green: 0.071, blue: 0.224, opacity: 1) /** Sync or validation error text */
+        public static let syncPending = Color(red: 0.471, green: 0.208, blue: 0.059, opacity: 1) /** Unsynced outbox text */
+        public static let textLink = Color(red: 0.090, green: 0.180, blue: 0.431, opacity: 1) /** Inline links and action labels */
+        public static let textSecondary = Color(red: 0.200, green: 0.255, blue: 0.333, opacity: 1) /** Muted metadata, dates, and labels */
+    }
+
+    public enum DarkContrast {
+        public static let actionPrimary = Color(red: 0.263, green: 0.220, blue: 0.792, opacity: 1) /** Primary CTA fill */
+        public static let moneyCredit = Color(red: 0.431, green: 0.906, blue: 0.718, opacity: 1) /** Amount owed to the current user or lent */
+        public static let moneyDebt = Color(red: 0.992, green: 0.643, blue: 0.686, opacity: 1) /** Amount owed by the current user or borrowed */
+        public static let syncError = Color(red: 0.992, green: 0.643, blue: 0.686, opacity: 1) /** Sync or validation error text */
+        public static let syncPending = Color(red: 0.984, green: 0.749, blue: 0.141, opacity: 1) /** Unsynced outbox text */
+        public static let textLink = Color(red: 0.647, green: 0.706, blue: 0.988, opacity: 1) /** Inline links and action labels */
+        public static let textSecondary = Color(red: 0.796, green: 0.835, blue: 0.882, opacity: 1) /** Muted metadata, dates, and labels */
+    }
 }

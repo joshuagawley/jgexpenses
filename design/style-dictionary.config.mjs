@@ -7,7 +7,7 @@ const toCamel = (parts) =>
     .map((p, i) => (i === 0 ? p.charAt(0).toLowerCase() + p.slice(1) : p.charAt(0).toUpperCase() + p.slice(1)))
     .join("");
 
-const isLightSemanticOrScale = (token) => token.path[0] !== "color" && token.path[0] !== "dark";
+const isLightSemanticOrScale = (token) => !["color", "dark", "contrast"].includes(token.path[0]);
 const isDarkSemantic = (token) => token.path[0] === "dark" && token.$type === "color";
 
 const pxValue = (token) => {
@@ -34,6 +34,11 @@ const sortedTokenGroups = (dictionary) => ({
     .filter(isDarkSemantic)
     .sort((a, b) => toCamel(a.path.slice(1)).localeCompare(toCamel(b.path.slice(1)))),
 });
+
+const contrastTokens = (dictionary, theme) =>
+  dictionary.allTokens
+    .filter((token) => token.path[0] === "contrast" && token.path[1] === theme)
+    .sort((a, b) => toCamel(a.path).localeCompare(toCamel(b.path)));
 
 /** Font sizes are in rem on the web, so they follow the browser's text size. */
 const formatWebLightToken = (token) => {
@@ -147,16 +152,21 @@ StyleDictionary.registerFormat({
       if (line !== null) lines.push(line);
     }
 
-    if (darkTokens.length > 0) {
-      lines.push("", "    public enum Dark {");
-      for (const token of darkTokens) {
-        const prop = toCamel(token.path.slice(1));
+    const pushEnum = (name, tokens, depth) => {
+      if (tokens.length === 0) return;
+      lines.push("", `    public enum ${name} {`);
+      for (const token of tokens) {
+        const prop = toCamel(token.path.slice(depth));
         const { r, g, b } = hexToRgbTuple(token.$value);
         const comment = token.$description ? ` /** ${token.$description} */` : "";
         lines.push(`        public static let ${prop} = Color(red: ${r}, green: ${g}, blue: ${b}, opacity: 1)${comment}`);
       }
       lines.push("    }");
-    }
+    };
+    pushEnum("Dark", darkTokens, 1);
+    // The colours that change when the user asks for more contrast.
+    pushEnum("LightContrast", contrastTokens(dictionary, "light"), 2);
+    pushEnum("DarkContrast", contrastTokens(dictionary, "dark"), 2);
 
     lines.push("}", "");
     return lines.join("\n");
