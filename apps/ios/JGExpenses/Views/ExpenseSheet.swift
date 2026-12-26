@@ -55,7 +55,7 @@ struct ExpenseSheet: View {
     private var details: some View {
         Section {
             TextField("Description", text: $form.title).focused($isTitleFocused)
-            HStack {
+            AdaptiveFields {
                 AmountField(label: "Amount", text: $form.amount, exponent: form.exponent)
                 Picker("Currency", selection: $form.currency) {
                     ForEach(form.currencies, id: \.self) { Text($0) }
@@ -139,16 +139,18 @@ private struct WeightField: View {
     let unit: String
     let exponent: Int
     @Binding var text: String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack {
-            ShareLabel(name: name, share: share)
-            Spacer()
-            TextField("\(name) \(unit)", text: $text, prompt: Text(verbatim: "0"))
-                .keyboardType(exponent == 0 ? .numberPad : .decimalPad)
-                .multilineTextAlignment(.trailing)
-                .frame(maxWidth: 80)
-            Text(unit).foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
+        AdaptiveFields {
+            ShareLabel(name: name, share: share).frame(maxWidth: .infinity, alignment: .leading)
+            HStack {
+                TextField("\(name) \(unit)", text: $text, prompt: Text(verbatim: "0"))
+                    .keyboardType(exponent == 0 ? .numberPad : .decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 80)
+                Text(unit).foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
+            }
         }
     }
 }
@@ -157,16 +159,17 @@ struct AmountField: View {
     let label: String
     @Binding var text: String
     let exponent: Int
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack {
+        AdaptiveFields {
             Text(label).layoutPriority(1).accessibilityHidden(true)
             TextField(
                 label, text: $text,
                 prompt: Text(verbatim: exponent == 0 ? "0" : "0." + String(repeating: "0", count: exponent))
             )
             .keyboardType(exponent == 0 ? .numberPad : .decimalPad)
-            .multilineTextAlignment(.trailing)
+            .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
             .frame(minWidth: 90)
             .accessibilityLabel(label)
             .monospacedDigit()

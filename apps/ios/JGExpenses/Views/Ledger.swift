@@ -216,6 +216,21 @@ struct AdaptiveRow<Leading: View, Trailing: View>: View {
     }
 }
 
+/// A row of controls, one of which takes the space left over, or stacked when the text is too large.
+/// Unlike `AdaptiveRow` it keeps what is typed and focused when the text size changes.
+struct AdaptiveFields<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let layout =
+            typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: DesignTokens.spacingXs))
+            : AnyLayout(HStackLayout())
+        layout { content }
+    }
+}
+
 extension LedgerEntry {
     var shareLabel: String {
         if kind == .settlement { return "Settled" }

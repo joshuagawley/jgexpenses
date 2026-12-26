@@ -168,7 +168,7 @@ struct ManageGroupSheet: View {
         NavigationStack {
             CardForm {
                 Section {
-                    HStack {
+                    AdaptiveFields {
                         TextField("Group name", text: $name)
                         ActionButton("Save") {
                             run { await model.perform(.renameGroup(groupId: group.id, name: trimmed)) }
@@ -205,14 +205,14 @@ struct ManageGroupSheet: View {
     private var members: some View {
         Section {
             ForEach(group.members) { member in
-                HStack {
+                AdaptiveRow {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(member.isMe ? "\(member.fullName) (You)" : member.fullName)
                         NetBalance(
                             netMinor: member.netMinor, currency: group.baseCurrency, isMe: member.isMe,
                             alignment: .leading)
                     }
-                    Spacer()
+                } trailing: {
                     ActionButton(member.isMe ? "Leave" : "Remove", role: .destructive) { removing = member }
                         .buttonStyle(.borderless)
                         .disabled(hasPending || member.netMinor != 0)
@@ -251,14 +251,14 @@ struct ManageGroupSheet: View {
         Section {
             if let invites {
                 ForEach(invites) { invite in
-                    HStack {
+                    AdaptiveRow {
                         VStack(alignment: .leading, spacing: 2) {
                             InviteLinkRow(code: invite.code)
                             let uses = countOf(invite.useCount, "use")
                             Text("\(uses) · Expires \(LedgerDate(invite.expiresAt).short)")
                                 .font(.footnote).foregroundStyle(Theme.textSecondary)
                         }
-                        Spacer()
+                    } trailing: {
                         ActionButton("Revoke", role: .destructive) {
                             run {
                                 let revoked = await model.send(

@@ -151,7 +151,7 @@ private struct DisplayNameRow: View {
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        HStack {
+        AdaptiveFields {
             TextField("Display name", text: $text).textContentType(.name)
             ActionButton(isBusy ? "Saving…" : "Save") {
                 isBusy = true

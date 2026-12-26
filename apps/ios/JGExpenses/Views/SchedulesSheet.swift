@@ -76,11 +76,12 @@ struct SchedulesSheet: View {
     @ViewBuilder
     private func row(_ schedule: Schedule) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack {
+            AdaptiveRow {
                 Text("\(group.name(of: schedule.fromUser)) → \(group.name(of: schedule.toUser))")
                     .fontWeight(.semibold)
-                Spacer()
-                Text(Money.format(schedule.baseAmountMinor, group.baseCurrency)).fontWeight(.bold)
+            } trailing: {
+                Text(Money.format(schedule.baseAmountMinor, group.baseCurrency))
+                    .fontWeight(.bold).amountLine()
             }
             Text(schedule.status.rawValue.capitalized)
                 .font(.footnote.weight(.medium))
@@ -90,19 +91,21 @@ struct SchedulesSheet: View {
         }
         .monospacedDigit()
         .accessibilityElement(children: .combine)
-        HStack(spacing: DesignTokens.spacingMd) {
-            if schedule.status != .completed {
-                if canCreate { ActionButton("Edit") { editing = .existing(schedule) } }
-                ActionButton(schedule.status == .active ? "Pause" : "Resume") {
-                    let status: Schedule.Status = schedule.status == .active ? .paused : .active
-                    run {
-                        let result: ScheduleSaved? = await model.update(
-                            .setScheduleStatus(schedule, status))
-                        if let result { saved(result) }
+        AdaptiveRow {
+            AdaptiveFields {
+                if schedule.status != .completed {
+                    if canCreate { ActionButton("Edit") { editing = .existing(schedule) } }
+                    ActionButton(schedule.status == .active ? "Pause" : "Resume") {
+                        let status: Schedule.Status = schedule.status == .active ? .paused : .active
+                        run {
+                            let result: ScheduleSaved? = await model.update(
+                                .setScheduleStatus(schedule, status))
+                            if let result { saved(result) }
+                        }
                     }
                 }
             }
-            Spacer()
+        } trailing: {
             ActionButton("Delete", role: .destructive) { deleting = schedule }
         }
         .buttonStyle(.borderless)
