@@ -221,6 +221,8 @@ private struct ItemizeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var form: ReceiptForm
+    /// The form as it opened, to tell what has been entered since.
+    @State private var opened: ReceiptForm
     @State private var newName = ""
     @State private var newPrice = ""
     @State private var isSaving = false
@@ -228,7 +230,9 @@ private struct ItemizeView: View {
     init(entry: LedgerEntry, group: Group) {
         self.entry = entry
         self.group = group
-        _form = State(initialValue: ReceiptForm(entry: entry, members: group.members))
+        let form = ReceiptForm(entry: entry, members: group.members)
+        _form = State(initialValue: form)
+        _opened = State(initialValue: form)
     }
 
     var body: some View {
@@ -292,6 +296,11 @@ private struct ItemizeView: View {
         .ledgerBackground()
         .navigationTitle("Split by item")
         .navigationBarTitleDisplayMode(.inline)
+        // Going back, by the button or a swipe, would lose the items without asking.
+        .navigationBarBackButtonHidden()
+        .cancellable(
+            isEdited: form.hasEdits(since: opened) || !newName.isEmpty || !newPrice.isEmpty,
+            isBusy: isSaving)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Apply") {

@@ -33,6 +33,11 @@ struct ReceiptForm {
 
     var exponent: Int { Money.exponent(entry.currency) }
 
+    /// Whether closing the form would lose anything entered since `opened`.
+    func hasEdits(since opened: ReceiptForm) -> Bool {
+        items != opened.items || [tax, tip, discount] != [opened.tax, opened.tip, opened.discount]
+    }
+
     /// Adds an item that everyone had, if its name and price are valid.
     mutating func add(name: String, price: String) -> Bool {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)

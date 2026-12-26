@@ -283,6 +283,20 @@ struct ExpenseFormTests {
 }
 
 struct ReceiptFormTests {
+    @Test func anyChangeCountsAsAnEdit() {
+        let opened = ReceiptForm(entry: expense([(me, 1000)]), members: trip.members)
+        var form = opened
+        #expect(!form.hasEdits(since: opened))
+        form.tip = "1"
+        #expect(form.hasEdits(since: opened))
+        form.tip = ""
+        _ = form.add(name: "Pizza", price: "10")
+        #expect(form.hasEdits(since: opened))
+        let added = form
+        form.items[0].assignedTo = [me]
+        #expect(form.hasEdits(since: added))
+    }
+
     @Test func sharesTaxAndConvertsToTheGroupsCurrency() throws {
         var form = ReceiptForm(
             entry: expense([(me, 1000)], amount: 1250, currency: "EUR", base: 1000), members: trip.members)
