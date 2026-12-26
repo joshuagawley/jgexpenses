@@ -87,6 +87,27 @@ struct CoreTests {
     }
 }
 
+private final class FailingApp: MobileAppProtocol {
+    let kind: String
+    init(kind: String) { self.kind = kind }
+
+    func execute(operation: String) async throws -> String {
+        throw MobileAppError.Failed(kind: kind, reason: "Reason", status: nil, code: nil)
+    }
+}
+
+@MainActor
+struct FetchTests {
+    @Test(arguments: [("NetworkError", LoadFailure.offline, nil), ("ApiError", .other, "Reason")])
+    func alertsUnlessOffline(kind: String, failure: LoadFailure, alert: String?) async {
+        let model = AppModel(app: FailingApp(kind: kind))
+        let result: Result<[Invite], LoadFailure> = await model.fetch(.listInvites(groupId: "g"))
+
+        #expect(throws: failure) { try result.get() }
+        #expect(model.failure == alert)
+    }
+}
+
 private func member(_ id: String, _ name: String, isMe: Bool = false) -> Member {
     Member(userId: id, name: name, fullName: name, isMe: isMe, netMinor: 0, breakdown: [])
 }

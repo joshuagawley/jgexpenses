@@ -100,6 +100,19 @@ final class AppModel {
         }
     }
 
+    /// Loads what a screen shows, for it to say in place when that is missing. Being offline is not
+    /// a failure to alert anyone to, but anything else is.
+    func fetch<Value: Decodable>(_ operation: Operation) async -> Result<Value, LoadFailure> {
+        do {
+            return .success(try await run(operation))
+        } catch let error as MobileAppError where error.kind == "NetworkError" {
+            return .failure(.offline)
+        } catch {
+            await report(error)
+            return .failure(.other)
+        }
+    }
+
     /// The official rate for a day. Without one the expense keeps an estimate, so failing is fine.
     func dayRate(from: String, to: String, date: String) async -> DayRate? {
         try? await run(.loadDayRate(from: from, to: to, date: date))
@@ -185,6 +198,9 @@ struct Banner: Identifiable {
     let message: String
     let undo: Operation?
 }
+
+/// Why a screen has nothing to show.
+enum LoadFailure: Error { case offline, other }
 
 extension MobileAppError {
     var kind: String {

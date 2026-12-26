@@ -152,6 +152,7 @@ struct ManageGroupSheet: View {
     @Environment(AppModel.self) private var model
     @State private var name: String
     @State private var invites: [Invite]?
+    @State private var invitesFailure: LoadFailure?
     @State private var removing: Member?
     @State private var confirmsDelete = false
     @State private var isBusy = false
@@ -196,7 +197,7 @@ struct ManageGroupSheet: View {
             .navigationTitle("Manage \(group.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { DoneButton() }
-            .task { invites = await model.load(.listInvites(groupId: group.id)) ?? [] }
+            .task { await loadInvites() }
         }
         .failureAlert()
         .banner()
@@ -247,6 +248,14 @@ struct ManageGroupSheet: View {
             : "Leave “\(group.name)”? You can only rejoin with a new invite."
     }
 
+    private func loadInvites() async {
+        invitesFailure = nil
+        switch await model.fetch(.listInvites(groupId: group.id)) as Result<[Invite], _> {
+        case .success(let loaded): invites = loaded
+        case .failure(let failure): invitesFailure = failure
+        }
+    }
+
     private var inviteLinks: some View {
         Section {
             if let invites {
@@ -272,6 +281,8 @@ struct ManageGroupSheet: View {
                 if invites.isEmpty {
                     Text("No active invite links.").foregroundStyle(Theme.textSecondary)
                 }
+            } else if let invitesFailure {
+                LoadFailedRows(what: "Invite links", failure: invitesFailure, retry: loadInvites)
             } else {
                 ProgressView()
             }

@@ -12,6 +12,7 @@ struct SchedulesSheet: View {
     let group: Group
     @Environment(AppModel.self) private var model
     @State private var schedules: [Schedule]?
+    @State private var loadFailure: LoadFailure?
     @State private var editing: Editing?
     @State private var lastSaved: ScheduleSaved?
     @State private var deleting: Schedule?
@@ -32,6 +33,8 @@ struct SchedulesSheet: View {
                         )
                         .foregroundStyle(Theme.textSecondary)
                     }
+                } else if let loadFailure {
+                    LoadFailedRows(what: "Scheduled settlements", failure: loadFailure, retry: load)
                 } else {
                     ProgressView()
                 }
@@ -47,7 +50,7 @@ struct SchedulesSheet: View {
                 }
                 DoneButton()
             }
-            .task { schedules = await model.load(.listScheduledSettlements(groupId: group.id)) ?? [] }
+            .task { await load() }
             .sheet(
                 item: $editing,
                 onDismiss: {
@@ -71,6 +74,14 @@ struct SchedulesSheet: View {
         }
         .failureAlert()
         .banner()
+    }
+
+    private func load() async {
+        loadFailure = nil
+        switch await model.fetch(.listScheduledSettlements(groupId: group.id)) as Result<[Schedule], _> {
+        case .success(let loaded): schedules = loaded
+        case .failure(let failure): loadFailure = failure
+        }
     }
 
     @ViewBuilder

@@ -189,6 +189,19 @@ struct ActionButton: View {
     }
 }
 
+/// Rows that stand in for a list that could not be loaded, so that it is not taken for an empty one.
+struct LoadFailedRows: View {
+    let what: String
+    let failure: LoadFailure
+    let retry: () async -> Void
+
+    var body: some View {
+        Text(failure == .offline ? "\(what) cannot be loaded offline." : "\(what) could not be loaded.")
+            .foregroundStyle(Theme.textSecondary)
+        ActionButton("Try again") { Task { await retry() } }
+    }
+}
+
 private struct FailureAlert: ViewModifier {
     @Environment(AppModel.self) private var model
     @State private var id = UUID()
