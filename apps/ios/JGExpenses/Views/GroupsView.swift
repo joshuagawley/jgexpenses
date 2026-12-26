@@ -72,14 +72,23 @@ struct GroupView: View {
     @Environment(AppModel.self) private var model
     @State private var selected: LedgerEntry?
     @State private var sheet: GroupSheet?
+    @State private var filter = LedgerFilter()
+    @State private var isChoosingFilters = false
 
     var body: some View {
         if let group = model.group(groupId) {
             List {
-                balances(group)
-                Troubles(groups: [group])
-                LedgerSections(entries: group.entries, selected: $selected)
+                // While searching, the results come first.
+                if !filter.hasText {
+                    balances(group)
+                    Troubles(groups: [group])
+                }
+                LedgerSections(
+                    entries: group.entries, filter: $filter, isChoosingFilters: $isChoosingFilters,
+                    selected: $selected)
             }
+            .ledgerFilters(
+                $filter, isChoosing: $isChoosingFilters, groups: [group], entries: group.entries)
             .ledgerBackground()
             .refreshable { await model.sync() }
             .navigationTitle(group.name)
@@ -217,27 +226,27 @@ struct AllExpensesView: View {
     @Environment(AppModel.self) private var model
     @State private var settling: Debt?
     @State private var selected: LedgerEntry?
+    @State private var filter = LedgerFilter()
+    @State private var isChoosingFilters = false
 
     var body: some View {
+        let entries = model.workspace?.entries ?? []
         NavigationStack {
             List {
                 if let workspace = model.workspace {
-                    Section {
-                        ForEach(workspace.totals) { totals in
-                            total("You are owed", totals.owedMinor, totals.currency, .credit)
-                            total("You owe", totals.oweMinor, totals.currency, .debt)
-                        }
-                        ForEach(debts(workspace)) { debt in debtRow(debt) }
-                        if workspace.totals.isEmpty { Text("All settled up across all groups.") }
-                        UnsyncedNote(count: workspace.totalPendingCount)
-                    } header: {
-                        Text("Overall balances").textCase(nil)
+                    // While searching, the results come first.
+                    if !filter.hasText {
+                        balances(workspace)
+                        Troubles(groups: workspace.groups)
                     }
-                    .listRowBackground(Theme.card)
-                    Troubles(groups: workspace.groups)
-                    LedgerSections(entries: workspace.entries, showsGroup: true, selected: $selected)
+                    LedgerSections(
+                        entries: entries, showsGroup: true, filter: $filter,
+                        isChoosingFilters: $isChoosingFilters, selected: $selected)
                 }
             }
+            .ledgerFilters(
+                $filter, isChoosing: $isChoosingFilters, groups: model.workspace?.groups ?? [],
+                entries: entries)
             .ledgerBackground()
             .refreshable { await model.sync() }
             .navigationTitle("All expenses")
@@ -245,6 +254,21 @@ struct AllExpensesView: View {
             .sheet(item: $selected) { EntryDetailSheet(entry: $0) }
             .sheet(item: $settling) { SettleUpSheet(group: $0.group, with: $0.line.otherUserId) }
         }
+    }
+
+    private func balances(_ workspace: Workspace) -> some View {
+        Section {
+            ForEach(workspace.totals) { totals in
+                total("You are owed", totals.owedMinor, totals.currency, .credit)
+                total("You owe", totals.oweMinor, totals.currency, .debt)
+            }
+            ForEach(debts(workspace)) { debt in debtRow(debt) }
+            if workspace.totals.isEmpty { Text("All settled up across all groups.") }
+            UnsyncedNote(count: workspace.totalPendingCount)
+        } header: {
+            Text("Overall balances").textCase(nil)
+        }
+        .listRowBackground(Theme.card)
     }
 
     private func debts(_ workspace: Workspace) -> [Debt] {

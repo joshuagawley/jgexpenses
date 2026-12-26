@@ -60,14 +60,23 @@ struct SyncStatusPill: View {
     }
 }
 
-/// Month sections of ledger rows; tapping one opens its details.
+/// The filters over a ledger, then month sections of the rows they leave; tapping one opens its
+/// details.
 struct LedgerSections: View {
     let entries: [LedgerEntry]
     var showsGroup = false
+    @Binding var filter: LedgerFilter
+    @Binding var isChoosingFilters: Bool
     @Binding var selected: LedgerEntry?
 
     var body: some View {
-        ForEach(MonthSection.sections(of: entries)) { section in
+        let shown = filter.matches(in: entries)
+        if !entries.isEmpty {
+            LedgerFilterBar(
+                filter: $filter, shownCount: shown.count, totalCount: entries.count,
+                isChoosing: $isChoosingFilters)
+        }
+        ForEach(MonthSection.sections(of: shown)) { section in
             Section {
                 ForEach(section.entries) { entry in
                     Button { selected = entry } label: {
@@ -80,10 +89,14 @@ struct LedgerSections: View {
             }
             .listRowBackground(Theme.card)
         }
-        if entries.isEmpty {
+        if shown.isEmpty {
             Section {
-                Text("No expenses yet. Add one offline to get started.")
-                    .foregroundStyle(Theme.textSecondary)
+                Text(
+                    entries.isEmpty
+                        ? "No expenses yet. Add one offline to get started."
+                        : "Nothing in this ledger matches your search and filters."
+                )
+                .foregroundStyle(Theme.textSecondary)
             }
             .listRowBackground(Theme.card)
         }

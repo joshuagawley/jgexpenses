@@ -55,7 +55,7 @@ struct AuthState: Decodable, Equatable {
     var devUsers: [UserProfile]
 }
 
-enum Impact: String, Decodable { case credit, debt, settled }
+enum Impact: String, Codable { case credit, debt, settled }
 
 struct Group: Decodable, Equatable, Identifiable {
     var groupId: String
@@ -93,8 +93,8 @@ struct BreakdownLine: Decodable, Equatable, Identifiable {
     var id: String { otherUserId }
 }
 
-struct LedgerEntry: Decodable, Equatable, Identifiable {
-    enum Kind: String, Decodable { case expense, settlement }
+struct LedgerEntry: Codable, Equatable, Identifiable {
+    enum Kind: String, Codable { case expense, settlement }
     var id: String
     var groupId: String
     var groupName: String
@@ -103,6 +103,8 @@ struct LedgerEntry: Decodable, Equatable, Identifiable {
     var title: String
     var payerId: String
     var payerName: String
+    /// Who a settlement went to.
+    var payeeId: String?
     var amountMinor: Int64
     var currency: String
     var baseCurrency: String
@@ -121,7 +123,7 @@ struct LedgerEntry: Decodable, Equatable, Identifiable {
     var scheduledSettlementId: String?
 }
 
-struct Share: Decodable, Equatable, Identifiable {
+struct Share: Codable, Equatable, Identifiable {
     var userId: String
     var name: String
     var amountMinor: Int64
@@ -137,7 +139,7 @@ struct FailedItem: Decodable, Equatable, Identifiable {
     var id: String { eventId }
 }
 
-struct Receipt: Decodable, Equatable {
+struct Receipt: Codable, Equatable {
     var receiptId: String
     var merchant: String?
     var items: [ReceiptItem]

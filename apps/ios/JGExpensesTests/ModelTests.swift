@@ -106,7 +106,7 @@ private func expense(
 ) -> LedgerEntry {
     LedgerEntry(
         id: "e", groupId: "g", groupName: "Trip", kind: .expense, isoDate: "2026-12-04T00:00:00Z",
-        title: "Lunch", payerId: me, payerName: "You", amountMinor: amount, currency: currency,
+        title: "Lunch", payerId: me, payerName: "You", payeeId: nil, amountMinor: amount, currency: currency,
         baseCurrency: "GBP", baseAmountMinor: base, fxRateValue: currency == "GBP" ? nil : "0.80",
         fxIsEstimate: false, impactType: .credit, impactMinor: 0, unsynced: false,
         concurrentEditFlagged: false,
@@ -228,6 +228,57 @@ struct ReceiptFormTests {
         form.discount = ""
         form.items[0].assignedTo = []
         #expect((try? form.result().get()) == nil)
+    }
+}
+
+/// The core decides what matches; these check that it reads what Swift sends.
+struct LedgerFilterTests {
+    private let entries: [LedgerEntry] = {
+        var lunch = expense([(me, 500), (megan, 500)])
+        lunch.id = "lunch"
+        lunch.receipt = Receipt(
+            receiptId: "r", merchant: "Pingo Doce", items: [], taxMinor: 0, tipMinor: 0,
+            discountMinor: 0, needsReview: false)
+        var hotel = expense([(me, 500), (dom, 500)], currency: "EUR")
+        (hotel.id, hotel.title, hotel.isoDate) = ("hotel", "Hotel", "2026-11-30T00:00:00Z")
+        var payment = expense([])
+        (payment.id, payment.kind, payment.title) = ("payment", .settlement, "Dom paid Megan")
+        (payment.payerId, payment.payeeId) = (dom, megan)
+        return [lunch, payment, hotel]
+    }()
+
+    private func found(_ change: (inout LedgerFilter) -> Void) -> [String] {
+        var filter = LedgerFilter()
+        change(&filter)
+        return filter.matches(in: entries).map(\.id)
+    }
+
+    @Test func appliesEachConditionAndCombinations() {
+        #expect(found { _ in } == ["lunch", "payment", "hotel"])
+        #expect(found { $0.text = "PINGO" } == ["lunch"])
+        #expect(found { $0.memberId = megan } == ["lunch", "payment"])
+        #expect(found { $0.kind = .settlement } == ["payment"])
+        #expect(found { $0.currency = "EUR" } == ["hotel"])
+        #expect(found { $0.from = "2026-12-04" } == ["lunch", "payment"])
+        #expect(found { $0.to = "2026-11-30" } == ["hotel"])
+        #expect(found { ($0.memberId, $0.kind) = (dom, .expense) } == ["hotel"])
+        #expect(found { ($0.text, $0.currency) = ("hotel", "GBP") } == [])
+    }
+
+    @Test func countsConditionsApartFromTheText() {
+        var filter = LedgerFilter(text: " ")
+        #expect(!filter.isActive)
+        filter.text = "x"
+        #expect(filter.isActive && filter.conditionCount == 0)
+        filter.kind = .expense
+        filter.from = "2026-12-04"
+        #expect(filter.conditionCount == 2)
+    }
+
+    @Test func offersEachMemberOnceWithYouFirst() {
+        var other = trip
+        other.members = [member(dom, "Dom"), member(me, "You", isMe: true)]
+        #expect([trip, other].people.map(\.userId) == [me, dom, megan])
     }
 }
 
