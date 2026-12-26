@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// "You are owed £12.00", in the colour of its direction.
+/// "You are owed £12.00", in the colour of its direction. Only your own balances are coloured: what
+/// another member owes is no debt of yours, and may even be owed to you.
 struct NetBalance: View {
     let netMinor: Int64
     let currency: String
@@ -17,7 +18,7 @@ struct NetBalance: View {
                     .fontWeight(.semibold).monospacedDigit().amountLine()
             }
         }
-        .foregroundStyle(Theme.money(impact))
+        .foregroundStyle(isMe || impact == .settled ? Theme.money(impact) : Theme.textPrimary)
     }
 
     private func label(_ impact: Impact) -> String {
