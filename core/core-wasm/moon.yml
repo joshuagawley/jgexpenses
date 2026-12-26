@@ -18,6 +18,14 @@ fileGroups:
     - 'src/**/*'
   tests:
     - 'tests/**/*'
+  # The crates compiled into the WASM, which a cached build must not outlive.
+  crates:
+    - '/core/app-core/src/**/*'
+    - '/core/app-core/Cargo.toml'
+    - '/core/sync-core/src/**/*'
+    - '/core/sync-core/Cargo.toml'
+    - '/shared/domain/src/**/*'
+    - '/shared/domain/Cargo.toml'
   rustRoot:
     - '/Cargo.toml'
     - '/Cargo.lock'
@@ -65,6 +73,7 @@ tasks:
     command: 'wasm-pack build core/core-wasm --profile wasm-release --target web --out-dir ../../apps/web/src/wasm --no-pack'
     inputs:
       - '@group(sources)'
+      - '@group(crates)'
       - 'Cargo.toml'
       - '@group(rustRoot)'
     outputs:
