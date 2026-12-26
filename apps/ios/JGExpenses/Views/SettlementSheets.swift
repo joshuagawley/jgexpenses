@@ -127,14 +127,13 @@ struct FormSheet<Content: View>: View {
                 .cancellable(isEdited: values != opened, isBusy: isBusy)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(action) {
+                        ProminentButton(action) {
                             isBusy = true
                             Task {
                                 if await submit() { close() }
                                 isBusy = false
                             }
                         }
-                        .prominentAction()
                         .disabled(isBusy || !canSubmit)
                     }
                 }

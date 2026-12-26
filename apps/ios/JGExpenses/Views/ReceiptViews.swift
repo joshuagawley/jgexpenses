@@ -367,7 +367,7 @@ private struct ItemizeView: View {
             isBusy: isSaving)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Apply") {
+                ProminentButton("Apply") {
                     guard case .success(let split) = result else { return }
                     isSaving = true
                     Task {
@@ -375,7 +375,6 @@ private struct ItemizeView: View {
                         isSaving = false
                     }
                 }
-                .prominentAction()
                 .disabled(isSaving || (try? result.get()) == nil)
             }
         }

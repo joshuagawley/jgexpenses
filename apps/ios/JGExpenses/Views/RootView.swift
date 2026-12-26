@@ -53,19 +53,34 @@ extension View {
 
     func ledgerBackground() -> some View { modifier(LedgerBackground()) }
 
-    /// Sets a bar's main action apart from Cancel and the rest.
-    @ViewBuilder
-    func prominentAction() -> some View {
-        if #available(iOS 26, *) {
-            buttonStyle(.glassProminent).tint(Theme.action)
-        } else {
-            fontWeight(.semibold)
-        }
-    }
-
     /// Adds Cancel to a form in a sheet, which asks first once something would be lost.
     func cancellable(isEdited: Bool, isBusy: Bool) -> some View {
         modifier(Cancellable(isEdited: isEdited, isBusy: isBusy))
+    }
+}
+
+/// A bar's main action, set apart from Cancel and the rest.
+struct ProminentButton: View {
+    let title: String
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(_ title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
+        if #available(iOS 26, *) {
+            Button(action: action) {
+                // Left alone, the label turns black in dark mode, which is hard to read on the tint.
+                Text(title).foregroundStyle(isEnabled ? Theme.textInverse : Theme.textSecondary)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(Theme.action)
+        } else {
+            Button(title, action: action).fontWeight(.semibold)
+        }
     }
 }
 

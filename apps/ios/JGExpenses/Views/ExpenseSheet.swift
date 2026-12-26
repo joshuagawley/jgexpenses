@@ -29,7 +29,7 @@ struct ExpenseSheet: View {
             .cancellable(isEdited: form.hasEdits(since: opened), isBusy: isSaving)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save).prominentAction()
+                    ProminentButton("Save", action: save)
                         .disabled(isSaving || form.input == nil)
                 }
             }
