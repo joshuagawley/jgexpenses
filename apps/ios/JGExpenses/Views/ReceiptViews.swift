@@ -67,7 +67,8 @@ struct ReceiptSection: View {
             photo = nil
             run("Uploading…") {
                 guard let data = try? await picked.loadTransferable(type: Data.self) else {
-                    model.failure = "That photo could not be read."
+                    model.failure = Failure(
+                        title: "Could not upload the receipt", message: "That photo could not be read.")
                     return
                 }
                 await upload(.receipt(photo: data))
@@ -96,7 +97,9 @@ struct ReceiptSection: View {
 
     private func upload(_ file: UploadFile?) async {
         guard let file else {
-            model.failure = "Unsupported receipt format. Choose a JPEG, PNG, WebP, or text file."
+            model.failure = Failure(
+                title: "Could not upload the receipt",
+                message: "Unsupported format. Choose a JPEG, PNG, WebP, or text file.")
             return
         }
         // The server can only attach a receipt to an expense it has seen.
@@ -136,7 +139,8 @@ extension AppModel {
             defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
             return try Data(contentsOf: url)
         } catch {
-            failure = "That file could not be read."
+            failure = Failure(
+                title: "Could not open the file", message: "It may have moved or be damaged.")
             return nil
         }
     }

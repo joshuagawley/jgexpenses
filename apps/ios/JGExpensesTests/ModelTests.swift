@@ -121,7 +121,8 @@ struct CoreTests {
         #expect(model.failure == nil)
 
         #expect(await model.sendCode(to: "a@example.com") == false)
-        #expect(model.failure?.contains("connection") == true)
+        #expect(model.failure?.title == "Could not send the code")
+        #expect(model.failure?.message.contains("connection") == true)
     }
 
     @Test func storageKeepsTheSessionOutOfFiles() async throws {
@@ -152,8 +153,11 @@ private final class FailingApp: MobileAppProtocol {
 
 @MainActor
 struct FetchTests {
-    @Test(arguments: [("NetworkError", LoadFailure.offline, nil), ("ApiError", .other, "Reason")])
-    func alertsUnlessOffline(kind: String, failure: LoadFailure, alert: String?) async {
+    @Test(arguments: [
+        ("NetworkError", LoadFailure.offline, nil),
+        ("ApiError", .other, Failure(title: "Could not load the invite links", message: "Reason")),
+    ])
+    func alertsUnlessOffline(kind: String, failure: LoadFailure, alert: Failure?) async {
         let model = AppModel(app: FailingApp(kind: kind))
         let result: Result<[Invite], LoadFailure> = await model.fetch(.listInvites(groupId: "g"))
 

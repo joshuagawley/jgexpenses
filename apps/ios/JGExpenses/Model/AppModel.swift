@@ -9,7 +9,7 @@ final class AppModel {
     private(set) var isSyncing = false
     private(set) var isOffline = false
     /// A failure to show the user, cleared when they dismiss it.
-    var failure: String?
+    var failure: Failure?
     /// The views able to show a failure, topmost last. Only that one does.
     var alertHosts: [UUID] = []
     /// Something just done, shown for a few seconds without getting in the way.
@@ -44,7 +44,7 @@ final class AppModel {
         } catch let error as MobileAppError where error.kind == "NetworkError" {
             isOffline = true
         } catch {
-            await report(error)
+            await report(error, during: .syncAllGroups)
         }
     }
 
@@ -71,7 +71,7 @@ final class AppModel {
             workspace = try await run(operation)
             return true
         } catch {
-            await report(error)
+            await report(error, during: operation)
             return false
         }
     }
@@ -95,7 +95,7 @@ final class AppModel {
         do {
             return try await run(operation)
         } catch {
-            await report(error)
+            await report(error, during: operation)
             return nil
         }
     }
@@ -108,7 +108,7 @@ final class AppModel {
         } catch let error as MobileAppError where error.kind == "NetworkError" {
             return .failure(.offline)
         } catch {
-            await report(error)
+            await report(error, during: operation)
             return .failure(.other)
         }
     }
@@ -123,7 +123,7 @@ final class AppModel {
         do {
             return try await execute(.exportAccountData)
         } catch {
-            await report(error)
+            await report(error, during: .exportAccountData)
             return nil
         }
     }
@@ -143,8 +143,8 @@ final class AppModel {
     private func show(_ new: Banner) {
         banner = new
         UIAccessibility.post(notification: .announcement, argument: new.message)
-        // It takes longer to reach with VoiceOver, so there it stays until dismissed.
-        if UIAccessibility.isVoiceOverRunning { return }
+        // It takes longer to reach with VoiceOver or Switch Control, so there it stays until dismissed.
+        if UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning { return }
         Task {
             try? await Task.sleep(for: .seconds(10))
             if banner?.id == new.id { banner = nil }
@@ -166,7 +166,7 @@ final class AppModel {
             _ = try await execute(operation)
             return true
         } catch {
-            await report(error)
+            await report(error, during: operation)
             return false
         }
     }
@@ -180,16 +180,23 @@ final class AppModel {
         try JSONDecoder().decode(Result.self, from: await execute(operation))
     }
 
-    private func report(_ error: any Error) async {
+    private func report(_ error: any Error, during operation: Operation) async {
+        let title = operation.failureTitle
         guard case .Failed(let kind, let reason, _, _)? = error as? MobileAppError else {
-            failure = "Something went wrong. Please try again."
+            failure = Failure(title: title, message: "Something went wrong. Please try again.")
             return
         }
-        failure = reason
+        failure = Failure(title: title, message: reason)
         if kind == "UnauthenticatedError", workspace?.auth.mode == .oidc {
             workspace = (try? await run(.signOut)) ?? workspace
         }
     }
+}
+
+/// What did not work, and why or what to do about it.
+struct Failure: Equatable {
+    let title: String
+    let message: String
 }
 
 /// Says what was done, with the operation that takes it back if there is one.

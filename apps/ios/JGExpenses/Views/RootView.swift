@@ -281,11 +281,11 @@ private struct FailureAlert: ViewModifier {
             .onAppear { model.alertHosts.append(id) }
             .onDisappear { model.alertHosts.removeAll { $0 == id } }
             .alert(
-                "Something needs your attention",
+                model.failure?.title ?? "",
                 isPresented: Binding(
                     get: { model.alertHosts.last == id && model.failure != nil },
                     set: { if !$0 { model.failure = nil } }),
                 actions: { Button("OK") {} },
-                message: { Text(model.failure ?? "") })
+                message: { Text(model.failure?.message ?? "") })
     }
 }

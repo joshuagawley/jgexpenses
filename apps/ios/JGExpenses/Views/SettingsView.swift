@@ -73,7 +73,10 @@ struct SettingsView: View {
                 isPresented: Binding(get: { export != nil }, set: { if !$0 { export = nil } }),
                 document: export, contentType: .json, defaultFilename: "jgexpenses-export"
             ) { result in
-                if case .failure = result { model.failure = "The export could not be saved." }
+                if case .failure = result {
+                    model.failure = Failure(
+                        title: "Could not save the export", message: "Try saving it somewhere else.")
+                }
             }
         } footer: {
             Text("Save your profile, shared group ledgers, and bank inbox as JSON.")

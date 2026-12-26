@@ -5,12 +5,17 @@ struct Operation: Encodable {
     private enum Key: CodingKey { case op }
 
     private let name: String
+    private let purpose: String
     private let fields: any Encodable
 
-    private init(_ name: String, _ fields: any Encodable = [String: String]()) {
+    /// `purpose` completes "Could not …", for when the operation fails.
+    private init(_ name: String, to purpose: String, _ fields: any Encodable = [String: String]()) {
         self.name = name
+        self.purpose = purpose
         self.fields = fields
     }
+
+    var failureTitle: String { "Could not \(purpose)" }
 
     func encode(to encoder: any Encoder) throws {
         var json = encoder.container(keyedBy: Key.self)
@@ -20,126 +25,147 @@ struct Operation: Encodable {
 
     // MARK: Workspace and account
 
-    static var loadWorkspace: Self { Self("loadWorkspace") }
-    static var syncAllGroups: Self { Self("syncAllGroups") }
-    static var refreshWorkspace: Self { Self("refreshWorkspace") }
-    static var signOut: Self { Self("signOut") }
-    static var exportAccountData: Self { Self("exportAccountData") }
-    static var deleteAccount: Self { Self("deleteAccount") }
+    static var loadWorkspace: Self { Self("loadWorkspace", to: "open your saved expenses") }
+    static var syncAllGroups: Self { Self("syncAllGroups", to: "sync") }
+    static var refreshWorkspace: Self { Self("refreshWorkspace", to: "refresh") }
+    static var signOut: Self { Self("signOut", to: "sign out") }
+    static var exportAccountData: Self { Self("exportAccountData", to: "export your data") }
+    static var deleteAccount: Self { Self("deleteAccount", to: "delete your account") }
 
     static func dismissFailedSync(groupId: String, eventId: String) -> Self {
-        Self("dismissFailedSync", ["groupId": groupId, "eventId": eventId])
+        Self("dismissFailedSync", to: "dismiss the change", ["groupId": groupId, "eventId": eventId])
     }
-    static func switchDevUser(userId: String) -> Self { Self("switchDevUser", ["userId": userId]) }
-    static func sendEmailOtp(email: String) -> Self { Self("sendEmailOtp", ["email": email]) }
+    static func switchDevUser(userId: String) -> Self {
+        Self("switchDevUser", to: "switch persona", ["userId": userId])
+    }
+    static func sendEmailOtp(email: String) -> Self {
+        Self("sendEmailOtp", to: "send the code", ["email": email])
+    }
     static func verifyEmailOtp(email: String, otp: String) -> Self {
-        Self("verifyEmailOtp", ["email": email, "otp": otp])
+        Self("verifyEmailOtp", to: "sign in", ["email": email, "otp": otp])
     }
     static func updateDisplayName(_ name: String) -> Self {
-        Self("updateDisplayName", ["displayName": name])
+        Self("updateDisplayName", to: "save your name", ["displayName": name])
     }
 
     // MARK: Ledger
 
     static func saveExpense(_ expense: ExpenseInput) -> Self {
-        Self(expense.expenseId == nil ? "recordExpense" : "updateExpense", expense)
+        Self(
+            expense.expenseId == nil ? "recordExpense" : "updateExpense", to: "save the expense", expense)
     }
     static func recordSettlement(groupId: String, payments: [Payment]) -> Self {
         struct Fields: Encodable { let groupId: String, payments: [Payment] }
-        return Self("recordSettlement", Fields(groupId: groupId, payments: payments))
+        return Self(
+            "recordSettlement", to: "record the payment", Fields(groupId: groupId, payments: payments))
     }
     static func updateSettlement(_ entry: LedgerEntry, amountMinor: Int64) -> Self {
         struct Fields: Encodable { let groupId: String, settlementId: String, amountMinor: Int64 }
         return Self(
-            "updateSettlement",
+            "updateSettlement", to: "save the payment",
             Fields(groupId: entry.groupId, settlementId: entry.id, amountMinor: amountMinor))
     }
     static func deleteEntry(_ entry: LedgerEntry) -> Self {
         entry.kind == .expense
-            ? Self("deleteExpense", ["groupId": entry.groupId, "expenseId": entry.id])
-            : Self("deleteSettlement", ["groupId": entry.groupId, "settlementId": entry.id])
+            ? Self(
+                "deleteExpense", to: "delete the expense", ["groupId": entry.groupId, "expenseId": entry.id])
+            : Self(
+                "deleteSettlement", to: "delete the payment", ["groupId": entry.groupId, "settlementId": entry.id])
     }
     static func loadDayRate(from: String, to: String, date: String) -> Self {
-        Self("loadDayRate", ["from": from, "to": to, "date": date])
+        Self("loadDayRate", to: "load the exchange rate", ["from": from, "to": to, "date": date])
     }
 
     // MARK: Receipts
 
     static func uploadReceipt(_ entry: LedgerEntry, file: UploadFile) -> Self {
         Self(
-            "uploadReceipt",
+            "uploadReceipt", to: "upload the receipt",
             [
                 "groupId": entry.groupId, "expenseId": entry.id, "fileName": file.name,
                 "mimeType": file.mimeType, "dataBase64": file.data.base64EncodedString(),
             ])
     }
     static func reparseReceipt(groupId: String, receiptId: String) -> Self {
-        Self("reparseReceipt", ["groupId": groupId, "receiptId": receiptId])
+        Self("reparseReceipt", to: "read the receipt", ["groupId": groupId, "receiptId": receiptId])
     }
     static func loadReceiptImage(groupId: String, receiptId: String) -> Self {
-        Self("loadReceiptImage", ["groupId": groupId, "receiptId": receiptId])
+        Self("loadReceiptImage", to: "load the receipt", ["groupId": groupId, "receiptId": receiptId])
     }
-    static func applyReceiptSplit(_ split: ReceiptSplit) -> Self { Self("applyReceiptSplit", split) }
+    static func applyReceiptSplit(_ split: ReceiptSplit) -> Self {
+        Self("applyReceiptSplit", to: "apply the split", split)
+    }
 
     // MARK: Bank inbox and imports
 
     static func dismissBankTransaction(bankId: String) -> Self {
-        Self("dismissBankTransaction", ["bankId": bankId])
+        Self("dismissBankTransaction", to: "dismiss the transaction", ["bankId": bankId])
     }
     static func restoreBankTransaction(bankId: String) -> Self {
-        Self("restoreBankTransaction", ["bankId": bankId])
+        Self("restoreBankTransaction", to: "restore the transaction", ["bankId": bankId])
     }
     static func importBankStatement(fileName: String, content: String) -> Self {
-        Self("importBankStatement", ["fileName": fileName, "content": content])
+        Self("importBankStatement", to: "import the statement", ["fileName": fileName, "content": content])
     }
     static func previewSplitwise(groupId: String, csv: String) -> Self {
-        Self("previewSplitwise", ["groupId": groupId, "csv": csv])
+        Self("previewSplitwise", to: "read the export", ["groupId": groupId, "csv": csv])
     }
     static func importSplitwise(groupId: String, csv: String, memberIds: [String]) -> Self {
         struct Fields: Encodable { let groupId: String, csv: String, memberIds: [String] }
-        return Self("importSplitwise", Fields(groupId: groupId, csv: csv, memberIds: memberIds))
+        return Self(
+            "importSplitwise", to: "import from Splitwise", Fields(groupId: groupId, csv: csv, memberIds: memberIds))
     }
 
     // MARK: Groups
 
     static func createGroup(name: String, baseCurrency: String) -> Self {
-        Self("createGroup", ["name": name, "baseCurrency": baseCurrency])
+        Self("createGroup", to: "create the group", ["name": name, "baseCurrency": baseCurrency])
     }
     static func renameGroup(groupId: String, name: String) -> Self {
-        Self("renameGroup", ["groupId": groupId, "name": name])
+        Self("renameGroup", to: "rename the group", ["groupId": groupId, "name": name])
     }
-    static func deleteGroup(groupId: String) -> Self { Self("deleteGroup", ["groupId": groupId]) }
+    static func deleteGroup(groupId: String) -> Self {
+        Self("deleteGroup", to: "delete the group", ["groupId": groupId])
+    }
     static func removeMember(groupId: String, userId: String) -> Self {
-        Self("removeMember", ["groupId": groupId, "userId": userId])
+        Self("removeMember", to: "remove the member", ["groupId": groupId, "userId": userId])
     }
-    static func listInvites(groupId: String) -> Self { Self("listInvites", ["groupId": groupId]) }
-    static func createInvite(groupId: String) -> Self { Self("createInvite", ["groupId": groupId]) }
+    static func listInvites(groupId: String) -> Self {
+        Self("listInvites", to: "load the invite links", ["groupId": groupId])
+    }
+    static func createInvite(groupId: String) -> Self {
+        Self("createInvite", to: "create an invite link", ["groupId": groupId])
+    }
     static func revokeInvite(groupId: String, code: String) -> Self {
-        Self("revokeInvite", ["groupId": groupId, "code": code])
+        Self("revokeInvite", to: "revoke the invite link", ["groupId": groupId, "code": code])
     }
     static func addMemberByEmail(groupId: String, email: String) -> Self {
-        Self("addMemberByEmail", ["groupId": groupId, "email": email])
+        Self("addMemberByEmail", to: "add the member", ["groupId": groupId, "email": email])
     }
-    static func joinByInvite(code: String) -> Self { Self("joinByInvite", ["code": code]) }
+    static func joinByInvite(code: String) -> Self {
+        Self("joinByInvite", to: "join the group", ["code": code])
+    }
 
     // MARK: Scheduled settlements
 
     static func listScheduledSettlements(groupId: String) -> Self {
-        Self("listScheduledSettlements", ["groupId": groupId])
+        Self("listScheduledSettlements", to: "load the scheduled settlements", ["groupId": groupId])
     }
     static func saveSchedule(_ schedule: ScheduleInput) -> Self {
         Self(
             schedule.scheduleId == nil ? "createScheduledSettlement" : "updateScheduledSettlement",
-            schedule)
+            to: "save the schedule", schedule)
     }
     static func setScheduleStatus(_ schedule: Schedule, _ status: Schedule.Status) -> Self {
         Self(
             "updateScheduledSettlement",
+            to: status == .paused ? "pause the schedule" : "resume the schedule",
             ["groupId": schedule.groupId, "scheduleId": schedule.id, "status": status.rawValue])
     }
     static func deleteSchedule(_ schedule: Schedule) -> Self {
         Self(
-            "deleteScheduledSettlement", ["groupId": schedule.groupId, "scheduleId": schedule.id])
+            "deleteScheduledSettlement", to: "delete the schedule",
+            ["groupId": schedule.groupId, "scheduleId": schedule.id])
     }
 }
 
