@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 @MainActor
 @Observable
@@ -11,6 +12,8 @@ final class AppModel {
     var failure: String?
     /// Good news to show the user, cleared the same way.
     var notice: String?
+    /// Something just done, shown for a few seconds without getting in the way.
+    private(set) var banner: Banner?
     /// The views able to show those, topmost last. Only that one does.
     var alertHosts: [UUID] = []
 
@@ -114,6 +117,33 @@ final class AppModel {
         }
     }
 
+    /// Takes a transaction out of the inbox, with a chance to put it back.
+    func dismiss(_ item: BankTransaction) async {
+        guard await perform(.dismissBankTransaction(bankId: item.id)) else { return }
+        show(
+            Banner(
+                message: "\(item.merchant) marked as not shared",
+                undo: .restoreBankTransaction(bankId: item.id)))
+    }
+
+    private func show(_ new: Banner) {
+        banner = new
+        UIAccessibility.post(notification: .announcement, argument: new.message)
+        // It takes longer to reach with VoiceOver, so there it stays until dismissed.
+        if UIAccessibility.isVoiceOverRunning { return }
+        Task {
+            try? await Task.sleep(for: .seconds(10))
+            if banner?.id == new.id { banner = nil }
+        }
+    }
+
+    func closeBanner() { banner = nil }
+
+    func undo(_ operation: Operation) async {
+        banner = nil
+        await perform(operation)
+    }
+
     func sendCode(to email: String) async -> Bool { await send(.sendEmailOtp(email: email)) }
 
     /// Runs an operation that returns nothing, and says whether it worked.
@@ -146,6 +176,13 @@ final class AppModel {
             workspace = (try? await run(.signOut)) ?? workspace
         }
     }
+}
+
+/// Says what was done, with the operation that takes it back if there is one.
+struct Banner: Identifiable {
+    let id = UUID()
+    let message: String
+    let undo: Operation?
 }
 
 extension MobileAppError {

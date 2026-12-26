@@ -189,6 +189,7 @@ extension BreakdownLine {
 private struct Troubles: View {
     let groups: [Group]
     @Environment(AppModel.self) private var model
+    @State private var dismissing: FailedItem?
 
     var body: some View {
         let unreadable = groups.filter {
@@ -214,18 +215,28 @@ private struct Troubles: View {
                     Text(groups.count > 1 ? "\(item.groupName): \(item.summary)" : item.summary)
                         .fontWeight(.semibold)
                     Text(item.reason).font(.footnote).foregroundStyle(Theme.error)
-                    Button("Dismiss") {
-                        Task {
-                            await model.perform(
-                                .dismissFailedSync(groupId: item.groupId, eventId: item.eventId))
-                        }
-                    }
+                    ActionButton("Dismiss", minHeight: 44) { dismissing = item }
+                        .buttonStyle(.borderless)
                 }
             }
         } header: {
             Text("Could not sync").textCase(nil)
         }
         .listRowBackground(Theme.card)
+        .confirmationDialog(
+            "Dismiss “\(dismissing?.summary ?? "")”?",
+            isPresented: Binding(get: { dismissing != nil }, set: { if !$0 { dismissing = nil } }),
+            titleVisibility: .visible, presenting: dismissing
+        ) { item in
+            Button("Dismiss", role: .destructive) {
+                Task {
+                    await model.perform(
+                        .dismissFailedSync(groupId: item.groupId, eventId: item.eventId))
+                }
+            }
+        } message: { _ in
+            Text("This change was not saved to the group and will be removed from this device.")
+        }
     }
 }
 

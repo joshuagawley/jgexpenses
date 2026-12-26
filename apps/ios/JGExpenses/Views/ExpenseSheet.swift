@@ -5,11 +5,15 @@ struct ExpenseSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var form: ExpenseForm
+    /// The form as it opened, to tell what has been entered since.
+    @State private var opened: ExpenseForm
     @State private var isSaving = false
     @FocusState private var isTitleFocused: Bool
 
     init(group: Group, entry: LedgerEntry? = nil, bank: BankTransaction? = nil) {
-        _form = State(initialValue: ExpenseForm(group: group, entry: entry, bank: bank))
+        let form = ExpenseForm(group: group, entry: entry, bank: bank)
+        _form = State(initialValue: form)
+        _opened = State(initialValue: form)
     }
 
     var body: some View {
@@ -22,13 +26,18 @@ struct ExpenseSheet: View {
             .ledgerBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .cancellable(isEdited: form.hasEdits(since: opened), isBusy: isSaving)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save).disabled(isSaving || form.input == nil)
                 }
             }
             .onAppear { isTitleFocused = form.entry == nil && form.bank == nil }
+            .onChange(of: model.group(form.group.id)) { _, fresh in
+                guard let fresh else { return }
+                form.groupChanged(to: fresh)
+                opened.groupChanged(to: fresh)
+            }
             .task(id: form.rateQuery) {
                 guard let query = form.rateQuery else { return }
                 let rate = await model.dayRate(from: query.from, to: query.to, date: query.date)

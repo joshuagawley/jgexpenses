@@ -72,10 +72,12 @@ struct InboxView: View {
             HStack {
                 Spacer()
                 ActionButton("Not shared", minHeight: 44) {
-                    Task { await model.perform(.dismissBankTransaction(bankId: item.id)) }
+                    Task { await model.dismiss(item) }
                 }
+                .accessibilityLabel("Not shared: \(item.merchant)")
                 .buttonStyle(.borderless)
                 splitButton(item).buttonStyle(.bordered).controlSize(.large)
+                    .accessibilityLabel("Split: \(item.merchant)")
             }
         }
     }

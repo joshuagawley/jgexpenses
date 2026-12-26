@@ -36,6 +36,7 @@ struct SettleUpSheet: View {
     var body: some View {
         FormSheet(
             title: "Settle up", action: lines.count == 1 ? "Record" : "Record all",
+            values: lines.map { amounts[$0.otherUserId] ?? "" },
             canSubmit: payments?.isEmpty == false
         ) {
             guard let payments else { return false }
@@ -76,7 +77,7 @@ struct EditPaymentSheet: View {
     private var minor: Int64? { Money.parse(amount, exponent: exponent) }
 
     var body: some View {
-        FormSheet(title: "Edit payment", action: "Save", canSubmit: minor != nil) {
+        FormSheet(title: "Edit payment", action: "Save", values: [amount], canSubmit: minor != nil) {
             guard let minor else { return false }
             if minor == entry.amountMinor { return true }
             return await model.change(.updateSettlement(entry, amountMinor: minor))
@@ -95,11 +96,27 @@ struct EditPaymentSheet: View {
 struct FormSheet<Content: View>: View {
     let title: String
     let action: String
+    /// What is in the fields, to tell whether closing the form would lose anything.
+    let values: [String]
     let canSubmit: Bool
     let submit: () async -> Bool
-    @ViewBuilder let content: Content
+    let content: Content
     @Environment(\.dismiss) private var dismiss
+    @State private var opened: [String]
     @State private var isBusy = false
+
+    init(
+        title: String, action: String, values: [String], canSubmit: Bool,
+        submit: @escaping () async -> Bool, @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.action = action
+        self.values = values
+        self.canSubmit = canSubmit
+        self.submit = submit
+        self.content = content()
+        _opened = State(initialValue: values)
+    }
 
     var body: some View {
         NavigationStack {
@@ -107,8 +124,8 @@ struct FormSheet<Content: View>: View {
                 .ledgerBackground()
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
+                .cancellable(isEdited: values != opened, isBusy: isBusy)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(action) {
                             isBusy = true
@@ -121,7 +138,6 @@ struct FormSheet<Content: View>: View {
                     }
                 }
         }
-        .interactiveDismissDisabled(isBusy)
         .failureAlert()
     }
 }

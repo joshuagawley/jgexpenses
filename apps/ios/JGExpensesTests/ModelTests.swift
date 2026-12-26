@@ -131,6 +131,29 @@ struct ExpenseFormTests {
         #expect(form.input?.split == .equal([me, megan]))
     }
 
+    @Test func includesWhoeverJoinsWhileTheFormIsOpen() {
+        var joined = trip
+        joined.members.append(member(dom, "Dom"))
+        var untouched = form("9", .equal)
+        untouched.groupChanged(to: joined)
+        #expect(untouched.input?.split == .equal([me, megan, dom]))
+
+        var chosen = form("9", .equal)
+        chosen.included = [me]
+        chosen.groupChanged(to: joined)
+        #expect(chosen.input?.split == .equal([me]))
+    }
+
+    @Test func onlyWhatIsEnteredCountsAsAnEdit() {
+        let opened = ExpenseForm(group: trip)
+        var form = opened
+        form.dayRate = DayRate(
+            date: "2026-12-04", from: "EUR", to: "GBP", rate: "0.85", rateDate: "2026-12-04")
+        #expect(!form.hasEdits(since: opened))
+        form.title = "L"
+        #expect(form.hasEdits(since: opened))
+    }
+
     @Test func exactSharesMustAddUp() {
         var form = form("10", .exact)
         #expect(form.split.problem == "Enter at least one share.")

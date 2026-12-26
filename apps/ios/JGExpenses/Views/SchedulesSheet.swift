@@ -203,6 +203,7 @@ private struct ScheduleForm: View {
     var body: some View {
         FormSheet(
             title: schedule == nil ? "New schedule" : "Edit schedule", action: "Save",
+            values: [from, to, amount, frequency.rawValue, start, end, "\(hasEnd)", note],
             canSubmit: minor != nil && problem == nil
         ) {
             guard let minor else { return false }

@@ -47,18 +47,25 @@ struct SyncStatusPill: View {
     var body: some View {
         Button(label) { Task { await model.sync() } }
             .font(.footnote.weight(.medium))
-            .foregroundStyle(pending > 0 ? Theme.pending : Theme.textSecondary)
+            .foregroundStyle(color)
             .disabled(model.isSyncing)
             .accessibilityHint("Syncs now")
     }
 
     private var pending: Int { model.workspace?.totalPendingCount ?? 0 }
+    private var failed: Int { model.workspace?.totalFailedCount ?? 0 }
+
+    private var color: Color {
+        if pending > 0 { return Theme.pending }
+        return failed > 0 && !model.isSyncing && !model.isOffline ? Theme.error : Theme.textSecondary
+    }
 
     private var label: String {
         if model.isSyncing { return "Syncing…" }
         let unsynced = "\(pending) unsynced"
         if model.isOffline { return pending > 0 ? "Offline · \(unsynced)" : "Offline" }
-        return pending > 0 ? unsynced : "Synced"
+        if pending > 0 { return unsynced }
+        return failed > 0 ? "\(failed) could not sync" : "Synced"
     }
 }
 

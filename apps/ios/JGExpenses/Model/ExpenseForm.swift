@@ -20,16 +20,16 @@ struct Person: Equatable, Identifiable {
 }
 
 /// The fields of a new or edited expense. The core does the sums; see `apps/web/src/state/expenseFormMath.ts`.
-struct ExpenseForm {
+struct ExpenseForm: Equatable {
     /// European Central Bank rates start here.
     private static let firstRateDate = "1999-01-04"
     private static let maxShares: Int64 = 1000
 
-    let group: Group
+    private(set) var group: Group
     let entry: LedgerEntry?
     let bank: BankTransaction?
     /// The group's members, and anyone who has left but is part of the expense being edited.
-    let people: [Person]
+    private(set) var people: [Person]
 
     var title = ""
     var amount = ""
@@ -95,6 +95,26 @@ struct ExpenseForm {
                 mode = .exact
             }
         }
+    }
+
+    /// Whether anything was entered. The day's rate arrives on its own.
+    func hasEdits(since opened: Self) -> Bool {
+        var entered = self
+        entered.dayRate = opened.dayRate
+        return entered != opened
+    }
+
+    /// Adds whoever has joined while the form was open. A new expense split between everyone
+    /// includes them too.
+    mutating func groupChanged(to fresh: Group) {
+        let includesEveryone = entry == nil && included.count == people.count
+        for member in fresh.members where !people.contains(where: { $0.id == member.userId }) {
+            people.append(Person(id: member.userId, name: member.name))
+            if includesEveryone { included.insert(member.userId) }
+            shares[member.userId] = entry == nil ? "1" : "0"
+            percents[member.userId] = "0"
+        }
+        group = fresh
     }
 
     var exponent: Int { Money.exponent(currency) }

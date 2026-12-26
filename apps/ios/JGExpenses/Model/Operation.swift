@@ -86,6 +86,9 @@ struct Operation: Encodable {
     static func dismissBankTransaction(bankId: String) -> Self {
         Self("dismissBankTransaction", ["bankId": bankId])
     }
+    static func restoreBankTransaction(bankId: String) -> Self {
+        Self("restoreBankTransaction", ["bankId": bankId])
+    }
     static func importBankStatement(fileName: String, content: String) -> Self {
         Self("importBankStatement", ["fileName": fileName, "content": content])
     }

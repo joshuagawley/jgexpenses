@@ -18,7 +18,6 @@ struct RootView: View {
                 ProgressView("Loading…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .foregroundStyle(Theme.textPrimary)
         .tint(Theme.link)
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
@@ -34,11 +33,11 @@ private struct MainTabs: View {
 
     var body: some View {
         TabView {
-            Tab("Groups", systemImage: "person.2") { GroupsView() }
-            Tab("All expenses", systemImage: "list.bullet") { AllExpensesView() }
-            Tab("Bank inbox", systemImage: "tray") { InboxView() }
+            Tab("Groups", systemImage: "person.2") { GroupsView().banner() }
+            Tab("All expenses", systemImage: "list.bullet") { AllExpensesView().banner() }
+            Tab("Bank inbox", systemImage: "tray") { InboxView().banner() }
                 .badge(model.workspace?.bankInbox.count ?? 0)
-            Tab("Settings", systemImage: "gearshape") { SettingsView() }
+            Tab("Settings", systemImage: "gearshape") { SettingsView().banner() }
         }
         .tabViewStyle(.sidebarAdaptable)
     }
@@ -48,7 +47,15 @@ extension View {
     /// Shows the model's failure or notice. A sheet covers the root's alert, so sheets need their own.
     func failureAlert() -> some View { modifier(FailureAlert()) }
 
+    /// Shows the model's banner above the tab bar.
+    func banner() -> some View { modifier(BannerHost()) }
+
     func ledgerBackground() -> some View { modifier(LedgerBackground()) }
+
+    /// Adds Cancel to a form in a sheet, which asks first once something would be lost.
+    func cancellable(isEdited: Bool, isBusy: Bool) -> some View {
+        modifier(Cancellable(isEdited: isEdited, isBusy: isBusy))
+    }
 }
 
 /// The canvas behind a list, whose rows stop widening before names and amounts drift apart.
@@ -64,6 +71,74 @@ private struct LedgerBackground: ViewModifier {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.canvas)
+            // Set here and not on the root, where it would also colour disabled toolbar buttons.
+            .foregroundStyle(Theme.textPrimary)
+    }
+}
+
+private struct Cancellable: ViewModifier {
+    let isEdited: Bool
+    let isBusy: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var asksToDiscard = false
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { if isEdited { asksToDiscard = true } else { dismiss() } }
+                        .confirmationDialog(
+                            "Discard what you have entered?", isPresented: $asksToDiscard,
+                            titleVisibility: .visible
+                        ) {
+                            Button("Discard", role: .destructive) { dismiss() }
+                            Button("Keep editing", role: .cancel) {}
+                        }
+                }
+            }
+            .interactiveDismissDisabled(isEdited || isBusy)
+    }
+}
+
+private struct BannerHost: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom) {
+                if let banner = model.banner { BannerView(banner: banner) }
+            }
+            .animation(reduceMotion ? nil : .snappy, value: model.banner?.id)
+    }
+}
+
+private struct BannerView: View {
+    let banner: Banner
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        AdaptiveRow {
+            Text(banner.message).foregroundStyle(Theme.textPrimary)
+        } trailing: {
+            HStack(spacing: DesignTokens.spacingMd) {
+                if let undo = banner.undo {
+                    ActionButton("Undo", minHeight: 44) { Task { await model.undo(undo) } }
+                        .fontWeight(.semibold)
+                }
+                ActionButton("Dismiss", minHeight: 44) { model.closeBanner() }
+            }
+        }
+        .font(.subheadline)
+        .padding(.horizontal, DesignTokens.spacingMd)
+        .padding(.vertical, DesignTokens.spacingXs)
+        .background(Theme.card, in: .rect(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.textSecondary.opacity(0.4)) }
+        .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+        .frame(maxWidth: 520)
+        .padding(DesignTokens.spacingSm)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .accessibilityElement(children: .contain)
     }
 }
 

@@ -14,7 +14,6 @@ final class DevicePlatform: MobilePlatform {
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
-        configuration.timeoutIntervalForRequest = 30
         session = URLSession(configuration: configuration)
         self.origin = origin
         storage = DeviceStorage(directory: directory, secrets: secrets)
@@ -42,6 +41,8 @@ final class DevicePlatform: MobilePlatform {
         }
         var outgoing = URLRequest(url: url)
         outgoing.httpMethod = request.method
+        // Sending can carry a photo. Reading does not, and the app works from saved data meanwhile.
+        outgoing.timeoutInterval = request.method == "GET" ? 15 : 30
         if let body = request.body {
             outgoing.httpBody = Data(body.utf8)
             outgoing.setValue("application/json", forHTTPHeaderField: "Content-Type")

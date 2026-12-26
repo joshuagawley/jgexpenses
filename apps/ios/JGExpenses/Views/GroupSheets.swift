@@ -13,7 +13,7 @@ struct CreateGroupSheet: View {
 
     var body: some View {
         FormSheet(
-            title: "New group", action: "Create",
+            title: "New group", action: "Create", values: [name, currency],
             canSubmit: (1...maxNameLength).contains(trimmed.count)
         ) {
             let created: InGroup? = await model.update(
@@ -37,7 +37,10 @@ struct JoinGroupSheet: View {
     @State private var text = ""
 
     var body: some View {
-        FormSheet(title: "Join group", action: "Join", canSubmit: InviteLink.code(in: text) != nil) {
+        FormSheet(
+            title: "Join group", action: "Join", values: [text],
+            canSubmit: InviteLink.code(in: text) != nil
+        ) {
             guard let code = InviteLink.code(in: text) else { return false }
             let joined: InGroup? = await model.update(.joinByInvite(code: code))
             if let joined { onOpen(joined.groupId) }
@@ -169,6 +172,7 @@ struct ManageGroupSheet: View {
                         ActionButton("Save") {
                             run { await model.perform(.renameGroup(groupId: group.id, name: trimmed)) }
                         }
+                        .buttonStyle(.borderless)
                         .disabled(
                             trimmed == group.name || !(1...maxNameLength).contains(trimmed.count))
                     }
