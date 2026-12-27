@@ -1,0 +1,144 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ pays" : {
+      "comment" : "Who pays a repeating expense. The argument is a person's name."
+    },
+    "%lld expenses recorded" : {
+      "comment" : "Follows “Repeating expense saved · ”.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld expense recorded"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld expenses recorded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Active" : {},
+    "Add another member to this group before scheduling a settlement." : {},
+    "Add expense" : {},
+    "Add repeating expense" : {},
+    "Add settlement" : {},
+    "Completed" : {},
+    "Delete" : {},
+    "Delete schedule" : {},
+    "Edit" : {},
+    "Edit repeating expense" : {},
+    "End date" : {},
+    "Ended %@" : {
+      "comment" : "The argument is a date, e.g. 1 Jan 2027."
+    },
+    "Ends" : {},
+    "Ends %@" : {
+      "comment" : "The argument is a date, e.g. 1 Jan 2027."
+    },
+    "Every 2 weeks" : {},
+    "Every month" : {},
+    "Every week" : {},
+    "Expenses" : {},
+    "Expenses already recorded stay as they are." : {},
+    "Fortnightly" : {},
+    "Monthly" : {},
+    "Never" : {},
+    "Next %@" : {
+      "comment" : "When a schedule next records something. The argument is a date."
+    },
+    "next on %@" : {
+      "comment" : "Follows “Repeating expense saved · ”. The argument is a date."
+    },
+    "No scheduled settlements yet. Add a fixed payment that one of you makes regularly." : {},
+    "Nothing repeats yet. Add rent, bills or anything else you share regularly." : {},
+    "Pause" : {},
+    "Paused" : {},
+    "Records %@ from %@ to %@ every 2 weeks starting %@, regardless of current balance." : {
+      "comment" : "The arguments are an amount, the payer, the recipient and a date."
+    },
+    "Records %@ from %@ to %@ every month starting %@, regardless of current balance." : {
+      "comment" : "The arguments are an amount, the payer, the recipient and a date."
+    },
+    "Records %@ from %@ to %@ every week starting %@, regardless of current balance." : {
+      "comment" : "The arguments are an amount, the payer, the recipient and a date."
+    },
+    "Repeat" : {},
+    "Repeating expense saved" : {},
+    "Repeats every %@." : {
+      "comment" : "The argument is a weekday, e.g. Friday."
+    },
+    "Repeats every second %@." : {
+      "comment" : "Every two weeks. The argument is a weekday, e.g. Friday."
+    },
+    "Repeats on day %lld of each month, or the last day of shorter months." : {},
+    "Repeats on day %lld of each month." : {},
+    "Resume" : {},
+    "Scheduled" : {},
+    "Scheduled settlement saved · %lld payments recorded" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Scheduled settlement saved · %lld payment recorded"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Scheduled settlement saved · %lld payments recorded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Settlements" : {},
+    "Split between %lld people" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Split between %lld person"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Split between %lld people"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Stop future payments from this schedule? Past settlements stay in the ledger." : {},
+    "Stop repeating this expense? Past expenses stay in the ledger." : {},
+    "Waiting for an exchange rate" : {},
+    "waiting for an exchange rate" : {
+      "comment" : "Follows “Repeating expense saved · ”."
+    },
+    "Weekly" : {},
+    "You are offline. Reconnect to save a repeating expense, or choose Never to add it once." : {},
+    "You are offline. Reconnect to save a repeating expense." : {},
+    "You pay" : {}
+  },
+  "version" : "1.0"
+}

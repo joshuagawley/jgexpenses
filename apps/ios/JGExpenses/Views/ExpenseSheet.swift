@@ -70,8 +70,8 @@ struct ExpenseSheet: View {
     }
 
     private var title: String {
-        if form.recurring != nil { return "Edit repeating expense" }
-        if alwaysRepeats { return "Add repeating expense" }
+        if form.recurring != nil { return String(localized: "Edit repeating expense") }
+        if alwaysRepeats { return String(localized: "Add repeating expense") }
         if form.entry != nil { return "Edit expense" }
         return form.bank == nil ? "Add expense" : "Split transaction"
     }
@@ -126,13 +126,16 @@ struct ExpenseSheet: View {
                 Text(problem).foregroundStyle(Theme.error)
             } else if let repeats = form.repeats {
                 VStack(alignment: .leading, spacing: DesignTokens.spacingXs) {
-                    Text("\(repeats.hint(from: form.day)).")
+                    Text(repeats.hint(from: form.day))
                     if form.recurring != nil { Text("Expenses already recorded stay as they are.") }
                     if model.isOffline {
                         Text(
                             alwaysRepeats
-                                ? "You are offline. Reconnect to save a repeating expense."
-                                : "You are offline. Reconnect to save a repeating expense, or choose Never to add it once."
+                                ? String(localized: "You are offline. Reconnect to save a repeating expense.")
+                                : String(
+                                    localized:
+                                        "You are offline. Reconnect to save a repeating expense, or choose Never to add it once."
+                                )
                         )
                         .foregroundStyle(Theme.pending)
                     }

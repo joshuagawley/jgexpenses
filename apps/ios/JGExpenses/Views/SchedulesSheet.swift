@@ -18,9 +18,12 @@ struct SchedulesSheet: View {
         case settlement(Schedule)
         var warning: String {
             switch self {
-            case .expense: "Stop repeating this expense? Past expenses stay in the ledger."
+            case .expense:
+                String(localized: "Stop repeating this expense? Past expenses stay in the ledger.")
             case .settlement:
-                "Stop future payments from this schedule? Past settlements stay in the ledger."
+                String(
+                    localized:
+                        "Stop future payments from this schedule? Past settlements stay in the ledger.")
             }
         }
     }
@@ -104,7 +107,7 @@ struct SchedulesSheet: View {
                     },
                     delete: { deleting = .expense(expense) })
             }
-            ActionButton("Add expense") { editing = .expense(nil) }
+            ActionButton(String(localized: "Add expense")) { editing = .expense(nil) }
         } header: {
             Text("Expenses").textCase(nil)
         }
@@ -115,8 +118,11 @@ struct SchedulesSheet: View {
             if settlements.isEmpty {
                 Text(
                     canSettle
-                        ? "No scheduled settlements yet. Add a fixed payment that one of you makes regularly."
-                        : "Add another member to this group before scheduling a settlement."
+                        ? String(
+                            localized:
+                                "No scheduled settlements yet. Add a fixed payment that one of you makes regularly.")
+                        : String(
+                            localized: "Add another member to this group before scheduling a settlement.")
                 )
                 .foregroundStyle(Theme.textSecondary)
             }
@@ -136,7 +142,9 @@ struct SchedulesSheet: View {
                     },
                     delete: { deleting = .settlement(schedule) })
             }
-            if canSettle { ActionButton("Add settlement") { editing = .settlement(nil) } }
+            if canSettle {
+                ActionButton(String(localized: "Add settlement")) { editing = .settlement(nil) }
+            }
         } header: {
             Text("Settlements").textCase(nil)
         }
@@ -145,9 +153,10 @@ struct SchedulesSheet: View {
     /// E.g. "You pay · Split between 2 people".
     private func detail(_ expense: RecurringExpense) -> String {
         let payer =
-            expense.paidBy == group.me?.userId ? "You pay" : "\(group.name(of: expense.paidBy)) pays"
-        let count = expense.split.peopleCount
-        return "\(payer) · Split between \(count) \(count == 1 ? "person" : "people")"
+            expense.paidBy == group.me?.userId
+            ? String(localized: "You pay") : String(localized: "\(group.name(of: expense.paidBy)) pays")
+        let split = String(localized: "Split between \(expense.split.peopleCount) people")
+        return "\(payer) · \(split)"
     }
 
     private func load() async {
@@ -178,10 +187,7 @@ struct SchedulesSheet: View {
         } else {
             settlements?.insert(result.schedule, at: 0)
         }
-        if result.materializedCount > 0 {
-            model.announce(
-                "Scheduled settlement saved · \(countOf(result.materializedCount, "payment")) recorded")
-        }
+        if result.materializedCount > 0 { model.announce(result.announcement) }
     }
 
     private func delete(_ item: Deleting) async {
@@ -218,7 +224,7 @@ private struct ScheduleRow: View {
                         // The stack would otherwise take height from the one text that can shrink.
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(status.rawValue.capitalized)
+                Text(status.label)
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(status == .paused ? Theme.pending : Theme.textSecondary)
                 Text(timing).font(.footnote).foregroundStyle(Theme.textSecondary)
@@ -228,15 +234,21 @@ private struct ScheduleRow: View {
             .accessibilityElement(children: .combine)
             AdaptiveRow {
                 AdaptiveFields(spacing: DesignTokens.spacingMd) {
-                    if let edit { ActionButton("Edit", minHeight: 44, action: edit) }
+                    if let edit {
+                        ActionButton(String(localized: "Edit"), minHeight: 44, action: edit)
+                    }
                     if status != .completed {
-                        ActionButton(status == .active ? "Pause" : "Resume", minHeight: 44) {
+                        ActionButton(
+                            status == .active ? String(localized: "Pause") : String(localized: "Resume"),
+                            minHeight: 44
+                        ) {
                             setStatus(status == .active ? .paused : .active)
                         }
                     }
                 }
             } trailing: {
-                ActionButton("Delete", role: .destructive, minHeight: 44, action: delete)
+                ActionButton(
+                    String(localized: "Delete"), role: .destructive, minHeight: 44, action: delete)
             }
             .buttonStyle(.borderless)
         }
@@ -327,8 +339,9 @@ private struct ScheduleForm: View {
                     Text(problem).foregroundStyle(Theme.error)
                 } else if let minor {
                     Text(
-                        "Records \(Money.format(minor, group.baseCurrency)) from \(group.name(of: from)) to \(group.name(of: to)) \(frequency.cadence.lowercased()) starting \(LedgerDate(start).short), regardless of current balance."
-                    )
+                        frequency.settlementPreview(
+                            amount: Money.format(minor, group.baseCurrency), from: group.name(of: from),
+                            to: group.name(of: to), start: LedgerDate(start).short))
                 }
             }
         }

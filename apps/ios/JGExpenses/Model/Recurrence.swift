@@ -1,26 +1,65 @@
 import Foundation
 
 extension Schedule.Frequency {
-    var label: String { rawValue.capitalized }
-    var cadence: String {
+    var label: String {
         switch self {
-        case .weekly: "Every week"
-        case .fortnightly: "Every 2 weeks"
-        case .monthly: "Every month"
+        case .weekly: String(localized: "Weekly")
+        case .fortnightly: String(localized: "Fortnightly")
+        case .monthly: String(localized: "Monthly")
         }
     }
 
-    /// E.g. "Repeats on day 31 of each month, or the last day of shorter months".
+    var cadence: String {
+        switch self {
+        case .weekly: String(localized: "Every week")
+        case .fortnightly: String(localized: "Every 2 weeks")
+        case .monthly: String(localized: "Every month")
+        }
+    }
+
+    /// E.g. "Repeats on day 31 of each month, or the last day of shorter months."
     func hint(from start: String) -> String {
         let weekday = Date(isoDay: start).formatted(
             .dateTime.weekday(.wide).locale(Locale(identifier: "en_GB")))
         switch self {
-        case .weekly: return "Repeats every \(weekday)"
-        case .fortnightly: return "Repeats every second \(weekday)"
+        case .weekly: return String(localized: "Repeats every \(weekday).")
+        case .fortnightly: return String(localized: "Repeats every second \(weekday).")
         case .monthly:
             let day = Int(LedgerDate(start).day) ?? 1
-            let shorter = day > 28 ? ", or the last day of shorter months" : ""
-            return "Repeats on day \(day) of each month\(shorter)"
+            return day > 28
+                ? String(localized: "Repeats on day \(day) of each month, or the last day of shorter months.")
+                : String(localized: "Repeats on day \(day) of each month.")
+        }
+    }
+
+    /// What a scheduled settlement will do. Whole sentences, as word order differs by language.
+    func settlementPreview(amount: String, from: String, to: String, start: String) -> String {
+        switch self {
+        case .weekly:
+            String(
+                localized:
+                    "Records \(amount) from \(from) to \(to) every week starting \(start), regardless of current balance."
+            )
+        case .fortnightly:
+            String(
+                localized:
+                    "Records \(amount) from \(from) to \(to) every 2 weeks starting \(start), regardless of current balance."
+            )
+        case .monthly:
+            String(
+                localized:
+                    "Records \(amount) from \(from) to \(to) every month starting \(start), regardless of current balance."
+            )
+        }
+    }
+}
+
+extension Schedule.Status {
+    var label: String {
+        switch self {
+        case .active: String(localized: "Active")
+        case .paused: String(localized: "Paused")
+        case .completed: String(localized: "Completed")
         }
     }
 }
@@ -39,10 +78,10 @@ extension Recurring {
     var timing: String {
         var parts = [frequency.cadence]
         if status == .completed {
-            parts.append("Ended \(LedgerDate(endDate ?? startDate).short)")
+            parts.append(String(localized: "Ended \(LedgerDate(endDate ?? startDate).short)"))
         } else {
-            if let nextRunDate { parts.append("Next \(LedgerDate(nextRunDate).short)") }
-            if let endDate { parts.append("Ends \(LedgerDate(endDate).short)") }
+            if let nextRunDate { parts.append(String(localized: "Next \(LedgerDate(nextRunDate).short)")) }
+            if let endDate { parts.append(String(localized: "Ends \(LedgerDate(endDate).short)")) }
         }
         return parts.joined(separator: " · ")
     }
@@ -52,20 +91,31 @@ extension Schedule: Recurring {}
 
 extension RecurringExpense: Recurring {
     var summary: String {
-        waitingForRate ? "\(frequency.cadence) · Waiting for an exchange rate" : timing
+        waitingForRate
+            ? [frequency.cadence, String(localized: "Waiting for an exchange rate")].joined(separator: " · ")
+            : timing
     }
 }
 
 extension RecurringSaved {
     /// E.g. "Repeating expense saved · 1 expense recorded".
     var announcement: String {
-        var parts = ["Repeating expense saved"]
-        if materializedCount > 0 { parts.append("\(countOf(materializedCount, "expense")) recorded") }
+        var parts = [String(localized: "Repeating expense saved")]
+        if materializedCount > 0 {
+            parts.append(String(localized: "\(materializedCount) expenses recorded"))
+        }
         if recurringExpense.waitingForRate {
-            parts.append("waiting for an exchange rate")
+            parts.append(String(localized: "waiting for an exchange rate"))
         } else if materializedCount == 0, let next = recurringExpense.nextRunDate {
-            parts.append("next on \(LedgerDate(next).short)")
+            parts.append(String(localized: "next on \(LedgerDate(next).short)"))
         }
         return parts.joined(separator: " · ")
+    }
+}
+
+extension ScheduleSaved {
+    /// E.g. "Scheduled settlement saved · 1 payment recorded".
+    var announcement: String {
+        String(localized: "Scheduled settlement saved · \(materializedCount) payments recorded")
     }
 }

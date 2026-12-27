@@ -428,11 +428,36 @@ struct RepeatingExpenseTests {
         #expect(form.recurringInput?.paidBy == megan)
     }
 
+    @Test func saysHowManyExpensesWereRecorded() throws {
+        let saved = try rent(#"{"mode": "equal", "participants": ["\#(me)"]}"#)
+        let workspace = Workspace(
+            currentUser: UserProfile(userId: me, displayName: "You", email: ""),
+            auth: AuthState(mode: .dev, neonAuthEnabled: false, allowDevAuth: true, devUsers: []),
+            groups: [], bankInbox: [], totalPendingCount: 0, totalFailedCount: 0, unreadableGroupIds: [])
+        func announcement(_ count: Int) -> String {
+            RecurringSaved(workspace: workspace, recurringExpense: saved, materializedCount: count)
+                .announcement
+        }
+        #expect(announcement(0) == "Repeating expense saved · next on 31 Jan 2027")
+        #expect(announcement(1) == "Repeating expense saved · 1 expense recorded")
+        #expect(announcement(2) == "Repeating expense saved · 2 expenses recorded")
+    }
+
+    @Test func previewsAScheduledSettlement() {
+        let preview = Schedule.Frequency.fortnightly.settlementPreview(
+            amount: "£5.00", from: "You", to: "Megan", start: "01 Jan 2027")
+        #expect(
+            preview
+                == "Records £5.00 from You to Megan every 2 weeks starting 01 Jan 2027, regardless of current balance."
+        )
+    }
+
     @Test func saysWhenItRepeats() {
-        #expect(Schedule.Frequency.weekly.hint(from: "2027-01-01") == "Repeats every Friday")
+        #expect(Schedule.Frequency.weekly.hint(from: "2027-01-01") == "Repeats every Friday.")
+        #expect(Schedule.Frequency.monthly.hint(from: "2027-01-28") == "Repeats on day 28 of each month.")
         #expect(
             Schedule.Frequency.monthly.hint(from: "2027-01-31")
-                == "Repeats on day 31 of each month, or the last day of shorter months")
+                == "Repeats on day 31 of each month, or the last day of shorter months.")
         var entry = expense([(me, 1000)])
         entry.recurringExpenseId = "r"
         #expect(entry.detail(showingGroup: false) == "You paid £10.00 · Repeats")
