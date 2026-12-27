@@ -9,6 +9,7 @@ import {
   OTHER_USER,
   THIRD_USER,
 } from "#/components/ledgerTestHelpers.ts";
+import type { RecurringExpenseInfo } from "#/state/ledgerSelectors.ts";
 import { CURRENT_USER_ID } from "#/state/session.ts";
 
 describe("AddExpenseDialog", () => {
@@ -336,6 +337,161 @@ describe("AddExpenseDialog for an expense shared with someone who has left", () 
               ],
             },
           },
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+});
+
+describe("AddExpenseDialog for a repeating expense", () => {
+  const flat = () => {
+    const group = makeWorkspace().groups[0];
+    if (!group) throw new Error("Expected group fixture");
+    return group;
+  };
+  const RENT: RecurringExpenseInfo = {
+    id: "rent",
+    groupId: GROUP_TWINS,
+    description: "Rent",
+    paidBy: THIRD_USER,
+    amountMinor: 90000,
+    currency: "GBP",
+    split: {
+      mode: "weighted",
+      weights: [
+        { user_id: CURRENT_USER_ID, weight: 6000 },
+        { user_id: OTHER_USER, weight: 4000 },
+      ],
+    },
+    frequency: "fortnightly",
+    startDate: "2027-01-01",
+    endDate: "2027-06-01",
+    nextRunDate: "2027-02-01",
+    status: "paused",
+    createdBy: CURRENT_USER_ID,
+    waitingForRate: false,
+  };
+  const save = HtmlLocator.role("button", { name: "Save" });
+
+  it("saves a schedule instead of a single expense once Repeat is chosen", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group: flat(),
+          defaultPayerId: CURRENT_USER_ID,
+          online: true,
+        });
+        const endDate = HtmlLocator.label("End date (optional)");
+        yield* play.expect(endDate).toBeAbsent();
+        yield* play.click(HtmlLocator.role("button", { name: "Monthly" }));
+        yield* play.type(HtmlLocator.label("Description"), "Rent");
+        yield* play.type(HtmlLocator.label("Start date"), "2027-01-31");
+        yield* play.type(HtmlLocator.label("Amount"), "900");
+        yield* play
+          .expect(
+            Locator.text("Repeats on day 31 of each month, or the last day of shorter months"),
+          )
+          .toExist();
+
+        yield* play.type(endDate, "2027-01-01");
+        yield* play.click(save);
+        yield* play.expect(Locator.text("End date must be on or after the start date.")).toExist();
+        expect(play.root.emitted).toEqual([]);
+
+        yield* play.type(endDate, "2027-12-31");
+        yield* play.click(save);
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.SubmittedRepeating({
+            groupId: GROUP_TWINS,
+            recurringExpenseId: null,
+            description: "Rent",
+            paidBy: CURRENT_USER_ID,
+            amountMinor: 90000,
+            currency: "GBP",
+            split: { mode: "equal", participants: [CURRENT_USER_ID, OTHER_USER] },
+            frequency: "monthly",
+            startDate: "2027-01-31",
+            endDate: "2027-12-31",
+          }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+
+  it("offline, saves nothing until Repeat is set back to Never", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group: flat(),
+          defaultPayerId: CURRENT_USER_ID,
+          online: false,
+        });
+        yield* play.type(HtmlLocator.label("Description"), "Rent");
+        yield* play.type(HtmlLocator.label("Amount"), "900");
+        yield* play.click(HtmlLocator.role("button", { name: "Weekly" }));
+        yield* play.expect(Locator.text("You are offline")).toExist();
+        yield* play.click(save);
+        expect(play.root.emitted).toEqual([]);
+
+        yield* play.click(HtmlLocator.role("button", { name: "Never" }));
+        yield* play.click(save);
+        expect(play.root.emitted.map((event) => event._tag)).toEqual(["Submitted"]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+
+  it("refuses exact amounts in a foreign currency", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group: flat(),
+          defaultPayerId: CURRENT_USER_ID,
+          recurring: { ...RENT, paidBy: OTHER_USER, currency: "EUR" },
+          online: true,
+        });
+        yield* play.click(HtmlLocator.role("button", { name: "Exact" }));
+        yield* play.expect(Locator.text("Exact amounts would stop adding up")).toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Save changes" }));
+        expect(play.root.emitted).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+
+  it("starts from the saved schedule, and needs a new payer if theirs has left", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group: flat(),
+          defaultPayerId: CURRENT_USER_ID,
+          recurring: RENT,
+          online: true,
+        });
+        const saveChanges = HtmlLocator.role("button", { name: "Save changes" });
+        yield* play
+          .expect(HtmlLocator.role("dialog", { name: "Edit repeating expense" }))
+          .toExist();
+        yield* play.expect(HtmlLocator.role("button", { name: "Never" })).toBeAbsent();
+        yield* play.expect(HtmlLocator.label("You %")).toHaveValue("60");
+        yield* play.click(saveChanges);
+        yield* play.expect(Locator.text("Select who paid.")).toExist();
+        expect(play.root.emitted).toEqual([]);
+
+        yield* play.click(HtmlLocator.role("combobox", { name: "Paid by" }));
+        yield* play.click(HtmlLocator.role("option", { name: "Nicholas Gawley" }));
+        yield* play.click(saveChanges);
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.SubmittedRepeating({
+            groupId: GROUP_TWINS,
+            recurringExpenseId: "rent",
+            description: "Rent",
+            paidBy: OTHER_USER,
+            amountMinor: 90000,
+            currency: "GBP",
+            split: RENT.split,
+            frequency: "fortnightly",
+            startDate: "2027-01-01",
+            endDate: "2027-06-01",
+          }),
         ]);
       }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
     );

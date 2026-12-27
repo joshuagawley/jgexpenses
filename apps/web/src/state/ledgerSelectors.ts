@@ -111,6 +111,25 @@ export const SplitSpec = Schema.Union([
 ]);
 export type SplitSpec = typeof SplitSpec.Type;
 
+export const RecurringExpenseInfo = Schema.Struct({
+  id: Schema.String,
+  groupId: Schema.String,
+  description: Schema.String,
+  paidBy: Schema.String,
+  amountMinor: Schema.Number,
+  currency: Schema.String,
+  split: SplitSpec,
+  frequency: RecurrenceFrequency,
+  startDate: Schema.String,
+  endDate: Schema.NullOr(Schema.String),
+  nextRunDate: Schema.NullOr(Schema.String),
+  status: ScheduledSettlementStatus,
+  createdBy: Schema.String,
+  /** An expense is due, but its day has no exchange rate yet. */
+  waitingForRate: Schema.Boolean,
+});
+export type RecurringExpenseInfo = typeof RecurringExpenseInfo.Type;
+
 /** The official exchange rate to use for an expense on `date`. */
 export const DayRate = Schema.Struct({
   date: Schema.String,
@@ -148,6 +167,7 @@ export const LedgerEntry = Schema.Struct({
   receipt: Schema.NullOr(ReceiptDetails),
   note: Schema.optional(Schema.NullOr(Schema.String)),
   scheduledSettlementId: Schema.optional(Schema.NullOr(Schema.String)),
+  recurringExpenseId: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type LedgerEntry = typeof LedgerEntry.Type;
 
@@ -174,8 +194,13 @@ export const GroupSnapshot = Schema.Struct({
   entries: Schema.Array(LedgerEntry),
   failedItems: Schema.Array(FailedSyncItem),
   activeScheduledCount: Schema.optional(Schema.Number),
+  activeRecurringCount: Schema.optional(Schema.Number),
 });
 export type GroupSnapshot = typeof GroupSnapshot.Type;
+
+/** Scheduled settlements and repeating expenses that are still running. */
+export const activeScheduleCount = (group: GroupSnapshot): number =>
+  (group.activeScheduledCount ?? 0) + (group.activeRecurringCount ?? 0);
 
 export const BankTransaction = Schema.Struct({
   id: Schema.String,

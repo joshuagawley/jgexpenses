@@ -23,7 +23,11 @@ import {
 import { formatMinor } from "#/design/MoneyText.ts";
 import { SyncStatusPill } from "#/design/SyncStatusPill.ts";
 import { AppRoute } from "#/routes.ts";
-import type { GroupSnapshot, LedgerEntry } from "#/state/ledgerSelectors.ts";
+import {
+  activeScheduleCount,
+  type GroupSnapshot,
+  type LedgerEntry,
+} from "#/state/ledgerSelectors.ts";
 import {
   Badge,
   BottomSheet,
@@ -327,14 +331,14 @@ export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSn
         .class(
           "flex min-h-[44px] w-full items-center justify-between border-t border-surface-hairline px-4 text-small font-medium text-text-secondary hover:bg-surface-canvas hover:text-text-primary",
         )
-        .on("click", GroupLedgerMessage.OpenedScheduledSettlementsModal({ groupId: group.groupId }))
+        .on("click", GroupLedgerMessage.OpenedScheduledModal({ groupId: group.groupId }))
         .children(
-          h.span.children("Scheduled settlements"),
+          h.span.children("Scheduled"),
           h.span
             .class("tabular-nums text-text-link")
             .children(
-              (group.activeScheduledCount ?? 0) > 0
-                ? `${group.activeScheduledCount ?? 0} active ›`
+              activeScheduleCount(group) > 0
+                ? `${activeScheduleCount(group)} active ›`
                 : "Set up ›",
             ),
         ),
@@ -483,7 +487,7 @@ const renderMobileDetailContent = <R = never>(
         groupId: props.activeGroup.groupId,
         withUserId: null,
       }),
-      onScheduled: GroupLedgerMessage.OpenedScheduledSettlementsModal({
+      onScheduled: GroupLedgerMessage.OpenedScheduledModal({
         groupId: props.activeGroup.groupId,
       }),
     });

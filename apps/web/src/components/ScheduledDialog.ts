@@ -15,9 +15,18 @@ import {
   GroupSnapshot as GroupSnapshotSchema,
   type MemberBalance,
   RecurrenceFrequency,
+  RecurringExpenseInfo,
   ScheduledSettlementInfo,
   ScheduledSettlementStatus,
 } from "#/state/ledgerSelectors.ts";
+import {
+  describeTiming,
+  FREQUENCY_LABELS,
+  FREQUENCY_OPTIONS,
+  formatDisplayDate,
+  recurrenceHint,
+  validateDates,
+} from "#/state/recurrence.ts";
 import { currencyExponent } from "#/state/splitMath.ts";
 import {
   Alert,
@@ -37,78 +46,12 @@ import {
   TextField,
 } from "#/ui/index.ts";
 
-const FREQUENCY_OPTIONS = [
-  { value: "weekly", label: "Weekly" },
-  { value: "fortnightly", label: "Fortnightly" },
-  { value: "monthly", label: "Monthly" },
-] as const;
-
-const FREQUENCY_LABELS: Record<RecurrenceFrequency, string> = {
-  weekly: "Every week",
-  fortnightly: "Every 2 weeks",
-  monthly: "Every month",
-};
-
-const DATE_FORMATTER = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
-const WEEKDAY_FORMATTER = new Intl.DateTimeFormat("en-GB", {
-  weekday: "long",
-  timeZone: "UTC",
-});
-
 const MAX_NOTE_LENGTH = 120;
 
 const todayIsoDate = (): string => new Date().toISOString().slice(0, 10);
 
-const parseIsoDateUtc = (iso: string): Date | null => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
-  const parsed = new Date(`${iso}T00:00:00Z`);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-};
-
-const formatDisplayDate = (iso: string): string => {
-  const parsed = parseIsoDateUtc(iso);
-  return parsed ? DATE_FORMATTER.format(parsed) : iso;
-};
-
-const recurrenceHint = (frequency: RecurrenceFrequency, startDate: string): string => {
-  const parsed = parseIsoDateUtc(startDate);
-  if (!parsed) return FREQUENCY_LABELS[frequency];
-  if (frequency === "monthly") {
-    const day = parsed.getUTCDate();
-    const shorter = day > 28 ? ", or the last day of shorter months" : "";
-    return `Repeats on day ${day} of each month${shorter}`;
-  }
-  const weekday = WEEKDAY_FORMATTER.format(parsed);
-  return frequency === "weekly" ? `Repeats every ${weekday}` : `Repeats every second ${weekday}`;
-};
-
 const validateAmount = (amount: number | null, currency: string, showError: boolean) =>
   validatePositiveAmount(amount, currency, showError, "20.00");
-
-const validateDates = (
-  startDate: string,
-  endDate: string,
-): { readonly startError: string | null; readonly endError: string | null } => {
-  const parsedStart = parseIsoDateUtc(startDate);
-  const startError = parsedStart === null ? "Choose a valid start date." : null;
-  if (endDate.trim().length === 0) {
-    return { startError, endError: null };
-  }
-  const parsedEnd = parseIsoDateUtc(endDate);
-  if (parsedEnd === null) {
-    return { startError, endError: "Choose a valid end date." };
-  }
-  if (parsedStart !== null && parsedEnd < parsedStart) {
-    return { startError, endError: "End date must be on or after the start date." };
-  }
-  return { startError, endError: null };
-};
 
 const validateNote = (note: string): string | null =>
   note.trim().length > MAX_NOTE_LENGTH
@@ -130,8 +73,13 @@ const STATUS_BADGES = {
   completed: { tone: "neutral", children: "Completed" },
 } as const;
 
-const ScheduledSettlementsMessage = UiSchema.TaggedEnum({
+const ScheduleKind = Schema.Literals(["expense", "settlement"]);
+type ScheduleKind = typeof ScheduleKind.Type;
+
+const ScheduledMessage = UiSchema.TaggedEnum({
   OpenedAddForm: {},
+  ClickedAddExpense: {},
+  ClickedEditExpense: { recurring: RecurringExpenseInfo },
   StartedEdit: { schedule: ScheduledSettlementInfo },
   CancelledForm: {},
   RequestedOpenFrom: {},
@@ -147,17 +95,21 @@ const ScheduledSettlementsMessage = UiSchema.TaggedEnum({
   ChangedEndDate: { value: Schema.String },
   ChangedNote: { value: Schema.String },
   SubmittedForm: {},
-  ToggledStatus: { scheduleId: Schema.String, status: ScheduledSettlementStatus },
+  ToggledStatus: {
+    kind: ScheduleKind,
+    scheduleId: Schema.String,
+    status: ScheduledSettlementStatus,
+  },
   RequestedConfirmDelete: { scheduleId: Schema.String },
   CancelledDelete: {},
-  ConfirmedDelete: { scheduleId: Schema.String },
+  ConfirmedDelete: { kind: ScheduleKind, scheduleId: Schema.String },
   ClickedClose: {},
   KeptEditing: {},
   Discarded: {},
 });
-type ScheduledSettlementsMsg = typeof ScheduledSettlementsMessage.Type;
+type ScheduledMsg = typeof ScheduledMessage.Type;
 
-export const ScheduledSettlementsEvents = UiSchema.TaggedEnum({
+export const ScheduledEvents = UiSchema.TaggedEnum({
   RequestedCreate: Inputs.createScheduledSettlement,
   RequestedUpdate: {
     groupId: Schema.String,
@@ -177,24 +129,22 @@ export const ScheduledSettlementsEvents = UiSchema.TaggedEnum({
     status: ScheduledSettlementStatus,
   },
   RequestedDelete: Inputs.deleteScheduledSettlement,
+  RequestedExpenseForm: {
+    groupId: Schema.String,
+    editing: Schema.NullOr(RecurringExpenseInfo),
+  },
+  RequestedToggleExpense: {
+    groupId: Schema.String,
+    recurringExpenseId: Schema.String,
+    status: ScheduledSettlementStatus,
+  },
+  RequestedDeleteExpense: Inputs.deleteRecurringExpense,
   Closed: {},
 });
 
-const renderScheduleDatesMeta = (schedule: ScheduledSettlementInfo): string => {
-  const parts = [FREQUENCY_LABELS[schedule.frequency]];
-  if (schedule.status === "completed") {
-    parts.push(`Ended ${formatDisplayDate(schedule.endDate ?? schedule.startDate)}`);
-  } else if (schedule.nextRunDate) {
-    parts.push(`Next ${formatDisplayDate(schedule.nextRunDate)}`);
-  }
-  if (schedule.endDate && schedule.status !== "completed") {
-    parts.push(`Ends ${formatDisplayDate(schedule.endDate)}`);
-  }
-  return parts.join(" · ");
-};
-
 const renderScheduleDeleteBar = (
-  h: Html.H<ScheduledSettlementsMsg>,
+  h: Html.H<ScheduledMsg>,
+  kind: ScheduleKind,
   scheduleId: string,
   busy: boolean,
 ) =>
@@ -207,7 +157,10 @@ const renderScheduleDeleteBar = (
           as: "p",
           variant: "small",
           weight: "medium",
-          children: "Stop future payments from this schedule? Past settlements stay in the ledger.",
+          children:
+            kind === "expense"
+              ? "Stop repeating this expense? Past expenses stay in the ledger."
+              : "Stop future payments from this schedule? Past settlements stay in the ledger.",
         }),
         Inline(h, {
           justify: "end",
@@ -217,14 +170,14 @@ const renderScheduleDeleteBar = (
               variant: "secondary",
               size: "sm",
               disabled: busy,
-              onPress: ScheduledSettlementsMessage.CancelledDelete(),
+              onPress: ScheduledMessage.CancelledDelete(),
               children: "Cancel",
             }),
             Button(h, {
               variant: "danger",
               size: "sm",
               disabled: busy,
-              onPress: ScheduledSettlementsMessage.ConfirmedDelete({ scheduleId }),
+              onPress: ScheduledMessage.ConfirmedDelete({ kind, scheduleId }),
               children: "Delete schedule",
             }),
           ],
@@ -233,60 +186,59 @@ const renderScheduleDeleteBar = (
     }),
   });
 
-const renderScheduleActions = (
-  h: Html.H<ScheduledSettlementsMsg>,
-  schedule: ScheduledSettlementInfo,
-  canEdit: boolean,
-  disabled: boolean,
-) =>
+interface ScheduleCard {
+  readonly kind: ScheduleKind;
+  readonly id: string;
+  readonly status: ScheduledSettlementStatus;
+  readonly title: string;
+  readonly amount: string;
+  readonly timing: string;
+  readonly detail: string | null;
+  /** Null while it cannot be edited. */
+  readonly onEdit: ScheduledMsg | null;
+}
+
+const renderScheduleActions = (h: Html.H<ScheduledMsg>, card: ScheduleCard, disabled: boolean) =>
   Inline(h, {
     gap: "xs",
     className: "mt-2",
     children: [
-      canEdit &&
+      card.onEdit !== null &&
         Button(h, {
           variant: "secondary",
           size: "sm",
           disabled,
-          onPress: ScheduledSettlementsMessage.StartedEdit({ schedule }),
+          onPress: card.onEdit,
           children: "Edit",
         }),
-      schedule.status !== "completed" &&
+      card.status !== "completed" &&
         Button(h, {
           variant: "secondary",
           size: "sm",
           disabled,
-          onPress: ScheduledSettlementsMessage.ToggledStatus({
-            scheduleId: schedule.id,
-            status: schedule.status === "active" ? "paused" : "active",
+          onPress: ScheduledMessage.ToggledStatus({
+            kind: card.kind,
+            scheduleId: card.id,
+            status: card.status === "active" ? "paused" : "active",
           }),
-          children: schedule.status === "active" ? "Pause" : "Resume",
+          children: card.status === "active" ? "Pause" : "Resume",
         }),
       Button(h, {
         variant: "danger",
         size: "sm",
         disabled,
-        onPress: ScheduledSettlementsMessage.RequestedConfirmDelete({ scheduleId: schedule.id }),
+        onPress: ScheduledMessage.RequestedConfirmDelete({ scheduleId: card.id }),
         children: "Delete",
       }),
     ],
   });
 
 const renderScheduleCard = (
-  h: Html.H<ScheduledSettlementsMsg>,
-  opts: {
-    readonly group: GroupSnapshot;
-    readonly schedule: ScheduledSettlementInfo;
-    readonly confirmingDelete: boolean;
-    readonly disabled: boolean;
-  },
-) => {
-  const { group, schedule } = opts;
-  const fromName = memberDisplayName(group, schedule.fromUser);
-  const toName = memberDisplayName(group, schedule.toUser);
-  const canEdit = group.members.length >= 2 && schedule.status !== "completed";
-
-  return h.div.class("rounded-md border border-surface-hairline bg-surface-canvas p-3").children(
+  h: Html.H<ScheduledMsg>,
+  card: ScheduleCard,
+  opts: { readonly confirmingDelete: boolean; readonly disabled: boolean },
+) =>
+  h.div.class("rounded-md border border-surface-hairline bg-surface-canvas p-3").children(
     Inline(h, {
       justify: "between",
       align: "start",
@@ -297,13 +249,8 @@ const renderScheduleCard = (
             gap: "xs",
             align: "center",
             children: [
-              Text(h, {
-                as: "span",
-                weight: "semibold",
-                truncate: true,
-                children: `${fromName} → ${toName}`,
-              }),
-              Badge(h, { ...STATUS_BADGES[schedule.status], size: "xs" }),
+              Text(h, { as: "span", weight: "semibold", truncate: true, children: card.title }),
+              Badge(h, { ...STATUS_BADGES[card.status], size: "xs" }),
             ],
           }),
           Text(h, {
@@ -311,15 +258,15 @@ const renderScheduleCard = (
             variant: "small",
             tone: "secondary",
             className: "mt-0.5",
-            children: renderScheduleDatesMeta(schedule),
+            children: card.timing,
           }),
-          schedule.note &&
+          card.detail &&
             Text(h, {
               as: "div",
               variant: "small",
               tone: "primary",
               className: "mt-0.5",
-              children: schedule.note,
+              children: card.detail,
             }),
         ),
         Text(h, {
@@ -327,24 +274,75 @@ const renderScheduleCard = (
           weight: "bold",
           tabular: true,
           className: "shrink-0",
-          children: formatMinor(schedule.baseAmountMinor, group.baseCurrency),
+          children: card.amount,
         }),
       ],
     }),
     opts.confirmingDelete
-      ? h.div.class("mt-2").children(renderScheduleDeleteBar(h, schedule.id, opts.disabled))
-      : renderScheduleActions(h, schedule, canEdit, opts.disabled),
+      ? h.div.class("mt-2").children(renderScheduleDeleteBar(h, card.kind, card.id, opts.disabled))
+      : renderScheduleActions(h, card, opts.disabled),
   );
+
+const settlementCard = (group: GroupSnapshot, schedule: ScheduledSettlementInfo): ScheduleCard => ({
+  kind: "settlement",
+  id: schedule.id,
+  status: schedule.status,
+  title: `${memberDisplayName(group, schedule.fromUser)} → ${memberDisplayName(group, schedule.toUser)}`,
+  amount: formatMinor(schedule.baseAmountMinor, group.baseCurrency),
+  timing: describeTiming(schedule),
+  detail: schedule.note,
+  onEdit:
+    group.members.length >= 2 && schedule.status !== "completed"
+      ? ScheduledMessage.StartedEdit({ schedule })
+      : null,
+});
+
+const peopleInSplit = ({ split }: RecurringExpenseInfo): number => {
+  switch (split.mode) {
+    case "equal":
+      return split.participants.length;
+    case "weighted":
+      return split.weights.length;
+    case "exact":
+      return split.splits.length;
+  }
 };
 
-const renderSchedulesSection = (
-  h: Html.H<ScheduledSettlementsMsg>,
+const expenseCard = (
+  group: GroupSnapshot,
+  recurring: RecurringExpenseInfo,
+  settlementFormOpen: boolean,
+): ScheduleCard => {
+  const payer = group.members.find((m) => m.userId === recurring.paidBy);
+  const paidBy = payer?.isMe ? "You pay" : `${payer?.name ?? "Former member"} pays`;
+  const people = peopleInSplit(recurring);
+  return {
+    kind: "expense",
+    id: recurring.id,
+    status: recurring.status,
+    title: recurring.description,
+    amount: formatMinor(recurring.amountMinor, recurring.currency),
+    timing: recurring.waitingForRate
+      ? `${FREQUENCY_LABELS[recurring.frequency]} · Waiting for an exchange rate`
+      : describeTiming(recurring),
+    detail: `${paidBy} · Split between ${people} ${people === 1 ? "person" : "people"}`,
+    // Its form replaces this screen, which would lose what is in the settlement form.
+    onEdit:
+      recurring.status === "completed" || settlementFormOpen
+        ? null
+        : ScheduledMessage.ClickedEditExpense({ recurring }),
+  };
+};
+
+const renderSection = (
+  h: Html.H<ScheduledMsg>,
   opts: {
-    readonly group: GroupSnapshot;
-    readonly schedules: readonly ScheduledSettlementInfo[];
+    readonly title: string;
+    readonly add: { readonly label: string; readonly onPress: ScheduledMsg } | null;
+    readonly empty: string;
+    readonly cards: readonly ScheduleCard[];
     readonly loading: boolean;
     readonly confirmDeleteId: string | null;
-    readonly showAddButton: boolean;
     readonly disabled: boolean;
   },
 ) =>
@@ -355,38 +353,27 @@ const renderSchedulesSection = (
         justify: "between",
         align: "center",
         children: [
-          Heading(h, { level: 4, children: `Schedules (${opts.schedules.length})` }),
-          opts.showAddButton &&
+          Heading(h, { level: 3, children: opts.title }),
+          opts.add !== null &&
             Button(h, {
               variant: "secondary",
               size: "sm",
               disabled: opts.disabled,
-              onPress: ScheduledSettlementsMessage.OpenedAddForm(),
-              children: "+ Add schedule",
+              onPress: opts.add.onPress,
+              children: opts.add.label,
             }),
         ],
       }),
-      opts.loading &&
+      opts.cards.length === 0 &&
         Text(h, {
           as: "p",
           variant: "small",
           tone: "secondary",
-          children: "Loading scheduled settlements…",
+          children: opts.loading ? "Loading…" : opts.empty,
         }),
-      !opts.loading &&
-        opts.schedules.length === 0 &&
-        Text(h, {
-          as: "p",
-          variant: "small",
-          tone: "secondary",
-          children:
-            "No scheduled settlements yet. Set up a recurring fixed payment (such as a monthly rent transfer share).",
-        }),
-      ...opts.schedules.map((schedule) =>
-        renderScheduleCard(h, {
-          group: opts.group,
-          schedule,
-          confirmingDelete: opts.confirmDeleteId === schedule.id,
+      ...opts.cards.map((card) =>
+        renderScheduleCard(h, card, {
+          confirmingDelete: opts.confirmDeleteId === card.id,
           disabled: opts.disabled,
         }),
       ),
@@ -465,7 +452,7 @@ const isEdited = (
 };
 
 const renderPreviewSummary = (
-  h: Html.H<ScheduledSettlementsMsg>,
+  h: Html.H<ScheduledMsg>,
   opts: {
     readonly group: GroupSnapshot;
     readonly fromUser: string;
@@ -495,10 +482,9 @@ const renderPreviewSummary = (
 };
 
 const renderScheduleForm = (
-  h: Html.H<ScheduledSettlementsMsg>,
+  h: Html.H<ScheduledMsg>,
   opts: ScheduleFormModel & {
     readonly group: GroupSnapshot;
-    readonly canCancel: boolean;
     readonly disabled: boolean;
   },
 ) => {
@@ -520,7 +506,7 @@ const renderScheduleForm = (
       : null;
 
   return FormSurface(h, {
-    onSubmit: ScheduledSettlementsMessage.SubmittedForm(),
+    onSubmit: ScheduledMessage.SubmittedForm(),
     children: Stack(h, {
       gap: "sm-md",
       children: [
@@ -537,9 +523,9 @@ const renderScheduleForm = (
             value: opts.fromUser,
             items: memberItems,
             disabled: opts.disabled,
-            onRequestedOpen: ScheduledSettlementsMessage.RequestedOpenFrom(),
-            onRequestedClose: ScheduledSettlementsMessage.RequestedCloseFrom(),
-            onPicked: (userId) => ScheduledSettlementsMessage.SelectedFrom({ userId }),
+            onRequestedOpen: ScheduledMessage.RequestedOpenFrom(),
+            onRequestedClose: ScheduledMessage.RequestedCloseFrom(),
+            onPicked: (userId) => ScheduledMessage.SelectedFrom({ userId }),
           }),
           SelectField(h, {
             key: "sched-to",
@@ -549,9 +535,9 @@ const renderScheduleForm = (
             value: opts.toUser,
             items: memberItems,
             disabled: opts.disabled,
-            onRequestedOpen: ScheduledSettlementsMessage.RequestedOpenTo(),
-            onRequestedClose: ScheduledSettlementsMessage.RequestedCloseTo(),
-            onPicked: (userId) => ScheduledSettlementsMessage.SelectedTo({ userId }),
+            onRequestedOpen: ScheduledMessage.RequestedOpenTo(),
+            onRequestedClose: ScheduledMessage.RequestedCloseTo(),
+            onPicked: (userId) => ScheduledMessage.SelectedTo({ userId }),
           }),
         ),
         FormMessage(h, samePersonError),
@@ -568,8 +554,8 @@ const renderScheduleForm = (
           step,
           format: { minimumFractionDigits: 0, maximumFractionDigits: exp },
           allowOutOfRange: true,
-          onChange: (value) => ScheduledSettlementsMessage.ChangedAmount({ value }),
-          onCommit: () => ScheduledSettlementsMessage.BlurredAmount(),
+          onChange: (value) => ScheduledMessage.ChangedAmount({ value }),
+          onCommit: () => ScheduledMessage.BlurredAmount(),
         }),
         h.div.class("space-y-1").children(
           Text(h, {
@@ -583,7 +569,7 @@ const renderScheduleForm = (
             ariaLabel: "Recurrence frequency",
             options: FREQUENCY_OPTIONS,
             value: opts.frequency,
-            onSelect: (frequency) => ScheduledSettlementsMessage.SelectedFrequency({ frequency }),
+            onSelect: (frequency) => ScheduledMessage.SelectedFrequency({ frequency }),
           }),
         ),
         h.div.class("grid grid-cols-1 gap-2 sm:grid-cols-2").children(
@@ -595,7 +581,7 @@ const renderScheduleForm = (
             value: opts.startDate,
             error: startError,
             disabled: opts.disabled,
-            onInput: (value) => ScheduledSettlementsMessage.ChangedStartDate({ value }),
+            onInput: (value) => ScheduledMessage.ChangedStartDate({ value }),
           }),
           TextField(h, {
             key: "sched-end",
@@ -605,7 +591,7 @@ const renderScheduleForm = (
             value: opts.endDate,
             error: endError,
             disabled: opts.disabled,
-            onInput: (value) => ScheduledSettlementsMessage.ChangedEndDate({ value }),
+            onInput: (value) => ScheduledMessage.ChangedEndDate({ value }),
           }),
         ),
         Text(h, {
@@ -623,20 +609,19 @@ const renderScheduleForm = (
           error: noteError,
           disabled: opts.disabled,
           placeholder: "Rent transfer, utilities…",
-          onInput: (value) => ScheduledSettlementsMessage.ChangedNote({ value }),
+          onInput: (value) => ScheduledMessage.ChangedNote({ value }),
         }),
         renderPreviewSummary(h, opts),
         Inline(h, {
           justify: "end",
           gap: "sm",
           children: [
-            opts.canCancel &&
-              Button(h, {
-                variant: "secondary",
-                disabled: opts.disabled,
-                onPress: ScheduledSettlementsMessage.CancelledForm(),
-                children: "Cancel",
-              }),
+            Button(h, {
+              variant: "secondary",
+              disabled: opts.disabled,
+              onPress: ScheduledMessage.CancelledForm(),
+              children: "Cancel",
+            }),
             Button(h, {
               type: "submit",
               variant: "primary",
@@ -650,23 +635,36 @@ const renderScheduleForm = (
   });
 };
 
-export const ScheduledSettlementsDialog = Html.component({
-  name: "ScheduledSettlementsDialog",
+export const ScheduledDialog = Html.component({
+  name: "ScheduledDialog",
   props: Schema.Struct({
     group: GroupSnapshotSchema,
     schedules: Schema.Array(ScheduledSettlementInfo),
-    loading: Schema.Boolean,
+    recurring: Schema.Array(RecurringExpenseInfo),
+    loadingSchedules: Schema.Boolean,
+    loadingRecurring: Schema.Boolean,
     busy: Schema.Boolean,
     online: Schema.Boolean,
     error: Schema.NullOr(Schema.String),
   }),
   model: ScheduleFormModel,
-  message: ScheduledSettlementsMessage,
-  events: ScheduledSettlementsEvents,
+  message: ScheduledMessage,
+  events: ScheduledEvents,
 }).make({
   init: ({ props }) => blankForm(props.group.members),
   update: {
     OpenedAddForm: ($) => $.set({ ...blankForm($.props.group.members), formOpen: true }),
+    ClickedAddExpense: ($) =>
+      $.emit(
+        ScheduledEvents.RequestedExpenseForm({ groupId: $.props.group.groupId, editing: null }),
+      ),
+    ClickedEditExpense: ($, { recurring }) =>
+      $.emit(
+        ScheduledEvents.RequestedExpenseForm({
+          groupId: $.props.group.groupId,
+          editing: recurring,
+        }),
+      ),
     StartedEdit: ($, { schedule }) =>
       $.evolve({
         formOpen: true,
@@ -724,86 +722,100 @@ export const ScheduledSettlementsDialog = Html.component({
       };
       return $.set(blankForm($.props.group.members)).emit(
         editingId
-          ? ScheduledSettlementsEvents.RequestedUpdate({
+          ? ScheduledEvents.RequestedUpdate({
               ...fields,
               scheduleId: editingId,
               note,
               clearEndDate: endDate === null,
             })
-          : ScheduledSettlementsEvents.RequestedCreate({ ...fields, note: note || null }),
+          : ScheduledEvents.RequestedCreate({ ...fields, note: note || null }),
       );
     },
-    ToggledStatus: ($, { scheduleId, status }) =>
-      $.emit(
-        ScheduledSettlementsEvents.RequestedToggleStatus({
-          groupId: $.props.group.groupId,
-          scheduleId,
-          status,
-        }),
-      ),
+    ToggledStatus: ($, { kind, scheduleId, status }) => {
+      const { groupId } = $.props.group;
+      return $.emit(
+        kind === "expense"
+          ? ScheduledEvents.RequestedToggleExpense({
+              groupId,
+              recurringExpenseId: scheduleId,
+              status,
+            })
+          : ScheduledEvents.RequestedToggleStatus({ groupId, scheduleId, status }),
+      );
+    },
     RequestedConfirmDelete: ($, { scheduleId }) => $.evolve({ confirmDeleteId: scheduleId }),
     CancelledDelete: ($) => $.evolve({ confirmDeleteId: null }),
-    ConfirmedDelete: ($, { scheduleId }) =>
-      $.evolve({ confirmDeleteId: null }).emit(
-        ScheduledSettlementsEvents.RequestedDelete({
-          groupId: $.props.group.groupId,
-          scheduleId,
-        }),
-      ),
+    ConfirmedDelete: ($, { kind, scheduleId }) => {
+      const { groupId } = $.props.group;
+      return $.evolve({ confirmDeleteId: null }).emit(
+        kind === "expense"
+          ? ScheduledEvents.RequestedDeleteExpense({ groupId, recurringExpenseId: scheduleId })
+          : ScheduledEvents.RequestedDelete({ groupId, scheduleId }),
+      );
+    },
     ClickedClose: ($) =>
       isEdited($.model, $.props.group, $.props.schedules)
         ? $.evolve({ confirmingDiscard: true })
-        : $.emit(ScheduledSettlementsEvents.Closed()),
+        : $.emit(ScheduledEvents.Closed()),
     KeptEditing: ($) => $.evolve({ confirmingDiscard: false }),
-    Discarded: ($) => $.emit(ScheduledSettlementsEvents.Closed()),
+    Discarded: ($) => $.emit(ScheduledEvents.Closed()),
   },
   view: (h, model) => {
-    const { group, schedules, loading, busy, online, error } = h.props;
+    const { group, schedules, recurring, busy, online, error } = h.props;
     const disabled = busy || !online;
     const canCreate = group.members.length >= 2;
-    const showForm = canCreate && (model.formOpen || (!loading && schedules.length === 0));
+    const showForm = canCreate && model.formOpen;
+    const list = { confirmDeleteId: model.confirmDeleteId, disabled };
 
     return ModalDialog(h, {
       size: "lg",
-      title: `Scheduled settlements · ${group.name}`,
+      title: `Scheduled · ${group.name}`,
       closeLabel: "Done",
-      onClose: ScheduledSettlementsMessage.ClickedClose(),
+      onClose: ScheduledMessage.ClickedClose(),
       discard: {
         open: model.confirmingDiscard,
         what: "schedule",
-        onKeep: ScheduledSettlementsMessage.KeptEditing(),
-        onDiscard: ScheduledSettlementsMessage.Discarded(),
+        onKeep: ScheduledMessage.KeptEditing(),
+        onDiscard: ScheduledMessage.Discarded(),
       },
       children: () => [
         !online &&
           Alert(h, {
             tone: "warning",
             className: "mb-4",
-            message: "You are offline. Reconnect to create or update scheduled settlements.",
+            message: "You are offline. Reconnect to change what is scheduled.",
           }),
         Alert(h, { tone: "danger", message: error, className: "mb-4" }),
         Stack(h, {
           gap: "md",
           className: "max-h-[75vh] overflow-y-auto pr-1",
           children: [
-            renderSchedulesSection(h, {
-              group,
-              schedules,
-              loading,
-              confirmDeleteId: model.confirmDeleteId,
-              showAddButton: canCreate && !showForm,
-              disabled,
+            renderSection(h, {
+              ...list,
+              title: "Expenses",
+              add: showForm
+                ? null
+                : { label: "+ Add expense", onPress: ScheduledMessage.ClickedAddExpense() },
+              empty: "Nothing repeats yet. Add rent, bills or anything else you share regularly.",
+              cards: recurring.map((r) => expenseCard(group, r, showForm)),
+              loading: h.props.loadingRecurring,
             }),
-            !canCreate &&
-              Text(h, {
-                as: "p",
-                variant: "small",
-                tone: "secondary",
-                children: "Add another member to this group before scheduling a settlement.",
-              }),
+            Divider(h),
+            renderSection(h, {
+              ...list,
+              title: "Settlements",
+              add:
+                canCreate && !showForm
+                  ? { label: "+ Add settlement", onPress: ScheduledMessage.OpenedAddForm() }
+                  : null,
+              empty: canCreate
+                ? "No scheduled settlements yet. Add a fixed payment that one of you makes regularly."
+                : "Add another member to this group before scheduling a settlement.",
+              cards: schedules.map((schedule) => settlementCard(group, schedule)),
+              loading: h.props.loadingSchedules,
+            }),
             showForm && Divider(h),
-            showForm &&
-              renderScheduleForm(h, { ...model, group, canCancel: schedules.length > 0, disabled }),
+            showForm && renderScheduleForm(h, { ...model, group, disabled }),
           ],
         }),
       ],

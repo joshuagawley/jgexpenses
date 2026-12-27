@@ -8,6 +8,7 @@ import {
   DayRate,
   GroupInviteInfo,
   ReceiptPreview,
+  RecurringExpenseInfo,
   ScheduledSettlementInfo,
   SplitwiseImportSummary,
   SplitwisePreview,
@@ -20,6 +21,11 @@ const InGroup = Schema.Struct({ ...workspace, groupId: Schema.String });
 const ScheduleSaved = Schema.Struct({
   ...workspace,
   schedule: ScheduledSettlementInfo,
+  materializedCount: Schema.Number,
+});
+const RecurringSaved = Schema.Struct({
+  ...workspace,
+  recurringExpense: RecurringExpenseInfo,
   materializedCount: Schema.Number,
 });
 
@@ -206,6 +212,23 @@ const makeExpenseSync = Effect.gen(function* () {
     deleteScheduledSettlement: operation<InputOf<"deleteScheduledSettlement">>()(
       "deleteScheduledSettlement",
       Schema.Struct({ ...workspace, scheduleId: Schema.String }),
+    ),
+
+    listRecurringExpenses: operation<InputOf<"group">>()(
+      "listRecurringExpenses",
+      Schema.Array(RecurringExpenseInfo),
+    ),
+    createRecurringExpense: operation<InputOf<"createRecurringExpense">>()(
+      "createRecurringExpense",
+      RecurringSaved,
+    ),
+    updateRecurringExpense: operation<InputOf<"updateRecurringExpense">>()(
+      "updateRecurringExpense",
+      RecurringSaved,
+    ),
+    deleteRecurringExpense: operation<InputOf<"deleteRecurringExpense">>()(
+      "deleteRecurringExpense",
+      Schema.Struct({ ...workspace, recurringExpenseId: Schema.String }),
     ),
 
     uploadReceipt: ({ file, ...ids }: InputOf<"uploadReceipt">) =>

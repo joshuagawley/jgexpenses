@@ -2,7 +2,7 @@ import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Equal, Option, Schema } from "effect";
 import { formatMinor } from "#/design/MoneyText.ts";
-import { Inputs } from "#/services/expenseSync/inputs.ts";
+import { type InputOf, Inputs } from "#/services/expenseSync/inputs.ts";
 import {
   fromMinorUnits,
   isSupportedAmount,
@@ -19,12 +19,23 @@ import {
   expensePeople,
   initialFields,
   rateNote,
+  recurringFields,
   SPLIT_MODE_OPTIONS,
+  type SplitBuildResult,
   SplitMode,
 } from "#/state/expenseFormMath.ts";
-import { BankTransaction, DayRate, GroupSnapshot, LedgerEntry } from "#/state/ledgerSelectors.ts";
+import {
+  BankTransaction,
+  DayRate,
+  GroupSnapshot,
+  LedgerEntry,
+  RecurrenceFrequency,
+  RecurringExpenseInfo,
+} from "#/state/ledgerSelectors.ts";
+import { FREQUENCY_OPTIONS, recurrenceHint, validateDates } from "#/state/recurrence.ts";
 import { currencyExponent, inferSplitDefaults } from "#/state/splitMath.ts";
 import {
+  Alert,
   CheckboxField,
   DialogFooter,
   FormMessage,
@@ -60,10 +71,17 @@ const ExpenseForm = Validation.make(
   { mode: "onBlur" },
 );
 
+const Repeat = Schema.Union([Schema.Literal("never"), RecurrenceFrequency]);
+type Repeat = typeof Repeat.Type;
+
+const REPEAT_OPTIONS = [{ value: "never", label: "Never" }, ...FREQUENCY_OPTIONS] as const;
+
 const AddExpenseMessage = UiSchema.TaggedEnum({
   ChangedDescription: { value: Schema.String },
   BlurredDescription: {},
   ChangedDate: { value: Schema.String },
+  SelectedRepeat: { repeat: Repeat },
+  ChangedEndDate: { value: Schema.String },
   ChangedAmount: { value: Schema.NullOr(Schema.Number) },
   BlurredAmount: {},
   RequestedOpenCurrency: {},
@@ -91,6 +109,10 @@ export const AddExpenseEvents = UiSchema.TaggedEnum({
     expenseId: Schema.NullOr(Schema.String),
     occurredOn: Schema.String,
   },
+  SubmittedRepeating: {
+    ...Inputs.createRecurringExpense,
+    recurringExpenseId: Schema.NullOr(Schema.String),
+  },
   RequestedDayRate: Inputs.loadDayRate,
   Cancelled: {},
 });
@@ -109,6 +131,8 @@ const AddExpenseModel = Schema.Struct({
   shareWeights: Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
   percentValues: Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
   splitError: Schema.NullOr(Schema.String),
+  repeat: Repeat,
+  endDate: Schema.String,
   confirmingDiscard: Schema.Boolean,
   /** The group as it was when the form opened, to tell what has been entered since. */
   openedGroup: GroupSnapshot,
@@ -275,19 +299,84 @@ const AddExpenseProps = Schema.Struct({
   /** Prefills a new expense from the inbox row it splits. */
   bankTransaction: Schema.optional(BankTransaction),
   dayRate: Schema.optional(Schema.NullOr(DayRate)),
+  /** Set when the form is only for repeating expenses: the one to change, or null for a new one. */
+  recurring: Schema.optional(Schema.NullOr(RecurringExpenseInfo)),
+  /** Repeating expenses are saved on the server, so these only matter for them. */
+  online: Schema.optional(Schema.Boolean),
+  busy: Schema.optional(Schema.Boolean),
+  error: Schema.optional(Schema.NullOr(Schema.String)),
 });
 type AddExpenseProps = typeof AddExpenseProps.Type;
+
+/** Receipts and bank rows are single purchases, and a recorded expense has already happened. */
+const canRepeat = (props: AddExpenseProps): boolean =>
+  props.initialEntry === undefined && props.bankTransaction === undefined;
+
+/** Why this repeating expense cannot be saved, if the amounts alone do not say so. */
+const repeatSplitError = (model: AddExpenseModel, baseCurrency: string): string | null =>
+  model.repeat !== "never" &&
+  model.splitMode === "exact" &&
+  model.form.values.currency !== baseCurrency
+    ? "Exact amounts would stop adding up as the exchange rate changes. Split by shares or % instead."
+    : null;
+
+/** Whether the form changes something saved, rather than adding to it. */
+const isChange = (props: AddExpenseProps): boolean =>
+  props.initialEntry !== undefined || !!props.recurring;
+
+const titleFor = (props: AddExpenseProps): string => {
+  if (props.recurring) return "Edit repeating expense";
+  if (props.recurring === null) return "Add repeating expense";
+  if (props.initialEntry) return "Edit expense";
+  return props.bankTransaction ? "Split transaction" : "Add expense";
+};
+
+const initialRepeat = ({ recurring }: AddExpenseProps): Repeat => {
+  if (recurring === undefined) return "never";
+  return recurring?.frequency ?? "monthly";
+};
+
+/** The event that saves a repeating expense, or null while something stands in the way. */
+const repeatingSubmission = (
+  props: AddExpenseProps,
+  model: AddExpenseModel,
+  frequency: RecurrenceFrequency,
+  fields: Omit<InputOf<"createRecurringExpense">, "frequency" | "startDate" | "endDate">,
+) => {
+  const startDate = model.form.values.occurredOn;
+  const { startError, endError } = validateDates(startDate, model.endDate);
+  if (startError || endError || props.busy || props.online === false) return null;
+  return AddExpenseEvents.SubmittedRepeating({
+    ...fields,
+    recurringExpenseId: props.recurring?.id ?? null,
+    frequency,
+    startDate,
+    endDate: model.endDate || null,
+  });
+};
+
+const splitErrorToShow = (
+  model: AddExpenseModel,
+  built: SplitBuildResult,
+  baseCurrency: string,
+): string | null => {
+  const repeatError = repeatSplitError(model, baseCurrency);
+  if (repeatError !== null || built.ok) return repeatError;
+  const checksAsYouType = model.splitMode === "exact" || model.splitMode === "percent";
+  return checksAsYouType || model.submitted || model.splitError !== null
+    ? (model.splitError ?? built.error)
+    : null;
+};
 
 const initialModel = (props: AddExpenseProps): AddExpenseModel => {
   const entry = props.initialEntry;
   const group = props.group;
   const memberIds = expensePeople(group, entry).map((m) => m.userId);
   const everyone = entry === undefined ? null : memberIds;
-  const { values, amount } = initialFields(
-    entry ?? props.bankTransaction,
-    group.baseCurrency,
-    props.defaultPayerId,
-  );
+  const recurring = props.recurring ? recurringFields(props.recurring, group) : null;
+  const { values, amount } =
+    recurring ??
+    initialFields(entry ?? props.bankTransaction, group.baseCurrency, props.defaultPayerId);
 
   const inferred =
     entry !== undefined
@@ -318,8 +407,11 @@ const initialModel = (props: AddExpenseProps): AddExpenseModel => {
     shareWeights,
     percentValues: buildInitialPercentMap(memberIds),
     splitError: null,
+    repeat: initialRepeat(props),
+    endDate: props.recurring?.endDate ?? "",
     confirmingDiscard: false,
     openedGroup: group,
+    ...recurring?.split,
   };
 };
 
@@ -331,6 +423,8 @@ const enteredValues = (model: AddExpenseModel) => ({
   exactAmounts: model.exactAmounts,
   shareWeights: model.shareWeights,
   percentValues: model.percentValues,
+  repeat: model.repeat,
+  endDate: model.endDate,
 });
 
 /** Something was entered that closing the form would lose. */
@@ -339,6 +433,69 @@ const isEdited = (props: AddExpenseProps, model: AddExpenseModel): boolean =>
     enteredValues(model),
     enteredValues(initialModel({ ...props, group: model.openedGroup })),
   );
+
+/** How often the expense repeats, and until when. */
+const renderRepeat = (
+  h: Html.H<AddExpenseMsg>,
+  props: AddExpenseProps,
+  model: AddExpenseModel,
+  endError: string | null,
+) => {
+  const { repeat } = model;
+  const onSelect = (next: Repeat) => AddExpenseMessage.SelectedRepeat({ repeat: next });
+  return Stack(h, {
+    gap: "xs",
+    children: [
+      Text(h, { variant: "small", weight: "semibold", tone: "secondary", children: "Repeat" }),
+      SegmentedControl<AddExpenseMsg, Repeat>(h, {
+        ariaLabel: "Repeat",
+        options: props.recurring === undefined ? REPEAT_OPTIONS : FREQUENCY_OPTIONS,
+        value: repeat,
+        onSelect,
+      }),
+      repeat !== "never" &&
+        Text(h, {
+          as: "p",
+          variant: "small",
+          tone: "secondary",
+          children: recurrenceHint(repeat, model.form.values.occurredOn),
+        }),
+      repeat !== "never" &&
+        TextField(h, {
+          key: "end-date",
+          label: "End date (optional)",
+          name: "endDate",
+          type: "date",
+          value: model.endDate,
+          error: model.submitted ? endError : null,
+          onInput: (value) => AddExpenseMessage.ChangedEndDate({ value }),
+        }),
+      repeat !== "never" &&
+        props.online === false &&
+        Alert(h, {
+          tone: "warning",
+          message:
+            props.recurring === undefined
+              ? "You are offline. Reconnect to save a repeating expense, or choose Never to add it once."
+              : "You are offline. Reconnect to save a repeating expense.",
+        }),
+    ],
+  });
+};
+
+const renderFooter = (h: Html.H<AddExpenseMsg>, props: AddExpenseProps, model: AddExpenseModel) => {
+  const repeating = model.repeat !== "never";
+  // The footer sticks to the dialog's edge only as a direct child of the form.
+  return [
+    repeating && Alert(h, { tone: "danger", message: props.error, className: "mt-3" }),
+    DialogFooter(h, {
+      cancelLabel: "Cancel",
+      onCancel: AddExpenseMessage.Cancelled(),
+      submitLabel: isChange(props) ? "Save changes" : "Save",
+      submitDisabled: repeating && props.busy === true,
+    }),
+  ];
+};
 
 export const AddExpenseDialog = Html.component({
   name: "AddExpenseDialog",
@@ -360,6 +517,8 @@ export const AddExpenseDialog = Html.component({
         ? next
         : next.emit(AddExpenseEvents.RequestedDayRate({ from, to, date: value }));
     },
+    SelectedRepeat: ($, { repeat }) => $.evolve({ repeat, splitError: null }),
+    ChangedEndDate: ($, { value }) => $.evolve({ endDate: value }),
     ChangedAmount: ($, { value }) => $.evolve({ amount: value, splitError: null }),
     BlurredAmount: ($) => $.evolve({ amountTouched: true }),
     RequestedOpenCurrency: ($) => $.evolve({ currencySelectOpen: true }),
@@ -426,7 +585,9 @@ export const AddExpenseDialog = Html.component({
       }
       const { description, payerId, occurredOn } = validated.value.value;
       const { targetBaseMinor, dayRate } = convertExpense($.props, amount, currency, occurredOn);
-      if (targetBaseMinor === null) {
+      const { repeat } = $.model;
+      // The server has a rate for each day a repeating expense falls on.
+      if (targetBaseMinor === null && repeat === "never") {
         return $.evolve({
           form: submittedForm,
           submitted: true,
@@ -440,23 +601,32 @@ export const AddExpenseDialog = Html.component({
         paidBy: payerId,
         targetBaseMinor,
       });
-      if (!built.ok) {
+      const repeatError = repeatSplitError($.model, $.props.group.baseCurrency);
+      if (!built.ok || repeatError !== null) {
         return $.evolve({
           form: submittedForm,
           submitted: true,
-          splitError: built.error,
+          splitError: repeatError ?? (built.ok ? null : built.error),
         });
+      }
+      const fields = {
+        groupId: $.props.group.groupId,
+        paidBy: payerId,
+        description: description.trim(),
+        amountMinor: toMinorUnits(amount, currency),
+        currency,
+        split: built.split,
+      };
+      if (repeat !== "never") {
+        const next = $.evolve({ form: submittedForm, submitted: true, splitError: null });
+        const event = repeatingSubmission($.props, $.model, repeat, fields);
+        return event === null ? next : next.emit(event);
       }
 
       return $.evolve({ form: submittedForm, submitted: true, splitError: null }).emit(
         AddExpenseEvents.Submitted({
-          groupId: $.props.group.groupId,
+          ...fields,
           expenseId: $.props.initialEntry?.id ?? null,
-          paidBy: payerId,
-          description: description.trim(),
-          amountMinor: toMinorUnits(amount, currency),
-          currency,
-          split: built.split,
           occurredOn,
           dayRate,
         }),
@@ -464,12 +634,15 @@ export const AddExpenseDialog = Html.component({
     },
   },
   view: (h, model) => {
-    const isEdit = h.props.initialEntry !== undefined;
+    const repeating = model.repeat !== "never";
+    const { endError } = validateDates(model.form.values.occurredOn, model.endDate);
     const validated = ExpenseForm.validate(model.form);
     const descField = validated.fields.description;
     const descError = descField._tag === "Invalid" ? descField.errors[0] : null;
     const dateField = validated.fields.occurredOn;
     const dateError = dateField._tag === "Invalid" ? dateField.errors[0] : null;
+    const payerField = validated.fields.payerId;
+    const payerError = payerField._tag === "Invalid" ? (payerField.errors[0] ?? null) : null;
     const currency = model.form.values.currency;
     const amountError = validateAmount(
       model.amount,
@@ -478,7 +651,7 @@ export const AddExpenseDialog = Html.component({
     );
     const currencyOptions = buildCurrencyOptions(
       h.props.group,
-      (h.props.initialEntry ?? h.props.bankTransaction)?.currency,
+      (h.props.initialEntry ?? h.props.bankTransaction ?? h.props.recurring)?.currency,
     );
     const conversion = convertExpense(
       h.props,
@@ -501,20 +674,12 @@ export const AddExpenseDialog = Html.component({
     const origExp = currencyExponent(currency);
     const origStep = 1 / 10 ** origExp;
 
-    const showSplitError =
-      !built.ok &&
-      (model.splitMode === "exact" ||
-        model.splitMode === "percent" ||
-        model.submitted ||
-        model.splitError !== null);
-    const newTitle = h.props.bankTransaction ? "Split transaction" : "Add expense";
-
     return ModalDialog(h, {
-      title: isEdit ? "Edit expense" : newTitle,
+      title: titleFor(h.props),
       onClose: AddExpenseMessage.Cancelled(),
       discard: {
         open: model.confirmingDiscard,
-        what: isEdit ? "edit" : "expense",
+        what: isChange(h.props) ? "edit" : "expense",
         onKeep: AddExpenseMessage.KeptEditing(),
         onDiscard: AddExpenseMessage.Discarded(),
       },
@@ -540,13 +705,14 @@ export const AddExpenseDialog = Html.component({
                 }),
                 TextField(h, {
                   key: "occurred-on",
-                  label: "Date",
+                  label: repeating ? "Start date" : "Date",
                   name: "occurredOn",
                   type: "date",
                   value: model.form.values.occurredOn,
                   error: dateError,
                   onInput: (value) => AddExpenseMessage.ChangedDate({ value }),
                 }),
+                canRepeat(h.props) && renderRepeat(h, h.props, model, endError),
                 h.div.class("grid grid-cols-[1fr_6rem] gap-2").children(
                   NumberInputField(h, {
                     key: "amount",
@@ -601,6 +767,7 @@ export const AddExpenseDialog = Html.component({
                   onRequestedClose: AddExpenseMessage.RequestedClosePayer(),
                   onPicked: (value) => AddExpenseMessage.SelectedPayer({ value }),
                 }),
+                FormMessage(h, payerError),
                 h.div.class("space-y-2 border-t border-surface-hairline pt-2").children(
                   Inline(h, {
                     justify: "between",
@@ -637,7 +804,7 @@ export const AddExpenseDialog = Html.component({
                       }),
                     ),
                   }),
-                  FormMessage(h, showSplitError ? (model.splitError ?? built.error) : null),
+                  FormMessage(h, splitErrorToShow(model, built, h.props.group.baseCurrency)),
                   built.ok &&
                     targetBaseMinor !== null &&
                     (model.splitMode === "exact" || model.splitMode === "percent") &&
@@ -649,11 +816,7 @@ export const AddExpenseDialog = Html.component({
                 ),
               ],
             }),
-            DialogFooter(h, {
-              cancelLabel: "Cancel",
-              onCancel: AddExpenseMessage.Cancelled(),
-              submitLabel: isEdit ? "Save changes" : "Save",
-            }),
+            ...renderFooter(h, h.props, model),
           ],
         }),
     });

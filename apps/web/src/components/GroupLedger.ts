@@ -8,11 +8,13 @@ import {
   AutoSyncGroups,
   CreateGroup,
   CreateGroupInvite,
+  CreateRecurringExpense,
   CreateScheduledSettlement,
   DeleteAccount,
   DeleteGroup,
   DeleteOfflineExpense,
   DeleteOfflineSettlement,
+  DeleteRecurringExpense,
   DeleteScheduledSettlement,
   DismissBankTx,
   DismissFailedSync,
@@ -23,6 +25,7 @@ import {
   JoinGroupByInvite,
   LedgerCommandsLayer,
   ListGroupInvites,
+  ListRecurringExpenses,
   ListScheduledSettlements,
   LoadReceiptPreview,
   LoadWorkspace,
@@ -45,6 +48,7 @@ import {
   UpdateDisplayName,
   UpdateOfflineExpense,
   UpdateOfflineSettlement,
+  UpdateRecurringExpense,
   UpdateScheduledSettlement,
   UploadReceipt,
   VerifyEmailOtp,
@@ -72,9 +76,11 @@ import {
   NO_LEDGER_FILTER_STATE,
   OpenDialog,
   pushGroupCommand,
+  recurringSavedToast,
   SESSION_RESET_STATE,
   shouldAutoSync,
   successToast,
+  withRecurring,
   withSchedules,
 } from "#/components/groupLedger/model.ts";
 import {
@@ -85,7 +91,7 @@ import {
 } from "#/components/groupLedger/views.ts";
 import { LoadingFrostOverlay } from "#/components/LoadingWorkspace.ts";
 import { AppNavigation, AppRoute } from "#/routes.ts";
-import { debtsToSettle, emptyWorkspace, findEntry } from "#/state/ledgerSelectors.ts";
+import { debtsToSettle, emptyWorkspace, findEntry, findGroup } from "#/state/ledgerSelectors.ts";
 import { Button, CenteredPage, Heading, Text, ToastViewport } from "#/ui/index.ts";
 
 /** A press of Undo on a toast; `count` tells two presses for the same row apart. */
@@ -96,6 +102,16 @@ const shellProps = {
   initialTheme: Schema.optional(ThemePreference),
   initialShortcuts: Schema.optional(Schema.Boolean),
 };
+
+const openScheduled = (groupId: string) => ({
+  dialog: OpenDialog.Scheduled({ groupId, schedules: [], recurring: [] }),
+  error: null,
+});
+
+const listScheduledCommands = (groupId: string) => [
+  ListScheduledSettlements.make({ groupId }),
+  ListRecurringExpenses.make({ groupId }),
+];
 
 const GroupLedgerDef = Html.component({
   name: "GroupLedger",
@@ -454,12 +470,75 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         ? closed
         : closed.run(UpdateOfflineSettlement.make({ groupId, settlementId, amountMinor }));
     },
-    OpenedScheduledSettlementsModal: ($, { groupId }) =>
+    OpenedScheduledModal: ($, { groupId }) =>
       $.evolve({
-        dialog: OpenDialog.ScheduledSettlements({ groupId, schedules: [] }),
+        ...openScheduled(groupId),
         mobileBalancesOpen: false,
+      }).run(...listScheduledCommands(groupId)),
+    OpenedRecurringExpenseForm: ($, { groupId, editing }) => {
+      const group = findGroup($.model.workspace, groupId);
+      return $.evolve({
+        dialog: OpenDialog.RecurringExpense({ groupId, editing }),
         error: null,
-      }).run(ListScheduledSettlements.make({ groupId })),
+      }).run(
+        ...(group && editing
+          ? dayRateCommands(editing.currency, group.baseCurrency, editing.startDate)
+          : []),
+      );
+    },
+    LoadedRecurringExpenses: ($, { groupId, recurring }) =>
+      $.evolve({ dialog: withRecurring($.model.dialog, groupId, () => recurring) }),
+    SubmittedCreateRecurringExpense: ($, payload) =>
+      $.evolve({ error: null }).run(CreateRecurringExpense.make(payload)),
+    CreatedRecurringExpenseSucceeded: (
+      $,
+      { workspace, groupId, recurringExpense, materializedCount },
+    ) => {
+      const toast = recurringSavedToast(recurringExpense, materializedCount);
+      const { dialog } = $.model;
+      if (dialog?._tag === "RecurringExpense") {
+        const next = $.evolve({ workspace, ...openScheduled(groupId) })
+          .run(...listScheduledCommands(groupId))
+          .send(ToastProvider, toast);
+        return clearErrorToast($, next);
+      }
+      const next = $.evolve({ workspace, dialog: closeIf(dialog, "AddExpense"), error: null })
+        .run(pushGroupCommand(groupId))
+        .send(ToastProvider, toast);
+      return clearErrorToast($, next);
+    },
+    SubmittedUpdateRecurringExpense: ($, payload) =>
+      $.evolve({ error: null }).run(UpdateRecurringExpense.make(payload)),
+    UpdatedRecurringExpenseSucceeded: (
+      $,
+      { workspace, groupId, recurringExpense, materializedCount },
+    ) => {
+      const { dialog } = $.model;
+      if (dialog?._tag === "RecurringExpense") {
+        const next = $.evolve({ workspace, ...openScheduled(groupId) })
+          .run(...listScheduledCommands(groupId))
+          .send(ToastProvider, recurringSavedToast(recurringExpense, materializedCount));
+        return clearErrorToast($, next);
+      }
+      const replaced = withRecurring(dialog, groupId, (all) =>
+        all.map((r) => (r.id === recurringExpense.id ? recurringExpense : r)),
+      );
+      const next = $.evolve({ workspace, dialog: replaced, error: null });
+      return clearErrorToast(
+        $,
+        materializedCount > 0
+          ? next.send(ToastProvider, recurringSavedToast(recurringExpense, materializedCount))
+          : next,
+      );
+    },
+    RequestedDeleteRecurringExpense: ($, args) =>
+      $.evolve({ error: null }).run(DeleteRecurringExpense.make(args)),
+    DeletedRecurringExpenseSucceeded: ($, { workspace, groupId, recurringExpenseId }) => {
+      const dialog = withRecurring($.model.dialog, groupId, (all) =>
+        all.filter((r) => r.id !== recurringExpenseId),
+      );
+      return clearErrorToast($, $.evolve({ workspace, dialog, error: null }));
+    },
     LoadedScheduledSettlements: ($, { groupId, schedules }) =>
       $.evolve({ dialog: withSchedules($.model.dialog, groupId, () => schedules) }),
     SubmittedCreateScheduledSettlement: ($, payload) =>

@@ -14,6 +14,7 @@ import {
   GroupLedgerMessage,
   ImportBankStatement,
   JoinGroupByInvite,
+  ListRecurringExpenses,
   ListScheduledSettlements,
   LoadWorkspace,
   RecordOfflineExpense,
@@ -649,7 +650,7 @@ describe("GroupLedger", () => {
     });
   });
 
-  it("opens Scheduled settlements from GroupBalanceCard and displays scheduled settlement metadata", async () => {
+  it("opens Scheduled from GroupBalanceCard and displays scheduled settlement metadata", async () => {
     const base = makeWorkspace();
     const firstGroup = base.groups[0];
     if (!firstGroup) throw new Error("Expected group fixture");
@@ -660,6 +661,7 @@ describe("GroupLedger", () => {
         {
           ...firstGroup,
           activeScheduledCount: 1,
+          activeRecurringCount: 1,
           entries: [
             {
               id: "sched-settle-1",
@@ -699,6 +701,9 @@ describe("GroupLedger", () => {
       ),
       RefreshWorkspace.toLayer(() =>
         Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: scheduledWorkspace })),
+      ),
+      ListRecurringExpenses.toLayer(({ groupId }) =>
+        Effect.succeed(GroupLedgerMessage.LoadedRecurringExpenses({ groupId, recurring: [] })),
       ),
       ListScheduledSettlements.toLayer(({ groupId }) =>
         Effect.succeed(
@@ -748,16 +753,11 @@ describe("GroupLedger", () => {
             Locator.inside(rightRail, HtmlLocator.role("button", { name: "← Balances" })),
           );
 
-          // GroupBalanceCard shows "Scheduled settlements" with "1 active" badge and opens the modal.
+          // GroupBalanceCard shows "Scheduled" with "2 active" badge and opens the modal.
           yield* play.click(
-            Locator.inside(
-              rightRail,
-              HtmlLocator.role("button", { name: /Scheduled settlements/ }),
-            ),
+            Locator.inside(rightRail, HtmlLocator.role("button", { name: /Scheduled.*2 active/ })),
           );
-          yield* play
-            .expect(HtmlLocator.role("dialog", { name: "Scheduled settlements · Twins" }))
-            .toExist();
+          yield* play.expect(HtmlLocator.role("dialog", { name: "Scheduled · Twins" })).toExist();
           yield* play.expect(Locator.text("Every month · Next 1 Feb 2027")).toExist();
         }),
     });

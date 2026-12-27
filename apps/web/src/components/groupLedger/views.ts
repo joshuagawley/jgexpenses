@@ -385,7 +385,7 @@ const renderRightRail = (
           groupId: activeGroup.groupId,
           withUserId: null,
         }),
-        onScheduled: GroupLedgerMessage.OpenedScheduledSettlementsModal({
+        onScheduled: GroupLedgerMessage.OpenedScheduledModal({
           groupId: activeGroup.groupId,
         }),
         onInvite: GroupLedgerMessage.OpenedInviteModal({ groupId: activeGroup.groupId }),

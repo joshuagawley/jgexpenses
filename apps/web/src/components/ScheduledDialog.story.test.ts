@@ -2,11 +2,12 @@ import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
 import { Locator, TestHost } from "@effect/ui/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import {
-  ScheduledSettlementsDialog,
-  ScheduledSettlementsEvents,
-} from "#/components/ScheduledSettlementsDialog.ts";
-import type { GroupSnapshot, ScheduledSettlementInfo } from "#/state/ledgerSelectors.ts";
+import { ScheduledDialog, ScheduledEvents } from "#/components/ScheduledDialog.ts";
+import type {
+  GroupSnapshot,
+  RecurringExpenseInfo,
+  ScheduledSettlementInfo,
+} from "#/state/ledgerSelectors.ts";
 import { CURRENT_USER_ID } from "#/state/session.ts";
 
 const OTHER_USER = "0193b8a0-0000-7000-8000-000000000020";
@@ -65,22 +66,41 @@ const SAMPLE_SCHEDULE: ScheduledSettlementInfo = {
   updatedAt: "2027-01-01T09:00:00Z",
 };
 
-describe("ScheduledSettlementsDialog", () => {
+const RENT: RecurringExpenseInfo = {
+  id: "rent",
+  groupId: GROUP_TWINS,
+  description: "Rent",
+  paidBy: OTHER_USER,
+  amountMinor: 90000,
+  currency: "GBP",
+  split: { mode: "equal", participants: [CURRENT_USER_ID, OTHER_USER] },
+  frequency: "monthly",
+  startDate: "2027-01-01",
+  endDate: null,
+  nextRunDate: "2027-02-01",
+  status: "active",
+  createdBy: CURRENT_USER_ID,
+  waitingForRate: false,
+};
+
+describe("ScheduledDialog", () => {
   it("validates fields and emits RequestedCreate for a monthly £20 settlement", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(ScheduledSettlementsDialog, {
+        const play = yield* HtmlPlay.make(ScheduledDialog, {
           group: makeGroup(),
           schedules: [],
-          loading: false,
+          recurring: [],
+          loadingSchedules: false,
+          loadingRecurring: false,
           busy: false,
           online: true,
           error: null,
         });
 
-        yield* play
-          .expect(HtmlLocator.role("dialog", { name: "Scheduled settlements · Flat 4B" }))
-          .toExist();
+        yield* play.expect(HtmlLocator.role("dialog", { name: "Scheduled · Flat 4B" })).toExist();
+
+        yield* play.click(HtmlLocator.role("button", { name: "+ Add settlement" }));
 
         // Submitting without an amount shows validation error.
         yield* play.click(HtmlLocator.role("button", { name: "Schedule settlement" }));
@@ -101,7 +121,7 @@ describe("ScheduledSettlementsDialog", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Schedule settlement" }));
 
         expect(play.root.emitted).toEqual([
-          ScheduledSettlementsEvents.RequestedCreate({
+          ScheduledEvents.RequestedCreate({
             groupId: GROUP_TWINS,
             fromUser: CURRENT_USER_ID,
             toUser: OTHER_USER,
@@ -119,10 +139,12 @@ describe("ScheduledSettlementsDialog", () => {
   it("supports editing, pausing/resuming, and inline-confirmed deleting of existing schedules", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(ScheduledSettlementsDialog, {
+        const play = yield* HtmlPlay.make(ScheduledDialog, {
           group: makeGroup(),
           schedules: [SAMPLE_SCHEDULE],
-          loading: false,
+          recurring: [],
+          loadingSchedules: false,
+          loadingRecurring: false,
           busy: false,
           online: true,
           error: null,
@@ -135,7 +157,7 @@ describe("ScheduledSettlementsDialog", () => {
         // Pause
         yield* play.click(HtmlLocator.role("button", { name: "Pause" }));
         expect(play.root.emitted[0]).toEqual(
-          ScheduledSettlementsEvents.RequestedToggleStatus({
+          ScheduledEvents.RequestedToggleStatus({
             groupId: GROUP_TWINS,
             scheduleId: "sched-1",
             status: "paused",
@@ -148,7 +170,7 @@ describe("ScheduledSettlementsDialog", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Fortnightly" }));
         yield* play.click(HtmlLocator.role("button", { name: "Save changes" }));
         expect(play.root.emitted[1]).toEqual(
-          ScheduledSettlementsEvents.RequestedUpdate({
+          ScheduledEvents.RequestedUpdate({
             groupId: GROUP_TWINS,
             scheduleId: "sched-1",
             fromUser: CURRENT_USER_ID,
@@ -166,11 +188,70 @@ describe("ScheduledSettlementsDialog", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Delete" }));
         yield* play.click(HtmlLocator.role("button", { name: "Delete schedule" }));
         expect(play.root.emitted[2]).toEqual(
-          ScheduledSettlementsEvents.RequestedDelete({
+          ScheduledEvents.RequestedDelete({
             groupId: GROUP_TWINS,
             scheduleId: "sched-1",
           }),
         );
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+
+  it("lists repeating expenses and asks to add, edit, pause and delete them", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(ScheduledDialog, {
+          group: makeGroup(),
+          schedules: [],
+          recurring: [RENT],
+          loadingSchedules: false,
+          loadingRecurring: false,
+          busy: false,
+          online: true,
+          error: null,
+        });
+
+        yield* play.expect(Locator.text("Every month · Next 1 Feb 2027")).toExist();
+        yield* play.expect(Locator.text("Nicholas Gawley pays · Split between 2 people")).toExist();
+
+        yield* play.click(HtmlLocator.role("button", { name: "+ Add expense" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Edit" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Pause" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Delete" }));
+        yield* play
+          .expect(Locator.text("Stop repeating this expense? Past expenses stay in the ledger."))
+          .toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Delete schedule" }));
+
+        const ids = { groupId: GROUP_TWINS, recurringExpenseId: "rent" };
+        expect(play.root.emitted).toEqual([
+          ScheduledEvents.RequestedExpenseForm({ groupId: GROUP_TWINS, editing: null }),
+          ScheduledEvents.RequestedExpenseForm({ groupId: GROUP_TWINS, editing: RENT }),
+          ScheduledEvents.RequestedToggleExpense({ ...ids, status: "paused" }),
+          ScheduledEvents.RequestedDeleteExpense(ids),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+
+  it("says when an expense waits for a rate, and keeps its form from replacing an open one", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(ScheduledDialog, {
+          group: makeGroup(),
+          schedules: [],
+          recurring: [{ ...RENT, currency: "EUR", waitingForRate: true }],
+          loadingSchedules: false,
+          loadingRecurring: false,
+          busy: false,
+          online: true,
+          error: null,
+        });
+        yield* play.expect(Locator.text("Every month · Waiting for an exchange rate")).toExist();
+        yield* play.expect(HtmlLocator.role("button", { name: "Edit" })).toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "+ Add settlement" }));
+        yield* play.expect(HtmlLocator.role("button", { name: "Edit" })).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("button", { name: "+ Add expense" })).toBeAbsent();
       }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
     );
   });

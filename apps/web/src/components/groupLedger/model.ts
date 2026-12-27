@@ -18,10 +18,12 @@ import {
   GroupInviteInfo,
   type GroupSnapshot,
   ReceiptPreview,
+  RecurringExpenseInfo,
   ScheduledSettlementInfo,
   SplitwisePreview,
   WorkspaceSnapshot,
 } from "#/state/ledgerSelectors.ts";
+import { formatDisplayDate } from "#/state/recurrence.ts";
 
 export const activeGroupForRoute = (
   workspace: WorkspaceSnapshot,
@@ -65,15 +67,41 @@ export const closeIf = (
   tag: NonNullable<GroupLedgerModel["dialog"]>["_tag"],
 ) => (dialog?._tag === tag ? null : dialog);
 
-/** Edits the open schedules dialog for `groupId`, leaving any other dialog as it is. */
+/** Edits the settlements in the open schedules dialog for `groupId`, leaving any other as it is. */
 export const withSchedules = (
   dialog: GroupLedgerModel["dialog"],
   groupId: string,
   edit: (schedules: readonly ScheduledSettlementInfo[]) => readonly ScheduledSettlementInfo[],
 ) =>
-  dialog?._tag === "ScheduledSettlements" && dialog.groupId === groupId
+  dialog?._tag === "Scheduled" && dialog.groupId === groupId
     ? { ...dialog, schedules: edit(dialog.schedules) }
     : dialog;
+
+/** `withSchedules` for the repeating expenses. */
+export const withRecurring = (
+  dialog: GroupLedgerModel["dialog"],
+  groupId: string,
+  edit: (recurring: readonly RecurringExpenseInfo[]) => readonly RecurringExpenseInfo[],
+) =>
+  dialog?._tag === "Scheduled" && dialog.groupId === groupId
+    ? { ...dialog, recurring: edit(dialog.recurring) }
+    : dialog;
+
+/** Says what saving a repeating expense did, as the ledger may not show anything new yet. */
+export const recurringSavedToast = (recurring: RecurringExpenseInfo, recorded: number) => {
+  const outcome = [
+    recorded > 0 && `${countOf(recorded, "expense")} recorded`,
+    recurring.waitingForRate && "waiting for an exchange rate",
+    recorded === 0 &&
+      !recurring.waitingForRate &&
+      recurring.nextRunDate !== null &&
+      `next on ${formatDisplayDate(recurring.nextRunDate)}`,
+  ].filter((part) => part !== false);
+  return successToast(
+    `recurring-saved-${recurring.id}`,
+    ["Repeating expense saved", ...outcome].join(" · "),
+  );
+};
 
 export const groupTransition = (workspace: WorkspaceSnapshot, groupId: string) => ({
   workspace,
@@ -124,10 +152,13 @@ export const OpenDialog = UiSchema.TaggedEnum({
   SplitBank: { bankId: Schema.String },
   SplitBankExpense: { bankId: Schema.String, groupId: Schema.String },
   SettleUp: { groupId: Schema.String, withUserId: Schema.NullOr(Schema.String) },
-  ScheduledSettlements: {
+  Scheduled: {
     groupId: Schema.String,
     schedules: Schema.Array(ScheduledSettlementInfo),
+    recurring: Schema.Array(RecurringExpenseInfo),
   },
+  /** Adds or changes a repeating expense, then goes back to `Scheduled`. */
+  RecurringExpense: { groupId: Schema.String, editing: Schema.NullOr(RecurringExpenseInfo) },
   ImportSplitwise: {
     groupId: Schema.String,
     csv: Schema.NullOr(Schema.String),

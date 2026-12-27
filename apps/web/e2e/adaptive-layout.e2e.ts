@@ -63,6 +63,9 @@ test("every split mode keeps Save on screen in short windows", async ({ page, br
       await dialog.getByRole("button", { name: mode, exact: true }).click();
       await expectOnScreen(page, save);
     }
+    await dialog.getByRole("button", { name: "Monthly" }).click();
+    await expectOnScreen(page, save);
+    await dialog.getByRole("button", { name: "Never" }).click();
     // The pinned buttons sit on the dialog's bottom edge, with no form showing beneath them.
     const edge = await dialog.boundingBox();
     const actions = await save.boundingBox();

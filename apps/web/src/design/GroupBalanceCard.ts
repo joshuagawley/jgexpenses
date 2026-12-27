@@ -3,7 +3,7 @@ import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
 import { formatMinor } from "#/design/MoneyText.ts";
 import type { BreakdownLine, GroupSnapshot } from "#/state/ledgerSelectors.ts";
-import { debtsToSettle, MemberBalance } from "#/state/ledgerSelectors.ts";
+import { activeScheduleCount, debtsToSettle, MemberBalance } from "#/state/ledgerSelectors.ts";
 import {
   Avatar,
   Badge,
@@ -303,7 +303,7 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
       ),
       props.onScheduled !== undefined &&
         (() => {
-          const activeCount = group.activeScheduledCount ?? 0;
+          const activeCount = activeScheduleCount(group);
           return Button(h, {
             variant: "ghost",
             size: "sm",
@@ -311,7 +311,7 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
             className: "mt-1.5 border border-surface-hairline px-3 py-1.5",
             onPress: props.onScheduled,
             children: h.span.class("flex w-full items-center justify-between gap-2").children(
-              h.span.children("Scheduled settlements"),
+              h.span.children("Scheduled"),
               activeCount > 0
                 ? Badge(h, {
                     tone: "neutral",

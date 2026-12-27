@@ -8,6 +8,7 @@ import {
   DayRate,
   GroupInviteInfo,
   ReceiptPreview,
+  RecurringExpenseInfo,
   ScheduledSettlementInfo,
   SplitwiseImportSummary,
   SplitwisePreview,
@@ -116,7 +117,35 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   RequestedSettleGroup: { groupId: Schema.String, withUserId: Schema.NullOr(Schema.String) },
   SubmittedSettleUp: Inputs.recordSettlement,
   SubmittedEditSettlement: Inputs.updateSettlement,
-  OpenedScheduledSettlementsModal: Inputs.group,
+  OpenedScheduledModal: Inputs.group,
+  OpenedRecurringExpenseForm: {
+    groupId: Schema.String,
+    /** Null for a new one. */
+    editing: Schema.NullOr(RecurringExpenseInfo),
+  },
+  LoadedRecurringExpenses: {
+    groupId: Schema.String,
+    recurring: Schema.Array(RecurringExpenseInfo),
+  },
+  SubmittedCreateRecurringExpense: Inputs.createRecurringExpense,
+  CreatedRecurringExpenseSucceeded: {
+    workspace: WorkspaceSnapshot,
+    groupId: Schema.String,
+    recurringExpense: RecurringExpenseInfo,
+    materializedCount: Schema.Number,
+  },
+  SubmittedUpdateRecurringExpense: Inputs.updateRecurringExpense,
+  UpdatedRecurringExpenseSucceeded: {
+    workspace: WorkspaceSnapshot,
+    groupId: Schema.String,
+    recurringExpense: RecurringExpenseInfo,
+    materializedCount: Schema.Number,
+  },
+  RequestedDeleteRecurringExpense: Inputs.deleteRecurringExpense,
+  DeletedRecurringExpenseSucceeded: {
+    workspace: WorkspaceSnapshot,
+    ...Inputs.deleteRecurringExpense,
+  },
   LoadedScheduledSettlements: {
     groupId: Schema.String,
     schedules: Schema.Array(ScheduledSettlementInfo),

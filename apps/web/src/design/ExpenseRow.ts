@@ -131,6 +131,7 @@ const renderExpenseRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseL
   const metaParts: string[] = [];
   if (props.showGroupName) metaParts.push(entry.groupName);
   metaParts.push(`${entry.payerName} paid ${paidFormatted}`);
+  if (entry.recurringExpenseId) metaParts.push("Repeats");
   if (entry.fxIsEstimate) metaParts.push("Est. rate");
 
   const impactTone = entry.impactType === "credit" ? "credit" : "debt";

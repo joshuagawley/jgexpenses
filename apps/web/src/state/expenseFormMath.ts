@@ -11,6 +11,7 @@ import type {
   DayRate,
   GroupSnapshot,
   LedgerEntry,
+  RecurringExpenseInfo,
   SplitSpec,
 } from "#/state/ledgerSelectors.ts";
 import {
@@ -309,5 +310,51 @@ export const initialFields = (
       occurredOn: source.isoDate.slice(0, 10),
     },
     amount: fromMinorUnits(source.amountMinor, source.currency),
+  };
+};
+
+/** The split part of the form for a saved `split`, leaving out anyone who is not in `memberIds`. */
+const splitFields = (split: SplitSpec, memberIds: readonly string[], baseCurrency: string) => {
+  switch (split.mode) {
+    case "equal":
+      return {
+        splitMode: "equal" as const,
+        equalMemberIds: memberIds.filter((id) => split.participants.includes(id)),
+      };
+    case "exact": {
+      const minorByUser = new Map(split.splits.map((s) => [s.user_id, s.amount_minor]));
+      return {
+        splitMode: "exact" as const,
+        exactAmounts: Object.fromEntries(
+          memberIds.map((id) => [id, fromMinorUnits(minorByUser.get(id) ?? 0, baseCurrency)]),
+        ),
+      };
+    }
+    case "weighted": {
+      const weightByUser = new Map(split.weights.map((w) => [w.user_id, w.weight]));
+      const total = split.weights.reduce((sum, w) => sum + w.weight, 0);
+      const values = (scale: number) =>
+        Object.fromEntries(memberIds.map((id) => [id, (weightByUser.get(id) ?? 0) / scale]));
+      // Percentages are saved as hundredths of a percent.
+      return total === 10_000
+        ? { splitMode: "percent" as const, percentValues: values(100) }
+        : { splitMode: "shares" as const, shareWeights: values(1) };
+    }
+  }
+};
+
+/** Starting form values for changing a repeating expense. */
+export const recurringFields = (recurring: RecurringExpenseInfo, group: GroupSnapshot) => {
+  const memberIds = group.members.map((m) => m.userId);
+  return {
+    values: {
+      description: recurring.description,
+      currency: recurring.currency,
+      // Someone who has left can no longer pay, so another payer must be picked.
+      payerId: memberIds.includes(recurring.paidBy) ? recurring.paidBy : "",
+      occurredOn: recurring.startDate,
+    },
+    amount: fromMinorUnits(recurring.amountMinor, recurring.currency),
+    split: splitFields(recurring.split, memberIds, group.baseCurrency),
   };
 };
