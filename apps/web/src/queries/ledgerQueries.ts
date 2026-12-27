@@ -130,6 +130,8 @@ export class WorkspacePollQuery extends Query.Service<WorkspacePollQuery>()(
     error: QueryError,
     staleTime: "30 seconds",
     refetchInterval: "30 seconds",
+    // `pending` flips with every change, and a kept entry would show the workspace from before it.
+    idleTimeToLive: 0,
   },
 ) {
   static readonly layer = this.toLayer(
