@@ -66,7 +66,7 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingExpense by remember { mutableStateOf<RecurringExpense?>(null) }
     var deletingSettlement by remember { mutableStateOf<Schedule?>(null) }
-    var isBusy by remember { mutableStateOf(false) }
+    val work = rememberWork()
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
@@ -80,14 +80,6 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
         isLoading = false
     }
     LaunchedEffect(group.groupId) { load() }
-
-    fun run(work: suspend () -> Unit) {
-        isBusy = true
-        scope.launch {
-            work()
-            isBusy = false
-        }
-    }
 
     fun keep(expense: RecurringExpense) {
         schedules = schedules?.let { it.copy(expenses = replacing(it.expenses, expense) { e -> e.id }) }
@@ -107,11 +99,11 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
                 ExpenseSection(
                     loaded.expenses,
                     group,
-                    enabled = !isBusy,
+                    enabled = !work.isBusy,
                     onAdd = { isAddingExpense = true },
                     onEdit = { editingId = it.id },
                     onStatus = { expense, status ->
-                        run {
+                        work.launch {
                             val operation =
                                 Operation.UpdateRecurringExpense(group.groupId, expense.id, status = status)
                             model.update<RecurringSaved>(operation)?.let {
@@ -125,11 +117,11 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
                 SettlementSection(
                     loaded.settlements,
                     group,
-                    enabled = !isBusy,
+                    enabled = !work.isBusy,
                     onAdd = { isAddingSettlement = true },
                     onEdit = { editingId = it.id },
                     onStatus = { schedule, status ->
-                        run {
+                        work.launch {
                             val operation =
                                 Operation.UpdateScheduledSettlement(group.groupId, schedule.id, status = status)
                             model.update<ScheduleSaved>(operation)?.let(::saved)
@@ -165,7 +157,7 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
             destructive = true,
             onClose = { deletingExpense = null },
         ) {
-            run {
+            work.launch {
                 val operation = Operation.DeleteRecurringExpense(group.groupId, expense.id)
                 if (model.update<ScheduleDeleted>(operation) != null) {
                     schedules = schedules?.let { it.copy(expenses = it.expenses.filter { e -> e.id != expense.id }) }
@@ -181,7 +173,7 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
             destructive = true,
             onClose = { deletingSettlement = null },
         ) {
-            run {
+            work.launch {
                 val operation = Operation.DeleteScheduledSettlement(group.groupId, schedule.id)
                 if (model.update<ScheduleDeleted>(operation) != null) {
                     schedules = schedules?.let {

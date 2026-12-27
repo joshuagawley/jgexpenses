@@ -18,7 +18,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -53,17 +52,8 @@ fun SignInScreen(model: AppModel, auth: AuthState) {
     var email by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     var codeSent by rememberSaveable { mutableStateOf(false) }
-    var isBusy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val work = rememberWork()
     val address = email.trim()
-
-    fun busy(work: suspend () -> Unit) {
-        isBusy = true
-        scope.launch {
-            work()
-            isBusy = false
-        }
-    }
 
     FormScreen(
         "JGExpenses",
@@ -80,16 +70,16 @@ fun SignInScreen(model: AppModel, auth: AuthState) {
             )
             Button(
                 {
-                    busy {
+                    work.launch {
                         if (model.perform(Operation.VerifyEmailOtp(address, code.trim()))) model.sync()
                     }
                 },
                 Modifier.fillMaxWidth(),
-                enabled = !isBusy && code.trim().length == 6,
+                enabled = !work.isBusy && code.trim().length == 6,
                 colors = primaryButtonColors(),
-            ) { Text(if (isBusy) "Signing in…" else "Verify and sign in") }
-            TextButton({ busy { model.sendCode(address) } }, enabled = !isBusy) { Text("Resend code") }
-            TextButton({ codeSent = false; code = "" }, enabled = !isBusy) { Text("Use a different email") }
+            ) { Text(if (work.isBusy) "Signing in…" else "Verify and sign in") }
+            TextButton({ work.launch { model.sendCode(address) } }, enabled = !work.isBusy) { Text("Resend code") }
+            TextButton({ codeSent = false; code = "" }, enabled = !work.isBusy) { Text("Use a different email") }
         } else {
             OutlinedTextField(
                 email,
@@ -100,16 +90,16 @@ fun SignInScreen(model: AppModel, auth: AuthState) {
                 singleLine = true,
             )
             Button(
-                { busy { codeSent = model.sendCode(address) } },
+                { work.launch { codeSent = model.sendCode(address) } },
                 Modifier.fillMaxWidth(),
-                enabled = !isBusy && "@" in address,
+                enabled = !work.isBusy && "@" in address,
                 colors = primaryButtonColors(),
-            ) { Text(if (isBusy) "Sending code…" else "Send sign-in code") }
+            ) { Text(if (work.isBusy) "Sending code…" else "Send sign-in code") }
         }
         auth.devUsers.forEach { user ->
             TextButton(
-                { busy { model.perform(Operation.SwitchDevUser(user.userId)) } },
-                enabled = !isBusy,
+                { work.launch { model.perform(Operation.SwitchDevUser(user.userId)) } },
+                enabled = !work.isBusy,
             ) { Text(user.displayName) }
         }
     }
@@ -118,7 +108,7 @@ fun SignInScreen(model: AppModel, auth: AuthState) {
 @Composable
 fun CompleteProfileScreen(model: AppModel) {
     var name by rememberSaveable { mutableStateOf("") }
-    var isBusy by remember { mutableStateOf(false) }
+    val work = rememberWork()
     val scope = rememberCoroutineScope()
 
     FormScreen(
@@ -134,17 +124,15 @@ fun CompleteProfileScreen(model: AppModel) {
         )
         Button(
             {
-                isBusy = true
-                scope.launch {
+                work.launch {
                     model.perform(Operation.UpdateDisplayName(name.trim()))
-                    isBusy = false
                 }
             },
             Modifier.fillMaxWidth(),
-            enabled = !isBusy && name.trim().length in 1..80,
+            enabled = !work.isBusy && name.trim().length in 1..80,
             colors = primaryButtonColors(),
-        ) { Text(if (isBusy) "Saving…" else "Continue") }
-        TextButton({ scope.launch { model.perform(Operation.SignOut) } }, enabled = !isBusy) {
+        ) { Text(if (work.isBusy) "Saving…" else "Continue") }
+        TextButton({ scope.launch { model.perform(Operation.SignOut) } }, enabled = !work.isBusy) {
             Text("Sign out")
         }
     }

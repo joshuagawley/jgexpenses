@@ -110,17 +110,8 @@ fun JoinGroupSheet(model: AppModel, onOpen: (String) -> Unit, onClose: () -> Uni
 fun InviteSheet(model: AppModel, group: Group, onClose: () -> Unit) {
     var code by rememberSaveable { mutableStateOf<String?>(null) }
     var email by rememberSaveable { mutableStateOf("") }
-    var isBusy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val work = rememberWork()
     val context = LocalContext.current
-
-    fun run(work: suspend () -> Unit) {
-        isBusy = true
-        scope.launch {
-            work()
-            isBusy = false
-        }
-    }
 
     FullSheet("Invite to ${group.name}", onClose) {
         SectionHeader("Share invite link")
@@ -130,8 +121,8 @@ fun InviteSheet(model: AppModel, group: Group, onClose: () -> Unit) {
                 Text(it, fontFamily = FontFamily.Monospace)
                 Button({ context.shareInvite(it) }, colors = primaryButtonColors()) { Text("Share link") }
             } ?: Button(
-                { run { code = model.load<Invite>(Operation.CreateInvite(group.groupId))?.code } },
-                enabled = !isBusy,
+                { work.launch { code = model.load<Invite>(Operation.CreateInvite(group.groupId))?.code } },
+                enabled = !work.isBusy,
                 colors = primaryButtonColors(),
             ) { Text("Generate invite link") }
         }
@@ -147,7 +138,7 @@ fun InviteSheet(model: AppModel, group: Group, onClose: () -> Unit) {
             )
             OutlinedButton(
                 {
-                    run {
+                    work.launch {
                         val address = email.trim()
                         if (model.perform(Operation.AddMemberByEmail(group.groupId, address))) {
                             email = ""
@@ -155,7 +146,7 @@ fun InviteSheet(model: AppModel, group: Group, onClose: () -> Unit) {
                         }
                     }
                 },
-                enabled = !isBusy && "@" in email,
+                enabled = !work.isBusy && "@" in email,
             ) { Text("Add") }
         }
     }
@@ -175,8 +166,7 @@ fun ManageGroupSheet(model: AppModel, group: Group, onClose: () -> Unit) {
     var removing by remember { mutableStateOf<Member?>(null) }
     var confirmsDelete by remember { mutableStateOf(false) }
     var isImporting by rememberSaveable { mutableStateOf(false) }
-    var isBusy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val work = rememberWork()
     val context = LocalContext.current
     val hasPending = group.pendingCount > 0
 
@@ -184,17 +174,9 @@ fun ManageGroupSheet(model: AppModel, group: Group, onClose: () -> Unit) {
         invites = model.load<List<Invite>>(Operation.ListInvites(group.groupId)).orEmpty()
     }
 
-    fun run(work: suspend () -> Unit) {
-        isBusy = true
-        scope.launch {
-            work()
-            isBusy = false
-        }
-    }
-
     FullSheet("Manage ${group.name}", onClose) {
-        NameField("Group name", name, group.name, !isBusy, { name = it }) {
-            run { model.perform(Operation.RenameGroup(group.groupId, it)) }
+        NameField("Group name", name, group.name, !work.isBusy, { name = it }) {
+            work.launch { model.perform(Operation.RenameGroup(group.groupId, it)) }
         }
 
         SectionHeader("Members (${group.members.size})")
@@ -204,7 +186,7 @@ fun ManageGroupSheet(model: AppModel, group: Group, onClose: () -> Unit) {
                     NetBalance(member.netMinor, group.baseCurrency, member.isMe)
                     DangerButton(
                         if (member.isMe) "Leave" else "Remove",
-                        enabled = !isBusy && !hasPending && member.netMinor == 0L,
+                        enabled = !work.isBusy && !hasPending && member.netMinor == 0L,
                     ) { removing = member }
                 }
             }
@@ -231,8 +213,8 @@ fun ManageGroupSheet(model: AppModel, group: Group, onClose: () -> Unit) {
                 Hint("${countOf(invite.useCount, "use")} · Expires ${LedgerDate.of(invite.expiresAt).short}")
                 Row {
                     TextButton({ context.shareInvite(invite.code) }) { Text("Share") }
-                    DangerButton("Revoke", !isBusy) {
-                        run {
+                    DangerButton("Revoke", !work.isBusy) {
+                        work.launch {
                             if (model.send(Operation.RevokeInvite(group.groupId, invite.code))) {
                                 invites = invites?.filter { it.code != invite.code }
                             }
@@ -261,7 +243,7 @@ fun ManageGroupSheet(model: AppModel, group: Group, onClose: () -> Unit) {
                     "Permanently delete this group, its expenses, and its invite links."
                 },
             )
-            DangerButton("Delete group", !isBusy && !isBlocked) { confirmsDelete = true }
+            DangerButton("Delete group", !work.isBusy && !isBlocked) { confirmsDelete = true }
         }
     }
 
@@ -277,7 +259,7 @@ fun ManageGroupSheet(model: AppModel, group: Group, onClose: () -> Unit) {
             },
             destructive = true,
             onClose = { removing = null },
-        ) { run { model.update<MemberRemoved>(Operation.RemoveMember(group.groupId, member.userId)) } }
+        ) { work.launch { model.update<MemberRemoved>(Operation.RemoveMember(group.groupId, member.userId)) } }
     }
     if (confirmsDelete) {
         ConfirmDialog(
@@ -285,7 +267,7 @@ fun ManageGroupSheet(model: AppModel, group: Group, onClose: () -> Unit) {
             "Delete group",
             destructive = true,
             onClose = { confirmsDelete = false },
-        ) { run { model.perform(Operation.DeleteGroup(group.groupId)) } }
+        ) { work.launch { model.perform(Operation.DeleteGroup(group.groupId)) } }
     }
 }
 

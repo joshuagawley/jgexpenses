@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,7 +60,30 @@ import com.jgexpenses.model.LedgerDate
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+
+/** Work that a screen does, disabling its controls meanwhile. */
+@Stable
+class Work(private val scope: CoroutineScope) {
+    var isBusy by mutableStateOf(false)
+        private set
+
+    fun launch(work: suspend () -> Unit) {
+        isBusy = true
+        scope.launch {
+            work()
+            isBusy = false
+        }
+    }
+}
+
+/** Work that ends with the composition it was started from. */
+@Composable
+fun rememberWork(): Work {
+    val scope = rememberCoroutineScope()
+    return remember(scope) { Work(scope) }
+}
 
 /** What was just done. Sheets show it too, as they cover the screen that does. */
 val LocalSnackbars = staticCompositionLocalOf { SnackbarHostState() }
@@ -105,15 +129,14 @@ fun FormSheet(
     onClose: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    var isBusy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val work = rememberWork()
     // As text, so that it outlives the activity being recreated.
     val opened = rememberSaveable { values.toString() }
     var asksToDiscard by rememberSaveable { mutableStateOf(false) }
     val mayClose = {
         val isEdited = values.toString() != opened
         if (isEdited) asksToDiscard = true
-        !isEdited && !isBusy
+        !isEdited && !work.isBusy
     }
     FullSheet(title, onClose, mayClose) {
         Column(
@@ -132,18 +155,12 @@ fun FormSheet(
                 )
             }
             Button(
-                {
-                    isBusy = true
-                    scope.launch {
-                        if (onSubmit()) onClose()
-                        isBusy = false
-                    }
-                },
+                { work.launch { if (onSubmit()) onClose() } },
                 Modifier.fillMaxWidth().padding(top = DesignTokens.spacingMd),
-                enabled = canSubmit && !isBusy,
+                enabled = canSubmit && !work.isBusy,
                 colors = primaryButtonColors(),
             ) { Text(action) }
-            TextButton({ if (mayClose()) onClose() }, Modifier.fillMaxWidth(), enabled = !isBusy) { Text("Cancel") }
+            TextButton({ if (mayClose()) onClose() }, Modifier.fillMaxWidth(), enabled = !work.isBusy) { Text("Cancel") }
         }
     }
 }

@@ -426,21 +426,14 @@ fun SettingsScreen(
     var name by rememberSaveable(user) { mutableStateOf(user.displayName) }
     var confirmsSignOut by remember { mutableStateOf(false) }
     var confirmsDelete by remember { mutableStateOf(false) }
-    var isBusy by remember { mutableStateOf(false) }
+    val work = rememberWork()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    fun run(work: suspend () -> Unit) {
-        isBusy = true
-        scope.launch {
-            work()
-            isBusy = false
-        }
-    }
     val exporter = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
         if (uri != null) {
-            run {
-                val json = model.exportAccount() ?: return@run
+            work.launch {
+                val json = model.exportAccount() ?: return@launch
                 if (!context.write(uri, json)) model.fail("The export could not be saved.")
             }
         }
@@ -453,8 +446,8 @@ fun SettingsScreen(
         item(key = "account") {
             SectionHeader("Account")
             LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
-                NameField("Display name", name, user.displayName, !isBusy, { name = it }) {
-                    run { model.perform(Operation.UpdateDisplayName(it)) }
+                NameField("Display name", name, user.displayName, !work.isBusy, { name = it }) {
+                    work.launch { model.perform(Operation.UpdateDisplayName(it)) }
                 }
                 Hint(
                     "Your display name is shown to other members in your shared groups.",
@@ -505,9 +498,9 @@ fun SettingsScreen(
                     Hint("Save your profile, shared group ledgers, and bank inbox as JSON.")
                     OutlinedButton(
                         { exporter.launch("jgexpenses-export.json") },
-                        enabled = !isBusy,
+                        enabled = !work.isBusy,
                         colors = secondaryButtonColors(),
-                        border = secondaryButtonBorder(!isBusy),
+                        border = secondaryButtonBorder(!work.isBusy),
                     ) {
                         Text("Export data")
                     }
@@ -525,7 +518,7 @@ fun SettingsScreen(
                                 "Shared expenses stay in their groups, with your name removed."
                         },
                     )
-                    DangerButton("Delete account", !isBusy && !isBlocked) { confirmsDelete = true }
+                    DangerButton("Delete account", !work.isBusy && !isBlocked) { confirmsDelete = true }
                 }
             }
         }
@@ -539,7 +532,7 @@ fun SettingsScreen(
                 "participated in will remain in shared groups under “Deleted user”.",
             destructive = true,
             onClose = { confirmsDelete = false },
-        ) { run { model.perform(Operation.DeleteAccount) } }
+        ) { work.launch { model.perform(Operation.DeleteAccount) } }
     }
 
     if (confirmsSignOut) {

@@ -53,13 +53,12 @@ import kotlinx.coroutines.launch
 fun InboxScreen(model: AppModel, workspace: Workspace) {
     var splittingId by rememberSaveable { mutableStateOf<String?>(null) }
     var splitGroupId by rememberSaveable { mutableStateOf<String?>(null) }
-    var isImporting by remember { mutableStateOf(false) }
+    val importing = rememberWork()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val files = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        isImporting = true
-        scope.launch {
+        importing.launch {
             val file = context.readText(uri)
             if (file == null) {
                 model.fail("That file could not be read.")
@@ -67,7 +66,6 @@ fun InboxScreen(model: AppModel, workspace: Workspace) {
                 model.update<StatementImported>(Operation.ImportBankStatement(file.first, file.second))
                     ?.let { model.announce(it.summary) }
             }
-            isImporting = false
         }
     }
 
@@ -109,10 +107,10 @@ fun InboxScreen(model: AppModel, workspace: Workspace) {
                     // Files apps label these formats in many ways, so any file can be chosen.
                     Button(
                         { files.launch(arrayOf("*/*")) },
-                        enabled = !isImporting,
+                        enabled = !importing.isBusy,
                         colors = primaryButtonColors(),
                     ) {
-                        Text(if (isImporting) "Importing…" else "Import statement")
+                        Text(if (importing.isBusy) "Importing…" else "Import statement")
                     }
                 }
             }
