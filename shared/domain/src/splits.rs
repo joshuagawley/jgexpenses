@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -153,6 +153,73 @@ where
         .collect()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct WeightedShare {
+    pub user_id: Uuid,
+    pub weight: u64,
+}
+
+/// How to split an expense, before its amount is known in the group's base currency.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum SplitSpec {
+    Equal { participants: Vec<Uuid> },
+    Weighted { weights: Vec<WeightedShare> },
+    Exact { splits: Vec<SplitShare> },
+}
+
+impl SplitSpec {
+    /// Splits `base_amount_minor` to the penny. Exact shares must add up to it.
+    pub fn resolve(
+        self,
+        base_amount_minor: i64,
+        paid_by: Uuid,
+    ) -> Result<Vec<SplitShare>, DomainError> {
+        match self {
+            Self::Equal { participants } => {
+                split_equal_for_payer(base_amount_minor, &participants, paid_by)
+            }
+            Self::Weighted { weights } => split_weighted_iter(
+                base_amount_minor,
+                weights.into_iter().map(|w| (w.user_id, w.weight)),
+                Some(paid_by),
+            ),
+            Self::Exact { splits } => {
+                check_exact_shares(base_amount_minor, &splits)?;
+                Ok(splits)
+            }
+        }
+    }
+}
+
+fn check_exact_shares(base_amount_minor: i64, splits: &[SplitShare]) -> Result<(), DomainError> {
+    if splits.is_empty() {
+        return Err(DomainError::EmptyParticipants);
+    }
+    let mut seen = HashSet::with_capacity(splits.len());
+    let mut sum: i64 = 0;
+    for share in splits {
+        if !seen.insert(share.user_id) {
+            return Err(DomainError::DuplicateSplitUser(share.user_id));
+        }
+        if share.amount_minor < 0 {
+            return Err(DomainError::NegativeAmount(share.amount_minor));
+        }
+        sum = sum
+            .checked_add(share.amount_minor)
+            .ok_or(DomainError::Overflow)?;
+    }
+    if sum != base_amount_minor {
+        return Err(DomainError::SplitSumMismatch {
+            expected: base_amount_minor,
+            actual: sum,
+        });
+    }
+    Ok(())
+}
+
 fn validate_receipt_adjustments(input: &ReceiptSplitInput) -> Result<(), DomainError> {
     if input.tax_minor < 0 || input.tip_minor < 0 || input.discount_minor < 0 {
         return Err(DomainError::NegativeAmount(
@@ -232,6 +299,37 @@ pub fn split_receipt(input: &ReceiptSplitInput) -> Result<Vec<SplitShare>, Domai
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split_spec_gives_odd_pennies_to_the_payer_and_checks_exact_shares() {
+        let (a, b, c) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let share = |user_id, amount_minor| SplitShare {
+            user_id,
+            amount_minor,
+        };
+
+        let equal = SplitSpec::Equal {
+            participants: vec![a, b, c],
+        };
+        assert_eq!(
+            equal.resolve(1000, c).unwrap(),
+            vec![share(a, 333), share(b, 333), share(c, 334)]
+        );
+
+        let exact = |shares: Vec<SplitShare>| SplitSpec::Exact { splits: shares }.resolve(1000, a);
+        assert!(exact(vec![share(a, 400), share(b, 600)]).is_ok());
+        assert_eq!(
+            exact(vec![share(a, 400), share(b, 500)]),
+            Err(DomainError::SplitSumMismatch {
+                expected: 1000,
+                actual: 900
+            })
+        );
+        assert_eq!(
+            exact(vec![share(a, 400), share(a, 600)]),
+            Err(DomainError::DuplicateSplitUser(a))
+        );
+    }
 
     #[test]
     fn equal_split_conserves_pennies_deterministically() {

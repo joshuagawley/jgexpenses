@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 
 use jgexpenses_domain::{Currency, DomainError, Expense, FxRate, FxTable, GroupEvent, GroupState};
-pub use jgexpenses_domain::{SyncRequest, SyncRequestRef, SyncResponse};
+pub use jgexpenses_domain::{SplitSpec, SyncRequest, SyncRequestRef, SyncResponse, WeightedShare};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -14,7 +14,6 @@ mod sync;
 #[cfg(test)]
 mod tests;
 
-pub use expenses::{SplitSpec, WeightedShare};
 pub use splitwise::{
     RowProblem, SplitwiseError, SplitwiseExport, SplitwiseImportSummary, SplitwisePreview,
     SplitwiseRow, SplitwiseRowKind, parse_splitwise_csv,

@@ -1,75 +1,12 @@
-use std::collections::HashSet;
-
 use chrono::{DateTime, NaiveDate, Utc};
 use jgexpenses_domain::{
     DomainError, EventKind, Expense, ExpenseAmountPatch, ExpensePatch, FxRate, FxSnapshot,
-    FxSource, GroupEvent, Money, ReceiptSplitInput, SplitShare, split_equal_for_payer,
+    FxSource, GroupEvent, Money, ReceiptSplitInput, SplitShare, SplitSpec, split_equal_for_payer,
     split_receipt, split_weighted_iter,
 };
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{GroupSyncEngine, SyncError};
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WeightedShare {
-    pub user_id: Uuid,
-    pub weight: u64,
-}
-
-/// Declarative split specification resolved into penny-exact `SplitShare`s by `GroupSyncEngine`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "mode", rename_all = "snake_case")]
-pub enum SplitSpec {
-    Equal { participants: Vec<Uuid> },
-    Weighted { weights: Vec<WeightedShare> },
-    Exact { splits: Vec<SplitShare> },
-}
-
-pub(crate) fn resolve_splits(
-    base_amount_minor: i64,
-    paid_by: Uuid,
-    split: SplitSpec,
-) -> Result<Vec<SplitShare>, SyncError> {
-    match split {
-        SplitSpec::Equal { participants } => Ok(split_equal_for_payer(
-            base_amount_minor,
-            &participants,
-            paid_by,
-        )?),
-        SplitSpec::Weighted { weights } => Ok(split_weighted_iter(
-            base_amount_minor,
-            weights.into_iter().map(|w| (w.user_id, w.weight)),
-            Some(paid_by),
-        )?),
-        SplitSpec::Exact { splits } => {
-            if splits.is_empty() {
-                return Err(DomainError::EmptyParticipants.into());
-            }
-            let mut seen = HashSet::with_capacity(splits.len());
-            let mut sum: i64 = 0;
-            for share in &splits {
-                if !seen.insert(share.user_id) {
-                    return Err(DomainError::DuplicateSplitUser(share.user_id).into());
-                }
-                if share.amount_minor < 0 {
-                    return Err(DomainError::NegativeAmount(share.amount_minor).into());
-                }
-                sum = sum
-                    .checked_add(share.amount_minor)
-                    .ok_or(DomainError::Overflow)?;
-            }
-            if sum != base_amount_minor {
-                return Err(DomainError::SplitSumMismatch {
-                    expected: base_amount_minor,
-                    actual: sum,
-                }
-                .into());
-            }
-            Ok(splits)
-        }
-    }
-}
 
 /// Whether two splits, each naming a person once, give everyone the same share in any order.
 fn same_shares(a: &[SplitShare], b: &[SplitShare]) -> bool {
@@ -227,7 +164,7 @@ impl GroupSyncEngine {
             trimmed.to_owned()
         };
         let fx_snapshot = self.convert_expense(original_amount, day_rate, None, now)?;
-        let splits = resolve_splits(fx_snapshot.base_amount_minor, paid_by, split)?;
+        let splits = split.resolve(fx_snapshot.base_amount_minor, paid_by)?;
 
         let event = GroupEvent {
             event_id: Uuid::now_v7(),
@@ -298,7 +235,7 @@ impl GroupSyncEngine {
             };
 
             let new_splits = if let Some(spec) = split {
-                resolve_splits(new_fx.base_amount_minor, effective_paid_by, spec)?
+                spec.resolve(new_fx.base_amount_minor, effective_paid_by)?
             } else {
                 let participants: Vec<Uuid> = existing.splits.iter().map(|s| s.user_id).collect();
                 split_equal_for_payer(new_fx.base_amount_minor, &participants, effective_paid_by)?

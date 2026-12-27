@@ -22,6 +22,7 @@ pub use schedule::{
     first_occurrence_on_or_after,
 };
 pub use splits::{
-    LineItem, ReceiptSplitInput, SplitShare, split_equal, split_equal_for_payer, split_receipt,
-    split_weighted, split_weighted_iter, split_weighted_with_payer,
+    LineItem, ReceiptSplitInput, SplitShare, SplitSpec, WeightedShare, split_equal,
+    split_equal_for_payer, split_receipt, split_weighted, split_weighted_iter,
+    split_weighted_with_payer,
 };
