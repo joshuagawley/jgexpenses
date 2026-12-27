@@ -24,6 +24,24 @@ struct MoneyTests {
     @Test func formatsWithTheLedgersDecimalPlaces() {
         #expect(Money.format(-3546, "GBP") == "£35.46")
         #expect(Money.format(1640, "JPY") == "JP¥1,640")
+        #expect(Money.formatRate("0.7912", "GBP") == "£0.7912")
+    }
+
+    @Test func formatsAsTheRegionDoes() {
+        let (us, germany) = (Locale(identifier: "en_US"), Locale(identifier: "en_DE"))
+        #expect(Money.format(1640, "JPY", locale: us) == "¥1,640")
+        #expect(Money.format(123_450, "EUR", locale: us) == "€1,234.50")
+        #expect(Money.format(123_450, "EUR", locale: germany) == "1.234,50\u{a0}€")
+        #expect(Money.formatRate("0.7912", "GBP", locale: germany) == "0,7912\u{a0}£")
+    }
+
+    @Test(arguments: ["en_GB", "en_US", "en_DE", "en_FR", "en_CH"])
+    func amountFieldsReadBackWhatTheyShowInEveryRegion(region: String) {
+        for (minor, exponent) in [(5, 2), (123_450, 2), (1640, 0), (1234, 3)] {
+            let text = Money.input(Int64(minor), exponent: exponent, locale: Locale(identifier: region))
+            #expect(Money.parse(text, exponent: exponent) == Int64(minor))
+        }
+        #expect(Money.input(1640, exponent: 2, locale: Locale(identifier: "en_DE")) == "16,40")
     }
 }
 
@@ -137,7 +155,14 @@ struct LedgerDateTests {
         let date = LedgerDate("2026-12-14T23:59:59Z")
         #expect([date.day, date.month, date.monthYear] == ["14", "Dec", "December 2026"])
         #expect(LedgerDate("2026-09-04").short == "04 Sep 2026")
+        #expect(LedgerDate("2026-09-04").long == "04 September 2026")
         #expect(LedgerDate("nonsense").monthYear == "Unknown")
+    }
+
+    @Test func ordersDatesAsTheRegionDoes() {
+        let date = LedgerDate("2026-09-04", locale: Locale(identifier: "en_US"))
+        #expect([date.dayMonth, date.short, date.long] == ["Sep 04", "Sep 04, 2026", "September 04, 2026"])
+        #expect([date.day, date.month, date.monthYear] == ["04", "Sep", "September 2026"])
     }
 
     @Test(arguments: ["2026-01-01", "2026-03-29", "2026-10-25", "2028-02-29"])

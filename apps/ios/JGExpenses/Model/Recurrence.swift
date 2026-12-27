@@ -19,13 +19,12 @@ extension Schedule.Frequency {
 
     /// E.g. "Repeats on day 31 of each month, or the last day of shorter months."
     func hint(from start: String) -> String {
-        let weekday = Date(isoDay: start).formatted(
-            .dateTime.weekday(.wide).locale(Locale(identifier: "en_GB")))
+        let weekday = Date(isoDay: start).formatted(.dateTime.weekday(.wide))
         switch self {
         case .weekly: return String(localized: "Repeats every \(weekday).")
         case .fortnightly: return String(localized: "Repeats every second \(weekday).")
         case .monthly:
-            let day = Int(LedgerDate(start).day) ?? 1
+            let day = LedgerDate(start).dayOfMonth ?? 1
             return day > 28
                 ? String(localized: "Repeats on day \(day) of each month, or the last day of shorter months.")
                 : String(localized: "Repeats on day \(day) of each month.")

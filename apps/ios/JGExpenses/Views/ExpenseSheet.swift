@@ -242,7 +242,7 @@ struct AmountField: View {
             Text(label).layoutPriority(1).accessibilityHidden(true)
             TextField(
                 label, text: $text,
-                prompt: Text(verbatim: exponent == 0 ? "0" : "0." + String(repeating: "0", count: exponent))
+                prompt: Text(verbatim: Money.input(0, exponent: exponent))
             )
             .keyboardType(exponent == 0 ? .numberPad : .decimalPad)
             .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
@@ -257,7 +257,9 @@ struct AmountProblem: View {
     let exponent: Int
 
     var body: some View {
-        Text("Enter a positive amount (e.g. \(exponent == 0 ? "1640" : "16.40")), up to 1,000,000,000.")
+        let example = exponent == 0 ? "1640" : Money.input(1640, exponent: 2)
+        let most = 1_000_000_000.formatted()
+        Text("Enter a positive amount (e.g. \(example)), up to \(most).")
             .foregroundStyle(Theme.error)
     }
 }

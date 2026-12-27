@@ -228,7 +228,7 @@ struct ExpenseForm: Equatable {
         var note = "≈ \(Money.format(baseMinor, group.baseCurrency)) in group currency"
         if !keepsTotal {
             let date = fittingDayRate.map { LedgerDate($0.rateDate) }
-            note += date.map { " · ECB rate for \($0.day) \($0.month)" } ?? " · estimated rate"
+            note += date.map { " · ECB rate for \($0.dayMonth)" } ?? " · estimated rate"
         }
         return note
     }

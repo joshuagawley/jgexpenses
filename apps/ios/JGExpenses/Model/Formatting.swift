@@ -7,15 +7,23 @@ enum Money {
     }
 
     /// The amount without its sign; labels and colour say which way it goes.
-    static func format(_ minor: Int64, _ currency: String) -> String {
+    static func format(_ minor: Int64, _ currency: String, locale: Locale = .current) -> String {
         let digits = exponent(currency)
         let major = Decimal(sign: .plus, exponent: -digits, significand: Decimal(minor.magnitude))
         return major.formatted(
-            .currency(code: currency).precision(.fractionLength(digits))
-                .locale(Locale(identifier: "en_GB")))
+            .currency(code: currency).precision(.fractionLength(digits)).locale(locale))
     }
 
-    /// Minor units for a typed amount such as "16.40", or nil when it is not a valid one.
+    /// What one unit of another currency is worth, with every decimal place of `rate`.
+    static func formatRate(_ rate: String, _ currency: String, locale: Locale = .current) -> String {
+        guard let value = Decimal(string: rate, locale: Locale(identifier: "en_US_POSIX")) else { return rate }
+        let digits = rate.split(separator: ".").dropFirst().first?.count ?? 0
+        return value.formatted(
+            .currency(code: currency).precision(.fractionLength(digits)).locale(locale))
+    }
+
+    /// Minor units for a typed amount such as "16.40" or "16,40", or nil when it is not a valid one.
+    /// Both separators work everywhere, as keyboards do not always offer the region's own.
     static func parse(_ text: String, exponent: Int) -> Int64? {
         parse(text, exponent: exponent, orZero: false)
     }
@@ -44,40 +52,79 @@ enum Money {
     }
 
     /// Text for an amount field, which `parse` reads back.
-    static func input(_ minor: Int64, exponent: Int) -> String {
+    static func input(_ minor: Int64, exponent: Int, locale: Locale = .current) -> String {
         guard exponent > 0 else { return String(minor) }
         let digits = String(minor)
         let padded = String(repeating: "0", count: max(0, exponent + 1 - digits.count)) + digits
-        return "\(padded.dropLast(exponent)).\(padded.suffix(exponent))"
+        // `parse` reads only these two.
+        let separator = locale.decimalSeparator == "," ? "," : "."
+        return "\(padded.dropLast(exponent))\(separator)\(padded.suffix(exponent))"
     }
 }
 
 /// Ledger dates are days, so they are read from the text rather than moved between time zones.
-struct LedgerDate: Equatable {
+struct LedgerDate {
     private static let iso = Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day()
-    private static let dayStyle = style("\(day: .twoDigits)")
-    private static let monthStyle = style("\(month: .abbreviated)")
-    private static let monthYearStyle = style("\(month: .wide) \(year: .defaultDigits)")
-
-    private static func style(_ format: Date.FormatString) -> Date.VerbatimFormatStyle {
-        // Not en_GB, which shortens September to "Sept".
-        Date.VerbatimFormatStyle(
-            format: format, locale: Locale(identifier: "en"), timeZone: .gmt,
-            calendar: Calendar(identifier: .gregorian))
-    }
 
     private let date: Date?
+    private let styles: Styles
 
-    init(_ isoDate: String) { date = try? Self.iso.parse(String(isoDate.prefix(10))) }
+    init(_ isoDate: String, locale: Locale? = nil) {
+        date = try? Self.iso.parse(String(isoDate.prefix(10)))
+        styles = locale.map(Styles.init) ?? .current
+    }
 
-    var day: String { date?.formatted(Self.dayStyle) ?? "--" }
-    var month: String { date?.formatted(Self.monthStyle) ?? "---" }
-    var monthYear: String { date?.formatted(Self.monthYearStyle) ?? "Unknown" }
-}
+    /// "04" and "Sep", for showing one above the other. Side by side, use `dayMonth`.
+    var day: String { date?.formatted(styles.day) ?? "--" }
+    var month: String { date?.formatted(styles.month) ?? "---" }
 
-extension LedgerDate {
-    /// E.g. "14 Dec 2026".
-    var short: String { "\(day) \(month) \(monthYear.suffix(4))" }
+    /// E.g. "04 Sep", in the region's order.
+    var dayMonth: String { text(styles.dayMonth) }
+    /// E.g. "September 2026".
+    var monthYear: String { text(styles.monthYear) }
+    /// E.g. "04 Sep 2026".
+    var short: String { text(styles.short) }
+    /// E.g. "04 September 2026".
+    var long: String { text(styles.long) }
+
+    /// The day of the month, for text that builds a sentence around it.
+    var dayOfMonth: Int? {
+        date.map { Styles.calendar.component(.day, from: $0) }
+    }
+
+    private func text(_ style: Date.FormatStyle) -> String {
+        date?.formatted(style) ?? String(localized: "Unknown")
+    }
+
+    private struct Styles {
+        /// iOS restarts the app when the region changes.
+        static let current = Styles(.current)
+
+        /// Ledger days are Gregorian, whatever calendar the user prefers.
+        static let calendar = {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .gmt
+            return calendar
+        }()
+
+        let day: Date.VerbatimFormatStyle
+        let month: Date.FormatStyle
+        let dayMonth: Date.FormatStyle
+        let monthYear: Date.FormatStyle
+        let short: Date.FormatStyle
+        let long: Date.FormatStyle
+
+        init(_ locale: Locale) {
+            let style = Date.FormatStyle(locale: locale, calendar: Self.calendar, timeZone: .gmt)
+            day = Date.VerbatimFormatStyle(
+                format: "\(day: .twoDigits)", locale: locale, timeZone: .gmt, calendar: Self.calendar)
+            month = style.month(.abbreviated)
+            dayMonth = style.day(.twoDigits).month(.abbreviated)
+            monthYear = style.month(.wide).year()
+            short = style.day(.twoDigits).month(.abbreviated).year()
+            long = style.day(.twoDigits).month(.wide).year()
+        }
+    }
 }
 
 extension Date {
@@ -136,7 +183,6 @@ extension LedgerEntry {
     /// E.g. "1 USD = £0.79", for entries in another currency than their group's.
     var rateLabel: String? {
         guard let fxRateValue else { return nil }
-        let symbol = Money.format(0, baseCurrency).prefix { !$0.isNumber }
-        return "1 \(currency) = \(symbol)\(fxRateValue)"
+        return "1 \(currency) = \(Money.formatRate(fxRateValue, baseCurrency))"
     }
 }

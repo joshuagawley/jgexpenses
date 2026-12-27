@@ -102,7 +102,7 @@ struct InboxView: View {
             AdaptiveRow {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.merchant).fontWeight(.semibold)
-                    Text("\(date.day) \(date.month) · \(item.bank)")
+                    Text("\(date.dayMonth) · \(item.bank)")
                         .font(.footnote).foregroundStyle(Theme.textSecondary)
                 }
             } trailing: {

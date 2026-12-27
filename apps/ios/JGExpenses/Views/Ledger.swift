@@ -196,7 +196,7 @@ private struct ExpenseRow: View {
             // Beside each other, neither the name nor the amount would fit at these sizes.
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: DesignTokens.spacingXs) {
-                    Text("\(date.day) \(date.month)")
+                    Text(date.dayMonth)
                         .font(.footnote).monospacedDigit()
                         .foregroundStyle(Theme.textSecondary)
                     description
@@ -347,7 +347,7 @@ struct EntryDetailSheet: View {
                         .foregroundStyle(Theme.pending)
                 }
                 Section {
-                    LabeledContent("Date", value: "\(date.day) \(date.monthYear)")
+                    LabeledContent("Date", value: date.long)
                     LabeledContent("Group", value: entry.groupName)
                     LabeledContent("Paid by", value: entry.payerName)
                     LabeledContent("Total", value: Money.format(entry.amountMinor, entry.currency))

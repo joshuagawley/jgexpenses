@@ -135,6 +135,9 @@
     "waiting for an exchange rate" : {
       "comment" : "Follows “Repeating expense saved · ”."
     },
+    "Unknown" : {
+      "comment" : "Shown in place of a date that cannot be read"
+    },
     "Weekly" : {},
     "You are offline. Reconnect to save a repeating expense, or choose Never to add it once." : {},
     "You are offline. Reconnect to save a repeating expense." : {},
