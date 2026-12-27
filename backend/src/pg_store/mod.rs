@@ -1,6 +1,6 @@
 mod app_store;
 mod bank_inbox;
-mod fx;
+pub(crate) mod fx;
 mod groups;
 mod invites;
 mod receipts;

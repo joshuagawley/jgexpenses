@@ -1,9 +1,37 @@
 use chrono::NaiveDate;
 use jgexpenses_domain::{Currency, Decimal, FxRate};
+use sqlx::PgExecutor;
 
 use crate::{error::ApiError, group_log::parse_db_currency};
 
 use super::PgLedgerStore;
+
+/// The newest stored rate dated `day` or earlier.
+pub(crate) async fn fx_rate_on_or_before(
+    db: impl PgExecutor<'_>,
+    from: Currency,
+    to: Currency,
+    day: NaiveDate,
+) -> Result<Option<FxRate>, ApiError> {
+    let row: Option<(NaiveDate, Decimal)> = sqlx::query_as(
+        "SELECT rate_date, rate
+         FROM fx_rates
+         WHERE from_currency = $1 AND to_currency = $2 AND rate_date <= $3
+         ORDER BY rate_date DESC
+         LIMIT 1",
+    )
+    .bind(from.code())
+    .bind(to.code())
+    .bind(day)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|(rate_date, rate)| FxRate {
+        rate_date,
+        from,
+        to,
+        rate,
+    }))
+}
 
 impl PgLedgerStore {
     pub async fn list_active_base_currencies(&self) -> Result<Vec<Currency>, ApiError> {
@@ -25,33 +53,6 @@ impl PgLedgerStore {
                 .fetch_one(&self.pool)
                 .await?;
         Ok(date)
-    }
-
-    /// The newest stored rate dated `day` or earlier.
-    pub async fn fx_rate_on_or_before(
-        &self,
-        from: Currency,
-        to: Currency,
-        day: NaiveDate,
-    ) -> Result<Option<FxRate>, ApiError> {
-        let row: Option<(NaiveDate, Decimal)> = sqlx::query_as(
-            "SELECT rate_date, rate
-             FROM fx_rates
-             WHERE from_currency = $1 AND to_currency = $2 AND rate_date <= $3
-             ORDER BY rate_date DESC
-             LIMIT 1",
-        )
-        .bind(from.code())
-        .bind(to.code())
-        .bind(day)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|(rate_date, rate)| FxRate {
-            rate_date,
-            from,
-            to,
-            rate,
-        }))
     }
 
     pub async fn upsert_fx_rates(&self, rates: &[FxRate]) -> Result<usize, ApiError> {

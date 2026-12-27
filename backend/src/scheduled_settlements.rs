@@ -1,21 +1,21 @@
 use std::collections::HashSet;
 
-use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc};
-use jgexpenses_domain::{
-    EventKind, GroupEvent, RecurrenceFrequency, ScheduledSettlementStatus, due_occurrences,
-    first_occurrence_on_or_after,
-};
+use chrono::{DateTime, NaiveDate, Utc};
+use jgexpenses_domain::{EventKind, GroupEvent, RecurrenceFrequency, ScheduledSettlementStatus};
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
 
 use crate::{
-    error::ApiError, group_log::GroupLog, pg_store::PgLedgerStore, store::ScheduledSettlement,
+    due_items::occurrence_timestamp,
+    error::ApiError,
+    group_log::GroupLog,
+    pg_store::PgLedgerStore,
+    schedule_timing::{Timing, TimingChange},
+    store::ScheduledSettlement,
 };
 
 const SCHEDULED_EVENT_NS: Uuid = Uuid::from_u128(0x7c91_0d10_4a58_47c5_9c2e_8f2a_1100_0001);
 const SCHEDULED_ITEM_NS: Uuid = Uuid::from_u128(0x7c91_0d10_4a58_47c5_9c2e_8f2a_1100_0002);
-const MAX_CATCHUP_OCCURRENCES: usize = 64;
-const MAX_PAST_START_DAYS: i64 = 366;
 const MAX_NOTE_CHARS: usize = 120;
 
 type Tx<'c> = Transaction<'c, Postgres>;
@@ -45,12 +45,7 @@ pub struct UpdateScheduledSettlementInput {
 }
 
 fn scheduled_from_row(row: &PgRow) -> Result<ScheduledSettlement, ApiError> {
-    let freq_raw: String = row.try_get("frequency")?;
-    let status_raw: String = row.try_get("status")?;
-    let frequency = RecurrenceFrequency::parse_db(&freq_raw)
-        .map_err(|e| ApiError::Internal(format!("invalid schedule frequency in db: {e}")))?;
-    let status = ScheduledSettlementStatus::parse_db(&status_raw)
-        .map_err(|e| ApiError::Internal(format!("invalid schedule status in db: {e}")))?;
+    let timing = Timing::from_row(row)?;
 
     Ok(ScheduledSettlement {
         id: row.try_get("id")?,
@@ -59,11 +54,11 @@ fn scheduled_from_row(row: &PgRow) -> Result<ScheduledSettlement, ApiError> {
         to_user: row.try_get("to_user")?,
         base_amount_minor: row.try_get("base_amount_minor")?,
         note: row.try_get("note")?,
-        frequency,
-        start_date: row.try_get("start_date")?,
-        end_date: row.try_get("end_date")?,
-        next_run_date: row.try_get("next_run_date")?,
-        status,
+        frequency: timing.frequency,
+        start_date: timing.start_date,
+        end_date: timing.end_date,
+        next_run_date: timing.next_run_date,
+        status: timing.status,
         created_by: row.try_get("created_by")?,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
@@ -86,13 +81,20 @@ fn normalize_note(note: Option<String>) -> Result<Option<String>, ApiError> {
     Ok(Some(trimmed.to_owned()))
 }
 
-fn validate_schedule_fields(
+const fn timing_of(schedule: &ScheduledSettlement) -> Timing {
+    Timing {
+        frequency: schedule.frequency,
+        start_date: schedule.start_date,
+        end_date: schedule.end_date,
+        next_run_date: schedule.next_run_date,
+        status: schedule.status,
+    }
+}
+
+fn validate_transfer(
     from_user: Uuid,
     to_user: Uuid,
     base_amount_minor: i64,
-    start_date: NaiveDate,
-    end_date: Option<NaiveDate>,
-    check_start_age_for_today: Option<NaiveDate>,
 ) -> Result<(), ApiError> {
     if base_amount_minor <= 0 {
         return Err(ApiError::BadRequest(
@@ -104,29 +106,7 @@ fn validate_schedule_fields(
             "payer and recipient must be different group members".into(),
         ));
     }
-    if let Some(today) = check_start_age_for_today
-        && start_date < today - Duration::days(MAX_PAST_START_DAYS)
-    {
-        return Err(ApiError::BadRequest(
-            "start date cannot be more than 1 year in the past".into(),
-        ));
-    }
-    if let Some(end) = end_date
-        && end < start_date
-    {
-        return Err(ApiError::BadRequest(
-            "end date must be on or after start date".into(),
-        ));
-    }
     Ok(())
-}
-
-fn occurrence_timestamp(due_date: NaiveDate, now: DateTime<Utc>) -> DateTime<Utc> {
-    if due_date == now.date_naive() {
-        return now;
-    }
-    let noon = NaiveTime::from_hms_opt(12, 0, 0).unwrap_or(NaiveTime::MIN);
-    due_date.and_time(noon).and_utc()
 }
 
 fn build_scheduled_event(
@@ -153,7 +133,10 @@ fn build_scheduled_event(
     }
 }
 
-async fn fetch_member_ids(tx: &mut Tx<'_>, group_id: Uuid) -> Result<HashSet<Uuid>, ApiError> {
+pub(crate) async fn fetch_member_ids(
+    tx: &mut Tx<'_>,
+    group_id: Uuid,
+) -> Result<HashSet<Uuid>, ApiError> {
     let ids: Vec<Uuid> =
         sqlx::query_scalar("SELECT user_id FROM group_members WHERE group_id = $1")
             .bind(group_id)
@@ -203,24 +186,19 @@ async fn pause_schedule_in_tx(tx: &mut Tx<'_>, schedule_id: Uuid) -> Result<(), 
     Ok(())
 }
 
-async fn advance_schedule_in_tx(
+async fn save_progress_in_tx(
     tx: &mut Tx<'_>,
     schedule_id: Uuid,
-    next_run_date: Option<NaiveDate>,
+    timing: Timing,
 ) -> Result<(), ApiError> {
-    let next_status = if next_run_date.is_some() {
-        ScheduledSettlementStatus::Active.as_str()
-    } else {
-        ScheduledSettlementStatus::Completed.as_str()
-    };
     sqlx::query(
         "UPDATE scheduled_settlements
          SET next_run_date = $2, status = $3, updated_at = NOW()
          WHERE id = $1",
     )
     .bind(schedule_id)
-    .bind(next_run_date)
-    .bind(next_status)
+    .bind(timing.next_run_date)
+    .bind(timing.status.as_str())
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -244,11 +222,7 @@ struct ResolvedScheduleUpdate {
     to_user: Uuid,
     base_amount_minor: i64,
     note: Option<String>,
-    frequency: RecurrenceFrequency,
-    start_date: NaiveDate,
-    end_date: Option<NaiveDate>,
-    next_run_date: Option<NaiveDate>,
-    status: ScheduledSettlementStatus,
+    timing: Timing,
 }
 
 fn resolve_schedule_update(
@@ -266,93 +240,28 @@ fn resolve_schedule_update(
         Some(raw) => normalize_note(Some(raw))?,
         None => existing.note.clone(),
     };
-    let frequency = input.frequency.unwrap_or(existing.frequency);
-    let start_date = input.start_date.unwrap_or(existing.start_date);
-    let end_date = if input.clear_end_date {
-        None
-    } else {
-        input.end_date.or(existing.end_date)
-    };
-    let target_status = match input.status {
-        Some(ScheduledSettlementStatus::Completed) => {
-            return Err(ApiError::BadRequest(
-                "status can only be set to active or paused".into(),
-            ));
-        }
-        Some(status) => status,
-        None => existing.status,
-    };
-
-    let start_date_changed = input
-        .start_date
-        .is_some_and(|next| next != existing.start_date);
-    validate_schedule_fields(
-        from_user,
-        to_user,
-        base_amount_minor,
-        start_date,
-        end_date,
-        start_date_changed.then_some(today),
-    )?;
-    if target_status == ScheduledSettlementStatus::Active {
-        require_schedule_participants_active(members, from_user, to_user)?;
-    }
-
-    let schedule_changed = frequency != existing.frequency
-        || start_date != existing.start_date
-        || end_date != existing.end_date;
-    let (status, next_run_date) = compute_updated_next_run(
-        existing,
-        target_status,
-        frequency,
-        start_date,
-        end_date,
-        schedule_changed,
+    validate_transfer(from_user, to_user, base_amount_minor)?;
+    let timing = timing_of(existing).changed(
+        TimingChange {
+            frequency: input.frequency,
+            start_date: input.start_date,
+            end_date: input.end_date,
+            clear_end_date: input.clear_end_date,
+            status: input.status,
+        },
         today,
     )?;
+    if timing.status == ScheduledSettlementStatus::Active {
+        require_schedule_participants_active(members, from_user, to_user)?;
+    }
 
     Ok(ResolvedScheduleUpdate {
         from_user,
         to_user,
         base_amount_minor,
         note,
-        frequency,
-        start_date,
-        end_date,
-        next_run_date,
-        status,
+        timing,
     })
-}
-
-fn compute_updated_next_run(
-    existing: &ScheduledSettlement,
-    target_status: ScheduledSettlementStatus,
-    frequency: RecurrenceFrequency,
-    start_date: NaiveDate,
-    end_date: Option<NaiveDate>,
-    schedule_changed: bool,
-    today: NaiveDate,
-) -> Result<(ScheduledSettlementStatus, Option<NaiveDate>), ApiError> {
-    if target_status == ScheduledSettlementStatus::Paused {
-        return Ok((ScheduledSettlementStatus::Paused, existing.next_run_date));
-    }
-
-    let resuming = existing.status != ScheduledSettlementStatus::Active;
-    if !resuming
-        && !schedule_changed
-        && let Some(current_next) = existing.next_run_date
-    {
-        return Ok((ScheduledSettlementStatus::Active, Some(current_next)));
-    }
-
-    let next = first_occurrence_on_or_after(start_date, frequency, today)
-        .filter(|date| end_date.is_none_or(|end| *date <= end));
-    if next.is_none() {
-        return Err(ApiError::BadRequest(
-            "no future occurrences remain before the end date".into(),
-        ));
-    }
-    Ok((ScheduledSettlementStatus::Active, next))
 }
 
 impl PgLedgerStore {
@@ -391,84 +300,14 @@ impl PgLedgerStore {
                 pause_schedule_in_tx(tx, schedule.id).await?;
                 continue;
             }
-            let Some(next_run_date) = schedule.next_run_date else {
-                continue;
-            };
-            let (due_dates, next_after) = due_occurrences(
-                next_run_date,
-                schedule.start_date.day(),
-                schedule.frequency,
-                schedule.end_date,
-                today,
-                MAX_CATCHUP_OCCURRENCES,
-            );
-            for due_date in due_dates {
+            let mut timing = timing_of(&schedule);
+            for due_date in timing.take_due(today) {
                 events.push(build_scheduled_event(&schedule, due_date, now));
             }
-            advance_schedule_in_tx(tx, schedule.id, next_after).await?;
+            save_progress_in_tx(tx, schedule.id, timing).await?;
         }
 
         log.append_idempotent_batch(tx, &events).await
-    }
-
-    pub async fn materialize_due_for_group_if_needed(
-        &self,
-        group_id: Uuid,
-        now: DateTime<Utc>,
-    ) -> Result<usize, ApiError> {
-        let has_due: bool = sqlx::query_scalar(
-            "SELECT EXISTS (
-                 SELECT 1
-                 FROM scheduled_settlements
-                 WHERE group_id = $1
-                   AND status = 'active'
-                   AND next_run_date IS NOT NULL
-                   AND next_run_date <= $2
-             )",
-        )
-        .bind(group_id)
-        .bind(now.date_naive())
-        .fetch_one(self.pool())
-        .await?;
-
-        if !has_due {
-            return Ok(0);
-        }
-
-        let mut tx = self.pool().begin().await?;
-        let mut log = GroupLog::lock(&mut tx, group_id).await?;
-        let inserted = Self::materialize_due_for_group_in_tx(&mut tx, &mut log, now).await?;
-        tx.commit().await?;
-        Ok(inserted)
-    }
-
-    pub async fn materialize_all_due_scheduled_settlements(
-        &self,
-        now: DateTime<Utc>,
-    ) -> Result<(usize, usize), ApiError> {
-        let group_ids: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT DISTINCT group_id
-             FROM scheduled_settlements
-             WHERE status = 'active'
-               AND next_run_date IS NOT NULL
-               AND next_run_date <= $1
-             ORDER BY group_id ASC",
-        )
-        .bind(now.date_naive())
-        .fetch_all(self.pool())
-        .await?;
-
-        let mut groups_processed = 0_usize;
-        let mut settlements_recorded = 0_usize;
-        for group_id in group_ids {
-            let mut tx = self.pool().begin().await?;
-            let mut log = GroupLog::lock(&mut tx, group_id).await?;
-            let recorded = Self::materialize_due_for_group_in_tx(&mut tx, &mut log, now).await?;
-            tx.commit().await?;
-            groups_processed += 1;
-            settlements_recorded += recorded;
-        }
-        Ok((groups_processed, settlements_recorded))
     }
 
     pub async fn list_scheduled_settlements(
@@ -478,8 +317,7 @@ impl PgLedgerStore {
         now: DateTime<Utc>,
     ) -> Result<Vec<ScheduledSettlement>, ApiError> {
         self.verify_group_member(group_id, actor_id).await?;
-        self.materialize_due_for_group_if_needed(group_id, now)
-            .await?;
+        self.record_due_for_group(group_id, now).await?;
 
         let rows = sqlx::query(
             "SELECT id, group_id, from_user, to_user, base_amount_minor, note, frequency,
@@ -506,14 +344,8 @@ impl PgLedgerStore {
     ) -> Result<(ScheduledSettlement, usize), ApiError> {
         let today = now.date_naive();
         let note = normalize_note(input.note)?;
-        validate_schedule_fields(
-            input.from_user,
-            input.to_user,
-            input.base_amount_minor,
-            input.start_date,
-            input.end_date,
-            Some(today),
-        )?;
+        validate_transfer(input.from_user, input.to_user, input.base_amount_minor)?;
+        let timing = Timing::starting(input.frequency, input.start_date, input.end_date, today)?;
 
         let mut tx = self.pool().begin().await?;
         let mut log = GroupLog::lock(&mut tx, group_id).await?;
@@ -539,7 +371,7 @@ impl PgLedgerStore {
         .bind(input.frequency.as_str())
         .bind(input.start_date)
         .bind(input.end_date)
-        .bind(Some(input.start_date))
+        .bind(timing.next_run_date)
         .bind(actor_id)
         .bind(now)
         .execute(&mut *tx)
@@ -594,17 +426,17 @@ impl PgLedgerStore {
         .bind(resolved.to_user)
         .bind(resolved.base_amount_minor)
         .bind(&resolved.note)
-        .bind(resolved.frequency.as_str())
-        .bind(resolved.start_date)
-        .bind(resolved.end_date)
-        .bind(resolved.next_run_date)
-        .bind(resolved.status.as_str())
+        .bind(resolved.timing.frequency.as_str())
+        .bind(resolved.timing.start_date)
+        .bind(resolved.timing.end_date)
+        .bind(resolved.timing.next_run_date)
+        .bind(resolved.timing.status.as_str())
         .bind(now)
         .execute(&mut *tx)
         .await?;
 
-        let materialized = if resolved.status == ScheduledSettlementStatus::Active
-            && resolved.next_run_date.is_some_and(|d| d <= today)
+        let materialized = if resolved.timing.status == ScheduledSettlementStatus::Active
+            && resolved.timing.next_run_date.is_some_and(|d| d <= today)
         {
             Self::materialize_due_for_group_in_tx(&mut tx, &mut log, now).await?
         } else {

@@ -1,13 +1,18 @@
-use std::{ops::Deref, sync::Arc};
+use std::{ops::Deref, sync::Arc, time::Duration};
 
+use chrono::{DateTime, Utc};
 use sqlx::{
     PgPool, SqlSafeStr,
     migrate::{Migration, MigrationType, Migrator},
 };
 
+use uuid::Uuid;
+
 use crate::{
     app_store::AppStoreVerifier,
     config::AppConfig,
+    due_items::DueCounts,
+    error::ApiError,
     fx::{FrankfurterFxProvider, FxIngestor},
     oidc::OidcVerifier,
     pg_store::PgLedgerStore,
@@ -40,6 +45,7 @@ fn migrator() -> Migrator {
         7 => "0007_display_name_onboarding",
         8 => "0008_scheduled_settlements",
         9 => "0009_app_store_notifications",
+        10 => "0010_recurring_expenses",
     ])
 }
 
@@ -62,6 +68,9 @@ pub struct AppStateInner {
     pub allow_dev_auth: bool,
 }
 
+/// How long a request waits for exchange rates. What it misses stays due for the daily run.
+const RATE_FETCH_LIMIT: Duration = Duration::from_secs(20);
+
 #[derive(Clone)]
 pub struct AppState(Arc<AppStateInner>);
 
@@ -76,6 +85,50 @@ impl Deref for AppState {
 impl AppState {
     pub fn new(inner: AppStateInner) -> Self {
         Self(Arc::new(inner))
+    }
+
+    /// Stores the exchange rates that due expenses need, so none are fetched while a group is
+    /// locked.
+    async fn fetch_due_rates(
+        &self,
+        group_ids: Option<&[Uuid]>,
+        now: DateTime<Utc>,
+    ) -> Result<(), ApiError> {
+        for (from, to, date) in self.store.rates_for_due_expenses(group_ids, now).await? {
+            self.fx_ingestor.rate_on(from, to, date).await?;
+        }
+        Ok(())
+    }
+
+    /// As [`Self::fetch_due_rates`], for a request that someone is waiting on.
+    pub async fn fetch_due_rates_for_groups(
+        &self,
+        group_ids: &[Uuid],
+        now: DateTime<Utc>,
+    ) -> Result<(), ApiError> {
+        let fetch = self.fetch_due_rates(Some(group_ids), now);
+        tokio::time::timeout(RATE_FETCH_LIMIT, fetch)
+            .await
+            .unwrap_or_else(|_| {
+                tracing::warn!("gave up waiting for exchange rates");
+                Ok(())
+            })
+    }
+
+    /// Records what is due in one group.
+    pub async fn record_due_for_group(
+        &self,
+        group_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<DueCounts, ApiError> {
+        self.fetch_due_rates_for_groups(&[group_id], now).await?;
+        self.store.record_due_for_group(group_id, now).await
+    }
+
+    /// Records what is due in every group, returning how many groups had something due.
+    pub async fn record_all_due(&self, now: DateTime<Utc>) -> Result<(usize, DueCounts), ApiError> {
+        self.fetch_due_rates(None, now).await?;
+        self.store.record_all_due(now).await
     }
 
     #[cfg(test)]

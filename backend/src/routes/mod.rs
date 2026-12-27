@@ -5,6 +5,7 @@ pub mod client_errors;
 pub mod fx;
 pub mod health;
 pub mod receipts;
+pub mod recurring_expenses;
 pub mod scheduled_settlements;
 pub mod sync;
 #[cfg(test)]
@@ -103,6 +104,18 @@ fn scheduled_settlements_router() -> OpenApiRouter<AppState> {
         ))
 }
 
+fn recurring_expenses_router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(
+            recurring_expenses::list_recurring_expenses,
+            recurring_expenses::create_recurring_expense
+        ))
+        .routes(routes!(
+            recurring_expenses::update_recurring_expense,
+            recurring_expenses::delete_recurring_expense
+        ))
+}
+
 pub fn api_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health::healthz))
@@ -110,6 +123,7 @@ pub fn api_router() -> OpenApiRouter<AppState> {
         .merge(auth_router())
         .merge(groups_router())
         .merge(scheduled_settlements_router())
+        .merge(recurring_expenses_router())
         .routes(routes!(bank_inbox::list_bank_inbox))
         .routes(routes!(bank_inbox::dismiss_bank_transaction))
         .routes(routes!(bank_inbox::restore_bank_transaction))

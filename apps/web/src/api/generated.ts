@@ -137,9 +137,45 @@ export type RecurrenceFrequency = "weekly" | "fortnightly" | "monthly"
 
 export const RecurrenceFrequency = Schema.Literals(["weekly", "fortnightly", "monthly"]).annotate({ "description": "Recurrence cadence for a scheduled settlement.", "identifier": "RecurrenceFrequency" })
 
+export type Money = { readonly "amount_minor": number, readonly "currency": string } & { readonly [x: string]: Schema.Json }
+
+export const Money = Schema.StructWithRest(Schema.Struct({ "amount_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "currency": Schema.String.annotate({ "examples": ["GBP"] }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Monetary amount stored in integer minor units (e.g. pence for GBP, cents for EUR/USD).", "identifier": "Money" })
+
+export type WeightedShare = { readonly "user_id": string, readonly "weight": number } & { readonly [x: string]: Schema.Json }
+
+export const WeightedShare = Schema.StructWithRest(Schema.Struct({ "user_id": Schema.String.annotate({ "format": "uuid" }), "weight": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })).check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "WeightedShare" })
+
+export type SplitShare = { readonly "amount_minor": number, readonly "user_id": string } & { readonly [x: string]: Schema.Json }
+
+export const SplitShare = Schema.StructWithRest(Schema.Struct({ "amount_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "user_id": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "SplitShare" })
+
+export type SplitSpec = { readonly "mode": "equal", readonly "participants": globalThis.ReadonlyArray<string> } & { readonly [x: string]: Schema.Json } | { readonly "mode": "weighted", readonly "weights": globalThis.ReadonlyArray<WeightedShare> } & { readonly [x: string]: Schema.Json } | { readonly "mode": "exact", readonly "splits": globalThis.ReadonlyArray<SplitShare> } & { readonly [x: string]: Schema.Json }
+
+export const SplitSpec = Schema.Union([Schema.StructWithRest(Schema.Struct({ "mode": Schema.Literal("equal"), "participants": Schema.Array(Schema.String.annotate({ "format": "uuid" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]), Schema.StructWithRest(Schema.Struct({ "mode": Schema.Literal("weighted"), "weights": Schema.Array(WeightedShare) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]), Schema.StructWithRest(Schema.Struct({ "mode": Schema.Literal("exact"), "splits": Schema.Array(SplitShare) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))])], { mode: "oneOf" }).annotate({ "description": "How to split an expense, before its amount is known in the group's base currency.", "identifier": "SplitSpec" })
+
 export type ScheduledSettlementStatus = "active" | "paused" | "completed"
 
 export const ScheduledSettlementStatus = Schema.Literals(["active", "paused", "completed"]).annotate({ "description": "Lifecycle status of a scheduled settlement.", "identifier": "ScheduledSettlementStatus" })
+
+export type RecurringExpense = { readonly "created_at": string, readonly "created_by": string, readonly "description": string, readonly "end_date"?: string | null, readonly "frequency": RecurrenceFrequency, readonly "group_id": string, readonly "id": string, readonly "next_run_date"?: string | null, readonly "original_amount": Money, readonly "paid_by": string, readonly "split": SplitSpec, readonly "start_date": string, readonly "status": ScheduledSettlementStatus, readonly "updated_at": string } & { readonly [x: string]: Schema.Json }
+
+export const RecurringExpense = Schema.StructWithRest(Schema.Struct({ "created_at": Schema.String.annotate({ "format": "date-time" }), "created_by": Schema.String.annotate({ "format": "uuid" }), "description": Schema.String, "end_date": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "date" })), "frequency": RecurrenceFrequency, "group_id": Schema.String.annotate({ "format": "uuid" }), "id": Schema.String.annotate({ "format": "uuid" }), "next_run_date": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "description": "In the past while the expense waits for an exchange rate.", "format": "date" })), "original_amount": Money, "paid_by": Schema.String.annotate({ "format": "uuid" }), "split": SplitSpec, "start_date": Schema.String.annotate({ "format": "date" }), "status": ScheduledSettlementStatus, "updated_at": Schema.String.annotate({ "format": "date-time" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Adds an expense to its group on each due date.", "identifier": "RecurringExpense" })
+
+export type ListRecurringExpensesResponse = { readonly "recurring_expenses": globalThis.ReadonlyArray<RecurringExpense> } & { readonly [x: string]: Schema.Json }
+
+export const ListRecurringExpensesResponse = Schema.StructWithRest(Schema.Struct({ "recurring_expenses": Schema.Array(RecurringExpense) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "ListRecurringExpensesResponse" })
+
+export type CreateRecurringExpenseRequest = { readonly "description": string, readonly "end_date"?: string | null, readonly "frequency": RecurrenceFrequency, readonly "original_amount": Money, readonly "paid_by": string, readonly "split": SplitSpec, readonly "start_date"?: string | null } & { readonly [x: string]: Schema.Json }
+
+export const CreateRecurringExpenseRequest = Schema.StructWithRest(Schema.Struct({ "description": Schema.String, "end_date": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "date" })), "frequency": RecurrenceFrequency, "original_amount": Money, "paid_by": Schema.String.annotate({ "format": "uuid" }), "split": SplitSpec, "start_date": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "description": "Day of the first expense; today if absent.", "format": "date" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "CreateRecurringExpenseRequest" })
+
+export type SavedRecurringExpenseResponse = { readonly "materialized_count": number, readonly "recurring_expense": RecurringExpense } & { readonly [x: string]: Schema.Json }
+
+export const SavedRecurringExpenseResponse = Schema.StructWithRest(Schema.Struct({ "materialized_count": Schema.Number.annotate({ "description": "How many expenses the group gained, so that the client knows to sync." }).check(Schema.isInt().annotate({ "expected": "an integer" })).check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), "recurring_expense": RecurringExpense }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "SavedRecurringExpenseResponse" })
+
+export type UpdateRecurringExpenseRequest = { readonly "clear_end_date"?: boolean, readonly "description"?: string | null, readonly "end_date"?: string | null, readonly "frequency"?: RecurrenceFrequency | null, readonly "original_amount"?: Money | null, readonly "paid_by"?: string | null, readonly "split"?: SplitSpec | null, readonly "start_date"?: string | null, readonly "status"?: ScheduledSettlementStatus | null } & { readonly [x: string]: Schema.Json }
+
+export const UpdateRecurringExpenseRequest = Schema.StructWithRest(Schema.Struct({ "clear_end_date": Schema.optionalKey(Schema.Boolean), "description": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])), "end_date": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "date" })), "frequency": Schema.optionalKey(Schema.Union([RecurrenceFrequency, Schema.Null], { mode: "oneOf" })), "original_amount": Schema.optionalKey(Schema.Union([Money, Schema.Null], { mode: "oneOf" })), "paid_by": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "uuid" })), "split": Schema.optionalKey(Schema.Union([SplitSpec, Schema.Null], { mode: "oneOf" })), "start_date": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "format": "date" })), "status": Schema.optionalKey(Schema.Union([ScheduledSettlementStatus, Schema.Null], { mode: "oneOf" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Absent fields are left alone. Changes apply to expenses not yet recorded.", "identifier": "UpdateRecurringExpenseRequest" })
 
 export type ScheduledSettlement = { readonly "base_amount_minor": number, readonly "created_at": string, readonly "created_by": string, readonly "end_date"?: string | null, readonly "frequency": RecurrenceFrequency, readonly "from_user": string, readonly "group_id": string, readonly "id": string, readonly "next_run_date"?: string | null, readonly "note"?: string | null, readonly "start_date": string, readonly "status": ScheduledSettlementStatus, readonly "to_user": string, readonly "updated_at": string } & { readonly [x: string]: Schema.Json }
 
@@ -172,14 +208,6 @@ export const FxSource = Schema.Literals(["cached_estimate", "daily_official", "b
 export type FxSnapshot = { readonly "base_amount_minor": number, readonly "base_currency": string, readonly "rate": string, readonly "rate_date": string, readonly "source": FxSource } & { readonly [x: string]: Schema.Json }
 
 export const FxSnapshot = Schema.StructWithRest(Schema.Struct({ "base_amount_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "base_currency": Schema.String.annotate({ "examples": ["GBP"] }), "rate": Schema.String.annotate({ "examples": ["0.855"] }), "rate_date": Schema.String.annotate({ "format": "date" }), "source": FxSource }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "FxSnapshot" })
-
-export type Money = { readonly "amount_minor": number, readonly "currency": string } & { readonly [x: string]: Schema.Json }
-
-export const Money = Schema.StructWithRest(Schema.Struct({ "amount_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "currency": Schema.String.annotate({ "examples": ["GBP"] }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Monetary amount stored in integer minor units (e.g. pence for GBP, cents for EUR/USD).", "identifier": "Money" })
-
-export type SplitShare = { readonly "amount_minor": number, readonly "user_id": string } & { readonly [x: string]: Schema.Json }
-
-export const SplitShare = Schema.StructWithRest(Schema.Struct({ "amount_minor": Schema.Number.annotate({ "format": "int64" }).check(Schema.isInt().annotate({ "expected": "an integer" })), "user_id": Schema.String.annotate({ "format": "uuid" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "SplitShare" })
 
 export type ExpenseAmountPatch = { readonly "fx_snapshot": FxSnapshot, readonly "original_amount": Money, readonly "splits": globalThis.ReadonlyArray<SplitShare> }
 
@@ -581,6 +609,98 @@ export type ReparseReceipt404 = NotFoundBody
 
 export const ReparseReceipt404 = NotFoundBody
 
+export type ListRecurringExpensesPathParams = { readonly "group_id": string }
+
+export const ListRecurringExpensesPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type ListRecurringExpenses200 = ListRecurringExpensesResponse
+
+export const ListRecurringExpenses200 = ListRecurringExpensesResponse
+
+export type ListRecurringExpenses401 = UnauthorizedBody
+
+export const ListRecurringExpenses401 = UnauthorizedBody
+
+export type ListRecurringExpenses403 = ForbiddenBody
+
+export const ListRecurringExpenses403 = ForbiddenBody
+
+export type ListRecurringExpenses404 = NotFoundBody
+
+export const ListRecurringExpenses404 = NotFoundBody
+
+export type CreateRecurringExpensePathParams = { readonly "group_id": string }
+
+export const CreateRecurringExpensePathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type CreateRecurringExpenseRequestJson = CreateRecurringExpenseRequest
+
+export const CreateRecurringExpenseRequestJson = CreateRecurringExpenseRequest
+
+export type CreateRecurringExpense201 = SavedRecurringExpenseResponse
+
+export const CreateRecurringExpense201 = SavedRecurringExpenseResponse
+
+export type CreateRecurringExpense400 = BadRequestBody
+
+export const CreateRecurringExpense400 = BadRequestBody
+
+export type CreateRecurringExpense401 = UnauthorizedBody
+
+export const CreateRecurringExpense401 = UnauthorizedBody
+
+export type CreateRecurringExpense403 = ForbiddenBody
+
+export const CreateRecurringExpense403 = ForbiddenBody
+
+export type CreateRecurringExpense404 = NotFoundBody
+
+export const CreateRecurringExpense404 = NotFoundBody
+
+export type DeleteRecurringExpensePathParams = { readonly "group_id": string, readonly "recurring_expense_id": string }
+
+export const DeleteRecurringExpensePathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }), "recurring_expense_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type DeleteRecurringExpense401 = UnauthorizedBody
+
+export const DeleteRecurringExpense401 = UnauthorizedBody
+
+export type DeleteRecurringExpense403 = ForbiddenBody
+
+export const DeleteRecurringExpense403 = ForbiddenBody
+
+export type DeleteRecurringExpense404 = NotFoundBody
+
+export const DeleteRecurringExpense404 = NotFoundBody
+
+export type UpdateRecurringExpensePathParams = { readonly "group_id": string, readonly "recurring_expense_id": string }
+
+export const UpdateRecurringExpensePathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }), "recurring_expense_id": Schema.String.annotate({ "format": "uuid" }) })
+
+export type UpdateRecurringExpenseRequestJson = UpdateRecurringExpenseRequest
+
+export const UpdateRecurringExpenseRequestJson = UpdateRecurringExpenseRequest
+
+export type UpdateRecurringExpense200 = SavedRecurringExpenseResponse
+
+export const UpdateRecurringExpense200 = SavedRecurringExpenseResponse
+
+export type UpdateRecurringExpense400 = BadRequestBody
+
+export const UpdateRecurringExpense400 = BadRequestBody
+
+export type UpdateRecurringExpense401 = UnauthorizedBody
+
+export const UpdateRecurringExpense401 = UnauthorizedBody
+
+export type UpdateRecurringExpense403 = ForbiddenBody
+
+export const UpdateRecurringExpense403 = ForbiddenBody
+
+export type UpdateRecurringExpense404 = NotFoundBody
+
+export const UpdateRecurringExpense404 = NotFoundBody
+
 export type ListScheduledSettlementsPathParams = { readonly "group_id": string }
 
 export const ListScheduledSettlementsPathParams = Schema.Struct({ "group_id": Schema.String.annotate({ "format": "uuid" }) })
@@ -842,6 +962,18 @@ class GroupsGroup extends HttpApiGroup.make("Groups")
     HttpApiEndpoint.delete("removeGroupMember", "/v1/groups/:group_id/members/:user_id", { params: RemoveGroupMemberPathParams, success: RemoveGroupMember200, error: [RemoveGroupMember401.pipe(HttpApiSchema.status(401)), RemoveGroupMember403.pipe(HttpApiSchema.status(403)), RemoveGroupMember404.pipe(HttpApiSchema.status(404)), RemoveGroupMember409.pipe(HttpApiSchema.status(409))] })
       .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "remove_group_member"), 
+    HttpApiEndpoint.get("listRecurringExpenses", "/v1/groups/:group_id/recurring-expenses", { params: ListRecurringExpensesPathParams, success: ListRecurringExpenses200, error: [ListRecurringExpenses401.pipe(HttpApiSchema.status(401)), ListRecurringExpenses403.pipe(HttpApiSchema.status(403)), ListRecurringExpenses404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "list_recurring_expenses"), 
+    HttpApiEndpoint.post("createRecurringExpense", "/v1/groups/:group_id/recurring-expenses", { params: CreateRecurringExpensePathParams, payload: CreateRecurringExpenseRequestJson, success: CreateRecurringExpense201.pipe(HttpApiSchema.status(201)), error: [CreateRecurringExpense400.pipe(HttpApiSchema.status(400)), CreateRecurringExpense401.pipe(HttpApiSchema.status(401)), CreateRecurringExpense403.pipe(HttpApiSchema.status(403)), CreateRecurringExpense404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "create_recurring_expense"), 
+    HttpApiEndpoint.delete("deleteRecurringExpense", "/v1/groups/:group_id/recurring-expenses/:recurring_expense_id", { params: DeleteRecurringExpensePathParams, success: HttpApiSchema.Empty(204).annotate({ description: "Recurring expense deleted; expenses it recorded are kept" }), error: [DeleteRecurringExpense401.pipe(HttpApiSchema.status(401)), DeleteRecurringExpense403.pipe(HttpApiSchema.status(403)), DeleteRecurringExpense404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "delete_recurring_expense"), 
+    HttpApiEndpoint.patch("updateRecurringExpense", "/v1/groups/:group_id/recurring-expenses/:recurring_expense_id", { params: UpdateRecurringExpensePathParams, payload: UpdateRecurringExpenseRequestJson, success: UpdateRecurringExpense200, error: [UpdateRecurringExpense400.pipe(HttpApiSchema.status(400)), UpdateRecurringExpense401.pipe(HttpApiSchema.status(401)), UpdateRecurringExpense403.pipe(HttpApiSchema.status(403)), UpdateRecurringExpense404.pipe(HttpApiSchema.status(404))] })
+      .middleware(BearerAuthSecurityMiddleware)
+      .annotate(OpenApi.Identifier, "update_recurring_expense"), 
     HttpApiEndpoint.get("listScheduledSettlements", "/v1/groups/:group_id/scheduled-settlements", { params: ListScheduledSettlementsPathParams, success: ListScheduledSettlements200, error: [ListScheduledSettlements401.pipe(HttpApiSchema.status(401)), ListScheduledSettlements403.pipe(HttpApiSchema.status(403)), ListScheduledSettlements404.pipe(HttpApiSchema.status(404))] })
       .middleware(BearerAuthSecurityMiddleware)
       .annotate(OpenApi.Identifier, "list_scheduled_settlements"), 

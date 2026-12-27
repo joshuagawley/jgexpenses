@@ -1,5 +1,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
-use jgexpenses_domain::{Currency, RecurrenceFrequency, ScheduledSettlementStatus};
+use jgexpenses_domain::{
+    Currency, Money, RecurrenceFrequency, ScheduledSettlementStatus, SplitSpec,
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -33,6 +35,26 @@ pub struct ScheduledSettlement {
     pub frequency: RecurrenceFrequency,
     pub start_date: NaiveDate,
     pub end_date: Option<NaiveDate>,
+    pub next_run_date: Option<NaiveDate>,
+    pub status: ScheduledSettlementStatus,
+    pub created_by: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Adds an expense to its group on each due date.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct RecurringExpense {
+    pub id: Uuid,
+    pub group_id: Uuid,
+    pub description: String,
+    pub paid_by: Uuid,
+    pub original_amount: Money,
+    pub split: SplitSpec,
+    pub frequency: RecurrenceFrequency,
+    pub start_date: NaiveDate,
+    pub end_date: Option<NaiveDate>,
+    /// In the past while the expense waits for an exchange rate.
     pub next_run_date: Option<NaiveDate>,
     pub status: ScheduledSettlementStatus,
     pub created_by: Uuid,

@@ -1,7 +1,7 @@
 use jgexpenses_domain::{
     CommandResult, EventKind, ExpenseAmountPatch, ExpensePatch, FxRate, FxSnapshot, FxSource,
     GroupEvent, LineItem, Money, RecurrenceFrequency, ScheduledSettlementStatus, SplitShare,
-    SyncRequest, SyncResponse,
+    SplitSpec, SyncRequest, SyncResponse, WeightedShare,
 };
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
@@ -18,6 +18,10 @@ use crate::routes::bank_inbox::{
 };
 use crate::routes::health::HealthResponse;
 use crate::routes::receipts::{ReceiptImageResponse, ReceiptResponse, UploadReceiptRequest};
+use crate::routes::recurring_expenses::{
+    CreateRecurringExpenseRequest, ListRecurringExpensesResponse, SavedRecurringExpenseResponse,
+    UpdateRecurringExpenseRequest,
+};
 use crate::routes::scheduled_settlements::{
     CreateScheduledSettlementRequest, CreateScheduledSettlementResponse,
     ListScheduledSettlementsResponse, UpdateScheduledSettlementRequest,
@@ -27,7 +31,9 @@ use crate::routes::sync::{
     AddMemberRequest, CreateGroupRequest, CreateGroupResponse, CreateInviteRequest,
     ListGroupsResponse, ListInvitesResponse, RemoveMemberResponse, UpdateGroupRequest,
 };
-use crate::store::{BankInboxItem, GroupInvite, GroupSummary, MemberSummary, ScheduledSettlement};
+use crate::store::{
+    BankInboxItem, GroupInvite, GroupSummary, MemberSummary, RecurringExpense, ScheduledSettlement,
+};
 
 struct SecurityAddon;
 
@@ -86,6 +92,11 @@ impl Modify for SecurityAddon {
         CreateScheduledSettlementResponse,
         UpdateScheduledSettlementRequest,
         UpdateScheduledSettlementResponse,
+        RecurringExpense,
+        ListRecurringExpensesResponse,
+        CreateRecurringExpenseRequest,
+        UpdateRecurringExpenseRequest,
+        SavedRecurringExpenseResponse,
         BankInboxItem,
         BankInboxResponse,
         ImportBankStatementRequest,
@@ -105,6 +116,8 @@ impl Modify for SecurityAddon {
         FxSnapshot,
         FxSource,
         SplitShare,
+        SplitSpec,
+        WeightedShare,
         LineItem,
     )),
     modifiers(&SecurityAddon),

@@ -1319,6 +1319,323 @@
         ]
       }
     },
+    "/v1/groups/{group_id}/recurring-expenses": {
+      "get": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "list_recurring_expenses",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recurring expenses configured for this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListRecurringExpensesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "create_recurring_expense",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRecurringExpenseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Recurring expense created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedRecurringExpenseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid recurring expense",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/groups/{group_id}/recurring-expenses/{recurring_expense_id}": {
+      "delete": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "delete_recurring_expense",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "recurring_expense_id",
+            "in": "path",
+            "description": "Recurring expense identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Recurring expense deleted; expenses it recorded are kept"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group or recurring expense not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "update_recurring_expense",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Group identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "recurring_expense_id",
+            "in": "path",
+            "description": "Recurring expense identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRecurringExpenseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Recurring expense updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedRecurringExpenseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid recurring expense update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group or recurring expense not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/v1/groups/{group_id}/scheduled-settlements": {
       "get": {
         "tags": [
@@ -2257,6 +2574,49 @@
           }
         }
       },
+      "CreateRecurringExpenseRequest": {
+        "type": "object",
+        "required": [
+          "description",
+          "paid_by",
+          "original_amount",
+          "split",
+          "frequency"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "end_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/RecurrenceFrequency"
+          },
+          "original_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "paid_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "split": {
+            "$ref": "#/components/schemas/SplitSpec"
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Day of the first expense; today if absent."
+          }
+        }
+      },
       "CreateScheduledSettlementRequest": {
         "type": "object",
         "required": [
@@ -3024,6 +3384,20 @@
           }
         }
       },
+      "ListRecurringExpensesResponse": {
+        "type": "object",
+        "required": [
+          "recurring_expenses"
+        ],
+        "properties": {
+          "recurring_expenses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecurringExpense"
+            }
+          }
+        }
+      },
       "ListScheduledSettlementsResponse": {
         "type": "object",
         "required": [
@@ -3191,6 +3565,84 @@
           "monthly"
         ]
       },
+      "RecurringExpense": {
+        "type": "object",
+        "description": "Adds an expense to its group on each due date.",
+        "required": [
+          "id",
+          "group_id",
+          "description",
+          "paid_by",
+          "original_amount",
+          "split",
+          "frequency",
+          "start_date",
+          "status",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": {
+            "type": "string"
+          },
+          "end_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/RecurrenceFrequency"
+          },
+          "group_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "next_run_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "In the past while the expense waits for an exchange rate."
+          },
+          "original_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "paid_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "split": {
+            "$ref": "#/components/schemas/SplitSpec"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScheduledSettlementStatus"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "RemoveMemberResponse": {
         "type": "object",
         "required": [
@@ -3209,6 +3661,23 @@
           },
           "group_deleted": {
             "type": "boolean"
+          }
+        }
+      },
+      "SavedRecurringExpenseResponse": {
+        "type": "object",
+        "required": [
+          "recurring_expense",
+          "materialized_count"
+        ],
+        "properties": {
+          "materialized_count": {
+            "type": "integer",
+            "description": "How many expenses the group gained, so that the client knows to sync.",
+            "minimum": 0
+          },
+          "recurring_expense": {
+            "$ref": "#/components/schemas/RecurringExpense"
           }
         }
       },
@@ -3317,6 +3786,75 @@
             "format": "uuid"
           }
         }
+      },
+      "SplitSpec": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "participants",
+              "mode"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "equal"
+                ]
+              },
+              "participants": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "weights",
+              "mode"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "weighted"
+                ]
+              },
+              "weights": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/WeightedShare"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "splits",
+              "mode"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "exact"
+                ]
+              },
+              "splits": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SplitShare"
+                }
+              }
+            }
+          }
+        ],
+        "description": "How to split an expense, before its amount is known in the group's base currency."
       },
       "SyncRequest": {
         "type": "object",
@@ -3458,6 +3996,82 @@
           }
         }
       },
+      "UpdateRecurringExpenseRequest": {
+        "type": "object",
+        "description": "Absent fields are left alone. Changes apply to expenses not yet recorded.",
+        "properties": {
+          "clear_end_date": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "end_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "frequency": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecurrenceFrequency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "original_amount": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paid_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "split": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SplitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScheduledSettlementStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "UpdateScheduledSettlementRequest": {
         "type": "object",
         "properties": {
@@ -3579,6 +4193,24 @@
           "user_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "WeightedShare": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "weight"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "weight": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       }

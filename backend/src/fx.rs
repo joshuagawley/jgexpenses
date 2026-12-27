@@ -9,9 +9,13 @@ use chrono::{DateTime, Datelike, NaiveDate, Timelike, Utc, Weekday};
 use jgexpenses_domain::{Currency, Decimal, FxRate, parse_currency};
 use rust_decimal::RoundingStrategy;
 use serde::Deserialize;
+use sqlx::PgExecutor;
 use tokio::sync::Mutex;
 
-use crate::{error::ApiError, pg_store::PgLedgerStore};
+use crate::{
+    error::ApiError,
+    pg_store::{PgLedgerStore, fx::fx_rate_on_or_before},
+};
 
 #[derive(Debug, Deserialize)]
 struct FrankfurterResponse {
@@ -169,6 +173,31 @@ pub fn latest_expected_ecb_date(now: DateTime<Utc>) -> NaiveDate {
     today - chrono::Duration::days(offset_days)
 }
 
+/// The weekday whose rate applies to `date`, unless the ECB had none that early.
+fn rate_day(date: NaiveDate, now: DateTime<Utc>) -> Option<NaiveDate> {
+    let day = last_weekday(date.min(latest_expected_ecb_date(now)));
+    (day >= FIRST_ECB_DATE).then_some(day)
+}
+
+fn is_close_enough(rate: &FxRate, day: NaiveDate) -> bool {
+    day - rate.rate_date <= MAX_RATE_GAP
+}
+
+/// Like [`FxIngestor::rate_on`], from the rates already stored and without fetching any.
+pub(crate) async fn stored_rate_on(
+    db: impl PgExecutor<'_>,
+    from: Currency,
+    to: Currency,
+    date: NaiveDate,
+    now: DateTime<Utc>,
+) -> Result<Option<FxRate>, ApiError> {
+    let Some(day) = rate_day(date, now) else {
+        return Ok(None);
+    };
+    let stored = fx_rate_on_or_before(db, from, to, day).await?;
+    Ok(stored.filter(|rate| is_close_enough(rate, day)))
+}
+
 #[derive(Clone)]
 pub struct FxIngestor {
     provider: FrankfurterFxProvider,
@@ -226,11 +255,10 @@ impl FxIngestor {
         to: Currency,
         date: NaiveDate,
     ) -> Result<Option<FxRate>, ApiError> {
-        let day = last_weekday(date.min(latest_expected_ecb_date(Utc::now())));
-        if day < FIRST_ECB_DATE {
+        let Some(day) = rate_day(date, Utc::now()) else {
             return Ok(None);
-        }
-        let stored = self.store.fx_rate_on_or_before(from, to, day).await?;
+        };
+        let stored = fx_rate_on_or_before(self.store.pool(), from, to, day).await?;
         if stored.is_some_and(|r| r.rate_date == day) {
             return Ok(stored);
         }
@@ -243,7 +271,7 @@ impl FxIngestor {
                 Err(err) => tracing::warn!(error = %err, %day, "historical FX fetch failed"),
             }
         }
-        Ok(stored.filter(|r| day - r.rate_date <= MAX_RATE_GAP))
+        Ok(stored.filter(|rate| is_close_enough(rate, day)))
     }
 
     pub fn ensure_fresh_for_currency_bg(&self, base_currency: Currency) {

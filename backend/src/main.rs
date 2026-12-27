@@ -22,22 +22,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     let state = AppState::from_config(config).await?;
     state.fx_ingestor.spawn_startup_catchup();
-    let scheduled_store = state.store.clone();
+    let due_state = state.clone();
     tokio::spawn(async move {
-        match scheduled_store
-            .materialize_all_due_scheduled_settlements(chrono::Utc::now())
-            .await
-        {
-            Ok((groups, recorded)) if recorded > 0 => {
+        match due_state.record_all_due(chrono::Utc::now()).await {
+            Ok((groups, recorded)) if groups > 0 => {
                 tracing::info!(
                     groups,
-                    recorded,
-                    "materialized due scheduled settlements on startup"
+                    expenses = recorded.expenses,
+                    settlements = recorded.settlements,
+                    "recorded due items on startup"
                 );
             }
             Ok(_) => {}
             Err(err) => {
-                tracing::warn!(error = %err, "startup scheduled settlement catch-up failed");
+                tracing::warn!(error = %err, "recording due items on startup failed");
             }
         }
     });

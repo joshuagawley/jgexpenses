@@ -21,8 +21,7 @@ impl PgLedgerStore {
         actor_id: Uuid,
         req: SyncRequest,
     ) -> Result<SyncResponse, ApiError> {
-        self.materialize_due_for_group_if_needed(req.group_id, Utc::now())
-            .await?;
+        self.record_due_for_group(req.group_id, Utc::now()).await?;
 
         let page_limit = req
             .limit

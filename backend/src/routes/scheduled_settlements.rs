@@ -73,6 +73,7 @@ pub struct UpdateScheduledSettlementResponse {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct RunScheduledSettlementsResponse {
     pub groups_processed: usize,
+    pub expenses_recorded: usize,
     pub settlements_recorded: usize,
 }
 
@@ -224,18 +225,17 @@ pub async fn delete_scheduled_settlement(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Records every due settlement and recurring expense.
 pub async fn run_scheduled_settlements(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<RunScheduledSettlementsResponse>, ApiError> {
     authorize_internal_scheduler(&headers, &state).await?;
-    let (groups_processed, settlements_recorded) = state
-        .store
-        .materialize_all_due_scheduled_settlements(Utc::now())
-        .await?;
+    let (groups_processed, recorded) = state.record_all_due(Utc::now()).await?;
     Ok(Json(RunScheduledSettlementsResponse {
         groups_processed,
-        settlements_recorded,
+        expenses_recorded: recorded.expenses,
+        settlements_recorded: recorded.settlements,
     }))
 }
 

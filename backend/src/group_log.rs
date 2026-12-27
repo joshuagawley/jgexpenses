@@ -166,6 +166,16 @@ impl GroupLog {
         .bind(user_id)
         .execute(&mut **tx)
         .await?;
+        sqlx::query(
+            "UPDATE recurring_expenses
+             SET status = 'paused', updated_at = NOW()
+             WHERE group_id = $1 AND status = 'active'
+               AND (paid_by = $2 OR $2 = ANY(participants))",
+        )
+        .bind(self.group_id)
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
         self.append(tx, actor_id, EventKind::MemberLeft { user_id })
             .await?;
         Ok(true)

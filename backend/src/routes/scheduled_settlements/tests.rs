@@ -180,22 +180,14 @@ async fn materialization_is_idempotent_handles_monthly_rollover_and_end_date(poo
         .and_hms_opt(8, 0, 0)
         .unwrap()
         .and_utc();
-    let (groups, recorded) = state
-        .store
-        .materialize_all_due_scheduled_settlements(apr5)
-        .await
-        .unwrap();
+    let (groups, recorded) = state.store.record_all_due(apr5).await.unwrap();
     assert_eq!(groups, 1);
-    assert_eq!(recorded, 2);
+    assert_eq!(recorded.settlements, 2);
 
     // Re-running materialization does nothing.
-    let (groups_again, recorded_again) = state
-        .store
-        .materialize_all_due_scheduled_settlements(apr5)
-        .await
-        .unwrap();
+    let (groups_again, recorded_again) = state.store.record_all_due(apr5).await.unwrap();
     assert_eq!(groups_again, 0);
-    assert_eq!(recorded_again, 0);
+    assert_eq!(recorded_again.settlements, 0);
 
     let listed = state
         .store
