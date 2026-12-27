@@ -1,6 +1,6 @@
-import { UiSchema } from "@effect/ui";
+import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { formatMinor } from "#/design/MoneyText.ts";
 import { Inputs } from "#/services/expenseSync/inputs.ts";
 import {
@@ -8,7 +8,6 @@ import {
   isSupportedAmount,
   MAX_EXPENSE_AMOUNT,
   toMinorUnits,
-  validateAmount as validatePositiveAmount,
 } from "#/state/amountInput.ts";
 import {
   type GroupSnapshot,
@@ -24,8 +23,8 @@ import {
   FREQUENCY_LABELS,
   FREQUENCY_OPTIONS,
   formatDisplayDate,
+  isValidIsoDate,
   recurrenceHint,
-  validateDates,
 } from "#/state/recurrence.ts";
 import { currencyExponent } from "#/state/splitMath.ts";
 import {
@@ -50,13 +49,58 @@ const MAX_NOTE_LENGTH = 120;
 
 const todayIsoDate = (): string => new Date().toISOString().slice(0, 10);
 
-const validateAmount = (amount: number | null, currency: string, showError: boolean) =>
-  validatePositiveAmount(amount, currency, showError, "20.00");
+const ScheduleForm = Validation.make(
+  {
+    fromUser: { required: "Select who pays." },
+    toUser: {
+      required: "Select who receives.",
+      rules: [
+        [
+          (toUser, values) => toUser !== values.fromUser,
+          "Payer and recipient must be different people.",
+        ],
+      ],
+    },
+    currency: {},
+    amount: {
+      value: Schema.NullOr(Schema.Number),
+      isEmpty: (v) => v === null,
+      required: "Enter an amount.",
+      rules: [
+        [(v) => v !== null && Number.isFinite(v) && v > 0, "Enter a positive amount (e.g. 20.00)."],
+        [
+          (v, values) => isSupportedAmount(v, values.currency),
+          "Enter an amount up to 1,000,000,000.",
+        ],
+      ],
+    },
+    startDate: {
+      required: "Choose a valid start date.",
+      rules: [[(v) => isValidIsoDate(v), "Choose a valid start date."]],
+    },
+    endDate: {
+      rules: [
+        [(v) => isValidIsoDate(v), "Choose a valid end date."],
+        [
+          (v, values) => !isValidIsoDate(values.startDate) || v >= values.startDate,
+          "End date must be on or after the start date.",
+        ],
+      ],
+    },
+    note: {
+      rules: [
+        [
+          (v) => v.trim().length <= MAX_NOTE_LENGTH,
+          `Note must be ${MAX_NOTE_LENGTH} characters or fewer.`,
+        ],
+      ],
+    },
+  },
+  { mode: "onBlur" },
+);
 
-const validateNote = (note: string): string | null =>
-  note.trim().length > MAX_NOTE_LENGTH
-    ? `Note must be ${MAX_NOTE_LENGTH} characters or fewer.`
-    : null;
+const fieldError = (field: Validation.Field<unknown>): string | null =>
+  field._tag === "Invalid" ? (field.errors[0] ?? null) : null;
 
 const defaultCounterparty = (members: readonly MemberBalance[], fromUser: string): string =>
   members.find((m) => m.userId !== fromUser)?.userId ?? fromUser;
@@ -379,49 +423,46 @@ const renderSection = (
 const ScheduleFormModel = Schema.Struct({
   formOpen: Schema.Boolean,
   editingId: Schema.NullOr(Schema.String),
-  fromUser: Schema.String,
-  toUser: Schema.String,
-
-  amount: Schema.NullOr(Schema.Number),
-  amountTouched: Schema.Boolean,
+  form: ScheduleForm.State,
   frequency: RecurrenceFrequency,
-  startDate: Schema.String,
-  endDate: Schema.String,
-  note: Schema.String,
-  submitted: Schema.Boolean,
   confirmDeleteId: Schema.NullOr(Schema.String),
   confirmingDiscard: Schema.Boolean,
 });
 type ScheduleFormModel = typeof ScheduleFormModel.Type;
 
-const blankForm = (members: readonly MemberBalance[]): ScheduleFormModel => {
+const blankFormValues = (members: readonly MemberBalance[], currency: string) => {
   const fromUser = defaultPayer(members);
   return {
-    formOpen: false,
-    editingId: null,
     fromUser,
     toUser: defaultCounterparty(members, fromUser),
-
+    currency,
     amount: null,
-    amountTouched: false,
-    frequency: "monthly",
     startDate: todayIsoDate(),
     endDate: "",
     note: "",
-    submitted: false,
-    confirmDeleteId: null,
-    confirmingDiscard: false,
   };
 };
 
+const blankForm = (members: readonly MemberBalance[], currency: string): ScheduleFormModel => ({
+  formOpen: false,
+  editingId: null,
+  form: ScheduleForm.init(blankFormValues(members, currency)),
+  frequency: "monthly",
+  confirmDeleteId: null,
+  confirmingDiscard: false,
+});
+
 const scheduleFields = (schedule: ScheduledSettlementInfo, currency: string) => ({
-  fromUser: schedule.fromUser,
-  toUser: schedule.toUser,
-  amount: fromMinorUnits(schedule.baseAmountMinor, currency),
+  values: {
+    fromUser: schedule.fromUser,
+    toUser: schedule.toUser,
+    currency,
+    amount: fromMinorUnits(schedule.baseAmountMinor, currency),
+    startDate: schedule.startDate,
+    endDate: schedule.endDate ?? "",
+    note: schedule.note ?? "",
+  },
   frequency: schedule.frequency,
-  startDate: schedule.startDate,
-  endDate: schedule.endDate ?? "",
-  note: schedule.note ?? "",
 });
 
 /** The open form holds something that closing the dialog would lose. */
@@ -431,17 +472,18 @@ const isEdited = (
   schedules: readonly ScheduledSettlementInfo[],
 ): boolean => {
   const editing = schedules.find((s) => s.id === model.editingId);
-  const saved: Partial<ScheduleFormModel> = editing
+  const saved = editing
     ? scheduleFields(editing, group.baseCurrency)
-    : blankForm(group.members);
+    : { values: blankFormValues(group.members, group.baseCurrency), frequency: "monthly" as const };
+  const current = model.form.values;
   return (
-    model.fromUser !== saved.fromUser ||
-    model.toUser !== saved.toUser ||
-    model.amount !== saved.amount ||
+    current.fromUser !== saved.values.fromUser ||
+    current.toUser !== saved.values.toUser ||
+    current.amount !== saved.values.amount ||
     model.frequency !== saved.frequency ||
-    model.startDate !== saved.startDate ||
-    model.endDate !== saved.endDate ||
-    model.note !== saved.note
+    current.startDate !== saved.values.startDate ||
+    current.endDate !== saved.values.endDate ||
+    current.note !== saved.values.note
   );
 };
 
@@ -485,19 +527,13 @@ const renderScheduleForm = (
   const exp = currencyExponent(opts.group.baseCurrency);
   const step = 1 / 10 ** exp;
   const memberItems = opts.group.members.map((m) => ({ value: m.userId, label: m.name }));
-  const amountError = validateAmount(
-    opts.amount,
-    opts.group.baseCurrency,
-    opts.amountTouched || opts.submitted,
-  );
-  const { startError, endError } = opts.submitted
-    ? validateDates(opts.startDate, opts.endDate)
-    : { startError: null, endError: null };
-  const noteError = opts.submitted ? validateNote(opts.note) : null;
-  const samePersonError =
-    opts.submitted && opts.fromUser === opts.toUser
-      ? "Payer and recipient must be different people."
-      : null;
+  const values = opts.form.values;
+  const { fields } = ScheduleForm.validate(opts.form);
+  const amountError = fieldError(fields.amount);
+  const startError = fieldError(fields.startDate);
+  const endError = fieldError(fields.endDate);
+  const noteError = fieldError(fields.note);
+  const samePersonError = fieldError(fields.toUser);
 
   return FormSurface(h, {
     onSubmit: ScheduledMessage.SubmittedForm(),
@@ -513,7 +549,7 @@ const renderScheduleForm = (
             key: "sched-from",
             label: "From",
             name: "fromUser",
-            value: opts.fromUser,
+            value: values.fromUser,
             items: memberItems,
             disabled: opts.disabled,
             onPicked: (userId) => ScheduledMessage.SelectedFrom({ userId }),
@@ -522,7 +558,7 @@ const renderScheduleForm = (
             key: "sched-to",
             label: "To",
             name: "toUser",
-            value: opts.toUser,
+            value: values.toUser,
             items: memberItems,
             disabled: opts.disabled,
             onPicked: (userId) => ScheduledMessage.SelectedTo({ userId }),
@@ -533,7 +569,7 @@ const renderScheduleForm = (
           key: "sched-amount",
           label: `Fixed amount (${opts.group.baseCurrency})`,
           name: "amount",
-          value: opts.amount,
+          value: values.amount,
           error: amountError,
           disabled: opts.disabled,
           placeholder: exp === 0 ? "2000" : "20.00",
@@ -566,7 +602,8 @@ const renderScheduleForm = (
             label: "Start date",
             name: "startDate",
             type: "date",
-            value: opts.startDate,
+            value: values.startDate,
+            field: fields.startDate,
             error: startError,
             disabled: opts.disabled,
             onInput: (value) => ScheduledMessage.ChangedStartDate({ value }),
@@ -576,7 +613,8 @@ const renderScheduleForm = (
             label: "End date (optional)",
             name: "endDate",
             type: "date",
-            value: opts.endDate,
+            value: values.endDate,
+            field: fields.endDate,
             error: endError,
             disabled: opts.disabled,
             onInput: (value) => ScheduledMessage.ChangedEndDate({ value }),
@@ -586,20 +624,28 @@ const renderScheduleForm = (
           as: "p",
           variant: "small",
           tone: "secondary",
-          children: recurrenceHint(opts.frequency, opts.startDate),
+          children: recurrenceHint(opts.frequency, values.startDate),
         }),
         TextField(h, {
           key: "sched-note",
           label: "Note (optional)",
           name: "note",
           type: "text",
-          value: opts.note,
+          value: values.note,
+          field: fields.note,
           error: noteError,
           disabled: opts.disabled,
           placeholder: "Rent transfer, utilities…",
           onInput: (value) => ScheduledMessage.ChangedNote({ value }),
         }),
-        renderPreviewSummary(h, opts),
+        renderPreviewSummary(h, {
+          group: opts.group,
+          fromUser: values.fromUser,
+          toUser: values.toUser,
+          amount: values.amount,
+          frequency: opts.frequency,
+          startDate: values.startDate,
+        }),
         Inline(h, {
           justify: "end",
           gap: "sm",
@@ -639,9 +685,13 @@ export const ScheduledDialog = Html.component({
   message: ScheduledMessage,
   events: ScheduledEvents,
 }).make({
-  init: ({ props }) => blankForm(props.group.members),
+  init: ({ props }) => blankForm(props.group.members, props.group.baseCurrency),
   update: {
-    OpenedAddForm: ($) => $.set({ ...blankForm($.props.group.members), formOpen: true }),
+    OpenedAddForm: ($) =>
+      $.set({
+        ...blankForm($.props.group.members, $.props.group.baseCurrency),
+        formOpen: true,
+      }),
     ClickedAddExpense: ($) =>
       $.emit(
         ScheduledEvents.RequestedExpenseForm({ groupId: $.props.group.groupId, editing: null }),
@@ -653,58 +703,76 @@ export const ScheduledDialog = Html.component({
           editing: recurring,
         }),
       ),
-    StartedEdit: ($, { schedule }) =>
-      $.evolve({
+    StartedEdit: ($, { schedule }) => {
+      const next = scheduleFields(schedule, $.props.group.baseCurrency);
+      return $.evolve({
         formOpen: true,
         editingId: schedule.id,
-        ...scheduleFields(schedule, $.props.group.baseCurrency),
-        amountTouched: false,
-        submitted: false,
+        form: ScheduleForm.init(next.values),
+        frequency: next.frequency,
         confirmDeleteId: null,
-      }),
-    CancelledForm: ($) => $.set(blankForm($.props.group.members)),
+      });
+    },
+    CancelledForm: ($) => $.set(blankForm($.props.group.members, $.props.group.baseCurrency)),
     SelectedFrom: ($, { userId }) => {
       const members = $.props.group.members;
+      const current = $.model.form.values;
       const nextTo =
-        userId === $.model.toUser && members.length === 2 ? $.model.fromUser : $.model.toUser;
-      return $.evolve({ fromUser: userId, toUser: nextTo });
+        userId === current.toUser && members.length === 2 ? current.fromUser : current.toUser;
+      const nextForm = ScheduleForm.change(
+        ScheduleForm.change($.model.form, "fromUser", userId),
+        "toUser",
+        nextTo,
+      );
+      return $.evolve({ form: nextForm });
     },
     SelectedTo: ($, { userId }) => {
       const members = $.props.group.members;
+      const current = $.model.form.values;
       const nextFrom =
-        userId === $.model.fromUser && members.length === 2 ? $.model.toUser : $.model.fromUser;
-      return $.evolve({ toUser: userId, fromUser: nextFrom });
+        userId === current.fromUser && members.length === 2 ? current.toUser : current.fromUser;
+      const nextForm = ScheduleForm.change(
+        ScheduleForm.change($.model.form, "toUser", userId),
+        "fromUser",
+        nextFrom,
+      );
+      return $.evolve({ form: nextForm });
     },
-    ChangedAmount: ($, { value }) => $.evolve({ amount: value }),
-    BlurredAmount: ($) => $.evolve({ amountTouched: true }),
+    ChangedAmount: ($, { value }) =>
+      $.evolve({ form: ScheduleForm.change($.model.form, "amount", value) }),
+    BlurredAmount: ($) => $.evolve({ form: ScheduleForm.blur($.model.form, "amount") }),
     SelectedFrequency: ($, { frequency }) => $.evolve({ frequency }),
-    ChangedStartDate: ($, { value }) => $.evolve({ startDate: value }),
-    ChangedEndDate: ($, { value }) => $.evolve({ endDate: value }),
-    ChangedNote: ($, { value }) => $.evolve({ note: value }),
+    ChangedStartDate: ($, { value }) =>
+      $.evolve({ form: ScheduleForm.change($.model.form, "startDate", value) }),
+    ChangedEndDate: ($, { value }) =>
+      $.evolve({ form: ScheduleForm.change($.model.form, "endDate", value) }),
+    ChangedNote: ($, { value }) =>
+      $.evolve({ form: ScheduleForm.change($.model.form, "note", value) }),
     SubmittedForm: ($) => {
       if ($.props.busy || !$.props.online || $.props.group.members.length < 2) return $;
       const currency = $.props.group.baseCurrency;
-      const { startError, endError } = validateDates($.model.startDate, $.model.endDate);
-      const noteError = validateNote($.model.note);
-      const amountValid = isSupportedAmount($.model.amount, currency);
-      const diffUsers = $.model.fromUser !== $.model.toUser;
-      if (!amountValid || !diffUsers || startError || endError || noteError) {
-        return $.evolve({ submitted: true });
+      const submittedForm = ScheduleForm.submit(
+        ScheduleForm.change($.model.form, "currency", currency),
+      );
+      const validated = ScheduleForm.validate(submittedForm);
+      if (Option.isNone(validated.value) || validated.value.value.amount === null) {
+        return $.evolve({ form: submittedForm });
       }
 
-      const { editingId, fromUser, toUser, frequency, startDate } = $.model;
-      const note = $.model.note.trim();
-      const endDate = $.model.endDate.trim() || null;
+      const { editingId, frequency } = $.model;
+      const { fromUser, toUser, amount, startDate } = validated.value.value;
+      const note = validated.value.value.note.trim();
+      const endDate = validated.value.value.endDate.trim() || null;
       const fields = {
         groupId: $.props.group.groupId,
         fromUser,
         toUser,
-        baseAmountMinor: toMinorUnits($.model.amount, currency),
+        baseAmountMinor: toMinorUnits(amount, currency),
         frequency,
         startDate,
         endDate,
       };
-      return $.set(blankForm($.props.group.members)).emit(
+      return $.set(blankForm($.props.group.members, currency)).emit(
         editingId
           ? ScheduledEvents.RequestedUpdate({
               ...fields,

@@ -30,6 +30,8 @@ const parseIsoDateUtc = (iso: string): Date | null => {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
+export const isValidIsoDate = (iso: string): boolean => parseIsoDateUtc(iso) !== null;
+
 export const formatDisplayDate = (iso: string): string => {
   const parsed = parseIsoDateUtc(iso);
   return parsed ? DATE_FORMATTER.format(parsed) : iso;
@@ -45,25 +47,6 @@ export const recurrenceHint = (frequency: RecurrenceFrequency, startDate: string
   }
   const weekday = WEEKDAY_FORMATTER.format(parsed);
   return frequency === "weekly" ? `Repeats every ${weekday}` : `Repeats every second ${weekday}`;
-};
-
-export const validateDates = (
-  startDate: string,
-  endDate: string,
-): { readonly startError: string | null; readonly endError: string | null } => {
-  const parsedStart = parseIsoDateUtc(startDate);
-  const startError = parsedStart === null ? "Choose a valid start date." : null;
-  if (endDate.trim().length === 0) {
-    return { startError, endError: null };
-  }
-  const parsedEnd = parseIsoDateUtc(endDate);
-  if (parsedEnd === null) {
-    return { startError, endError: "Choose a valid end date." };
-  }
-  if (parsedStart !== null && parsedEnd < parsedStart) {
-    return { startError, endError: "End date must be on or after the start date." };
-  }
-  return { startError, endError: null };
 };
 
 /** When a schedule runs, in a few words. */
