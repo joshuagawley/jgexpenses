@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.jgexpenses.R
 import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.LedgerDate
+import com.jgexpenses.model.Money
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -183,7 +184,7 @@ fun AmountField(
     isError: Boolean = false,
     onChange: (String) -> Unit,
 ) {
-    val help = note ?: "Enter a positive amount (e.g. ${if (exponent == 0) "1640" else "16.40"})."
+    val help = note ?: "Enter a positive amount (e.g. ${if (exponent == 0) "1640" else Money.input(1640, 2)})."
         .takeIf { isError }
     OutlinedTextField(
         value,
@@ -291,8 +292,7 @@ fun DateRow(label: String, day: String, onChange: (String) -> Unit) {
     var isPicking by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        val date = LedgerDate.of(day)
-        TextButton({ isPicking = true }) { Text("${date.day} ${date.monthYear}") }
+        TextButton({ isPicking = true }) { Text(LedgerDate.of(day).long) }
     }
     if (!isPicking) return
 

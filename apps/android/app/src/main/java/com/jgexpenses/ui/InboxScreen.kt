@@ -158,7 +158,7 @@ private fun BankRow(
         Column(Modifier.weight(1f)) {
             Text(item.merchant, fontWeight = FontWeight.SemiBold)
             val date = LedgerDate.of(item.isoDate)
-            Hint("${date.day} ${date.month} · ${item.bank}")
+            Hint("${date.dayMonth} · ${item.bank}")
         }
         MoneyText(item.amountMinor, item.currency)
     }

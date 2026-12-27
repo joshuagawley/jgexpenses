@@ -337,7 +337,7 @@ private fun ExpenseRow(entry: LedgerEntry, showsGroup: Boolean, onOpen: () -> Un
     if (isLargeText) {
         // Beside each other, neither the name nor the amount would fit.
         Column(row) {
-            Text("${date.day} ${date.month}", color = muted, style = small.tabular)
+            Text(date.dayMonth, color = muted, style = small.tabular)
             description()
             share()
         }
@@ -384,7 +384,7 @@ fun EntryDetailSheet(model: AppModel, entry: LedgerEntry, group: Group, onClose:
                         color = LocalLedgerColors.current.pending,
                     )
                 }
-                LabeledRow("Date") { Text("${date.day} ${date.monthYear}") }
+                LabeledRow("Date") { Text(date.long) }
                 LabeledRow("Group") { Text(entry.groupName) }
                 LabeledRow("Paid by") { Text(entry.payerName) }
                 LabeledRow("Total") { MoneyText(entry.amountMinor, entry.currency) }

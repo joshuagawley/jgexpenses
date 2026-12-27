@@ -9,6 +9,7 @@ import com.jgexpenses.platform.DevicePlatform
 import com.jgexpenses.platform.DeviceStorage
 import com.jgexpenses.platform.mergeCookies
 import com.jgexpenses.ui.initialsOf
+import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,11 +48,61 @@ class AppTest {
     fun formatsWithTheLedgersDecimalPlaces() {
         assertEquals("£35.46", Money.format(-3546, "GBP"))
         assertEquals("JP¥1,640", Money.format(1640, "JPY"))
+        assertEquals("£0.7912", Money.formatRate("0.7912", "GBP"))
+    }
+
+    private fun inRegion(tag: String, check: () -> Unit) {
+        val usual = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag(tag))
+        try {
+            check()
+        } finally {
+            Locale.setDefault(usual)
+        }
+    }
+
+    @Test
+    fun formatsMoneyAsTheRegionDoes() {
+        inRegion("en-US") {
+            assertEquals("¥1,640", Money.format(1640, "JPY"))
+            assertEquals("€1,234.50", Money.format(123_450, "EUR"))
+        }
+        inRegion("de-DE") {
+            assertEquals("1.234,50\u00a0€", Money.format(123_450, "EUR"))
+            assertEquals("0,7912\u00a0£", Money.formatRate("0.7912", "GBP"))
+            assertEquals("16,40", Money.input(1640, 2))
+        }
+    }
+
+    @Test
+    fun amountFieldsReadBackWhatTheyShowInEveryRegion() {
+        listOf("en-GB", "en-US", "de-DE", "fr-FR", "de-CH", "ar-EG", "fa-IR").forEach { tag ->
+            inRegion(tag) {
+                listOf(5L to 2, 123_450L to 2, 1640L to 0, 1234L to 3).forEach { (minor, exponent) ->
+                    assertEquals(tag, minor, Money.parse(Money.input(minor, exponent), exponent))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun ordersDatesAsTheRegionDoes() {
+        inRegion("en-US") {
+            val date = LedgerDate.of("2026-09-04")
+            assertEquals(
+                listOf("Sep 04", "Sep 04, 2026", "September 04, 2026", "September 2026"),
+                listOf(date.dayMonth, date.short, date.long, date.monthYear),
+            )
+        }
+        // Month names stay in the language of the rest of the text.
+        inRegion("de-DE") { assertEquals("04 Oct 2026", LedgerDate.of("2026-10-04").short) }
     }
 
     @Test
     fun readsTheDayWithoutMovingItBetweenTimeZones() {
-        assertEquals(LedgerDate("14", "Dec", "December 2026"), LedgerDate.of("2026-12-14T23:59:59Z"))
+        val date = LedgerDate.of("2026-12-14T23:59:59Z")
+        assertEquals(listOf("14", "Dec", "December 2026"), listOf(date.day, date.month, date.monthYear))
+        assertEquals("04 September 2026", LedgerDate.of("2026-09-04").long)
         assertEquals("04 Sep 2026", LedgerDate.of("2026-09-04").short)
         assertEquals("Unknown", LedgerDate.of("nonsense").monthYear)
     }

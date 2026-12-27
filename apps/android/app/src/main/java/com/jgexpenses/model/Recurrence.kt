@@ -3,8 +3,6 @@ package com.jgexpenses.model
 import android.content.res.Resources
 import com.jgexpenses.R
 import java.time.LocalDate
-import java.time.format.TextStyle
-import java.util.Locale
 
 /** The last day every month has. */
 private const val SHORTEST_MONTH = 28
@@ -12,7 +10,7 @@ private const val SHORTEST_MONTH = 28
 /** E.g. "Repeats on day 31 of each month, or the last day of shorter months." */
 fun Frequency.hint(resources: Resources, start: String): String {
     val date = LocalDate.parse(start)
-    val weekday = date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.UK)
+    val weekday = LedgerDate.weekday(date)
     return when (this) {
         Frequency.Weekly -> resources.getString(R.string.repeats_weekly, weekday)
         Frequency.Fortnightly -> resources.getString(R.string.repeats_fortnightly, weekday)

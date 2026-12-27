@@ -227,7 +227,7 @@ class ExpenseForm(
             val note = "≈ ${Money.format(baseMinor, group.baseCurrency)} in group currency"
             if (keepsTotal) return note
             val date = fittingDayRate?.let { LedgerDate.of(it.rateDate) }
-            return note + if (date == null) " · estimated rate" else " · ECB rate for ${date.day} ${date.month}"
+            return note + if (date == null) " · estimated rate" else " · ECB rate for ${date.dayMonth}"
         }
 
     val split: Split = when (fields.mode) {

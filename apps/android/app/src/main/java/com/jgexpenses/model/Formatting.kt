@@ -1,10 +1,15 @@
 package com.jgexpenses.model
 
 import java.math.BigDecimal
+import java.text.DecimalFormatSymbols
 import java.text.NumberFormat
 import java.time.LocalDate
+import java.time.chrono.IsoChronology
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
 import java.time.format.DateTimeParseException
+import java.time.format.FormatStyle
+import java.time.format.TextStyle
 import java.util.Currency
 import java.util.Locale
 import uniffi.jgexpenses_core_uniffi.MobileCoreException
@@ -22,16 +27,31 @@ object Money {
     }
 
     /** The amount without its sign; labels and colour say which way it goes. */
-    fun format(minor: Long, currency: String): String {
-        val digits = exponent(currency)
-        val format = NumberFormat.getCurrencyInstance(Locale.UK)
+    fun format(minor: Long, currency: String): String =
+        format(BigDecimal.valueOf(minor, exponent(currency)).abs(), currency)
+
+    /** What one unit of another currency is worth, with every decimal place of [rate]. */
+    fun formatRate(rate: String, currency: String): String =
+        rate.toBigDecimalOrNull()?.let { format(it, currency) } ?: rate
+
+    private fun format(major: BigDecimal, currency: String): String {
+        val format = NumberFormat.getCurrencyInstance(numberLocale())
         format.currency = Currency.getInstance(currency)
-        format.minimumFractionDigits = digits
-        format.maximumFractionDigits = digits
-        return format.format(BigDecimal.valueOf(minor, digits).abs())
+        format.minimumFractionDigits = major.scale()
+        format.maximumFractionDigits = major.scale()
+        return format.format(major)
     }
 
-    /** Minor units for a typed amount such as "16.40", or null when it is not a valid one. */
+    /** The user's own locale, but with the digits that [parse] reads. */
+    private fun numberLocale(): Locale = Locale.Builder()
+        .setLanguageTag(Locale.getDefault().toLanguageTag())
+        .setUnicodeLocaleKeyword("nu", "latn")
+        .build()
+
+    /**
+     * Minor units for a typed amount such as "16.40" or "16,40", or null when it is not a valid one.
+     * Both separators work everywhere, as keyboards do not always offer the region's own.
+     */
     fun parse(text: String, exponent: Int): Long? = parseOrZero(text, exponent)?.takeIf { it > 0 }
 
     /** As [parse], but zero and an empty field are allowed. */
@@ -46,30 +66,87 @@ object Money {
     }
 
     /** Text for an amount field, which [parse] reads back. */
-    fun input(minor: Long, exponent: Int): String = BigDecimal.valueOf(minor, exponent).toPlainString()
+    fun input(minor: Long, exponent: Int): String {
+        val text = BigDecimal.valueOf(minor, exponent).toPlainString()
+        val separator = DecimalFormatSymbols.getInstance(numberLocale()).decimalSeparator
+        // [parse] reads only these two.
+        return if (separator == ',') text.replace('.', ',') else text
+    }
 
     private val AMOUNT = Regex("""([0-9]*)(?:\.([0-9]*))?""")
 }
 
+/** The language of the app's text, which dates share. English is the only one so far. */
+private val TEXT_LANGUAGE: Locale = Locale.ENGLISH
+
 /** Ledger dates are days, so they are read from the text rather than moved between time zones. */
-data class LedgerDate(val day: String, val month: String, val monthYear: String) {
-    /** E.g. "14 Dec 2026". */
-    val short get() = "$day $month ${monthYear.takeLast(4)}"
+data class LedgerDate(
+    /** "04" and "Sep", for showing one above the other. Side by side, use [dayMonth]. */
+    val day: String,
+    val month: String,
+    /** E.g. "04 Sep", in the region's order. */
+    val dayMonth: String,
+    /** E.g. "September 2026". */
+    val monthYear: String,
+    /** E.g. "04 Sep 2026". */
+    val short: String,
+    /** E.g. "04 September 2026". */
+    val long: String,
+) {
+    /** Patterns for a region. Month names follow the language alone, as British "Sept" is wider. */
+    private class Styles(val region: Locale) {
+        private val monthFirst = isMonthFirst(region)
+        val day = style("dd")
+        val month = style("MMM")
+        val dayMonth = style(if (monthFirst) "MMM dd" else "dd MMM")
+        val monthYear = style("MMMM yyyy")
+        val short = style(if (monthFirst) "MMM dd, yyyy" else "dd MMM yyyy")
+        val long = style(if (monthFirst) "MMMM dd, yyyy" else "dd MMMM yyyy")
+
+        private fun style(pattern: String) = DateTimeFormatter.ofPattern(pattern, TEXT_LANGUAGE)
+    }
 
     companion object {
-        private val UNKNOWN = LedgerDate("--", "---", "Unknown")
+        private val UNKNOWN = LedgerDate("--", "---", "Unknown", "Unknown", "Unknown", "Unknown")
 
-        // Not Locale.UK, which shortens September to "Sept".
-        private val DAY = DateTimeFormatter.ofPattern("dd", Locale.ENGLISH)
-        private val MONTH = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
-        private val MONTH_YEAR = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
+        /** Kept while the region stays the same, which it may not while the app is open. */
+        @Volatile
+        private var latest = Styles(Locale.getDefault())
+
+        private fun styles(): Styles {
+            val region = Locale.getDefault()
+            return latest.takeIf { it.region == region } ?: Styles(region).also { latest = it }
+        }
+
+        private fun isMonthFirst(region: Locale): Boolean {
+            val locale = Locale.Builder().setLocale(TEXT_LANGUAGE).setRegion(region.country).build()
+            val pattern = DateTimeFormatterBuilder.getLocalizedDateTimePattern(
+                FormatStyle.MEDIUM,
+                null,
+                IsoChronology.INSTANCE,
+                locale,
+            )
+            return pattern.indexOf('M') < pattern.indexOf('d')
+        }
 
         fun of(isoDate: String): LedgerDate = try {
             val date = LocalDate.parse(isoDate.take(10))
-            LedgerDate(date.format(DAY), date.format(MONTH), date.format(MONTH_YEAR))
+            with(styles()) {
+                LedgerDate(
+                    day = date.format(day),
+                    month = date.format(month),
+                    dayMonth = date.format(dayMonth),
+                    monthYear = date.format(monthYear),
+                    short = date.format(short),
+                    long = date.format(long),
+                )
+            }
         } catch (_: DateTimeParseException) {
             UNKNOWN
         }
+
+        /** E.g. "Friday". */
+        fun weekday(date: LocalDate): String = date.dayOfWeek.getDisplayName(TextStyle.FULL, TEXT_LANGUAGE)
     }
 }
 

@@ -80,8 +80,13 @@ android {
 
     testOptions.unitTests {
         isReturnDefaultValues = true
-        // Tests run the real core, built for this machine by `moon run android:test`.
-        all { it.systemProperty("jna.library.path", rootDir.resolve("../../target/debug").path) }
+        all {
+            // Tests run the real core, built for this machine by `moon run android:test`.
+            it.systemProperty("jna.library.path", rootDir.resolve("../../target/debug").path)
+            // Amounts and dates follow the region, so tests do not take this machine's.
+            it.systemProperty("user.language", "en")
+            it.systemProperty("user.country", "GB")
+        }
     }
 }
 

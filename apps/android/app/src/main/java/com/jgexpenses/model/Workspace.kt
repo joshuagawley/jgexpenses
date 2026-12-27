@@ -147,9 +147,7 @@ data class LedgerEntry(
 ) {
     /** E.g. "1 USD = £0.79", for entries in another currency than their group's. */
     val rateLabel: String?
-        get() = fxRateValue?.let {
-            "1 $currency = ${Money.format(0, baseCurrency).takeWhile { c -> !c.isDigit() }}$it"
-        }
+        get() = fxRateValue?.let { "1 $currency = ${Money.formatRate(it, baseCurrency)}" }
 
     /** E.g. "Twins · You paid €10.00 (£8.55) · Est. rate". */
     fun detail(showsGroup: Boolean): String = buildList {
