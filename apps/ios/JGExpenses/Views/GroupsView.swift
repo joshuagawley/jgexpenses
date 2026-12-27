@@ -92,7 +92,7 @@ private struct RowBackground: View {
 }
 
 private enum GroupSheet: Identifiable {
-    case add, settleUp, schedules, invite, manage
+    case add, balances, settleUp, schedules, invite, manage
     var id: Self { self }
 }
 
@@ -140,6 +140,7 @@ struct GroupView: View {
             .sheet(item: $sheet) {
                 switch $0 {
                 case .add: ExpenseSheet(group: group)
+                case .balances: GroupBalancesSheet(group: group)
                 case .settleUp: SettleUpSheet(group: group)
                 case .schedules: SchedulesSheet(group: group)
                 case .invite: InviteSheet(group: group)
@@ -152,24 +153,47 @@ struct GroupView: View {
     }
 
     private func balances(_ group: Group) -> some View {
-        Section {
-            VStack(alignment: .leading, spacing: DesignTokens.spacingXs) {
-                let net = group.yourNetMinor
-                let impact: Impact = net > 0 ? .credit : net < 0 ? .debt : .settled
-                SwiftUI.Group {
-                    switch impact {
-                    case .credit: Text("You are owed")
-                    case .debt: Text("You owe")
-                    case .settled: Text("All settled up")
+        let net = group.yourNetMinor
+        let impact: Impact = net > 0 ? .credit : net < 0 ? .debt : .settled
+        return Section {
+            VStack(alignment: .leading, spacing: DesignTokens.spacingSm) {
+                VStack(alignment: .leading, spacing: DesignTokens.spacingXs) {
+                    if impact == .settled {
+                        Text("All settled up")
+                            .font(.title2.bold())
+                            .foregroundStyle(Theme.textPrimary)
+                    } else {
+                        Text(impact == .credit ? "You are owed" : "You owe")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Theme.money(impact))
+                        Text(Money.format(net, group.baseCurrency))
+                            .font(.largeTitle.bold())
+                            .monospacedDigit()
+                            .amountLine()
+                            .foregroundStyle(Theme.money(impact))
                     }
-                    Text(Money.format(net, group.baseCurrency))
-                        .font(.largeTitle.bold()).monospacedDigit().amountLine()
                 }
-                .foregroundStyle(Theme.money(impact))
+                .accessibilityElement(children: .combine)
                 UnsyncedNote(count: group.pendingCount)
+                if !group.debts().isEmpty {
+                    Button {
+                        sheet = .settleUp
+                    } label: {
+                        Text("Settle up")
+                            .fontWeight(.semibold)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .tint(Theme.link)
+                    .padding(.top, DesignTokens.spacingXs)
+                }
             }
-            if !group.debts().isEmpty {
-                ActionButton("Settle up") { sheet = .settleUp }
+            .padding(.vertical, DesignTokens.spacingXs)
+            DisclosureRow(value: "View all") {
+                sheet = .balances
+            } label: {
+                Text("Group balances (\(group.members.count))")
             }
             let activeSchedules = group.activeScheduledCount + group.activeRecurringCount
             DisclosureRow(value: activeSchedules > 0 ? "\(activeSchedules) active" : "Set up") {
@@ -177,30 +201,83 @@ struct GroupView: View {
             } label: {
                 Text("Scheduled")
             }
-            ForEach(group.members.filter { !$0.isMe }) { member in
-                AdaptiveRow {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(member.name)
-                        ForEach(member.breakdown) { line in
-                            Text(line.detail(group.baseCurrency))
-                                .font(.footnote).foregroundStyle(Theme.textSecondary)
-                        }
-                    }
-                } trailing: {
-                    NetBalance(netMinor: member.netMinor, currency: group.baseCurrency, isMe: false)
-                }
-            }
         } header: {
-            SyncedHeader(title: "Group balances")
+            SyncedHeader(title: "Your balance")
         }
-        .listRowBackground(Theme.card)
+        .listRowBackground(LedgerEdgeBackground(color: Theme.edgeRule(impact)))
+        .listRowSeparatorTint(Theme.hairline)
+    }
+}
+
+private struct LedgerEdgeBackground: View {
+    let color: Color
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Theme.card
+            color.frame(width: 4)
+        }
+    }
+}
+
+private struct GroupBalancesSheet: View {
+    let group: Group
+
+    var body: some View {
+        let ordered = group.members.filter(\.isMe) + group.members.filter { !$0.isMe }
+        NavigationStack {
+            CardList {
+                Section {
+                    ForEach(ordered) { member in
+                        HStack(alignment: .top, spacing: DesignTokens.spacingSmMd) {
+                            Avatar(name: member.fullName)
+                            VStack(alignment: .leading, spacing: DesignTokens.spacingXs) {
+                                AdaptiveRow {
+                                    Text(member.isMe ? "\(member.fullName) (You)" : member.fullName)
+                                        .fontWeight(.semibold)
+                                } trailing: {
+                                    NetBalance(
+                                        netMinor: member.netMinor, currency: group.baseCurrency,
+                                        isMe: member.isMe)
+                                }
+                                ForEach(member.breakdown) { line in
+                                    Text(line.detail(group.baseCurrency, isMe: member.isMe))
+                                        .font(.footnote)
+                                        .monospacedDigit()
+                                        .foregroundStyle(
+                                            member.isMe ? Theme.money(line.direction) : Theme.textSecondary)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 2)
+                        .accessibilityElement(children: .combine)
+                    }
+                } footer: {
+                    if group.pendingCount > 0 { UnsyncedNote(count: group.pendingCount) }
+                }
+                .listRowSeparatorTint(Theme.hairline)
+            }
+            .ledgerBackground()
+            .navigationTitle("Group balances")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { DoneButton() }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
 
 extension BreakdownLine {
-    /// E.g. "£5.00 to Megan".
-    func detail(_ currency: String) -> String {
-        "\(Money.format(amountMinor, currency)) \(direction == .debt ? "to" : "from") \(otherName)"
+    func detail(_ currency: String, isMe: Bool) -> String {
+        let amount = Money.format(amountMinor, currency)
+        if isMe {
+            return direction == .credit
+                ? "You are owed \(amount) by \(otherName)"
+                : "You owe \(amount) to \(otherName)"
+        }
+        return direction == .credit
+            ? "Is owed \(amount) by \(otherName)"
+            : "Owes \(amount) to \(otherName)"
     }
 }
 

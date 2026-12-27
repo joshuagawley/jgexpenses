@@ -57,6 +57,58 @@ struct ThemeTests {
             #expect(ratio >= (contrast == .high ? 6 : 4.5))
         }
     }
+
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark], [UIAccessibilityContrast.normal, .high])
+    func tintedBadgesAndAvatarsMeetContrast(style: UIUserInterfaceStyle, contrast: UIAccessibilityContrast) {
+        let traits = UITraitCollection {
+            $0.userInterfaceStyle = style
+            $0.accessibilityContrast = contrast
+        }
+        func luminance(_ color: Color) -> Double {
+            var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+            UIColor(color).resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return zip([0.2126, 0.7152, 0.0722], [r, g, b]).reduce(0) { sum, next in
+                let (weight, channel) = next
+                let linear = channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+                return sum + weight * linear
+            }
+        }
+        let pairs: [(Color, Color)] = [
+            (Theme.syncSynced, Theme.syncSyncedBg),
+            (Theme.pending, Theme.syncPendingBg),
+            (Theme.error, Theme.syncErrorBg),
+            (Theme.bankPrivateAccent, Theme.bankPrivateBg),
+            (Theme.textTertiary, Theme.subtle),
+        ]
+        for (fg, bg) in pairs {
+            let (l1, l2) = (luminance(fg), luminance(bg))
+            let ratio = (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+            #expect(ratio >= 4.5)
+        }
+    }
+}
+
+struct DisplayHelperTests {
+    @Test(arguments: [
+        ("", "?"),
+        ("   ", "?"),
+        ("Megan", "ME"),
+        ("A", "A"),
+        ("Joshua Gawley", "JG"),
+        ("Mary Jane Watson", "MW"),
+    ])
+    func formatsAvatarInitials(name: String, expected: String) {
+        #expect(Avatar.initials(of: name) == expected)
+    }
+
+    @Test func formatsBreakdownLines() {
+        let owed = BreakdownLine(otherUserId: megan, otherName: "Megan", direction: .credit, amountMinor: 500)
+        let owe = BreakdownLine(otherUserId: megan, otherName: "Megan", direction: .debt, amountMinor: 500)
+        #expect(owed.detail("GBP", isMe: true) == "You are owed £5.00 by Megan")
+        #expect(owe.detail("GBP", isMe: true) == "You owe £5.00 to Megan")
+        #expect(owed.detail("GBP", isMe: false) == "Is owed £5.00 by Megan")
+        #expect(owe.detail("GBP", isMe: false) == "Owes £5.00 to Megan")
+    }
 }
 
 @MainActor

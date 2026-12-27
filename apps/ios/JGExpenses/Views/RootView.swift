@@ -34,8 +34,8 @@ private struct MainTabs: View {
     var body: some View {
         TabView {
             Tab("Groups", systemImage: "person.2") { GroupsView().banner() }
-            Tab("All expenses", systemImage: "list.bullet") { AllExpensesView().banner() }
-            Tab("Bank inbox", systemImage: "tray") { InboxView().banner() }
+            Tab("Activity", systemImage: "list.bullet") { AllExpensesView().banner() }
+            Tab("Inbox", systemImage: "tray") { InboxView().banner() }
                 .badge(model.workspace?.bankInbox.count ?? 0)
             Tab("Settings", systemImage: "gearshape") { SettingsView().banner() }
         }

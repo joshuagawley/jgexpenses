@@ -66,6 +66,7 @@ private struct LedgerFilterSheet: View {
             .toolbar { DoneButton() }
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 
     @ViewBuilder

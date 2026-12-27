@@ -9,6 +9,13 @@ enum Theme {
 
     static let canvas = adaptive(Light.surfaceCanvas, Dark.surfaceCanvas)
     static let card = adaptive(Light.surfaceCard, Dark.surfaceCard)
+    static let subtle = adaptive(Light.surfaceSubtle, Dark.surfaceSubtle)
+    static let border = adaptive(
+        Light.surfaceBorder, Dark.surfaceBorder,
+        more: LightMore.surfaceBorder, DarkMore.surfaceBorder)
+    static let hairline = adaptive(
+        Light.surfaceHairline, Dark.surfaceHairline,
+        more: LightMore.surfaceHairline, DarkMore.surfaceHairline)
     static let action = adaptive(
         Light.actionPrimary, Dark.actionPrimary, more: LightMore.actionPrimary, DarkMore.actionPrimary)
     static let link = adaptive(
@@ -20,12 +27,24 @@ enum Theme {
     static let textSecondary = adaptive(
         Light.textSecondary, Dark.textSecondary,
         more: LightMore.textSecondary, DarkMore.textSecondary)
+    static let textTertiary = adaptive(Light.textTertiary, Dark.textTertiary)
     /// Text on a filled action button.
     static let textInverse = adaptive(Light.textInverse, Dark.textInverse)
+    static let bankPrivateAccent = adaptive(Light.bankPrivateAccent, Dark.bankPrivateAccent)
+    static let bankPrivateBg = adaptive(Light.bankPrivateBg, Dark.bankPrivateBg)
+    static let bankPrivateBorder = adaptive(Light.bankPrivateBorder, Dark.bankPrivateBorder)
+    static let syncSynced = adaptive(
+        Light.syncSynced, Dark.syncSynced, more: LightMore.moneyCredit, DarkMore.moneyCredit)
+    static let syncSyncedBg = adaptive(Light.syncSyncedBg, Dark.syncSyncedBg)
+    static let syncSyncedBorder = adaptive(Light.syncSyncedBorder, Dark.syncSyncedBorder)
     static let pending = adaptive(
         Light.syncPending, Dark.syncPending, more: LightMore.syncPending, DarkMore.syncPending)
+    static let syncPendingBg = adaptive(Light.syncPendingBg, Dark.syncPendingBg)
+    static let syncPendingBorder = adaptive(Light.syncPendingBorder, Dark.syncPendingBorder)
     static let error = adaptive(
         Light.syncError, Dark.syncError, more: LightMore.syncError, DarkMore.syncError)
+    static let syncErrorBg = adaptive(Light.syncErrorBg, Dark.syncErrorBg)
+    static let syncErrorBorder = adaptive(Light.syncErrorBorder, Dark.syncErrorBorder)
 
     private static let credit = adaptive(
         Light.moneyCredit, Dark.moneyCredit, more: LightMore.moneyCredit, DarkMore.moneyCredit)
@@ -37,6 +56,14 @@ enum Theme {
         case .credit: credit
         case .debt: debt
         case .settled: textSecondary
+        }
+    }
+
+    static func edgeRule(_ impact: Impact) -> Color {
+        switch impact {
+        case .credit: credit
+        case .debt: debt
+        case .settled: border
         }
     }
 

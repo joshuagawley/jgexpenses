@@ -21,6 +21,31 @@ struct InboxView: View {
         NavigationStack {
             List {
                 Section {
+                    HStack(spacing: DesignTokens.spacingSm) {
+                        Image(systemName: "lock.fill")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.bankPrivateAccent)
+                            .accessibilityHidden(true)
+                        Text("Private to you until split")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.bankPrivateAccent)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, DesignTokens.spacingSmMd)
+                    .padding(.vertical, DesignTokens.spacingSmMd)
+                    .background(
+                        Theme.bankPrivateBg,
+                        in: RoundedRectangle(cornerRadius: DesignTokens.radiusLg)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: DesignTokens.radiusLg)
+                            .strokeBorder(Theme.bankPrivateBorder, lineWidth: 1)
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .accessibilityElement(children: .combine)
+                }
+                Section {
                     ForEach(items) { item in
                         row(item)
                             .swipeActions(allowsFullSwipe: false) { swipeActions(item) }
@@ -48,6 +73,7 @@ struct InboxView: View {
                     )
                 }
                 .listRowBackground(Theme.card)
+                .listRowSeparatorTint(Theme.hairline)
             }
             .ledgerBackground()
             .refreshable { await model.sync() }

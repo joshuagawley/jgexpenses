@@ -42,18 +42,60 @@ struct UnsyncedNote: View {
     }
 }
 
+struct Avatar: View {
+    let name: String
+    @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 36
+
+    nonisolated static func initials(of name: String) -> String {
+        let parts = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: \.isWhitespace)
+        guard let first = parts.first else { return "?" }
+        if parts.count == 1 { return String(first.prefix(2)).uppercased() }
+        let last = parts[parts.count - 1]
+        return "\(first.prefix(1))\(last.prefix(1))".uppercased()
+    }
+
+    var body: some View {
+        Text(Self.initials(of: name))
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Theme.textTertiary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(width: diameter, height: diameter)
+            .background(Theme.subtle, in: Circle())
+            .overlay { Circle().strokeBorder(Theme.border, lineWidth: 1) }
+            .accessibilityHidden(true)
+    }
+}
+
 struct SyncStatusPill: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        let tone = self.tone
         Button {
             Task { await model.sync() }
         } label: {
             // Within the button, as a frame around it would not make it any easier to tap.
-            Text(label).frame(minHeight: 44).contentShape(.rect)
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(tone.foreground)
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                Text(label)
+                    .font(.footnote.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .foregroundStyle(tone.foreground)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(tone.background, in: Capsule())
+            .overlay { Capsule().strokeBorder(tone.border, lineWidth: 1) }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(.rect)
         }
-        .font(.footnote.weight(.medium))
-        .foregroundStyle(color)
+        .buttonStyle(.plain)
         .disabled(model.isSyncing)
         .accessibilityHint("Syncs now")
     }
@@ -61,9 +103,13 @@ struct SyncStatusPill: View {
     private var pending: Int { model.workspace?.totalPendingCount ?? 0 }
     private var failed: Int { model.workspace?.totalFailedCount ?? 0 }
 
-    private var color: Color {
-        if pending > 0 { return Theme.pending }
-        return failed > 0 && !model.isSyncing && !model.isOffline ? Theme.error : Theme.textSecondary
+    private var tone: (foreground: Color, background: Color, border: Color) {
+        let showsFailed = failed > 0 && pending == 0 && !model.isSyncing && !model.isOffline
+        if showsFailed { return (Theme.error, Theme.syncErrorBg, Theme.syncErrorBorder) }
+        if model.isOffline || pending > 0 {
+            return (Theme.pending, Theme.syncPendingBg, Theme.syncPendingBorder)
+        }
+        return (Theme.syncSynced, Theme.syncSyncedBg, Theme.syncSyncedBorder)
     }
 
     private var label: String {
@@ -126,6 +172,7 @@ struct LedgerSections: View {
                 Text(section.title).textCase(nil)
             }
             .listRowBackground(Theme.card)
+            .listRowSeparatorTint(Theme.hairline)
         }
         if shown.isEmpty {
             Section {
@@ -280,6 +327,7 @@ struct EntryDetailSheet: View {
             }
         }
         .presentationDetents([.medium, .large], selection: $detent)
+        .presentationDragIndicator(.visible)
     }
 
     @ViewBuilder
