@@ -1,15 +1,32 @@
-import { UiSchema, Validation } from "@effect/ui";
+import { Command, UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Field, fieldValidationProps } from "@effect/ui-kit";
 import { Option, Schema } from "effect";
 import {
-  GroupLedgerMessage,
-  type GroupLedgerMsg,
+  DeleteAccount,
+  ExportAccountData,
+  PersistShortcuts,
+  PersistTheme,
+  SignOut,
+  SwitchDevUser,
+  toastError,
+  toastSuccess,
+  UpdateDisplayName,
+} from "#/commands/WorkspaceCommands.ts";
+import { CommandFailedFields } from "#/components/dialogHelpers.ts";
+import { AppNavigation } from "#/routes.ts";
+import {
+  SessionErrorAtom,
+  ShortcutsAtom,
+  ThemeAtom,
   type ThemePreference,
-} from "#/commands/messages.ts";
-import type { AuthState, UserProfile } from "#/state/session.ts";
+  WorkspaceAtom,
+} from "#/state/appAtoms.ts";
+import { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
+import type { AuthState } from "#/state/session.ts";
 import {
   Button,
+  ConfirmDialog,
   FIELD_ERROR_CLS,
   FormSurface,
   INPUT_BASE_CLS,
@@ -18,18 +35,6 @@ import {
   SegmentedControl,
   SettingRow,
 } from "#/ui/index.ts";
-
-export interface SettingsViewProps {
-  readonly theme: ThemePreference;
-  readonly shortcuts?: boolean | undefined;
-  readonly currentUser: UserProfile;
-  readonly auth: AuthState;
-  readonly savingName?: boolean | undefined;
-  readonly exporting?: boolean | undefined;
-  readonly deletingAccount?: boolean | undefined;
-  readonly hasUnsettledBalances?: boolean | undefined;
-  readonly hasPendingChanges?: boolean | undefined;
-}
 
 const DisplayNameValidation = Validation.make(
   {
@@ -149,14 +154,32 @@ const SHORTCUT_OPTIONS = [
   { value: "off", label: "Off" },
 ] as const;
 
-const renderAccountAction = (h: Html.H<GroupLedgerMsg>, auth: AuthState) => {
+const SettingsMessage = UiSchema.TaggedEnum({
+  SelectedTheme: { theme: Schema.Literals(["system", "light", "dark"]) },
+  ToggledShortcuts: { enabled: Schema.Boolean },
+  SubmittedDisplayName: { displayName: Schema.String },
+  SelectedDevUser: { userId: Schema.String },
+  ClickedSignOut: {},
+  ClickedExportAccount: {},
+  ExportedAccount: {},
+  RequestedDeleteAccount: {},
+  CancelledDeleteAccount: {},
+  ConfirmedDeleteAccount: {},
+  DeletedAccount: { workspace: WorkspaceSnapshot },
+  UpdatedWorkspace: { workspace: WorkspaceSnapshot },
+  Failed: CommandFailedFields,
+});
+
+type SettingsMsg = typeof SettingsMessage.Type;
+
+const renderAccountAction = (h: Html.H<SettingsMsg>, auth: AuthState) => {
   if (!auth.oidcEnabled) return false;
   if (auth.mode === "oidc") {
     return Button(h, {
       variant: "secondary",
       size: "sm",
       className: "min-h-[36px] px-3",
-      onPress: GroupLedgerMessage.ClickedSignOut(),
+      onPress: SettingsMessage.ClickedSignOut(),
       children: "Sign out",
     });
   }
@@ -164,115 +187,202 @@ const renderAccountAction = (h: Html.H<GroupLedgerMsg>, auth: AuthState) => {
     variant: "primary",
     size: "sm",
     className: "min-h-[36px] px-3",
-    onPress: GroupLedgerMessage.ClickedSignIn(),
+    onPress: SettingsMessage.ClickedSignOut(),
     children: "Sign in",
   });
 };
 
-const renderPreferences = (h: Html.H<GroupLedgerMsg>, props: SettingsViewProps) => [
-  SettingRow(h, {
-    title: "Appearance",
-    description: "Choose light, dark, or match your system setting.",
-    control: SegmentedControl(h, {
-      ariaLabel: "Appearance theme",
-      options: THEME_OPTIONS,
-      value: props.theme,
-      onSelect: (theme) => GroupLedgerMessage.SelectedTheme({ theme }),
+const runWorkspace = <R, K extends Command.Kind>(
+  cmd: Command.Unmatched<
+    WorkspaceSnapshot,
+    | { readonly _tag: "Unauthenticated"; readonly message: string }
+    | { readonly _tag: "Failed"; readonly message: string },
+    R,
+    K
+  >,
+) =>
+  cmd.pipe(
+    Command.match({
+      onSuccess: (workspace) => SettingsMessage.UpdatedWorkspace({ workspace }),
+      onFailure: (error) => SettingsMessage.Failed({ error }),
     }),
-  }),
-
-  SettingRow(h, {
-    title: "Keyboard shortcut",
-    description: "Press N to add an expense.",
-    control: SegmentedControl(h, {
-      ariaLabel: "Keyboard shortcut",
-      options: SHORTCUT_OPTIONS,
-      value: props.shortcuts === false ? "off" : "on",
-      onSelect: (choice) => GroupLedgerMessage.ToggledShortcuts({ enabled: choice === "on" }),
-    }),
-  }),
-];
-
-export const SettingsView = (h: Html.H<GroupLedgerMsg>, props: SettingsViewProps) =>
-  h.div.class("divide-y divide-surface-hairline").children(
-    ...renderPreferences(h, props),
-
-    SettingRow(h, {
-      title: "Account",
-      description:
-        props.auth.mode === "unauthenticated"
-          ? "Not signed in"
-          : `${props.currentUser.displayName} · ${props.currentUser.email}`,
-      control: Inline(h, {
-        wrap: true,
-        children: renderAccountAction(h, props.auth),
-      }),
-    }),
-
-    props.auth.mode !== "unauthenticated" &&
-      SettingRow(h, {
-        title: "Display name",
-        description: "Shown to other members in your shared groups.",
-        control: DisplayNameForm(h, {
-          key: `${props.currentUser.userId}:${props.currentUser.displayName}`,
-          props: {
-            initialName: props.currentUser.displayName,
-            busy: props.savingName ?? false,
-          },
-          onEmit: {
-            Submitted: ({ displayName }) =>
-              GroupLedgerMessage.SubmittedDisplayName({ displayName }),
-          },
-        }),
-      }),
-
-    props.auth.allowDevAuth &&
-      props.auth.devUsers.length > 0 &&
-      SettingRow(h, {
-        title: "Dev persona",
-        description: "Switch active local user to test invites and multi-member sync.",
-        control: NativeSelect(h, {
-          ariaLabel: "Dev persona",
-          value: props.currentUser.userId,
-          options: props.auth.devUsers.map((u) => ({
-            value: u.userId,
-            label: u.displayName,
-          })),
-          onChange: (userId) => GroupLedgerMessage.SelectedDevUser({ userId }),
-        }),
-      }),
-
-    props.auth.mode !== "unauthenticated" &&
-      SettingRow(h, {
-        title: "Export data",
-        description: "Download your profile, shared group ledgers, and bank inbox as JSON.",
-        control: Button(h, {
-          variant: "secondary",
-          size: "sm",
-          disabled: props.exporting ?? false,
-          className: "min-h-[36px] shrink-0 px-3",
-          onPress: GroupLedgerMessage.ClickedExportAccount(),
-          children: props.exporting ? "Exporting…" : "Download JSON",
-        }),
-      }),
-
-    props.auth.mode !== "unauthenticated" &&
-      SettingRow(h, {
-        title: "Delete account",
-        description:
-          props.hasUnsettledBalances || props.hasPendingChanges
-            ? "Settle all group balances and sync pending changes before deleting your account."
-            : "Permanently delete your account and private bank data. Shared expenses stay in their groups, with your name removed.",
-        control: Button(h, {
-          variant: "danger",
-          size: "sm",
-          disabled:
-            (props.hasUnsettledBalances ?? false) ||
-            (props.hasPendingChanges ?? false) ||
-            (props.deletingAccount ?? false),
-          className: "min-h-[36px] shrink-0 px-3",
-          onPress: GroupLedgerMessage.RequestedDeleteAccount(),
-          children: props.deletingAccount ? "Deleting…" : "Delete account",
-        }),
-      }),
   );
+
+export const SettingsView = Html.component({
+  name: "SettingsView",
+  props: Schema.Struct({}),
+  model: Schema.Struct({
+    confirmingDeleteAccount: Schema.Boolean,
+  }),
+  message: SettingsMessage,
+  reads: {
+    workspace: WorkspaceAtom,
+    theme: ThemeAtom,
+    shortcuts: ShortcutsAtom,
+  },
+}).make({
+  init: () => ({ confirmingDeleteAccount: false }),
+  update: {
+    SelectedTheme: ($, { theme }: { readonly theme: ThemePreference }) =>
+      $.run(ThemeAtom.set(theme), PersistTheme.make({ theme }).pipe(Command.asNoop)),
+    ToggledShortcuts: ($, { enabled }) =>
+      $.run(ShortcutsAtom.set(enabled), PersistShortcuts.make({ enabled }).pipe(Command.asNoop)),
+    SubmittedDisplayName: ($, { displayName }) =>
+      $.run(runWorkspace(UpdateDisplayName.make({ displayName }))),
+    SelectedDevUser: ($, { userId }) => $.run(runWorkspace(SwitchDevUser.make({ userId }))),
+    ClickedSignOut: ($) => $.run(runWorkspace(SignOut.make())),
+    ClickedExportAccount: ($) =>
+      $.run(
+        ExportAccountData.make().pipe(
+          Command.match({
+            onSuccess: () => SettingsMessage.ExportedAccount(),
+            onFailure: (error) => SettingsMessage.Failed({ error }),
+          }),
+        ),
+      ),
+    ExportedAccount: ($) => $.run(toastSuccess("account-exported", "Account data exported")),
+    RequestedDeleteAccount: ($) => $.evolve({ confirmingDeleteAccount: true }),
+    CancelledDeleteAccount: ($) => $.evolve({ confirmingDeleteAccount: false }),
+    ConfirmedDeleteAccount: ($) =>
+      $.evolve({ confirmingDeleteAccount: false }).run(
+        DeleteAccount.make().pipe(
+          Command.match({
+            onSuccess: (workspace) => SettingsMessage.DeletedAccount({ workspace }),
+            onFailure: (error) => SettingsMessage.Failed({ error }),
+          }),
+        ),
+      ),
+    DeletedAccount: ($, { workspace }) =>
+      $.run(
+        WorkspaceAtom.set(workspace),
+        AppNavigation.Home.push().pipe(Command.asNoop),
+        toastSuccess("account-deleted", "Account deleted"),
+      ),
+    UpdatedWorkspace: ($, { workspace }) => $.run(WorkspaceAtom.set(workspace)),
+    Failed: ($, { error }) =>
+      error._tag === "Unauthenticated"
+        ? $.run(SessionErrorAtom.set(error.message))
+        : $.run(toastError(error.message)),
+  },
+  view: (h, model) => {
+    const workspace = h.reads.workspace;
+    const theme = h.reads.theme;
+    const shortcuts = h.reads.shortcuts;
+    const savingName = h.isRunning(UpdateDisplayName);
+    const exporting = h.isRunning(ExportAccountData);
+    const deletingAccount = h.isRunning(DeleteAccount);
+    const hasUnsettledBalances = workspace.groups.some((g) => g.yourNetMinor !== 0);
+    const hasPendingChanges = workspace.totalPendingCount > 0;
+
+    return h.div.class("divide-y divide-surface-hairline").children(
+      SettingRow(h, {
+        title: "Appearance",
+        description: "Choose light, dark, or match your system setting.",
+        control: SegmentedControl(h, {
+          ariaLabel: "Appearance theme",
+          options: THEME_OPTIONS,
+          value: theme,
+          onSelect: (next) => SettingsMessage.SelectedTheme({ theme: next }),
+        }),
+      }),
+
+      SettingRow(h, {
+        title: "Keyboard shortcut",
+        description: "Press N to add an expense.",
+        control: SegmentedControl(h, {
+          ariaLabel: "Keyboard shortcut",
+          options: SHORTCUT_OPTIONS,
+          value: shortcuts ? "on" : "off",
+          onSelect: (choice) => SettingsMessage.ToggledShortcuts({ enabled: choice === "on" }),
+        }),
+      }),
+
+      SettingRow(h, {
+        title: "Account",
+        description:
+          workspace.auth.mode === "unauthenticated"
+            ? "Not signed in"
+            : `${workspace.currentUser.displayName} · ${workspace.currentUser.email}`,
+        control: Inline(h, {
+          wrap: true,
+          children: renderAccountAction(h, workspace.auth),
+        }),
+      }),
+
+      workspace.auth.mode !== "unauthenticated" &&
+        SettingRow(h, {
+          title: "Display name",
+          description: "Shown to other members in your shared groups.",
+          control: DisplayNameForm(h, {
+            key: `${workspace.currentUser.userId}:${workspace.currentUser.displayName}`,
+            props: {
+              initialName: workspace.currentUser.displayName,
+              busy: savingName,
+            },
+            onEmit: {
+              Submitted: ({ displayName }) => SettingsMessage.SubmittedDisplayName({ displayName }),
+            },
+          }),
+        }),
+
+      workspace.auth.allowDevAuth &&
+        workspace.auth.devUsers.length > 0 &&
+        SettingRow(h, {
+          title: "Dev persona",
+          description: "Switch active local user to test invites and multi-member sync.",
+          control: NativeSelect(h, {
+            ariaLabel: "Dev persona",
+            value: workspace.currentUser.userId,
+            options: workspace.auth.devUsers.map((u) => ({
+              value: u.userId,
+              label: u.displayName,
+            })),
+            onChange: (userId) => SettingsMessage.SelectedDevUser({ userId }),
+          }),
+        }),
+
+      workspace.auth.mode !== "unauthenticated" &&
+        SettingRow(h, {
+          title: "Export data",
+          description: "Download your profile, shared group ledgers, and bank inbox as JSON.",
+          control: Button(h, {
+            variant: "secondary",
+            size: "sm",
+            disabled: exporting,
+            className: "min-h-[36px] shrink-0 px-3",
+            onPress: SettingsMessage.ClickedExportAccount(),
+            children: exporting ? "Exporting…" : "Download JSON",
+          }),
+        }),
+
+      workspace.auth.mode !== "unauthenticated" &&
+        SettingRow(h, {
+          title: "Delete account",
+          description:
+            hasUnsettledBalances || hasPendingChanges
+              ? "Settle all group balances and sync pending changes before deleting your account."
+              : "Permanently delete your account and private bank data. Shared expenses stay in their groups, with your name removed.",
+          control: Button(h, {
+            variant: "danger",
+            size: "sm",
+            disabled: hasUnsettledBalances || hasPendingChanges || deletingAccount,
+            className: "min-h-[36px] shrink-0 px-3",
+            onPress: SettingsMessage.RequestedDeleteAccount(),
+            children: deletingAccount ? "Deleting…" : "Delete account",
+          }),
+        }),
+
+      model.confirmingDeleteAccount &&
+        ConfirmDialog(h, {
+          title: "Delete your account?",
+          description:
+            'Your profile and private bank inbox will be permanently deleted. Historical expenses you participated in will remain in shared groups under "Deleted user".',
+          cancelLabel: "Cancel",
+          confirmLabel: "Delete my account",
+          confirmVariant: "danger",
+          onCancel: SettingsMessage.CancelledDeleteAccount(),
+          onConfirm: SettingsMessage.ConfirmedDeleteAccount(),
+        }),
+    );
+  },
+});

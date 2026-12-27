@@ -1,18 +1,13 @@
 import { Html } from "@effect/ui/html";
 import {
-  DeleteAccount,
-  ExportAccountData,
   GroupLedgerMessage,
   type GroupLedgerMsg,
   ImportBankStatement,
   JoinGroupByInvite,
-  LoadReceiptPreview,
-  ReparseReceipt,
   SendEmailOtp,
   SignOut,
   SyncAllGroups,
   UpdateDisplayName,
-  UploadReceipt,
   VerifyEmailOtp,
 } from "#/commands/WorkspaceCommands.ts";
 import {
@@ -35,14 +30,13 @@ import {
 } from "#/components/groupLedger/model.ts";
 import { JoinGroupView } from "#/components/JoinGroupView.ts";
 import { LoadingMainColumn, LoadingRightRail } from "#/components/LoadingWorkspace.ts";
-import { ReceiptItemAssigner } from "#/components/ReceiptItemAssigner.ts";
-import { SettingsView } from "#/components/SettingsView.ts";
 import { SignInView } from "#/components/SignInView.ts";
 import { BankInboxList } from "#/design/BankInboxRow.ts";
 import { ExpenseDetailCard } from "#/design/ExpenseDetailCard.ts";
 import { ExpenseList } from "#/design/ExpenseRow.ts";
 import { GroupBalanceCard, OverallBalancesCard } from "#/design/GroupBalanceCard.ts";
 import { LedgerFilterBar, NoLedgerMatches } from "#/design/LedgerFilterBar.ts";
+import { ReceiptItemAssignerFeature, SettingsViewFeature } from "#/features/appFeatures.ts";
 import type { AppRoute } from "#/routes.ts";
 import { filterCurrencies, filterEntries, filterMembers } from "#/state/ledgerFilter.ts";
 import type { GroupSnapshot, WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
@@ -50,7 +44,6 @@ import {
   allEntriesSorted,
   type FailedSyncItem,
   findEntry,
-  findGroup,
   type LedgerEntry,
 } from "#/state/ledgerSelectors.ts";
 import { Alert, Button, Card, CardHeader, EmptyState, Heading, Inline, Stack } from "#/ui/index.ts";
@@ -148,16 +141,10 @@ const renderRouteBody = (
 ) => {
   switch (model.route._tag) {
     case "Settings":
-      return SettingsView(h, {
-        theme: model.theme,
-        shortcuts: model.shortcuts,
-        currentUser: model.workspace.currentUser,
-        auth: model.workspace.auth,
-        savingName: h.isRunning(UpdateDisplayName),
-        exporting: h.isRunning(ExportAccountData),
-        deletingAccount: h.isRunning(DeleteAccount),
-        hasUnsettledBalances: model.workspace.groups.some((g) => g.yourNetMinor !== 0),
-        hasPendingChanges: model.workspace.totalPendingCount > 0,
+      return SettingsViewFeature.render(h, {
+        key: "settings",
+        props: {},
+        fallback: () => h.span.attr("hidden", ""),
       });
     case "Join":
       return JoinGroupView(h, {
@@ -286,68 +273,20 @@ const renderMainColumn = (
           }),
     );
 
-const resolveGroup = (
-  workspace: WorkspaceSnapshot,
-  groupId: string,
-  activeGroup: GroupSnapshot | undefined,
-): GroupSnapshot | undefined =>
-  activeGroup?.groupId === groupId ? activeGroup : findGroup(workspace, groupId);
-
 const renderEntryReceiptSlot = (
   h: Html.H<GroupLedgerMsg>,
-  model: GroupLedgerModel,
   entry: LedgerEntry,
-  activeGroup: GroupSnapshot | undefined,
   keyPrefix: "desktop" | "mobile",
 ) => {
   if (entry.kind !== "expense") return undefined;
-  const entryGroup = resolveGroup(model.workspace, entry.groupId, activeGroup);
-  if (!entryGroup) return undefined;
-  return ReceiptItemAssigner(h, {
+  return ReceiptItemAssignerFeature.render(h, {
     key: `${keyPrefix}:${entry.id}:${entry.receipt?.receiptId ?? "none"}:${entry.receipt?.items.length ?? 0}`,
     props: {
-      group: entryGroup,
-      entry,
-      uploading: h.isRunning(UploadReceipt),
-      reparsing: h.isRunning(ReparseReceipt),
-      loadingPreview: h.isRunning(LoadReceiptPreview),
-      preview:
-        entry.receipt && model.receiptPreview?.receiptId === entry.receipt.receiptId
-          ? model.receiptPreview
-          : null,
-      startOpen: model.manualItemizerEntryId === entry.id,
+      groupId: entry.groupId,
+      entryId: entry.id,
+      receiptId: entry.receipt?.receiptId,
     },
-    onEmit: {
-      UploadedFile: ({ file }) =>
-        GroupLedgerMessage.RequestedUploadReceipt({
-          groupId: entry.groupId,
-          expenseId: entry.id,
-          file,
-        }),
-      RequestedPreview: ({ receiptId }) =>
-        GroupLedgerMessage.RequestedLoadReceiptPreview({
-          groupId: entry.groupId,
-          receiptId,
-        }),
-      ClearedPreview: () => GroupLedgerMessage.ClearedReceiptPreview(),
-      RequestedReparse: ({ receiptId }) =>
-        GroupLedgerMessage.RequestedReparseReceipt({
-          groupId: entry.groupId,
-          receiptId,
-        }),
-      OpenedManual: () => GroupLedgerMessage.OpenedManualItemizer({ entryId: entry.id }),
-      Applied: ({ receiptId, merchant, items, taxMinor, tipMinor, discountMinor }) =>
-        GroupLedgerMessage.SubmittedReceiptSplit({
-          groupId: entry.groupId,
-          expenseId: entry.id,
-          receiptId,
-          merchant,
-          items,
-          taxMinor,
-          tipMinor,
-          discountMinor,
-        }),
-    },
+    fallback: () => h.span.attr("hidden", ""),
   });
 };
 
@@ -366,7 +305,7 @@ const renderRightRail = (
         back: { label: "Balances", onPress: GroupLedgerMessage.SelectedEntry({ entryId: null }) },
         onEdit: GroupLedgerMessage.OpenedEditModal({ entryId: selectedEntry.id }),
         onDelete: GroupLedgerMessage.RequestedDeleteEntry({ entryId: selectedEntry.id }),
-        receiptSlot: renderEntryReceiptSlot(h, model, selectedEntry, activeGroup, "desktop"),
+        receiptSlot: renderEntryReceiptSlot(h, selectedEntry, "desktop"),
       });
     } else if (model.route._tag === "All") {
       content = OverallBalancesCard(h, {
@@ -520,7 +459,7 @@ export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedg
           totalPendingCount: model.workspace.totalPendingCount,
           receiptSlot:
             selectedEntry !== undefined
-              ? renderEntryReceiptSlot(h, model, selectedEntry, activeGroup, "mobile")
+              ? renderEntryReceiptSlot(h, selectedEntry, "mobile")
               : undefined,
         }),
 

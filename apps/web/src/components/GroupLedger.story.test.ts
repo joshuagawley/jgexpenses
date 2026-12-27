@@ -1,28 +1,25 @@
-import { Router } from "@effect/ui";
+import { Component, Router } from "@effect/ui";
 import { HtmlLocator } from "@effect/ui/html/testing";
 import { Locator, Story } from "@effect/ui/testing";
-import { ToastProvider } from "@effect/ui-kit";
 import { Deferred, Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   AutoSyncGroups,
   CreateGroup,
-  CreateGroupInvite,
   DeleteOfflineExpense,
   DeleteOfflineSettlement,
   DismissBankTx,
   GroupLedgerMessage,
   ImportBankStatement,
   JoinGroupByInvite,
-  ListRecurringExpenses,
-  ListScheduledSettlements,
   LoadWorkspace,
-  RecordOfflineExpense,
   RecordSettlement,
   RefreshWorkspace,
   RestoreBankTx,
-  SwitchDevUser,
+  ShowToast,
   SyncAllGroups,
+  toastClose,
+  toastSuccess,
   UpdateDisplayName,
   UpdateOfflineExpense,
   UpdateOfflineSettlement,
@@ -36,9 +33,30 @@ import {
   OTHER_USER,
   runGroupLedgerPlay,
 } from "#/components/ledgerTestHelpers.ts";
-import { AppRoute } from "#/routes.ts";
-import type { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
+import {
+  type QueryError,
+  RecurringExpensesQuery,
+  ScheduledSettlementsQuery,
+  WorkspacePollQuery,
+} from "#/queries/ledgerQueries.ts";
+import { AppNavigation, AppRoute } from "#/routes.ts";
+import { SessionErrorAtom, ShortcutsAtom, ThemeAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
+import { emptyWorkspace, type WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 import { CURRENT_USER_ID } from "#/state/session.ts";
+
+const bgFail: QueryError = { _tag: "Failed", message: "offline" };
+
+const seedShared = (s: Story.Steps<typeof GroupLedgerNoDeps>) =>
+  s
+    .shared(WorkspaceAtom, emptyWorkspace)
+    .shared(ThemeAtom, "system")
+    .shared(ShortcutsAtom, true)
+    .shared(SessionErrorAtom, null);
+
+const resolvePoll = (s: Story.Steps<typeof GroupLedgerNoDeps>, workspace: WorkspaceSnapshot) => {
+  s.loaded("poll", workspace);
+  s.resolve(WorkspaceAtom.set(workspace), Component.noop);
+};
 
 describe("settlement corrections", () => {
   it("edits and deletes a recorded payment", async () => {
@@ -72,16 +90,18 @@ describe("settlement corrections", () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
-          const done = GroupLedgerMessage.SucceededWorkspace({ workspace });
-          s.resolve(LoadWorkspace, done);
+          const s = seedShared(yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() }));
+          s.resolve(LoadWorkspace, workspace);
+          s.resolve(WorkspaceAtom.set(workspace), Component.noop);
+          s.keepPending("poll");
 
           s.send(GroupLedgerMessage.OpenedEditModal({ entryId: payment.id }));
           s.send(
             GroupLedgerMessage.SubmittedEditSettlement({ ...target, amountMinor: 200 }),
-          ).expectExact(UpdateOfflineSettlement.make({ ...target, amountMinor: 200 }));
+          ).expectExact(UpdateOfflineSettlement);
           expect(s.model.dialog).toBeNull();
-          s.resolve(UpdateOfflineSettlement, done);
+          s.resolve(UpdateOfflineSettlement, workspace);
+          s.resolve(WorkspaceAtom.set(workspace), Component.noop);
 
           // Saving without a change records nothing.
           s.send(
@@ -89,10 +109,9 @@ describe("settlement corrections", () => {
           ).expectExact();
 
           s.send(GroupLedgerMessage.RequestedDeleteEntry({ entryId: payment.id }));
-          s.send(GroupLedgerMessage.ConfirmedDeleteEntry()).expectExact(
-            DeleteOfflineSettlement.make(target),
-          );
-          s.resolve(DeleteOfflineSettlement, done);
+          s.send(GroupLedgerMessage.ConfirmedDeleteEntry()).expectExact(DeleteOfflineSettlement);
+          s.resolve(DeleteOfflineSettlement, workspace);
+          s.resolve(WorkspaceAtom.set(workspace), Component.noop);
         }),
       ),
     );
@@ -100,48 +119,38 @@ describe("settlement corrections", () => {
 });
 
 describe("GroupLedger", () => {
-  it("records an offline expense emitted by AddExpenseDialog", async () => {
+  it("closes expense dialog, navigates, and auto-syncs when WorkspaceAtom reports pending changes", async () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          const s = seedShared(yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() }));
           expect(s.model.workspaceLoaded).toBe(false);
           s.expectExact(LoadWorkspace);
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
-          );
+          const initial = makeWorkspace();
+          s.resolve(LoadWorkspace, initial);
+          s.resolve(WorkspaceAtom.set(initial), Component.noop);
+          s.keepPending("poll");
           expect(s.model.workspaceLoaded).toBe(true);
 
           s.send(GroupLedgerMessage.OpenedAddModal());
           expect(s.model.dialog?._tag).toBe("AddExpense");
 
           s.send(
-            GroupLedgerMessage.SubmittedAddExpense({
-              groupId: GROUP_TWINS,
-              paidBy: CURRENT_USER_ID,
-              description: "Milk",
-              amountMinor: 175,
-              currency: "GBP",
-            }),
-          );
+            GroupLedgerMessage.SavedExpenseDialog({ groupId: GROUP_TWINS, recurring: false }),
+          ).expectExact(AppNavigation.Group.push({ params: { groupId: GROUP_TWINS } }));
+          s.resolve(Router.Push, "navigated");
+          expect(s.model.dialog).toBeNull();
 
           const updated = makeWorkspace({ totalPendingCount: 1 });
-          s.resolve(
-            RecordOfflineExpense,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: updated }),
-          );
-          s.resolve(Router.Push, "navigated");
-
-          expect(s.model.dialog).toBeNull();
+          s.send(GroupLedgerMessage.SyncedWorkspace({ workspace: updated }));
           expect(s.model.workspace.totalPendingCount).toBe(1);
 
           // Online, so the new expense is sent without waiting for Sync.
           s.expectExact(AutoSyncGroups);
-          s.resolve(
-            AutoSyncGroups,
-            GroupLedgerMessage.AutoSynced({ workspace: makeWorkspace({ totalPendingCount: 0 }) }),
-          );
+          const synced = makeWorkspace({ totalPendingCount: 0 });
+          s.resolve(AutoSyncGroups, synced);
+          s.resolve(WorkspaceAtom.set(synced), Component.noop);
+          s.keepPending("poll");
           expect(s.model.workspace.totalPendingCount).toBe(0);
         }),
       ),
@@ -159,14 +168,13 @@ describe("GroupLedger", () => {
               idx === 0 ? { ...g, pendingCount: 1, yourSyncedNetMinor: 0 } : g,
             ),
           };
-          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          const s = seedShared(yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() }));
           s.expectExact(LoadWorkspace);
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: withPending }),
-          );
+          s.resolve(LoadWorkspace, withPending);
+          s.resolve(WorkspaceAtom.set(withPending), Component.noop);
+          s.keepPending("poll");
           // The automatic sync fails, so the group still has unsynced items.
-          s.resolve(AutoSyncGroups, GroupLedgerMessage.BackgroundRefreshFailed());
+          s.fail(AutoSyncGroups, bgFail);
 
           s.send(
             GroupLedgerMessage.RequestedSettleGroup({ groupId: GROUP_TWINS, withUserId: null }),
@@ -184,11 +192,9 @@ describe("GroupLedger", () => {
             ...withPending,
             groups: withPending.groups.map((g, idx) => (idx === 0 ? { ...g, yourNetMinor: 0 } : g)),
           };
-          s.resolve(
-            RecordSettlement,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: settled }),
-          );
-          s.resolve(AutoSyncGroups, GroupLedgerMessage.BackgroundRefreshFailed());
+          s.resolve(RecordSettlement, settled);
+          s.resolve(WorkspaceAtom.set(settled), Component.noop);
+          s.fail(AutoSyncGroups, bgFail);
           expect(s.model.workspace.groups[0]?.yourNetMinor).toBe(0);
         }),
       ),
@@ -199,12 +205,12 @@ describe("GroupLedger", () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Inbox() });
+          const initial = makeWorkspace();
+          const s = seedShared(yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Inbox() }));
           s.expectExact(LoadWorkspace);
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
-          );
+          s.resolve(LoadWorkspace, initial);
+          s.resolve(WorkspaceAtom.set(initial), Component.noop);
+          s.keepPending("poll");
 
           // With a single group there is nothing to pick, so the expense form opens directly.
           s.send(GroupLedgerMessage.ClickedSplitBank({ bankId: "bank-1" }));
@@ -214,56 +220,45 @@ describe("GroupLedger", () => {
             groupId: GROUP_TWINS,
           });
 
-          const split = {
-            groupId: GROUP_TWINS,
-            paidBy: CURRENT_USER_ID,
-            description: "Sainsbury's Local",
-            amountMinor: 1640,
-            currency: "GBP",
-            occurredOn: "2026-12-18",
-            bankId: "bank-1",
-          };
-          s.send(GroupLedgerMessage.SubmittedAddExpense(split)).expectExact(
-            RecordOfflineExpense,
-            Router.Push,
-          );
-          s.resolve(
-            RecordOfflineExpense,
-            GroupLedgerMessage.SucceededWorkspace({
-              workspace: makeWorkspace({ bankInbox: [] }),
-            }),
-          );
+          s.send(
+            GroupLedgerMessage.SavedExpenseDialog({ groupId: GROUP_TWINS, recurring: false }),
+          ).expectExact(AppNavigation.Group.push({ params: { groupId: GROUP_TWINS } }));
           s.resolve(Router.Push, "navigated");
+          expect(s.model.dialog).toBeNull();
+
+          const emptyInbox = makeWorkspace({ bankInbox: [] });
+          s.send(GroupLedgerMessage.SyncedWorkspace({ workspace: emptyInbox }));
           expect(s.model.workspace.bankInbox).toHaveLength(0);
 
-          s.send(GroupLedgerMessage.AutoSynced({ workspace: makeWorkspace() }));
+          const restoredInbox = makeWorkspace();
+          s.send(GroupLedgerMessage.AutoSynced({ workspace: restoredInbox }));
+          s.resolve(WorkspaceAtom.set(restoredInbox), Component.noop);
+
           s.send(GroupLedgerMessage.ClickedDismissBank({ bankId: "bank-1" })).expectExact(
             DismissBankTx,
           );
-          s.resolve(
-            DismissBankTx,
-            GroupLedgerMessage.DismissedBankSucceeded({
-              workspace: makeWorkspace({ bankInbox: [] }),
-              bankId: "bank-1",
+          s.resolve(DismissBankTx, emptyInbox);
+          s.resolve(WorkspaceAtom.set(emptyInbox), Component.noop);
+          s.expectExact(
+            ShowToast.make({
+              action: {
+                _tag: "add",
+                id: "bank-dismissed:bank-1",
+                title: "Sainsbury's Local marked as not shared",
+                type: "info",
+                timeout: 10_000,
+              },
             }),
           );
-          s.sent(ToastProvider, {
-            _tag: "RequestedAdd",
-            toast: {
-              id: "bank-dismissed:bank-1",
-              title: "Sainsbury's Local marked as not shared",
-              type: "info",
-              timeout: 10_000,
-            },
-          });
+          s.resolve(ShowToast, Component.noop);
+
           s.send(GroupLedgerMessage.UndidDismissBank({ bankId: "bank-1" })).expectExact(
             RestoreBankTx,
+            toastClose("bank-dismissed:bank-1"),
           );
-          s.sent(ToastProvider, { _tag: "RequestedClose", id: "bank-dismissed:bank-1" });
-          s.resolve(
-            RestoreBankTx,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
-          );
+          s.resolve(RestoreBankTx, restoredInbox);
+          s.resolve(ShowToast, Component.noop);
+          s.resolve(WorkspaceAtom.set(restoredInbox), Component.noop);
           expect(s.model.workspace.bankInbox).toHaveLength(1);
 
           const csvFile = new File(
@@ -288,24 +283,21 @@ describe("GroupLedger", () => {
               },
             ],
           });
-          s.resolve(
-            ImportBankStatement,
-            GroupLedgerMessage.ImportedBankStatementSucceeded({
-              workspace: importedWorkspace,
-              bankName: "Revolut",
-              importedCount: 1,
-              duplicateCount: 0,
-              skippedCount: 1,
-            }),
-          );
-          s.sent(ToastProvider, {
-            _tag: "RequestedAdd",
-            toast: {
-              id: "bank-import-result",
-              title: "1 imported from Revolut · 1 credits/transfers skipped",
-              type: "success",
-            },
+          s.resolve(ImportBankStatement, {
+            workspace: importedWorkspace,
+            bankName: "Revolut",
+            importedCount: 1,
+            duplicateCount: 0,
+            skippedCount: 1,
           });
+          s.resolve(WorkspaceAtom.set(importedWorkspace), Component.noop);
+          s.expectExact(
+            toastSuccess(
+              "bank-import-result",
+              "1 imported from Revolut · 1 credits/transfers skipped",
+            ),
+          );
+          s.resolve(ShowToast, Component.noop);
           expect(s.model.workspace.bankInbox).toHaveLength(1);
           expect(s.model.workspace.bankInbox[0]?.currency).toBe("EUR");
         }),
@@ -313,30 +305,32 @@ describe("GroupLedger", () => {
     );
   });
 
-  it("creates a group, generates an invite, joins via invite link, and switches dev persona", async () => {
+  it("navigates after creating a group and joins via invite link", async () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          const s = seedShared(yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() }));
           expect(s.model.workspaceLoaded).toBe(false);
           s.expectExact(LoadWorkspace);
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
-          );
+          const initial = makeWorkspace();
+          s.resolve(LoadWorkspace, initial);
+          s.resolve(WorkspaceAtom.set(initial), Component.noop);
+          s.keepPending("poll");
           expect(s.model.workspaceLoaded).toBe(true);
 
           s.send(GroupLedgerMessage.OpenedCreateGroupModal());
           expect(s.model.dialog?._tag).toBe("CreateGroup");
 
-          s.send(
-            GroupLedgerMessage.SubmittedCreateGroup({ name: "Lisbon trip", baseCurrency: "GBP" }),
-          ).expectExact(CreateGroup);
-          expect(s.model.dialog?._tag).toBe("CreateGroup");
+          s.send(GroupLedgerMessage.CreatedGroupSucceeded({ groupId: GROUP_LISBON })).expectExact(
+            AppNavigation.Group.push({ params: { groupId: GROUP_LISBON } }),
+          );
+          s.resolve(Router.Push, "navigated");
+          expect(s.model.dialog).toBeNull();
+          expect(s.model.lastUsedGroupId).toBe(GROUP_LISBON);
 
           const withLisbon = makeWorkspace({
             groups: [
-              ...makeWorkspace().groups,
+              ...initial.groups,
               {
                 groupId: GROUP_LISBON,
                 name: "Lisbon trip",
@@ -352,70 +346,22 @@ describe("GroupLedger", () => {
               },
             ],
           });
-          s.resolve(
-            CreateGroup,
-            GroupLedgerMessage.CreatedGroupSucceeded({
-              workspace: withLisbon,
-              groupId: GROUP_LISBON,
-            }),
-          );
-          s.resolve(Router.Push, "navigated");
-          expect(s.model.dialog).toBeNull();
-          expect(s.model.lastUsedGroupId).toBe(GROUP_LISBON);
-
-          s.send(GroupLedgerMessage.OpenedInviteModal({ groupId: GROUP_LISBON }));
-          s.send(GroupLedgerMessage.RequestedCreateInvite({ groupId: GROUP_LISBON })).expectExact(
-            CreateGroupInvite,
-          );
-          s.resolve(
-            CreateGroupInvite,
-            GroupLedgerMessage.CreatedInviteSucceeded({
-              invite: {
-                code: "jg-abc123456789",
-                groupId: GROUP_LISBON,
-                expiresAt: "2026-12-22T20:00:00Z",
-              },
-            }),
-          );
-          expect(s.model.dialog).toMatchObject({ _tag: "Invite", code: "jg-abc123456789" });
-          s.send(GroupLedgerMessage.ClosedDialog());
-
-          s.send(GroupLedgerMessage.SelectedDevUser({ userId: OTHER_USER })).expectExact(
-            SwitchDevUser,
-          );
-          const nickWorkspace = makeWorkspace({
-            currentUserId: OTHER_USER,
-            currentUser: {
-              userId: OTHER_USER,
-              displayName: "Nicholas Gawley",
-              email: "nicholas@example.com",
-            },
-          });
-          s.resolve(
-            SwitchDevUser,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: nickWorkspace }),
-          );
-          expect(s.model.workspace.currentUserId).toBe(OTHER_USER);
 
           s.send(GroupLedgerMessage.RequestedJoinInvite({ code: "jg-abc123456789" })).expectExact(
             JoinGroupByInvite,
           );
-          s.resolve(
-            JoinGroupByInvite,
-            GroupLedgerMessage.JoinedGroupSucceeded({
-              workspace: withLisbon,
-              groupId: GROUP_LISBON,
-            }),
-          );
+          s.resolve(JoinGroupByInvite, { workspace: withLisbon, groupId: GROUP_LISBON });
+          s.resolve(WorkspaceAtom.set(withLisbon), Component.noop);
           s.resolve(Router.Push, "navigated");
           expect(s.model.lastUsedGroupId).toBe(GROUP_LISBON);
+          resolvePoll(s, withLisbon);
         }),
       ),
     );
   });
 
   it("requires setting a display name before entering the workspace when needsDisplayName is true", async () => {
-    const updateDeferred = Effect.runSync(Deferred.make<typeof GroupLedgerMessage.Type>());
+    const updateDeferred = Effect.runSync(Deferred.make<WorkspaceSnapshot, QueryError>());
     let updatedName: string | null = null;
     const base = makeWorkspace();
     const onboardingWorkspace = makeWorkspace({
@@ -427,13 +373,10 @@ describe("GroupLedger", () => {
 
     const testCommands = Layer.mergeAll(
       makeBaseCommandsLayer(),
-      LoadWorkspace.toLayer(() =>
-        Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: onboardingWorkspace })),
-      ),
-      SyncAllGroups.toLayer(() =>
-        Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: onboardingWorkspace })),
-      ),
-      RefreshWorkspace.toLayer(() => Effect.succeed(GroupLedgerMessage.BackgroundRefreshFailed())),
+      LoadWorkspace.toLayer(() => Effect.succeed(onboardingWorkspace)),
+      SyncAllGroups.toLayer(() => Effect.succeed(onboardingWorkspace)),
+      RefreshWorkspace.toLayer(() => Effect.fail(bgFail)),
+      WorkspacePollQuery.toLayer(() => Effect.fail(bgFail)),
       UpdateDisplayName.toLayer(({ displayName }) => {
         updatedName = displayName;
         return Deferred.await(updateDeferred);
@@ -460,23 +403,27 @@ describe("GroupLedger", () => {
           yield* play.click(HtmlLocator.role("button", { name: "Continue" }));
           expect(updatedName).toBe("Megan S");
 
-          yield* Deferred.succeed(
-            updateDeferred,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: completedWorkspace }),
-          );
+          yield* Deferred.succeed(updateDeferred, completedWorkspace);
           yield* play.expect(Locator.attr("data-workspace-shell")).toExist();
         }),
     });
   });
 
   it("shows creating state and immediately displays a newly created group without reloading", async () => {
-    const loadDeferred = Effect.runSync(Deferred.make<typeof GroupLedgerMessage.Type>());
-    const createDeferred = Effect.runSync(Deferred.make<typeof GroupLedgerMessage.Type>());
+    const loadDeferred = Effect.runSync(Deferred.make<WorkspaceSnapshot, QueryError>());
+    const createDeferred = Effect.runSync(
+      Deferred.make<
+        { readonly workspace: WorkspaceSnapshot; readonly groupId: string },
+        QueryError
+      >(),
+    );
+    const emptyWs = makeWorkspace({ groups: [], bankInbox: [], totalPendingCount: 0 });
 
     const testCommands = Layer.mergeAll(
       makeBaseCommandsLayer(),
       LoadWorkspace.toLayer(() => Deferred.await(loadDeferred)),
-      RefreshWorkspace.toLayer(() => Effect.succeed(GroupLedgerMessage.BackgroundRefreshFailed())),
+      RefreshWorkspace.toLayer(() => Effect.fail(bgFail)),
+      WorkspacePollQuery.toLayer(() => Effect.fail(bgFail)),
       CreateGroup.toLayer(() => Deferred.await(createDeferred)),
     );
 
@@ -487,12 +434,7 @@ describe("GroupLedger", () => {
       commands: testCommands,
       body: (play) =>
         Effect.gen(function* () {
-          yield* Deferred.succeed(
-            loadDeferred,
-            GroupLedgerMessage.SucceededWorkspace({
-              workspace: makeWorkspace({ groups: [], bankInbox: [], totalPendingCount: 0 }),
-            }),
-          );
+          yield* Deferred.succeed(loadDeferred, emptyWs);
 
           yield* play
             .expect(Locator.text("No groups yet. Create one to start tracking expenses."))
@@ -528,13 +470,10 @@ describe("GroupLedger", () => {
             unreadableGroupIds: [],
           });
 
-          yield* Deferred.succeed(
-            createDeferred,
-            GroupLedgerMessage.CreatedGroupSucceeded({
-              workspace: withFlat4B,
-              groupId: GROUP_LISBON,
-            }),
-          );
+          yield* Deferred.succeed(createDeferred, {
+            workspace: withFlat4B,
+            groupId: GROUP_LISBON,
+          });
 
           yield* play.expect(HtmlLocator.role("dialog", { name: "New group" })).toBeAbsent();
           yield* play.expect(HtmlLocator.role("heading", { level: 1, name: "Flat 4B" })).toExist();
@@ -587,22 +526,17 @@ describe("GroupLedger", () => {
 
     const testCommands = Layer.mergeAll(
       makeBaseCommandsLayer(),
-      LoadWorkspace.toLayer(() =>
-        Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: withExpense })),
-      ),
-      SyncAllGroups.toLayer(() =>
-        Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: withExpense })),
-      ),
-      RefreshWorkspace.toLayer(() =>
-        Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: withExpense })),
-      ),
+      LoadWorkspace.toLayer(() => Effect.succeed(withExpense)),
+      SyncAllGroups.toLayer(() => Effect.succeed(withExpense)),
+      RefreshWorkspace.toLayer(() => Effect.succeed(withExpense)),
+      WorkspacePollQuery.toLayer(() => Effect.succeed(withExpense)),
       UpdateOfflineExpense.toLayer((args) => {
         updatedPayload = args;
-        return Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: withExpense }));
+        return Effect.succeed(withExpense);
       }),
       DeleteOfflineExpense.toLayer((args) => {
         deletedPayload = args;
-        return Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: base }));
+        return Effect.succeed(base);
       }),
     );
 
@@ -693,42 +627,30 @@ describe("GroupLedger", () => {
 
     const testCommands = Layer.mergeAll(
       makeBaseCommandsLayer(),
-      LoadWorkspace.toLayer(() =>
-        Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: scheduledWorkspace })),
-      ),
-      SyncAllGroups.toLayer(() =>
-        Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: scheduledWorkspace })),
-      ),
-      RefreshWorkspace.toLayer(() =>
-        Effect.succeed(GroupLedgerMessage.SucceededWorkspace({ workspace: scheduledWorkspace })),
-      ),
-      ListRecurringExpenses.toLayer(({ groupId }) =>
-        Effect.succeed(GroupLedgerMessage.LoadedRecurringExpenses({ groupId, recurring: [] })),
-      ),
-      ListScheduledSettlements.toLayer(({ groupId }) =>
-        Effect.succeed(
-          GroupLedgerMessage.LoadedScheduledSettlements({
+      LoadWorkspace.toLayer(() => Effect.succeed(scheduledWorkspace)),
+      SyncAllGroups.toLayer(() => Effect.succeed(scheduledWorkspace)),
+      RefreshWorkspace.toLayer(() => Effect.succeed(scheduledWorkspace)),
+      WorkspacePollQuery.toLayer(() => Effect.succeed(scheduledWorkspace)),
+      RecurringExpensesQuery.toLayer(() => Effect.succeed([])),
+      ScheduledSettlementsQuery.toLayer(({ groupId }) =>
+        Effect.succeed([
+          {
+            id: "sched-1",
             groupId,
-            schedules: [
-              {
-                id: "sched-1",
-                groupId,
-                fromUser: CURRENT_USER_ID,
-                toUser: OTHER_USER,
-                baseAmountMinor: 2000,
-                note: "Rent transfer",
-                frequency: "monthly",
-                startDate: "2027-01-01",
-                endDate: null,
-                nextRunDate: "2027-02-01",
-                status: "active",
-                createdBy: CURRENT_USER_ID,
-                createdAt: "2027-01-01T09:00:00Z",
-                updatedAt: "2027-01-01T09:00:00Z",
-              },
-            ],
-          }),
-        ),
+            fromUser: CURRENT_USER_ID,
+            toUser: OTHER_USER,
+            baseAmountMinor: 2000,
+            note: "Rent transfer",
+            frequency: "monthly",
+            startDate: "2027-01-01",
+            endDate: null,
+            nextRunDate: "2027-02-01",
+            status: "active",
+            createdBy: CURRENT_USER_ID,
+            createdAt: "2027-01-01T09:00:00Z",
+            updatedAt: "2027-01-01T09:00:00Z",
+          },
+        ]),
       ),
     );
 

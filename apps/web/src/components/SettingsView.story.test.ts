@@ -1,21 +1,23 @@
 import { Router } from "@effect/ui";
-import { Html } from "@effect/ui/html";
 import { HtmlLocator, HtmlPlay, TestFiles } from "@effect/ui/html/testing";
-import { Locator, Story, TestHost } from "@effect/ui/testing";
-import { ToastProvider } from "@effect/ui-kit";
-import { Effect, Layer, Schema } from "effect";
+import { Locator, TestHost } from "@effect/ui/testing";
+import { Toaster } from "@effect/ui-kit";
+import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   DeleteAccount,
   ExportAccountData,
-  GroupLedgerMessage,
-  LoadWorkspace,
+  PersistShortcuts,
+  PersistTheme,
+  ShowToast,
+  SignOut,
+  SwitchDevUser,
   UpdateDisplayName,
 } from "#/commands/WorkspaceCommands.ts";
-import { GroupLedgerNoDeps } from "#/components/GroupLedger.ts";
 import { DisplayNameForm, DisplayNameFormEvents, SettingsView } from "#/components/SettingsView.ts";
 import { AppRoute } from "#/routes.ts";
 import { ExpenseSync } from "#/services/ExpenseSync.ts";
+import { makeAtomRegistryLayer, type ThemePreference } from "#/state/appAtoms.ts";
 import type { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 import { CURRENT_USER_ID } from "#/state/session.ts";
 
@@ -60,37 +62,84 @@ const makeWorkspace = (netMinor: number): WorkspaceSnapshot => ({
   unreadableGroupIds: [],
 });
 
-const SettingsHost = Html.component({
-  name: "SettingsHost",
-  props: Schema.Struct({
-    hasUnsettledBalances: Schema.Boolean,
-    hasPendingChanges: Schema.Boolean,
-  }),
-  model: Schema.Null,
-  message: GroupLedgerMessage,
-  events: GroupLedgerMessage,
-}).make({
-  init: () => null,
-  update: ($, msg) => $.emit(msg),
-  view: (h) =>
-    SettingsView(h, {
-      theme: "system",
-      currentUser: {
-        userId: CURRENT_USER_ID,
-        displayName: "Joshua Gawley",
-        email: "self@joshuagawley.com",
-      },
-      auth: {
-        mode: "dev",
-        oidcEnabled: false,
-        neonAuthEnabled: false,
-        allowDevAuth: true,
-        devUsers: [],
-      },
-      hasUnsettledBalances: h.props.hasUnsettledBalances,
-      hasPendingChanges: h.props.hasPendingChanges,
+const makeSettingsLayer = (opts: {
+  readonly workspace: WorkspaceSnapshot;
+  readonly theme?: ThemePreference;
+  readonly shortcuts?: boolean;
+}) => {
+  const renamed: Array<string> = [];
+  const themes: Array<ThemePreference> = [];
+  const shortcutsLog: Array<boolean> = [];
+  let exported = 0;
+  let deleted = 0;
+
+  const afterDelete: WorkspaceSnapshot = {
+    ...opts.workspace,
+    currentUserId: OTHER_USER,
+    currentUser: {
+      userId: OTHER_USER,
+      displayName: "Nicholas Gawley",
+      email: "nicholas@example.com",
+    },
+    groups: [],
+  };
+
+  const payload = {
+    exported_at: "2026-12-19T12:00:00Z",
+    profile: { user_id: CURRENT_USER_ID },
+    groups: [],
+    bank_inbox: [],
+  };
+
+  const layer = Layer.mergeAll(
+    UpdateDisplayName.toLayer(({ displayName }) => {
+      renamed.push(displayName);
+      return Effect.succeed({
+        ...opts.workspace,
+        currentUser: { ...opts.workspace.currentUser, displayName },
+      });
     }),
-});
+    ExportAccountData.toLayer(() => {
+      exported += 1;
+      return Effect.succeed(payload);
+    }),
+    DeleteAccount.toLayer(() => {
+      deleted += 1;
+      return Effect.succeed(afterDelete);
+    }),
+    PersistTheme.toLayer(({ theme }) => {
+      themes.push(theme);
+      return Effect.void;
+    }),
+    PersistShortcuts.toLayer(({ enabled }) => {
+      shortcutsLog.push(enabled);
+      return Effect.void;
+    }),
+    SwitchDevUser.toLayer(() => Effect.succeed(afterDelete)),
+    SignOut.toLayer(() => Effect.succeed(opts.workspace)),
+    ShowToast.layer.pipe(Layer.provide(Toaster.layer)),
+  ).pipe(
+    Layer.provideMerge(
+      makeAtomRegistryLayer({
+        workspace: opts.workspace,
+        theme: opts.theme ?? "system",
+        shortcuts: opts.shortcuts ?? true,
+      }),
+    ),
+    Layer.provideMerge(Router.memory({ routes: AppRoute, url: "/settings" })),
+    Layer.provideMerge(TestFiles.layer),
+    Layer.provideMerge(TestHost.layer()),
+  );
+
+  return {
+    layer,
+    renamed,
+    themes,
+    shortcutsLog,
+    getExported: () => exported,
+    getDeleted: () => deleted,
+  };
+};
 
 describe("DisplayNameForm", () => {
   it("validates non-empty display name and emits Submitted when changed", async () => {
@@ -121,108 +170,44 @@ describe("DisplayNameForm", () => {
 });
 
 describe("SettingsView", () => {
-  it("disables Delete account while unsettled and emits export and delete actions when settled", async () => {
+  it("disables Delete account while unsettled", async () => {
+    const env = makeSettingsLayer({ workspace: makeWorkspace(500) });
     await Effect.runPromise(
       Effect.gen(function* () {
-        const unsettled = yield* HtmlPlay.make(SettingsHost, {
-          hasUnsettledBalances: true,
-          hasPendingChanges: false,
-        });
-        yield* unsettled
+        const play = yield* HtmlPlay.make(SettingsView, {});
+        yield* play
           .expect(HtmlLocator.role("button", { name: "Delete account" }))
           .toHaveAttribute("disabled");
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
-    );
-
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const settled = yield* HtmlPlay.make(SettingsHost, {
-          hasUnsettledBalances: false,
-          hasPendingChanges: false,
-        });
-        yield* settled.click(HtmlLocator.role("button", { name: "Download JSON" }));
-        yield* settled.click(HtmlLocator.role("button", { name: "Delete account" }));
-        expect(settled.root.emitted).toEqual([
-          GroupLedgerMessage.ClickedExportAccount(),
-          GroupLedgerMessage.RequestedDeleteAccount(),
-        ]);
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
-});
 
-describe("Settings account management commands", () => {
-  it("handles display name update, account export toast, and confirmed account deletion", async () => {
-    const settled = makeWorkspace(0);
-    const renamed: WorkspaceSnapshot = {
-      ...settled,
-      currentUser: { ...settled.currentUser, displayName: "Josh G" },
-    };
-    const afterDelete: WorkspaceSnapshot = {
-      ...settled,
-      currentUserId: OTHER_USER,
-      currentUser: {
-        userId: OTHER_USER,
-        displayName: "Nicholas Gawley",
-        email: "nicholas@example.com",
-      },
-      groups: [],
-    };
-
+  it("handles theme, shortcuts, display name update, export, and confirmed account deletion", async () => {
+    const env = makeSettingsLayer({ workspace: makeWorkspace(0) });
     await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const s = yield* Story.make(GroupLedgerNoDeps, {
-            route: AppRoute.Settings(),
-          });
-          s.expectExact(LoadWorkspace);
-          s.resolve(LoadWorkspace, GroupLedgerMessage.SucceededWorkspace({ workspace: settled }));
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(SettingsView, {});
 
-          s.send(GroupLedgerMessage.SubmittedDisplayName({ displayName: "Josh G" })).expectExact(
-            UpdateDisplayName,
-          );
-          s.resolve(
-            UpdateDisplayName,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: renamed }),
-          );
-          expect(s.model.workspace.currentUser.displayName).toBe("Josh G");
+        yield* play.click(HtmlLocator.role("button", { name: "Dark" }));
+        expect(env.themes).toEqual(["dark"]);
 
-          s.send(GroupLedgerMessage.ClickedExportAccount()).expectExact(ExportAccountData);
-          s.resolve(
-            ExportAccountData,
-            GroupLedgerMessage.ExportedAccountSucceeded({
-              exportedAt: "2026-12-19T12:00:00Z",
-            }),
-          );
-          s.sent(ToastProvider, {
-            _tag: "RequestedAdd",
-            toast: {
-              id: "account-exported",
-              title: "Account data exported",
-              type: "success",
-            },
-          });
+        yield* play.click(HtmlLocator.role("button", { name: "Off" }));
+        expect(env.shortcutsLog).toEqual([false]);
 
-          s.send(GroupLedgerMessage.RequestedDeleteAccount());
-          expect(s.model.dialog?._tag).toBe("DeleteAccount");
-          s.send(GroupLedgerMessage.ConfirmedDeleteAccount()).expectExact(DeleteAccount);
-          expect(s.model.dialog).toBeNull();
-          s.resolve(
-            DeleteAccount,
-            GroupLedgerMessage.DeletedAccountSucceeded({ workspace: afterDelete }),
-          );
-          s.sent(ToastProvider, {
-            _tag: "RequestedAdd",
-            toast: {
-              id: "account-deleted",
-              title: "Account deleted",
-              type: "success",
-            },
-          });
-          s.resolve(Router.Push, "navigated");
-          expect(s.model.workspace.currentUserId).toBe(OTHER_USER);
-        }),
-      ),
+        yield* play.type(HtmlLocator.role("textbox", { name: "Display name" }), "Josh G");
+        yield* play.click(HtmlLocator.role("button", { name: "Save" }));
+        expect(env.renamed).toEqual(["Josh G"]);
+
+        yield* play.click(HtmlLocator.role("button", { name: "Download JSON" }));
+        expect(env.getExported()).toBe(1);
+
+        yield* play.click(HtmlLocator.role("button", { name: "Delete account" }));
+        yield* play
+          .expect(HtmlLocator.role("alertdialog", { name: "Delete your account?" }))
+          .toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Delete my account" }));
+        expect(env.getDeleted()).toBe(1);
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
 
@@ -244,9 +229,7 @@ describe("Settings account management commands", () => {
     const files = await Effect.runPromise(
       Effect.gen(function* () {
         const result = yield* ExportAccountData.make().effect;
-        expect(result).toEqual(
-          GroupLedgerMessage.ExportedAccountSucceeded({ exportedAt: payload.exported_at }),
-        );
+        expect(result).toEqual(payload);
         return yield* TestFiles.downloads;
       }).pipe(Effect.provide(layer)),
     );

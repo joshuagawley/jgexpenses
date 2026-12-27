@@ -1,6 +1,6 @@
+import { Component } from "@effect/ui";
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing";
 import { Locator, Story, TestHost } from "@effect/ui/testing";
-import { ToastProvider } from "@effect/ui-kit";
 import { Effect } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { describe, expect, it } from "vitest";
@@ -9,49 +9,70 @@ import {
   DismissFailedSync,
   GroupLedgerMessage,
   LoadWorkspace,
-  PersistTheme,
   RefreshWorkspace,
   readSavedTheme,
+  ShowToast,
   SignOut,
   SyncAllGroups,
   saveTheme,
+  toastClose,
+  toastError,
+  WORKSPACE_ERROR_TOAST_ID,
 } from "#/commands/WorkspaceCommands.ts";
 import { GroupLedgerNoDeps } from "#/components/GroupLedger.ts";
 import { GROUP_TWINS, makeWorkspace } from "#/components/ledgerTestHelpers.ts";
 import { SignInView } from "#/components/SignInView.ts";
+import type { QueryError } from "#/queries/ledgerQueries.ts";
 import { AppRoute } from "#/routes.ts";
+import {
+  OnlineAtom,
+  SessionErrorAtom,
+  ShortcutsAtom,
+  ThemeAtom,
+  WorkspaceAtom,
+} from "#/state/appAtoms.ts";
+import { emptyWorkspace } from "#/state/ledgerSelectors.ts";
+
+const bgFail: QueryError = { _tag: "Failed", message: "offline" };
+
+const seedShared = (s: Story.Steps<typeof GroupLedgerNoDeps>) =>
+  s
+    .shared(WorkspaceAtom, emptyWorkspace)
+    .shared(ThemeAtom, "system")
+    .shared(ShortcutsAtom, true)
+    .shared(SessionErrorAtom, null);
 
 describe("GroupLedger sync and resilience", () => {
-  it("switches appearance theme and auto-syncs pending items on reconnect", async () => {
+  it("mirrors theme from ThemeAtom and auto-syncs pending items on reconnect", async () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Settings() });
-          s.expectExact(LoadWorkspace);
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({
-              workspace: makeWorkspace({ totalPendingCount: 1 }),
-            }),
+          const s = seedShared(
+            yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Settings() }),
           );
-          s.resolve(AutoSyncGroups, GroupLedgerMessage.BackgroundRefreshFailed());
+          const pending = makeWorkspace({ totalPendingCount: 1 });
+          s.expectExact(LoadWorkspace);
+          s.resolve(LoadWorkspace, pending);
+          s.resolve(WorkspaceAtom.set(pending), Component.noop);
+          s.keepPending("poll");
+          s.fail(AutoSyncGroups, bgFail);
 
-          s.send(GroupLedgerMessage.SelectedTheme({ theme: "light" })).expectExact(PersistTheme);
-          s.resolve(PersistTheme, undefined);
+          s.send(GroupLedgerMessage.SyncedTheme({ theme: "light" }));
           expect(s.model.theme).toBe("light");
 
           s.send(GroupLedgerMessage.ChangedConnectivity({ online: false }));
+          s.resolve(OnlineAtom.set(false), Component.noop);
           expect(s.model.online).toBe(false);
 
           s.send(GroupLedgerMessage.ChangedConnectivity({ online: true })).expectExact(
+            OnlineAtom.set(true),
             SyncAllGroups,
           );
-          s.resolve(
-            SyncAllGroups,
-            GroupLedgerMessage.SucceededWorkspace({
-              workspace: makeWorkspace({ totalPendingCount: 0 }),
-            }),
-          );
+          s.resolve(OnlineAtom.set(true), Component.noop);
+          const cleared = makeWorkspace({ totalPendingCount: 0 });
+          s.resolve(SyncAllGroups, cleared);
+          s.resolve(WorkspaceAtom.set(cleared), Component.noop);
+          s.keepPending("poll");
           expect(s.model.online).toBe(true);
           expect(s.model.workspace.totalPendingCount).toBe(0);
         }),
@@ -63,34 +84,44 @@ describe("GroupLedger sync and resilience", () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const s = yield* Story.make(GroupLedgerNoDeps, {
-            route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
-          });
-          s.expectExact(LoadWorkspace);
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          const s = seedShared(
+            yield* Story.make(GroupLedgerNoDeps, {
+              route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
+            }),
           );
+          const clean = makeWorkspace();
+          s.expectExact(LoadWorkspace);
+          s.resolve(LoadWorkspace, clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.keepPending("poll");
           s.expectNone();
 
           const pending = makeWorkspace({ totalPendingCount: 1 });
-          s.send(GroupLedgerMessage.SucceededWorkspace({ workspace: pending })).expectExact(
-            AutoSyncGroups,
-          );
+          s.send(GroupLedgerMessage.SucceededWorkspace({ workspace: pending }));
+          s.resolve(WorkspaceAtom.set(pending), Component.noop);
+          s.expectExact(AutoSyncGroups);
           // A failed background sync leaves no error behind.
-          s.resolve(AutoSyncGroups, GroupLedgerMessage.BackgroundRefreshFailed());
+          s.fail(AutoSyncGroups, bgFail);
+          s.keepPending("poll");
           expect(s.model.error).toBeNull();
 
-          // With changes still pending, the poll and focus send them rather than only pulling.
-          s.send(GroupLedgerMessage.PolledWorkspace()).expectExact(AutoSyncGroups);
-          // Changes that arrived during the sync wait for the next poll instead of looping.
-          s.resolve(AutoSyncGroups, GroupLedgerMessage.AutoSynced({ workspace: pending }));
-          s.expectNone();
+          // With changes still pending, focus sends them rather than only pulling.
           s.send(GroupLedgerMessage.FocusedWindow()).expectExact(AutoSyncGroups);
-          s.resolve(AutoSyncGroups, GroupLedgerMessage.AutoSynced({ workspace: makeWorkspace() }));
+          // Changes that arrived during the sync wait for the next poll instead of looping.
+          s.resolve(AutoSyncGroups, pending);
+          s.resolve(WorkspaceAtom.set(pending), Component.noop);
+          s.expectNone();
+
+          s.send(GroupLedgerMessage.FocusedWindow()).expectExact(AutoSyncGroups);
+          s.resolve(AutoSyncGroups, clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.keepPending("poll");
 
           s.send(GroupLedgerMessage.ChangedConnectivity({ online: false }));
-          s.send(GroupLedgerMessage.SucceededWorkspace({ workspace: pending })).expectNone();
+          s.resolve(OnlineAtom.set(false), Component.noop);
+          s.send(GroupLedgerMessage.SucceededWorkspace({ workspace: pending }));
+          s.resolve(WorkspaceAtom.set(pending), Component.noop);
+          s.expectNone();
         }),
       ),
     );
@@ -100,23 +131,25 @@ describe("GroupLedger sync and resilience", () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Settings() });
-          s.expectExact(LoadWorkspace);
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          const s = seedShared(
+            yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Settings() }),
           );
+          const clean = makeWorkspace();
+          s.expectExact(LoadWorkspace);
+          s.resolve(LoadWorkspace, clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.keepPending("poll");
 
           s.send(GroupLedgerMessage.ChangedVisibility({ visible: false })).expectNone();
           s.send(GroupLedgerMessage.ChangedVisibility({ visible: true })).expectExact(
             SyncAllGroups,
           );
-          s.resolve(
-            SyncAllGroups,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
-          );
+          s.resolve(SyncAllGroups, clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.keepPending("poll");
 
           s.send(GroupLedgerMessage.ChangedConnectivity({ online: false }));
+          s.resolve(OnlineAtom.set(false), Component.noop);
           s.send(GroupLedgerMessage.ChangedVisibility({ visible: true })).expectNone();
         }),
       ),
@@ -127,54 +160,48 @@ describe("GroupLedger sync and resilience", () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const s = yield* Story.make(GroupLedgerNoDeps, {
-            route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
-          });
-          s.expectExact(LoadWorkspace);
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+          const s = seedShared(
+            yield* Story.make(GroupLedgerNoDeps, {
+              route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
+            }),
           );
+          const clean = makeWorkspace();
+          s.expectExact(LoadWorkspace);
+          s.resolve(LoadWorkspace, clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.keepPending("poll");
 
           // Navigating between Expenses and Bank inbox triggers pull-only refresh.
           s.send(GroupLedgerMessage.ChangedRoute({ route: AppRoute.Inbox() })).expectExact(
             RefreshWorkspace,
           );
-          s.resolve(
-            RefreshWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
-          );
+          s.resolve(RefreshWorkspace, clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
 
           s.send(
             GroupLedgerMessage.ChangedRoute({
               route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
             }),
           ).expectExact(RefreshWorkspace);
-          s.resolve(
-            RefreshWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
-          );
+          s.resolve(RefreshWorkspace, clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
 
           // Navigating to Settings does not trigger a data refresh.
           s.send(GroupLedgerMessage.ChangedRoute({ route: AppRoute.Settings() })).expectNone();
 
-          // Window focus and poll trigger refresh while online & signed in.
+          // Window focus and poll query trigger refresh while online & signed in.
           s.send(GroupLedgerMessage.FocusedWindow()).expectExact(RefreshWorkspace);
-          s.resolve(
-            RefreshWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
-          );
-          s.send(GroupLedgerMessage.PolledWorkspace()).expectExact(RefreshWorkspace);
-          s.resolve(
-            RefreshWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
-          );
+          s.resolve(RefreshWorkspace, clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+
+          s.loaded("poll", clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
 
           // Offline suppresses background refreshes.
           s.send(GroupLedgerMessage.ChangedConnectivity({ online: false }));
+          s.resolve(OnlineAtom.set(false), Component.noop);
           s.send(GroupLedgerMessage.ChangedRoute({ route: AppRoute.Inbox() })).expectNone();
           s.send(GroupLedgerMessage.FocusedWindow()).expectNone();
-          s.send(GroupLedgerMessage.PolledWorkspace()).expectNone();
         }),
       ),
     );
@@ -194,74 +221,66 @@ describe("GroupLedger sync and resilience", () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          const s = seedShared(yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() }));
+          const clean = makeWorkspace();
           s.expectExact(LoadWorkspace);
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
-          );
+          s.resolve(LoadWorkspace, clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.keepPending("poll");
 
           s.send(GroupLedgerMessage.FailedWorkspace({ reason: "Sync failed: offline" }));
-          s.sent(ToastProvider, {
-            _tag: "RequestedAdd",
-            toast: {
-              id: "workspace-error",
-              title: "Sync failed: offline",
-              type: "error",
-              priority: "high",
-            },
-          });
+          s.expectExact(toastError("Sync failed: offline"));
+          s.resolve(ShowToast, Component.noop);
           expect(s.model.error).toBe("Sync failed: offline");
 
-          s.send(GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }));
-          s.sent(ToastProvider, {
-            _tag: "RequestedClose",
-            id: "workspace-error",
-          });
+          s.send(GroupLedgerMessage.SucceededWorkspace({ workspace: clean }));
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.expectExact(toastClose(WORKSPACE_ERROR_TOAST_ID));
+          s.resolve(ShowToast, Component.noop);
           expect(s.model.error).toBeNull();
         }),
       ),
     );
   });
 
-  it("resets to unauthenticated mode and clears session on SessionExpired", async () => {
+  it("resets to unauthenticated mode and clears session on SessionExpired and SyncedSessionError", async () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
-          s.expectExact(LoadWorkspace);
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({
-              workspace: makeWorkspace({
-                auth: {
-                  mode: "oidc",
-                  oidcEnabled: true,
-                  neonAuthEnabled: true,
-                  allowDevAuth: false,
-                  devUsers: [],
-                },
-              }),
-            }),
-          );
-
-          const expiredMessage = "Your session has expired. Please sign in again.";
-          s.send(GroupLedgerMessage.SessionExpired({ reason: expiredMessage })).expectExact(
-            SignOut,
-          );
-          s.sent(ToastProvider, {
-            _tag: "RequestedAdd",
-            toast: {
-              id: "workspace-error",
-              title: expiredMessage,
-              type: "error",
-              priority: "high",
+          const s = seedShared(yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() }));
+          const oidcWs = makeWorkspace({
+            auth: {
+              mode: "oidc",
+              oidcEnabled: true,
+              neonAuthEnabled: true,
+              allowDevAuth: false,
+              devUsers: [],
             },
           });
-          s.resolve(SignOut, GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }));
-          expect(s.model.workspace.auth.mode).toBe("unauthenticated");
-          expect(s.model.workspace.auth.neonAuthEnabled).toBe(true);
-          expect(s.model.workspace.groups).toEqual([]);
+          s.expectExact(LoadWorkspace);
+          s.resolve(LoadWorkspace, oidcWs);
+          s.resolve(WorkspaceAtom.set(oidcWs), Component.noop);
+          s.keepPending("poll");
+
+          const expiredMessage = "Your session has expired. Please sign in again.";
+          s.send(GroupLedgerMessage.SessionExpired({ reason: expiredMessage }));
+          s.expectHas(toastError(expiredMessage));
+          s.expectHas(SignOut);
+          const signedOut = s.model.workspace;
+          expect(signedOut.auth.mode).toBe("unauthenticated");
+          expect(signedOut.auth.neonAuthEnabled).toBe(true);
+          expect(signedOut.groups).toEqual([]);
+          expect(s.model.error).toBe(expiredMessage);
+          s.resolve(WorkspaceAtom.set(signedOut), Component.noop);
+          s.resolve(SignOut, oidcWs);
+          s.resolve(ShowToast, Component.noop);
+
+          // Child dialogs can also trigger session expiry via SessionErrorAtom.
+          s.send(GroupLedgerMessage.SyncedSessionError({ reason: expiredMessage }));
+          s.resolve(SessionErrorAtom.set(null), Component.noop);
+          s.resolve(WorkspaceAtom.set(s.model.workspace), Component.noop);
+          s.resolve(SignOut, oidcWs);
+          s.resolve(ShowToast, Component.noop);
           expect(s.model.error).toBe(expiredMessage);
         }),
       ),
@@ -273,6 +292,10 @@ describe("GroupLedger sync and resilience", () => {
       Effect.scoped(
         Effect.gen(function* () {
           const s = yield* HtmlScene.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          s.shared(WorkspaceAtom, emptyWorkspace);
+          s.shared(ThemeAtom, "system");
+          s.shared(ShortcutsAtom, true);
+          s.shared(SessionErrorAtom, null);
           s.expectExact(LoadWorkspace);
 
           const shell = Locator.attr("data-workspace-shell");
@@ -286,10 +309,10 @@ describe("GroupLedger sync and resilience", () => {
           });
           s.expect(Locator.text("Loading…")).toExist();
 
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
-          );
+          const clean = makeWorkspace();
+          s.resolve(LoadWorkspace, clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.keepPending("poll");
 
           s.expect(shell).toHaveAttributes({
             "aria-hidden": false,
@@ -297,7 +320,6 @@ describe("GroupLedger sync and resilience", () => {
           });
           s.expect(HtmlLocator.role("heading", { level: 1, name: "Twins" })).toExist();
           s.expect(HtmlLocator.role("button", { name: "+ New" })).toExist();
-
           const clearedFrost = Locator.attr("data-loading-frost", "cleared");
           s.expect(clearedFrost).toHaveAttributes({
             "aria-hidden": "true",
@@ -315,21 +337,15 @@ describe("GroupLedger sync and resilience", () => {
       Effect.scoped(
         Effect.gen(function* () {
           const s = yield* HtmlScene.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          s.shared(WorkspaceAtom, emptyWorkspace);
+          s.shared(ThemeAtom, "system");
+          s.shared(ShortcutsAtom, true);
+          s.shared(SessionErrorAtom, null);
           s.expectExact(LoadWorkspace);
 
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.FailedWorkspace({ reason: "Backend unavailable" }),
-          );
-          s.sent(ToastProvider, {
-            _tag: "RequestedAdd",
-            toast: {
-              id: "workspace-error",
-              title: "Backend unavailable",
-              type: "error",
-              priority: "high",
-            },
-          });
+          s.fail(LoadWorkspace, { _tag: "Failed", message: "Backend unavailable" });
+          s.expectExact(toastError("Backend unavailable"));
+          s.resolve(ShowToast, Component.noop);
 
           s.expect(Locator.attr("data-loading-frost", "active")).toHaveAttribute("role", false);
           s.expect(HtmlLocator.role("alert")).toHaveText("Backend unavailable");
@@ -338,12 +354,15 @@ describe("GroupLedger sync and resilience", () => {
             inert: "",
           });
 
-          s.click(HtmlLocator.role("button", { name: "Try again" })).expectExact(LoadWorkspace);
-          s.sent(ToastProvider, { _tag: "RequestedClose", id: "workspace-error" });
-          s.resolve(
+          s.click(HtmlLocator.role("button", { name: "Try again" })).expectExact(
             LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
+            toastClose(WORKSPACE_ERROR_TOAST_ID),
           );
+          s.resolve(ShowToast, Component.noop);
+          const clean = makeWorkspace();
+          s.resolve(LoadWorkspace, clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.keepPending("poll");
           s.expect(Locator.attr("data-loading-frost", "cleared")).toHaveAttribute(
             "aria-hidden",
             "true",
@@ -357,30 +376,21 @@ describe("GroupLedger sync and resilience", () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const s = yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          const s = seedShared(yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Home() }));
           s.expectExact(LoadWorkspace);
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.FailedWorkspace({ reason: "WASM init failed" }),
-          );
-          s.sent(ToastProvider, {
-            _tag: "RequestedAdd",
-            toast: {
-              id: "workspace-error",
-              title: "WASM init failed",
-              type: "error",
-              priority: "high",
-            },
-          });
+          s.fail(LoadWorkspace, { _tag: "Failed", message: "WASM init failed" });
+          s.expectExact(toastError("WASM init failed"));
+          s.resolve(ShowToast, Component.noop);
 
           s.send(GroupLedgerMessage.ChangedVisibility({ visible: true })).expectExact(
             LoadWorkspace,
+            toastClose(WORKSPACE_ERROR_TOAST_ID),
           );
-          s.sent(ToastProvider, { _tag: "RequestedClose", id: "workspace-error" });
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: makeWorkspace() }),
-          );
+          s.resolve(ShowToast, Component.noop);
+          const clean = makeWorkspace();
+          s.resolve(LoadWorkspace, clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.keepPending("poll");
           expect(s.model.workspaceLoaded).toBe(true);
           expect(s.model.error).toBeNull();
         }),
@@ -393,23 +403,24 @@ describe("GroupLedger sync and resilience", () => {
       Effect.scoped(
         Effect.gen(function* () {
           const s = yield* HtmlScene.make(GroupLedgerNoDeps, { route: AppRoute.Home() });
+          s.shared(WorkspaceAtom, emptyWorkspace);
+          s.shared(ThemeAtom, "system");
+          s.shared(ShortcutsAtom, true);
+          s.shared(SessionErrorAtom, null);
           s.expectExact(LoadWorkspace);
 
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({
-              workspace: makeWorkspace({
-                auth: {
-                  mode: "unauthenticated",
-                  oidcEnabled: false,
-                  neonAuthEnabled: true,
-                  allowDevAuth: false,
-                  devUsers: [],
-                },
-                groups: [],
-              }),
-            }),
-          );
+          const unauth = makeWorkspace({
+            auth: {
+              mode: "unauthenticated",
+              oidcEnabled: false,
+              neonAuthEnabled: true,
+              allowDevAuth: false,
+              devUsers: [],
+            },
+            groups: [],
+          });
+          s.resolve(LoadWorkspace, unauth);
+          s.resolve(WorkspaceAtom.set(unauth), Component.noop);
 
           s.expect(Locator.attr("data-workspace-shell")).toBeAbsent();
           expect(s.view).toMatchObject({
@@ -433,10 +444,14 @@ describe("GroupLedger sync and resilience", () => {
       Effect.scoped(
         Effect.gen(function* () {
           const workspace = makeWorkspace();
-          const s = yield* Story.make(GroupLedgerNoDeps, {
-            route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
-          });
-          s.resolve(LoadWorkspace, GroupLedgerMessage.SucceededWorkspace({ workspace }));
+          const s = seedShared(
+            yield* Story.make(GroupLedgerNoDeps, {
+              route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
+            }),
+          );
+          s.resolve(LoadWorkspace, workspace);
+          s.resolve(WorkspaceAtom.set(workspace), Component.noop);
+          s.keepPending("poll");
 
           // The "n" shortcut must not cover, or discard, a dialog that is already open.
           s.send(GroupLedgerMessage.OpenedCreateGroupModal());
@@ -445,16 +460,10 @@ describe("GroupLedger sync and resilience", () => {
 
           s.send(GroupLedgerMessage.SessionExpired({ reason: "Please sign in again." }));
           expect(s.model.dialog).toBeNull();
-          s.sent(ToastProvider, {
-            _tag: "RequestedAdd",
-            toast: {
-              id: "workspace-error",
-              title: "Please sign in again.",
-              type: "error",
-              priority: "high",
-            },
-          });
-          s.resolve(SignOut, GroupLedgerMessage.SucceededWorkspace({ workspace }));
+          s.expectHas(toastError("Please sign in again."));
+          s.resolve(WorkspaceAtom.set(s.model.workspace), Component.noop);
+          s.resolve(SignOut, workspace);
+          s.resolve(ShowToast, Component.noop);
         }),
       ),
     );
@@ -467,13 +476,15 @@ describe("GroupLedger sync and resilience", () => {
           const s = yield* HtmlScene.make(GroupLedgerNoDeps, {
             route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
           });
+          s.shared(WorkspaceAtom, emptyWorkspace);
+          s.shared(ThemeAtom, "system");
+          s.shared(ShortcutsAtom, true);
+          s.shared(SessionErrorAtom, null);
           s.expectExact(LoadWorkspace);
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({
-              workspace: makeWorkspace({ unreadableGroupIds: [GROUP_TWINS] }),
-            }),
-          );
+          const unreadable = makeWorkspace({ unreadableGroupIds: [GROUP_TWINS] });
+          s.resolve(LoadWorkspace, unreadable);
+          s.resolve(WorkspaceAtom.set(unreadable), Component.noop);
+          s.keepPending("poll");
           s.expect(Locator.text("The copy of Twins saved on this device")).toExist();
         }).pipe(Effect.provide(TestHost.layer())),
       ),
@@ -511,18 +522,22 @@ describe("GroupLedger sync and resilience", () => {
           const s = yield* HtmlScene.make(GroupLedgerNoDeps, {
             route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
           });
+          s.shared(WorkspaceAtom, emptyWorkspace);
+          s.shared(ThemeAtom, "system");
+          s.shared(ShortcutsAtom, true);
+          s.shared(SessionErrorAtom, null);
           s.expectExact(LoadWorkspace);
-          s.resolve(
-            LoadWorkspace,
-            GroupLedgerMessage.SucceededWorkspace({ workspace: withFailure }),
-          );
+          s.resolve(LoadWorkspace, withFailure);
+          s.resolve(WorkspaceAtom.set(withFailure), Component.noop);
+          s.keepPending("poll");
 
           s.expect(Locator.text("Could not sync 1 change")).toExist();
           s.expect(Locator.text("Rejected lunch")).toExist();
           s.expect(Locator.text("user is not a member of this group")).toExist();
 
           s.click(HtmlLocator.role("button", { name: "Dismiss" })).expectExact(DismissFailedSync);
-          s.resolve(DismissFailedSync, GroupLedgerMessage.SucceededWorkspace({ workspace: base }));
+          s.resolve(DismissFailedSync, base);
+          s.resolve(WorkspaceAtom.set(base), Component.noop);
 
           s.expect(Locator.text("Could not sync 1 change")).toBeAbsent();
         }),

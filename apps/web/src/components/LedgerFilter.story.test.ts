@@ -2,12 +2,7 @@ import { HtmlLocator } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { Effect, Layer } from "effect";
 import { expect, it } from "vitest";
-import {
-  GroupLedgerMessage,
-  LoadWorkspace,
-  RefreshWorkspace,
-  SyncAllGroups,
-} from "#/commands/WorkspaceCommands.ts";
+import { LoadWorkspace, RefreshWorkspace, SyncAllGroups } from "#/commands/WorkspaceCommands.ts";
 import {
   GROUP_LISBON,
   GROUP_TWINS,
@@ -17,6 +12,7 @@ import {
   runGroupLedgerPlay,
   THIRD_USER,
 } from "#/components/ledgerTestHelpers.ts";
+import { WorkspacePollQuery } from "#/queries/ledgerQueries.ts";
 import { AppRoute } from "#/routes.ts";
 import { filterMembers } from "#/state/ledgerFilter.ts";
 import type { LedgerEntry } from "#/state/ledgerSelectors.ts";
@@ -114,14 +110,13 @@ const makeLedgers = () => {
 };
 
 const commands = () => {
-  const loaded = Effect.succeed(
-    GroupLedgerMessage.SucceededWorkspace({ workspace: makeLedgers() }),
-  );
+  const loaded = Effect.succeed(makeLedgers());
   return Layer.mergeAll(
     makeBaseCommandsLayer(),
     LoadWorkspace.toLayer(() => loaded),
     SyncAllGroups.toLayer(() => loaded),
-    RefreshWorkspace.toLayer(() => Effect.succeed(GroupLedgerMessage.BackgroundRefreshFailed())),
+    RefreshWorkspace.toLayer(() => loaded),
+    WorkspacePollQuery.toLayer(() => loaded),
   );
 };
 

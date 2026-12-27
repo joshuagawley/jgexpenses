@@ -40,7 +40,7 @@ export const JoinGroupView = (h: Html.H<GroupLedgerMsg>, props: JoinGroupViewPro
           : Button(h, {
               variant: "primary",
               className: "px-4 py-2",
-              onPress: GroupLedgerMessage.ClickedSignIn(),
+              onPress: GroupLedgerMessage.ClickedSignOut(),
               children: "Sign in to join",
             }),
       ],

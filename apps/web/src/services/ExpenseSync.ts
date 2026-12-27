@@ -168,6 +168,10 @@ const makeExpenseSync = Effect.gen(function* () {
           ),
         ),
       ),
+    readSplitwiseFile: ({ file }: InputOf<"file">) =>
+      readFile("splitwise", file, (f) => HtmlFiles.readAsText(f)),
+    previewSplitwiseCsv: ({ groupId, csv }: { readonly groupId: string; readonly csv: string }) =>
+      execute("previewSplitwise", SplitwisePreview, { groupId, csv }),
     previewSplitwise: ({ groupId, file }: InputOf<"previewSplitwise">) =>
       readFile("splitwise", file, (f) => HtmlFiles.readAsText(f)).pipe(
         Effect.flatMap((csv) =>

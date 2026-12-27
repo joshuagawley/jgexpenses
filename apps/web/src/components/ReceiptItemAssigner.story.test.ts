@@ -1,19 +1,23 @@
 import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
-import { Locator, Story, TestHost } from "@effect/ui/testing";
-import { Effect } from "effect";
+import { Locator, TestHost } from "@effect/ui/testing";
+import { Toaster } from "@effect/ui-kit";
+import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   ApplyReceiptSplit,
-  GroupLedgerMessage,
-  LoadReceiptPreview,
-  LoadWorkspace,
   ReparseReceipt,
+  ShowToast,
   UploadReceipt,
 } from "#/commands/WorkspaceCommands.ts";
-import { GroupLedgerNoDeps } from "#/components/GroupLedger.ts";
-import { ReceiptAssignerEvents, ReceiptItemAssigner } from "#/components/ReceiptItemAssigner.ts";
-import { AppRoute } from "#/routes.ts";
-import type { GroupSnapshot, LedgerEntry, WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
+import { ReceiptItemAssigner } from "#/components/ReceiptItemAssigner.ts";
+import { ReceiptPreviewQuery } from "#/queries/ledgerQueries.ts";
+import { makeAtomRegistryLayer } from "#/state/appAtoms.ts";
+import type {
+  GroupSnapshot,
+  LedgerEntry,
+  ReceiptPreview,
+  WorkspaceSnapshot,
+} from "#/state/ledgerSelectors.ts";
 import { CURRENT_USER_ID } from "#/state/session.ts";
 
 const OTHER_USER = "0193b8a0-0000-7000-8000-000000000020";
@@ -21,11 +25,7 @@ const GROUP_TWINS = "0193b8a0-0000-7000-8000-000000000001";
 
 const makeGroup = (
   entryOverrides?: Partial<LedgerEntry>,
-): {
-  readonly group: GroupSnapshot;
-  readonly entry: LedgerEntry;
-  readonly workspace: WorkspaceSnapshot;
-} => {
+): { readonly workspace: WorkspaceSnapshot } => {
   const entry: LedgerEntry = {
     id: "exp-1",
     groupId: GROUP_TWINS,
@@ -98,42 +98,79 @@ const makeGroup = (
     failedItems: [],
   };
 
-  const workspace: WorkspaceSnapshot = {
-    currentUserId: CURRENT_USER_ID,
-    currentUser: {
-      userId: CURRENT_USER_ID,
-      displayName: "Joshua Gawley",
-      email: "self@joshuagawley.com",
+  return {
+    workspace: {
+      currentUserId: CURRENT_USER_ID,
+      currentUser: {
+        userId: CURRENT_USER_ID,
+        displayName: "Joshua Gawley",
+        email: "self@joshuagawley.com",
+      },
+      auth: {
+        mode: "dev",
+        oidcEnabled: false,
+        neonAuthEnabled: false,
+        allowDevAuth: true,
+        devUsers: [],
+      },
+      groups: [group],
+      bankInbox: [],
+      totalPendingCount: 0,
+      totalFailedCount: 0,
+      unreadableGroupIds: [],
     },
-    auth: {
-      mode: "dev",
-      oidcEnabled: false,
-      neonAuthEnabled: false,
-      allowDevAuth: true,
-      devUsers: [],
-    },
-    groups: [group],
-    bankInbox: [],
-    totalPendingCount: 0,
-    totalFailedCount: 0,
-    unreadableGroupIds: [],
   };
+};
 
-  return { group, entry, workspace };
+const makeTestLayer = (workspace: WorkspaceSnapshot, preview?: ReceiptPreview) => {
+  const uploaded: Array<unknown> = [];
+  const reparsed: Array<unknown> = [];
+  const applied: Array<unknown> = [];
+  const previewRequests: Array<unknown> = [];
+
+  const layer = Layer.mergeAll(
+    ReceiptPreviewQuery.toLayer((args) => {
+      previewRequests.push(args);
+      return Effect.succeed(
+        preview ?? {
+          receiptId: args.receiptId,
+          contentType: "text/plain",
+          dataBase64: btoa("Milk £1.50"),
+        },
+      );
+    }),
+    UploadReceipt.toLayer((args) => {
+      uploaded.push(args);
+      return Effect.succeed(workspace);
+    }),
+    ReparseReceipt.toLayer((args) => {
+      reparsed.push(args);
+      return Effect.succeed(workspace);
+    }),
+    ApplyReceiptSplit.toLayer((args) => {
+      applied.push(args);
+      return Effect.succeed(workspace);
+    }),
+    ShowToast.layer.pipe(Layer.provide(Toaster.layer)),
+  ).pipe(
+    Layer.provideMerge(makeAtomRegistryLayer({ workspace })),
+    Layer.provideMerge(TestHost.layer()),
+  );
+
+  return { layer, uploaded, reparsed, applied, previewRequests };
 };
 
 describe("ReceiptItemAssigner", () => {
-  it("toggles participant chips, computes proportional Clubcard discount, and emits Applied", async () => {
-    const { group, entry } = makeGroup();
+  it("toggles participant chips, computes proportional Clubcard discount, and applies split", async () => {
+    const { workspace } = makeGroup();
+    const env = makeTestLayer(workspace);
 
     await Effect.runPromise(
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(ReceiptItemAssigner, {
-          group,
-          entry,
-          uploading: false,
-          loadingPreview: false,
-          preview: null,
+          groupId: GROUP_TWINS,
+          entryId: "exp-1",
+          receiptId: "rec-1",
           startOpen: false,
         });
 
@@ -148,8 +185,10 @@ describe("ReceiptItemAssigner", () => {
         yield* play.expect(Locator.text("£3.60")).toExist();
 
         yield* play.click(HtmlLocator.role("button", { name: "Apply item split" }));
-        expect(play.root.emitted).toEqual([
-          ReceiptAssignerEvents.Applied({
+        expect(env.applied).toEqual([
+          {
+            groupId: GROUP_TWINS,
+            expenseId: "exp-1",
             receiptId: "rec-1",
             merchant: "Tesco",
             items: [
@@ -159,14 +198,14 @@ describe("ReceiptItemAssigner", () => {
             taxMinor: 0,
             tipMinor: 0,
             discountMinor: 100,
-          }),
+          },
         ]);
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
 
-  it("supports adding/removing items and toggling text receipt preview", async () => {
-    const { group, entry } = makeGroup({
+  it("loads receipt preview via query, reparses, hides preview, and adds items", async () => {
+    const { workspace } = makeGroup({
       receipt: {
         receiptId: "rec-2",
         merchant: null,
@@ -177,34 +216,30 @@ describe("ReceiptItemAssigner", () => {
         needsReview: true,
       },
     });
+    const env = makeTestLayer(workspace, {
+      receiptId: "rec-2",
+      contentType: "text/plain",
+      dataBase64: btoa(String.fromCharCode(...new TextEncoder().encode("Tesco\nApples £2.00\n"))),
+    });
 
     await Effect.runPromise(
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(ReceiptItemAssigner, {
-          group,
-          entry,
-          uploading: false,
-          loadingPreview: false,
-          preview: {
-            receiptId: "rec-2",
-            contentType: "text/plain",
-            dataBase64: btoa(
-              String.fromCharCode(...new TextEncoder().encode("Tesco\nApples £2.00\n")),
-            ),
-          },
+          groupId: GROUP_TWINS,
+          entryId: "exp-1",
+          receiptId: "rec-2",
           startOpen: false,
         });
 
+        yield* play.click(HtmlLocator.role("button", { name: "View receipt" }));
         yield* play.expect(Locator.text("Apples £2.00")).toExist();
+        expect(env.previewRequests).toEqual([{ groupId: GROUP_TWINS, receiptId: "rec-2" }]);
+
         yield* play.click(HtmlLocator.role("button", { name: "Read receipt again" }));
-        expect(play.root.emitted).toEqual([
-          ReceiptAssignerEvents.RequestedReparse({ receiptId: "rec-2" }),
-        ]);
+        expect(env.reparsed).toEqual([{ groupId: GROUP_TWINS, receiptId: "rec-2" }]);
+
         yield* play.click(HtmlLocator.role("button", { name: "Hide receipt" }));
-        expect(play.root.emitted).toEqual([
-          ReceiptAssignerEvents.RequestedReparse({ receiptId: "rec-2" }),
-          ReceiptAssignerEvents.ClearedPreview(),
-        ]);
+        yield* play.expect(Locator.text("Apples £2.00")).toBeAbsent();
 
         yield* play.type(HtmlLocator.role("textbox", { name: "Item name" }), "Coffee");
         yield* play.type(HtmlLocator.label("Item price"), "3.50");
@@ -212,73 +247,32 @@ describe("ReceiptItemAssigner", () => {
 
         yield* play.expect(Locator.text("Coffee")).toExist();
         yield* play.expect(Locator.text("£3.50")).toExist();
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
 
-  it("dispatches UploadReceipt, LoadReceiptPreview, and ApplyReceiptSplit from GroupLedger", async () => {
-    const { workspace } = makeGroup();
+  it("uploads a receipt file directly through UploadReceipt command", async () => {
+    const { workspace } = makeGroup({ receipt: null });
     const file = new File(["Tesco\nMilk £1.50\n"], "receipt.txt", { type: "text/plain" });
+    const env = makeTestLayer(workspace);
 
     await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const s = yield* Story.make(GroupLedgerNoDeps, {
-            route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
-          });
-          s.expectExact(LoadWorkspace);
-          s.resolve(LoadWorkspace, GroupLedgerMessage.SucceededWorkspace({ workspace }));
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(ReceiptItemAssigner, {
+          groupId: GROUP_TWINS,
+          entryId: "exp-1",
+          startOpen: false,
+        });
 
-          s.send(
-            GroupLedgerMessage.RequestedUploadReceipt({
-              groupId: GROUP_TWINS,
-              expenseId: "exp-1",
-              file,
-            }),
-          ).expectExact(UploadReceipt);
-          s.resolve(UploadReceipt, GroupLedgerMessage.SucceededWorkspace({ workspace }));
-
-          s.send(
-            GroupLedgerMessage.RequestedLoadReceiptPreview({
-              groupId: GROUP_TWINS,
-              receiptId: "rec-1",
-            }),
-          ).expectExact(LoadReceiptPreview);
-          s.resolve(
-            LoadReceiptPreview,
-            GroupLedgerMessage.LoadedReceiptPreview({
-              preview: {
-                receiptId: "rec-1",
-                contentType: "text/plain",
-                dataBase64: btoa("Milk £1.50"),
-              },
-            }),
-          );
-          expect(s.model.receiptPreview?.receiptId).toBe("rec-1");
-
-          s.send(
-            GroupLedgerMessage.RequestedReparseReceipt({
-              groupId: GROUP_TWINS,
-              receiptId: "rec-1",
-            }),
-          ).expectExact(ReparseReceipt);
-          s.resolve(ReparseReceipt, GroupLedgerMessage.SucceededWorkspace({ workspace }));
-
-          s.send(
-            GroupLedgerMessage.SubmittedReceiptSplit({
-              groupId: GROUP_TWINS,
-              expenseId: "exp-1",
-              receiptId: "rec-1",
-              merchant: "Tesco",
-              items: [{ name: "Milk", totalMinor: 600, assignedTo: [CURRENT_USER_ID] }],
-              taxMinor: 0,
-              tipMinor: 0,
-              discountMinor: 0,
-            }),
-          ).expectExact(ApplyReceiptSplit);
-          s.resolve(ApplyReceiptSplit, GroupLedgerMessage.SucceededWorkspace({ workspace }));
-        }),
-      ),
+        yield* play.drop(HtmlLocator.role("button", { name: "Upload receipt" }), { files: [file] });
+        yield* play.expect(HtmlLocator.role("button", { name: "Upload receipt" })).toExist();
+        expect(env.uploaded).toHaveLength(1);
+        expect(env.uploaded[0]).toMatchObject({
+          groupId: GROUP_TWINS,
+          expenseId: "exp-1",
+          file,
+        });
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
 });

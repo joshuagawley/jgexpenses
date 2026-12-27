@@ -1,29 +1,22 @@
 import { Command, type Component, UiSchema } from "@effect/ui";
-import { ToastProvider } from "@effect/ui-kit";
 import { Schema } from "effect";
 import {
-  AutoSyncGroups,
   type GroupLedgerMsg,
-  LoadDayRate,
-  RefreshWorkspace,
   ThemePreference,
+  toastClose,
+  toastError,
+  WORKSPACE_ERROR_TOAST_ID,
 } from "#/commands/WorkspaceCommands.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
 import { AppNavigation, AppRoute } from "#/routes.ts";
 import { LedgerFilter, NO_FILTER } from "#/state/ledgerFilter.ts";
 import {
-  DayRate,
   type FailedSyncItem,
   findGroup,
-  GroupInviteInfo,
   type GroupSnapshot,
-  ReceiptPreview,
   RecurringExpenseInfo,
-  ScheduledSettlementInfo,
-  SplitwisePreview,
   WorkspaceSnapshot,
 } from "#/state/ledgerSelectors.ts";
-import { formatDisplayDate } from "#/state/recurrence.ts";
 
 export const activeGroupForRoute = (
   workspace: WorkspaceSnapshot,
@@ -52,56 +45,12 @@ export const NO_LEDGER_FILTER_STATE = {
 export const SESSION_RESET_STATE = {
   ...NO_LEDGER_FILTER_STATE,
   selectedEntryId: null,
-  receiptPreview: null,
-  manualItemizerEntryId: null,
   mobileBalancesOpen: false,
   dialog: null,
   lastUsedGroupId: "",
   pendingSignInEmail: null,
   error: null,
 } as const;
-
-/** Closes the `tag` dialog when its request succeeds, leaving any other that has opened since. */
-export const closeIf = (
-  dialog: GroupLedgerModel["dialog"],
-  tag: NonNullable<GroupLedgerModel["dialog"]>["_tag"],
-) => (dialog?._tag === tag ? null : dialog);
-
-/** Edits the settlements in the open schedules dialog for `groupId`, leaving any other as it is. */
-export const withSchedules = (
-  dialog: GroupLedgerModel["dialog"],
-  groupId: string,
-  edit: (schedules: readonly ScheduledSettlementInfo[]) => readonly ScheduledSettlementInfo[],
-) =>
-  dialog?._tag === "Scheduled" && dialog.groupId === groupId
-    ? { ...dialog, schedules: edit(dialog.schedules) }
-    : dialog;
-
-/** `withSchedules` for the repeating expenses. */
-export const withRecurring = (
-  dialog: GroupLedgerModel["dialog"],
-  groupId: string,
-  edit: (recurring: readonly RecurringExpenseInfo[]) => readonly RecurringExpenseInfo[],
-) =>
-  dialog?._tag === "Scheduled" && dialog.groupId === groupId
-    ? { ...dialog, recurring: edit(dialog.recurring) }
-    : dialog;
-
-/** Says what saving a repeating expense did, as the ledger may not show anything new yet. */
-export const recurringSavedToast = (recurring: RecurringExpenseInfo, recorded: number) => {
-  const outcome = [
-    recorded > 0 && `${countOf(recorded, "expense")} recorded`,
-    recurring.waitingForRate && "waiting for an exchange rate",
-    recorded === 0 &&
-      !recurring.waitingForRate &&
-      recurring.nextRunDate !== null &&
-      `next on ${formatDisplayDate(recurring.nextRunDate)}`,
-  ].filter((part) => part !== false);
-  return successToast(
-    `recurring-saved-${recurring.id}`,
-    ["Repeating expense saved", ...outcome].join(" · "),
-  );
-};
 
 export const groupTransition = (workspace: WorkspaceSnapshot, groupId: string) => ({
   workspace,
@@ -141,30 +90,21 @@ export const documentTitleFor = (
   return `${pageTitleFor(model.route, activeGroup)} · JGExpenses`;
 };
 
-/** The modal dialog on screen. Data that only matters while a dialog is open lives in it. */
+/** The modal dialog on screen. Dialogs own their own ephemeral data via queries and local model. */
 export const OpenDialog = UiSchema.TaggedEnum({
   AddExpense: {},
   EditEntry: { entryId: Schema.String },
   DeleteEntry: { entryId: Schema.String },
   CreateGroup: {},
-  Invite: { groupId: Schema.String, code: Schema.NullOr(Schema.String) },
-  ManageGroup: { groupId: Schema.String, invites: Schema.Array(GroupInviteInfo) },
+  Invite: { groupId: Schema.String },
+  ManageGroup: { groupId: Schema.String },
   SplitBank: { bankId: Schema.String },
   SplitBankExpense: { bankId: Schema.String, groupId: Schema.String },
   SettleUp: { groupId: Schema.String, withUserId: Schema.NullOr(Schema.String) },
-  Scheduled: {
-    groupId: Schema.String,
-    schedules: Schema.Array(ScheduledSettlementInfo),
-    recurring: Schema.Array(RecurringExpenseInfo),
-  },
+  Scheduled: { groupId: Schema.String },
   /** Adds or changes a repeating expense, then goes back to `Scheduled`. */
   RecurringExpense: { groupId: Schema.String, editing: Schema.NullOr(RecurringExpenseInfo) },
-  ImportSplitwise: {
-    groupId: Schema.String,
-    csv: Schema.NullOr(Schema.String),
-    preview: Schema.NullOr(SplitwisePreview),
-  },
-  DeleteAccount: {},
+  ImportSplitwise: { groupId: Schema.String },
 });
 
 export const GroupLedgerModel = Schema.Struct({
@@ -184,21 +124,12 @@ export const GroupLedgerModel = Schema.Struct({
   ledgerFilter: LedgerFilter,
   ledgerFiltersOpen: Schema.Boolean,
   dialog: Schema.NullOr(OpenDialog),
-  /** Last exchange rate looked up; the expense form uses it only if it fits. */
-  dayRate: Schema.NullOr(DayRate),
-  receiptPreview: Schema.NullOr(ReceiptPreview),
-  manualItemizerEntryId: Schema.NullOr(Schema.String),
   workspace: WorkspaceSnapshot,
   workspaceLoaded: Schema.Boolean,
   pendingSignInEmail: Schema.NullOr(Schema.String),
   error: Schema.NullOr(Schema.String),
 });
 export type GroupLedgerModel = typeof GroupLedgerModel.Type;
-
-export type ImportSplitwiseDialogState = Extract<
-  NonNullable<GroupLedgerModel["dialog"]>,
-  { readonly _tag: "ImportSplitwise" }
->;
 
 export const canBackgroundRefresh = (model: GroupLedgerModel): boolean =>
   model.online &&
@@ -210,10 +141,6 @@ export const canBackgroundRefresh = (model: GroupLedgerModel): boolean =>
 export const shouldAutoSync = (model: GroupLedgerModel, workspace: WorkspaceSnapshot): boolean =>
   canBackgroundRefresh({ ...model, workspace, workspaceLoaded: true }) &&
   workspace.totalPendingCount > 0;
-
-/** Pending changes are sent; otherwise only remote updates are pulled. */
-export const backgroundRefresh = (workspace: WorkspaceSnapshot) =>
-  workspace.totalPendingCount > 0 ? AutoSyncGroups.make() : RefreshWorkspace.make();
 
 export const loadedWorkspace = (model: GroupLedgerModel, workspace: WorkspaceSnapshot) => {
   const keepExisting =
@@ -235,46 +162,15 @@ export const dismissedBankId = (toastId: string): string | undefined =>
     ? toastId.slice(DISMISSED_TOAST_PREFIX.length)
     : undefined;
 
-export const dismissedToast = (bankId: string, merchant: string) => ({
-  _tag: "RequestedAdd" as const,
-  toast: {
-    id: `${DISMISSED_TOAST_PREFIX}${bankId}`,
-    title: `${merchant} marked as not shared`,
-    type: "info" as const,
-    timeout: 10_000,
-  },
-});
-
-export const closeDismissedToast = (bankId: string) => ({
-  _tag: "RequestedClose" as const,
-  id: `${DISMISSED_TOAST_PREFIX}${bankId}`,
-});
-
-const WORKSPACE_ERROR_TOAST_ID = "workspace-error";
-
-export const closeWorkspaceErrorToast = {
-  _tag: "RequestedClose" as const,
-  id: WORKSPACE_ERROR_TOAST_ID,
-};
+export const closeWorkspaceErrorToast = toastClose(WORKSPACE_ERROR_TOAST_ID);
 
 /** Replaces the shown error, so a handler that recovers from one also closes its toast. */
 export const clearErrorToast = <R>(
   before: { readonly model: GroupLedgerModel },
   next: Component.Step<GroupLedgerModel, GroupLedgerMsg, never, R>,
-) => (before.model.error !== null ? next.send(ToastProvider, closeWorkspaceErrorToast) : next);
+) => (before.model.error !== null ? next.run(closeWorkspaceErrorToast) : next);
 
-export const successToast = (id: string, title: string) => ({
-  _tag: "RequestedAdd" as const,
-  toast: { id, title, type: "success" as const },
-});
-
-export const errorToast = (title: string) => ({
-  _tag: "RequestedAdd" as const,
-  toast: { id: WORKSPACE_ERROR_TOAST_ID, title, type: "error" as const, priority: "high" as const },
-});
-
-export const countOf = (count: number, noun: string): string =>
-  `${count} ${noun}${count === 1 ? "" : "s"}`;
+export const errorToast = (title: string) => toastError(title);
 
 export const failedItemsForRoute = (
   model: GroupLedgerModel,
@@ -285,20 +181,6 @@ export const failedItemsForRoute = (
     return model.workspace.groups.flatMap((g) => g.failedItems);
   }
   return activeGroup?.failedItems ?? [];
-};
-
-/** ECB rates start in 1999; this also skips years that are still being typed. */
-export const FIRST_RATE_DATE = "1999-01-04";
-
-export const dayRateCommands = (from: string, to: string, date: string) =>
-  from === to || date < FIRST_RATE_DATE ? [] : [LoadDayRate.make({ from, to, date })];
-
-export const bankRateCommands = (workspace: WorkspaceSnapshot, bankId: string, groupId: string) => {
-  const item = workspace.bankInbox.find((b) => b.id === bankId);
-  const group = workspace.groups.find((g) => g.groupId === groupId);
-  return item && group
-    ? dayRateCommands(item.currency, group.baseCurrency, item.isoDate.slice(0, 10))
-    : [];
 };
 
 export const unsyncedWarning = (group: GroupSnapshot): string | null =>

@@ -1,9 +1,25 @@
-import { UiSchema, Validation } from "@effect/ui";
+import { Command, UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import {
+  DeleteGroup,
+  RemoveGroupMember,
+  RenameGroup,
+  RevokeGroupInvite,
+  toastError,
+} from "#/commands/WorkspaceCommands.ts";
+import { CommandFailedFields, queryErrorMessage } from "#/components/dialogHelpers.ts";
 import { balancePresentation } from "#/design/GroupBalanceCard.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
-import { GroupInviteInfo, GroupSnapshot, type MemberBalance } from "#/state/ledgerSelectors.ts";
+import { GroupInvitesQuery } from "#/queries/ledgerQueries.ts";
+import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
+import {
+  type GroupInviteInfo,
+  type GroupSnapshot,
+  type MemberBalance,
+  WorkspaceSnapshot,
+} from "#/state/ledgerSelectors.ts";
 import {
   Alert,
   Avatar,
@@ -57,14 +73,20 @@ const GroupSettingsMessage = UiSchema.TaggedEnum({
   ClickedRevokeInvite: { code: Schema.String },
   ClickedImportSplitwise: {},
   ClickedClose: {},
+  UpdatedWorkspace: { workspace: WorkspaceSnapshot },
+  RemovedMember: {
+    workspace: WorkspaceSnapshot,
+    removedSelf: Schema.Boolean,
+    groupDeleted: Schema.Boolean,
+  },
+  RevokedInvite: {},
+  DeletedGroup: { workspace: WorkspaceSnapshot },
+  Failed: CommandFailedFields,
 });
 
 export const GroupSettingsEvents = UiSchema.TaggedEnum({
-  RequestedRename: { groupId: Schema.String, name: Schema.String },
-  RequestedRemoveMember: { groupId: Schema.String, userId: Schema.String },
-  RequestedRevokeInvite: { groupId: Schema.String, code: Schema.String },
-  RequestedDeleteGroup: { groupId: Schema.String },
   RequestedImportSplitwise: { groupId: Schema.String },
+  GroupLeftOrDeleted: { nextGroupId: Schema.String },
   Closed: {},
 });
 
@@ -460,42 +482,54 @@ const renderDangerZone = (
 export const GroupSettingsDialog = Html.component({
   name: "GroupSettingsDialog",
   props: Schema.Struct({
-    group: GroupSnapshot,
-    invites: Schema.Array(GroupInviteInfo),
-    loadingInvites: Schema.Boolean,
-    busy: Schema.Boolean,
-    error: Schema.NullOr(Schema.String),
+    groupId: Schema.String,
+    initialName: Schema.String,
   }),
   model: Schema.Struct({
     form: RenameForm.State,
     copiedCode: Schema.NullOr(Schema.String),
     confirmAction: Schema.NullOr(PendingConfirmAction),
+    error: Schema.NullOr(Schema.String),
   }),
   message: GroupSettingsMessage,
   events: GroupSettingsEvents,
+  reads: { workspace: WorkspaceAtom },
+  queries: {
+    invites: {
+      query: GroupInvitesQuery,
+      args: ({ props }) => ({ groupId: props.groupId }),
+    },
+  },
 }).make({
   init: ({ props }) => ({
-    form: RenameForm.init({ name: props.group.name }),
+    form: RenameForm.init({ name: props.initialName }),
     copiedCode: null,
     confirmAction: null,
+    error: null,
   }),
   update: {
     ChangedName: ($, { value }) =>
       $.evolve({ form: RenameForm.change($.model.form, "name", value) }),
     BlurredName: ($) => $.evolve({ form: RenameForm.blur($.model.form, "name") }),
     SubmittedRename: ($) => {
-      if ($.props.busy) return $;
+      const group = $.reads.workspace.groups.find((g) => g.groupId === $.props.groupId);
+      if (!group) return $;
       const submitted = RenameForm.submit($.model.form);
       const validated = RenameForm.validate(submitted);
       if (Option.isNone(validated.value)) {
         return $.evolve({ form: submitted });
       }
       const nextName = validated.value.value.name.trim();
-      if (nextName === $.props.group.name) {
+      if (nextName === group.name) {
         return $.evolve({ form: submitted });
       }
-      return $.evolve({ form: submitted }).emit(
-        GroupSettingsEvents.RequestedRename({ groupId: $.props.group.groupId, name: nextName }),
+      return $.evolve({ form: submitted, error: null }).run(
+        RenameGroup.make({ groupId: group.groupId, name: nextName }).pipe(
+          Command.match({
+            onSuccess: (workspace) => GroupSettingsMessage.UpdatedWorkspace({ workspace }),
+            onFailure: (error) => GroupSettingsMessage.Failed({ error }),
+          }),
+        ),
       );
     },
     RequestedConfirmRemove: ($, { userId, name, isMe }) =>
@@ -507,17 +541,24 @@ export const GroupSettingsDialog = Html.component({
     CancelledConfirm: ($) => $.evolve({ confirmAction: null }),
     ConfirmedAction: ($) => {
       const action = $.model.confirmAction;
-      if (!action || $.props.busy) return $.evolve({ confirmAction: null });
+      if (!action) return $;
       if (action._tag === "RemoveMember") {
-        return $.evolve({ confirmAction: null }).emit(
-          GroupSettingsEvents.RequestedRemoveMember({
-            groupId: $.props.group.groupId,
-            userId: action.userId,
-          }),
+        return $.evolve({ confirmAction: null, error: null }).run(
+          RemoveGroupMember.make({ groupId: $.props.groupId, userId: action.userId }).pipe(
+            Command.match({
+              onSuccess: (res) => GroupSettingsMessage.RemovedMember(res),
+              onFailure: (error) => GroupSettingsMessage.Failed({ error }),
+            }),
+          ),
         );
       }
-      return $.evolve({ confirmAction: null }).emit(
-        GroupSettingsEvents.RequestedDeleteGroup({ groupId: $.props.group.groupId }),
+      return $.evolve({ confirmAction: null, error: null }).run(
+        DeleteGroup.make({ groupId: $.props.groupId }).pipe(
+          Command.match({
+            onSuccess: (workspace) => GroupSettingsMessage.DeletedGroup({ workspace }),
+            onFailure: (error) => GroupSettingsMessage.Failed({ error }),
+          }),
+        ),
       );
     },
     ClickedCopyInvite: ($, { code }) => {
@@ -527,50 +568,80 @@ export const GroupSettingsDialog = Html.component({
       return $.evolve({ copiedCode: code });
     },
     ClickedRevokeInvite: ($, { code }) =>
-      $.emit(GroupSettingsEvents.RequestedRevokeInvite({ groupId: $.props.group.groupId, code })),
+      $.evolve({ error: null }).run(
+        RevokeGroupInvite.make({ groupId: $.props.groupId, code }).pipe(
+          Command.match({
+            onSuccess: () => GroupSettingsMessage.RevokedInvite(),
+            onFailure: (error) => GroupSettingsMessage.Failed({ error }),
+          }),
+        ),
+      ),
     ClickedImportSplitwise: ($) =>
-      $.emit(GroupSettingsEvents.RequestedImportSplitwise({ groupId: $.props.group.groupId })),
+      $.emit(GroupSettingsEvents.RequestedImportSplitwise({ groupId: $.props.groupId })),
     ClickedClose: ($) => $.emit(GroupSettingsEvents.Closed()),
+    UpdatedWorkspace: ($, { workspace }) =>
+      $.evolve({ error: null }).run(WorkspaceAtom.set(workspace)),
+    RemovedMember: ($, { workspace, removedSelf, groupDeleted }) => {
+      const next = $.evolve({ error: null }).run(WorkspaceAtom.set(workspace));
+      if (removedSelf || groupDeleted) {
+        return next.emit(
+          GroupSettingsEvents.GroupLeftOrDeleted({
+            nextGroupId: workspace.groups[0]?.groupId ?? "",
+          }),
+        );
+      }
+      return next;
+    },
+    RevokedInvite: ($) => $.evolve({ error: null }),
+    DeletedGroup: ($, { workspace }) =>
+      $.evolve({ error: null })
+        .run(WorkspaceAtom.set(workspace))
+        .emit(
+          GroupSettingsEvents.GroupLeftOrDeleted({
+            nextGroupId: workspace.groups[0]?.groupId ?? "",
+          }),
+        ),
+    Failed: ($, { error }) =>
+      error._tag === "Unauthenticated"
+        ? $.evolve({ error: null }).run(SessionErrorAtom.set(error.message))
+        : $.evolve({ error: error.message }).run(toastError(error.message)),
   },
   view: (h, model) => {
+    const group = h.reads.workspace.groups.find((g) => g.groupId === h.props.groupId);
+    if (!group) return h.span.attr("hidden", "");
+    const busy =
+      h.isRunning(RenameGroup) ||
+      h.isRunning(RemoveGroupMember) ||
+      h.isRunning(RevokeGroupInvite) ||
+      h.isRunning(DeleteGroup);
+    const loadingInvites = AsyncResult.isInitial(h.queries.invites);
+    const invites = AsyncResult.isSuccess(h.queries.invites) ? h.queries.invites.value : [];
+    const invitesError = queryErrorMessage(h.queries.invites);
+    const error = model.error ?? invitesError;
     const validated = RenameForm.validate(model.form);
     const nameField = validated.fields.name;
     const nameError = nameField._tag === "Invalid" ? nameField.errors[0] : null;
-    const busy = h.props.busy;
 
     return ModalDialog(h, {
       size: "lg",
-      title: `Manage ${h.props.group.name}`,
+      title: `Manage ${group.name}`,
       closeLabel: "Done",
       onClose: GroupSettingsMessage.ClickedClose(),
       children: () => [
-        Alert(h, { tone: "danger", message: h.props.error, className: "mb-4" }),
+        Alert(h, { tone: "danger", message: error, className: "mb-4" }),
         Stack(h, {
           gap: "md",
           className: "max-h-[75vh] overflow-y-auto pr-1",
           children: [
-            renderRenameSection(
-              h,
-              h.props.group,
-              model.form.values.name,
-              nameField,
-              nameError,
-              busy,
-            ),
+            renderRenameSection(h, group, model.form.values.name, nameField, nameError, busy),
             Divider(h),
-            renderMembersSection(h, h.props.group, model.confirmAction, busy),
+            renderMembersSection(h, group, model.confirmAction, busy),
             Divider(h),
-            renderInvitesSection(
-              h,
-              h.props.invites,
-              h.props.loadingInvites,
-              model.copiedCode,
-              busy,
-            ),
+            renderInvitesSection(h, invites, loadingInvites, model.copiedCode, busy),
             Divider(h),
             renderImportSection(h, busy),
             Divider(h),
-            renderDangerZone(h, h.props.group, model.confirmAction, busy),
+            renderDangerZone(h, group, model.confirmAction, busy),
           ],
         }),
       ],

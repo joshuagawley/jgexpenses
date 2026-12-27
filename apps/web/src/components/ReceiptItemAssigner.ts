@@ -1,13 +1,25 @@
-import { UiSchema } from "@effect/ui";
+import { Command, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { ByteSize, Schema } from "effect";
-import { formatMinor } from "#/design/MoneyText.ts";
+import { AsyncResult } from "effect/reactivity";
 import {
-  GroupSnapshot,
-  LedgerEntry,
+  ApplyReceiptSplit,
+  ReparseReceipt,
+  toastError,
+  UploadReceipt,
+} from "#/commands/WorkspaceCommands.ts";
+import { CommandFailedFields, queryErrorMessage } from "#/components/dialogHelpers.ts";
+import { formatMinor } from "#/design/MoneyText.ts";
+import { ReceiptPreviewQuery } from "#/queries/ledgerQueries.ts";
+import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
+import {
+  findEntry,
+  type GroupSnapshot,
+  type LedgerEntry,
   type MemberBalance,
   ReceiptLineItem,
-  ReceiptPreview,
+  type ReceiptPreview,
+  WorkspaceSnapshot,
 } from "#/state/ledgerSelectors.ts";
 import {
   convertToBaseMinor,
@@ -65,25 +77,47 @@ const ReceiptAssignerMessage = UiSchema.TaggedEnum({
   ChangedTip: { value: Schema.NullOr(Schema.Number) },
   ChangedDiscount: { value: Schema.NullOr(Schema.Number) },
   ClickedApply: {},
+  UpdatedWorkspace: { workspace: WorkspaceSnapshot, clearDraft: Schema.Boolean },
+  Failed: CommandFailedFields,
 });
 
 type ReceiptAssignerMsg = typeof ReceiptAssignerMessage.Type;
 
-export const ReceiptAssignerEvents = UiSchema.TaggedEnum({
-  UploadedFile: { file: Schema.instanceOf(File) },
-  RequestedPreview: { receiptId: Schema.String },
-  ClearedPreview: {},
-  RequestedReparse: { receiptId: Schema.String },
-  OpenedManual: {},
-  Applied: {
-    receiptId: Schema.String,
-    merchant: Schema.NullOr(Schema.String),
-    items: Schema.Array(ReceiptLineItem),
-    taxMinor: Schema.Number,
-    tipMinor: Schema.Number,
-    discountMinor: Schema.Number,
-  },
+const ReceiptDraft = Schema.Struct({
+  receiptId: Schema.NullOr(Schema.String),
+  items: Schema.Array(ReceiptLineItem),
+  taxAmount: Schema.NullOr(Schema.Number),
+  tipAmount: Schema.NullOr(Schema.Number),
+  discountAmount: Schema.NullOr(Schema.Number),
 });
+type ReceiptDraft = typeof ReceiptDraft.Type;
+
+const draftFromEntry = (entry: LedgerEntry): ReceiptDraft => {
+  const receipt = entry.receipt;
+  const currency = entry.currency;
+  return {
+    receiptId: receipt?.receiptId ?? null,
+    items: receipt ? receipt.items.map((i) => ({ ...i, assignedTo: [...i.assignedTo] })) : [],
+    taxAmount: receipt ? fromMinorUnits(receipt.taxMinor, currency) : null,
+    tipAmount: receipt ? fromMinorUnits(receipt.tipMinor, currency) : null,
+    discountAmount: receipt ? fromMinorUnits(receipt.discountMinor, currency) : null,
+  };
+};
+
+const currentDraft = (draft: ReceiptDraft | null, entry: LedgerEntry): ReceiptDraft =>
+  draft !== null && draft.receiptId === (entry.receipt?.receiptId ?? null)
+    ? draft
+    : draftFromEntry(entry);
+
+const resolveEntryAndGroup = (
+  workspace: WorkspaceSnapshot,
+  groupId: string,
+  entryId: string,
+): { readonly group: GroupSnapshot; readonly entry: LedgerEntry } | null => {
+  const group = workspace.groups.find((g) => g.groupId === groupId);
+  const entry = findEntry(workspace, entryId);
+  return group && entry ? { group, entry } : null;
+};
 
 const renderUploadControl = (h: Html.H<ReceiptAssignerMsg>, label: string, uploading: boolean) =>
   FilePicker(h, {
@@ -371,55 +405,73 @@ const computeBaseShares = (opts: {
 export const ReceiptItemAssigner = Html.component({
   name: "ReceiptItemAssigner",
   props: Schema.Struct({
-    group: GroupSnapshot,
-    entry: LedgerEntry,
-    uploading: Schema.Boolean,
-    reparsing: Schema.optional(Schema.Boolean),
-    loadingPreview: Schema.Boolean,
-    preview: Schema.NullOr(ReceiptPreview),
-    startOpen: Schema.Boolean,
+    groupId: Schema.String,
+    entryId: Schema.String,
+    receiptId: Schema.optional(Schema.String),
+    startOpen: Schema.optional(Schema.Boolean),
   }),
   model: Schema.Struct({
-    items: Schema.Array(ReceiptLineItem),
-    taxAmount: Schema.NullOr(Schema.Number),
-    tipAmount: Schema.NullOr(Schema.Number),
-    discountAmount: Schema.NullOr(Schema.Number),
+    draft: Schema.NullOr(ReceiptDraft),
+    previewOpen: Schema.Boolean,
+    manualOpen: Schema.Boolean,
     newItemName: Schema.String,
     newItemAmount: Schema.NullOr(Schema.Number),
   }),
   message: ReceiptAssignerMessage,
-  events: ReceiptAssignerEvents,
-}).make({
-  init: ($) => {
-    const receipt = $.props.entry.receipt;
-    const currency = $.props.entry.currency;
-    return {
-      items: receipt ? receipt.items.map((i) => ({ ...i, assignedTo: [...i.assignedTo] })) : [],
-      taxAmount: receipt ? fromMinorUnits(receipt.taxMinor, currency) : null,
-      tipAmount: receipt ? fromMinorUnits(receipt.tipMinor, currency) : null,
-      discountAmount: receipt ? fromMinorUnits(receipt.discountMinor, currency) : null,
-      newItemName: "",
-      newItemAmount: null,
-    };
+  reads: { workspace: WorkspaceAtom },
+  queries: {
+    preview: {
+      query: ReceiptPreviewQuery,
+      args: ({ model, props }) =>
+        model.previewOpen && props.receiptId !== undefined
+          ? { groupId: props.groupId, receiptId: props.receiptId }
+          : undefined,
+    },
   },
+}).make({
+  init: ({ props }) => ({
+    draft: null,
+    previewOpen: false,
+    manualOpen: props.startOpen ?? false,
+    newItemName: "",
+    newItemAmount: null,
+  }),
   update: {
-    PickedFile: ($, { file }) => $.emit(ReceiptAssignerEvents.UploadedFile({ file })),
-    ClickedTogglePreview: ($) => {
-      const receiptId = $.props.entry.receipt?.receiptId;
-      if (!receiptId) return $;
-      if ($.props.preview?.receiptId === receiptId) {
-        return $.emit(ReceiptAssignerEvents.ClearedPreview());
-      }
-      return $.emit(ReceiptAssignerEvents.RequestedPreview({ receiptId }));
-    },
+    PickedFile: ($, { file }) =>
+      $.evolve({ draft: null, previewOpen: false }).run(
+        UploadReceipt.make({
+          groupId: $.props.groupId,
+          expenseId: $.props.entryId,
+          file,
+        }).pipe(
+          Command.match({
+            onSuccess: (workspace) =>
+              ReceiptAssignerMessage.UpdatedWorkspace({ workspace, clearDraft: true }),
+            onFailure: (error) => ReceiptAssignerMessage.Failed({ error }),
+          }),
+        ),
+      ),
+    ClickedTogglePreview: ($) => $.evolve({ previewOpen: !$.model.previewOpen }),
     ClickedReparse: ($) => {
-      const receiptId = $.props.entry.receipt?.receiptId;
-      if (!receiptId || $.props.uploading || $.props.reparsing) return $;
-      return $.emit(ReceiptAssignerEvents.RequestedReparse({ receiptId }));
+      const ctx = resolveEntryAndGroup($.reads.workspace, $.props.groupId, $.props.entryId);
+      const receiptId = ctx?.entry.receipt?.receiptId;
+      if (!receiptId) return $;
+      return $.evolve({ draft: null }).run(
+        ReparseReceipt.make({ groupId: $.props.groupId, receiptId }).pipe(
+          Command.match({
+            onSuccess: (workspace) =>
+              ReceiptAssignerMessage.UpdatedWorkspace({ workspace, clearDraft: true }),
+            onFailure: (error) => ReceiptAssignerMessage.Failed({ error }),
+          }),
+        ),
+      );
     },
-    ClickedOpenManual: ($) => $.emit(ReceiptAssignerEvents.OpenedManual()),
+    ClickedOpenManual: ($) => $.evolve({ manualOpen: true }),
     ToggledAssignee: ($, { index, userId }) => {
-      const nextItems = $.model.items.map((item, idx) => {
+      const ctx = resolveEntryAndGroup($.reads.workspace, $.props.groupId, $.props.entryId);
+      if (!ctx) return $;
+      const draft = currentDraft($.model.draft, ctx.entry);
+      const items = draft.items.map((item, idx) => {
         if (idx !== index) return item;
         const exists = item.assignedTo.includes(userId);
         const assignedTo = exists
@@ -427,70 +479,117 @@ export const ReceiptItemAssigner = Html.component({
           : [...item.assignedTo, userId];
         return { ...item, assignedTo };
       });
-      return $.evolve({ items: nextItems });
+      return $.evolve({ draft: { ...draft, items } });
     },
     ToggledAllAssignees: ($, { index }) => {
-      const memberIds = $.props.group.members.map((m) => m.userId);
-      const nextItems = $.model.items.map((item, idx) => {
+      const ctx = resolveEntryAndGroup($.reads.workspace, $.props.groupId, $.props.entryId);
+      if (!ctx) return $;
+      const draft = currentDraft($.model.draft, ctx.entry);
+      const memberIds = ctx.group.members.map((m) => m.userId);
+      const items = draft.items.map((item, idx) => {
         if (idx !== index) return item;
         const allSelected = memberIds.every((id) => item.assignedTo.includes(id));
         return { ...item, assignedTo: allSelected ? [] : memberIds };
       });
-      return $.evolve({ items: nextItems });
+      return $.evolve({ draft: { ...draft, items } });
     },
-    RemovedItem: ($, { index }) =>
-      $.evolve({ items: $.model.items.filter((_, idx) => idx !== index) }),
+    RemovedItem: ($, { index }) => {
+      const ctx = resolveEntryAndGroup($.reads.workspace, $.props.groupId, $.props.entryId);
+      if (!ctx) return $;
+      const draft = currentDraft($.model.draft, ctx.entry);
+      return $.evolve({
+        draft: { ...draft, items: draft.items.filter((_, idx) => idx !== index) },
+      });
+    },
     ChangedNewItemName: ($, { value }) => $.evolve({ newItemName: value }),
     ChangedNewItemAmount: ($, { value }) => $.evolve({ newItemAmount: value }),
     SubmittedNewItem: ($) => {
+      const ctx = resolveEntryAndGroup($.reads.workspace, $.props.groupId, $.props.entryId);
+      if (!ctx) return $;
       const name = $.model.newItemName.trim();
-      const minor = toMinorUnits($.model.newItemAmount, $.props.entry.currency);
-      if (name.length === 0 || $.model.newItemAmount === null || minor < 0) {
-        return $;
-      }
+      const minor = toMinorUnits($.model.newItemAmount, ctx.entry.currency);
+      if (name.length === 0 || $.model.newItemAmount === null || minor < 0) return $;
+      const draft = currentDraft($.model.draft, ctx.entry);
       const nextItem: ReceiptLineItem = {
         name,
         totalMinor: minor,
-        assignedTo: $.props.group.members.map((m) => m.userId),
+        assignedTo: ctx.group.members.map((m) => m.userId),
       };
       return $.evolve({
-        items: [...$.model.items, nextItem],
+        draft: { ...draft, items: [...draft.items, nextItem] },
         newItemName: "",
         newItemAmount: null,
       });
     },
-    ChangedTax: ($, { value }) => $.evolve({ taxAmount: value }),
-    ChangedTip: ($, { value }) => $.evolve({ tipAmount: value }),
-    ChangedDiscount: ($, { value }) => $.evolve({ discountAmount: value }),
+    ChangedTax: ($, { value }) => {
+      const ctx = resolveEntryAndGroup($.reads.workspace, $.props.groupId, $.props.entryId);
+      if (!ctx) return $;
+      const draft = currentDraft($.model.draft, ctx.entry);
+      return $.evolve({ draft: { ...draft, taxAmount: value } });
+    },
+    ChangedTip: ($, { value }) => {
+      const ctx = resolveEntryAndGroup($.reads.workspace, $.props.groupId, $.props.entryId);
+      if (!ctx) return $;
+      const draft = currentDraft($.model.draft, ctx.entry);
+      return $.evolve({ draft: { ...draft, tipAmount: value } });
+    },
+    ChangedDiscount: ($, { value }) => {
+      const ctx = resolveEntryAndGroup($.reads.workspace, $.props.groupId, $.props.entryId);
+      if (!ctx) return $;
+      const draft = currentDraft($.model.draft, ctx.entry);
+      return $.evolve({ draft: { ...draft, discountAmount: value } });
+    },
     ClickedApply: ($) => {
-      const currency = $.props.entry.currency;
-      const taxMinor = toMinorUnits($.model.taxAmount, currency);
-      const tipMinor = toMinorUnits($.model.tipAmount, currency);
-      const discountMinor = toMinorUnits($.model.discountAmount, currency);
+      const ctx = resolveEntryAndGroup($.reads.workspace, $.props.groupId, $.props.entryId);
+      if (!ctx) return $;
+      const draft = currentDraft($.model.draft, ctx.entry);
+      const currency = ctx.entry.currency;
+      const taxMinor = toMinorUnits(draft.taxAmount, currency);
+      const tipMinor = toMinorUnits(draft.tipAmount, currency);
+      const discountMinor = toMinorUnits(draft.discountAmount, currency);
       const result = splitReceiptPreview({
-        items: $.model.items,
+        items: draft.items,
         taxMinor,
         tipMinor,
         discountMinor,
-        paidBy: $.props.entry.payerId,
+        paidBy: ctx.entry.payerId,
       });
       if (!result.ok) return $;
-      return $.emit(
-        ReceiptAssignerEvents.Applied({
-          receiptId: $.props.entry.receipt?.receiptId ?? crypto.randomUUID(),
-          merchant: $.props.entry.receipt?.merchant ?? null,
-          items: $.model.items,
+      return $.run(
+        ApplyReceiptSplit.make({
+          groupId: ctx.entry.groupId,
+          expenseId: ctx.entry.id,
+          receiptId: ctx.entry.receipt?.receiptId ?? crypto.randomUUID(),
+          merchant: ctx.entry.receipt?.merchant ?? null,
+          items: draft.items,
           taxMinor,
           tipMinor,
           discountMinor,
-        }),
+        }).pipe(
+          Command.match({
+            onSuccess: (workspace) =>
+              ReceiptAssignerMessage.UpdatedWorkspace({ workspace, clearDraft: true }),
+            onFailure: (error) => ReceiptAssignerMessage.Failed({ error }),
+          }),
+        ),
       );
     },
+    UpdatedWorkspace: ($, { workspace, clearDraft }) =>
+      $.evolve(clearDraft ? { draft: null } : {}).run(WorkspaceAtom.set(workspace)),
+    Failed: ($, { error }) =>
+      error._tag === "Unauthenticated"
+        ? $.run(SessionErrorAtom.set(error.message))
+        : $.run(toastError(error.message)),
   },
   view: (h, model) => {
-    const { entry, group } = h.props;
+    const ctx = resolveEntryAndGroup(h.reads.workspace, h.props.groupId, h.props.entryId);
+    if (!ctx) return h.span.attr("hidden", "");
+    const { group, entry } = ctx;
     const receipt = entry.receipt;
-    const isExpanded = receipt !== null || h.props.startOpen || model.items.length > 0;
+    const draft = currentDraft(model.draft, entry);
+    const uploading = h.isRunning(UploadReceipt);
+    const reparsing = h.isRunning(ReparseReceipt);
+    const isExpanded = receipt !== null || model.manualOpen || draft.items.length > 0;
 
     if (!isExpanded) {
       return h.div.class("mt-4 border-t border-surface-hairline pt-3").children(
@@ -499,7 +598,7 @@ export const ReceiptItemAssigner = Html.component({
           align: "center",
           gap: "sm",
           children: [
-            renderUploadControl(h, "Upload receipt", h.props.uploading),
+            renderUploadControl(h, "Upload receipt", uploading),
             Button(h, {
               variant: "ghost",
               size: "sm",
@@ -515,11 +614,11 @@ export const ReceiptItemAssigner = Html.component({
     const currency = entry.currency;
     const exp = currencyExponent(currency);
     const step = 1 / 10 ** exp;
-    const taxMinor = toMinorUnits(model.taxAmount, currency);
-    const tipMinor = toMinorUnits(model.tipAmount, currency);
-    const discountMinor = toMinorUnits(model.discountAmount, currency);
+    const taxMinor = toMinorUnits(draft.taxAmount, currency);
+    const tipMinor = toMinorUnits(draft.tipAmount, currency);
+    const discountMinor = toMinorUnits(draft.discountAmount, currency);
     const splitResult = splitReceiptPreview({
-      items: model.items,
+      items: draft.items,
       taxMinor,
       tipMinor,
       discountMinor,
@@ -532,19 +631,26 @@ export const ReceiptItemAssigner = Html.component({
           origShares: splitResult.shares,
         })
       : null;
-    const previewOpen = receipt !== null && h.props.preview?.receiptId === receipt.receiptId;
+    const previewState = model.previewOpen
+      ? {
+          loading: AsyncResult.isInitial(h.queries.preview),
+          data: AsyncResult.isSuccess(h.queries.preview) ? h.queries.preview.value : null,
+          error: queryErrorMessage(h.queries.preview),
+        }
+      : { loading: false, data: null, error: null };
     const canAddNewItem = model.newItemName.trim().length > 0 && model.newItemAmount !== null;
 
     return h.div.class("mt-4 space-y-3 border-t border-surface-hairline pt-3").children(
       renderReceiptHeader(h, {
         merchant: receipt?.merchant,
         hasReceipt: receipt !== null,
-        uploading: h.props.uploading,
-        reparsing: h.props.reparsing ?? false,
-        loadingPreview: h.props.loadingPreview,
-        previewOpen,
+        uploading,
+        reparsing,
+        loadingPreview: previewState.loading,
+        previewOpen: model.previewOpen,
       }),
-      previewOpen && h.props.preview !== null && renderPreviewBody(h, h.props.preview),
+      previewState.error !== null && Alert(h, { tone: "danger", message: previewState.error }),
+      previewState.data !== null && renderPreviewBody(h, previewState.data),
       receipt?.needsReview &&
         Alert(h, {
           tone: "warning",
@@ -554,10 +660,10 @@ export const ReceiptItemAssigner = Html.component({
               ? "Receipt saved. Add its items below to split them."
               : "Assign each item below, then apply to update the expense shares.",
         }),
-      model.items.length > 0 &&
+      draft.items.length > 0 &&
         Stack(h, {
           gap: "xs",
-          children: model.items.map((item, index) =>
+          children: draft.items.map((item, index) =>
             renderLineItemRow(h, { index, item, currency, members: group.members }),
           ),
         }),
@@ -591,9 +697,9 @@ export const ReceiptItemAssigner = Html.component({
       ),
       renderAdjustmentsGrid(h, {
         currency,
-        taxAmount: model.taxAmount,
-        tipAmount: model.tipAmount,
-        discountAmount: model.discountAmount,
+        taxAmount: draft.taxAmount,
+        tipAmount: draft.tipAmount,
+        discountAmount: draft.discountAmount,
         exp,
         step,
       }),

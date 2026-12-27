@@ -1,39 +1,13 @@
 import type { Html } from "@effect/ui/html";
-import {
-  AddMemberByEmail,
-  CreateGroup,
-  CreateGroupInvite,
-  CreateRecurringExpense,
-  CreateScheduledSettlement,
-  DeleteGroup,
-  DeleteRecurringExpense,
-  DeleteScheduledSettlement,
-  GroupLedgerMessage,
-  type GroupLedgerMsg,
-  ImportSplitwise,
-  ListGroupInvites,
-  ListRecurringExpenses,
-  ListScheduledSettlements,
-  PreviewSplitwise,
-  RemoveGroupMember,
-  RenameGroup,
-  RevokeGroupInvite,
-  UpdateRecurringExpense,
-  UpdateScheduledSettlement,
-} from "#/commands/WorkspaceCommands.ts";
+import { GroupLedgerMessage, type GroupLedgerMsg } from "#/commands/WorkspaceCommands.ts";
 import { AddExpenseDialog } from "#/components/AddExpenseDialog.ts";
 import { CreateGroupDialog } from "#/components/CreateGroupDialog.ts";
 import { GroupSettingsDialog } from "#/components/GroupSettingsDialog.ts";
-import {
-  type GroupLedgerModel,
-  type ImportSplitwiseDialogState,
-  unsyncedWarning,
-} from "#/components/groupLedger/model.ts";
-import { ImportSplitwiseDialog } from "#/components/ImportSplitwiseDialog.ts";
+import { type GroupLedgerModel, unsyncedWarning } from "#/components/groupLedger/model.ts";
 import { InviteMembersDialog } from "#/components/InviteMembersDialog.ts";
-import { ScheduledDialog } from "#/components/ScheduledDialog.ts";
 import { SettlementDialog } from "#/components/SettlementDialog.ts";
 import { SplitBankDialog } from "#/components/SplitBankDialog.ts";
+import { ImportSplitwiseFeature, ScheduledDialogFeature } from "#/features/appFeatures.ts";
 import type {
   BankTransaction,
   GroupSnapshot,
@@ -43,33 +17,9 @@ import type {
 import { debtsToSettle, findEntry, settlementsForGroup } from "#/state/ledgerSelectors.ts";
 import { ConfirmDialog } from "#/ui/index.ts";
 
-const renderImportSplitwiseDialog = (
-  h: Html.H<GroupLedgerMsg>,
-  group: GroupSnapshot | undefined,
-  dialog: ImportSplitwiseDialogState,
-  error: string | null,
-) =>
-  group !== undefined &&
-  ImportSplitwiseDialog(h, {
-    // A new preview starts the member matching afresh.
-    key: `${group.groupId}:${dialog.preview?.members.join("\u0000") ?? ""}:${dialog.csv?.length ?? 0}`,
-    props: {
-      group,
-      preview: dialog.preview,
-      loading: h.isRunning(PreviewSplitwise),
-      busy: h.isRunning(ImportSplitwise),
-      error,
-    },
-    onEmit: {
-      RequestedPreview: GroupLedgerMessage.RequestedPreviewSplitwise,
-      Submitted: GroupLedgerMessage.SubmittedImportSplitwise,
-      Cancelled: () => GroupLedgerMessage.ClosedDialog(),
-    },
-  });
-
 const renderNewExpenseDialog = (
   h: Html.H<GroupLedgerMsg>,
-  { workspace, dayRate, online, error }: GroupLedgerModel,
+  workspace: WorkspaceSnapshot,
   group: GroupSnapshot,
   bankTransaction?: BankTransaction,
 ) =>
@@ -79,23 +29,16 @@ const renderNewExpenseDialog = (
       group,
       defaultPayerId: workspace.currentUserId,
       bankTransaction,
-      dayRate,
-      online,
-      busy: h.isRunning(CreateRecurringExpense),
-      error,
     },
     onEmit: {
-      RequestedDayRate: GroupLedgerMessage.RequestedDayRate,
-      Submitted: (payload) =>
-        GroupLedgerMessage.SubmittedAddExpense({ ...payload, bankId: bankTransaction?.id }),
-      SubmittedRepeating: GroupLedgerMessage.SubmittedCreateRecurringExpense,
+      Saved: (payload) => GroupLedgerMessage.SavedExpenseDialog(payload),
       Cancelled: () => GroupLedgerMessage.ClosedDialog(),
     },
   });
 
 const renderRecurringExpenseDialog = (
   h: Html.H<GroupLedgerMsg>,
-  { workspace, dayRate, online, error }: GroupLedgerModel,
+  workspace: WorkspaceSnapshot,
   group: GroupSnapshot,
   editing: RecurringExpenseInfo | null,
 ) =>
@@ -105,40 +48,26 @@ const renderRecurringExpenseDialog = (
       group,
       defaultPayerId: workspace.currentUserId,
       recurring: editing,
-      dayRate,
-      online,
-      busy: h.isRunning(CreateRecurringExpense) || h.isRunning(UpdateRecurringExpense),
-      error,
     },
     onEmit: {
-      RequestedDayRate: GroupLedgerMessage.RequestedDayRate,
-      // This form always repeats.
-      Submitted: () => GroupLedgerMessage.ClosedDialog(),
-      SubmittedRepeating: ({ recurringExpenseId, ...fields }) =>
-        recurringExpenseId === null
-          ? GroupLedgerMessage.SubmittedCreateRecurringExpense(fields)
-          : GroupLedgerMessage.SubmittedUpdateRecurringExpense({
-              ...fields,
-              recurringExpenseId,
-              clearEndDate: fields.endDate === null,
-            }),
+      Saved: () => GroupLedgerMessage.OpenedScheduledModal({ groupId: group.groupId }),
       Cancelled: () => GroupLedgerMessage.OpenedScheduledModal({ groupId: group.groupId }),
     },
   });
 
 const renderSplitBankExpense = (
   h: Html.H<GroupLedgerMsg>,
-  model: GroupLedgerModel,
+  workspace: WorkspaceSnapshot,
   { bankId, groupId }: { readonly bankId: string; readonly groupId: string },
 ) => {
-  const item = model.workspace.bankInbox.find((b) => b.id === bankId);
-  const group = model.workspace.groups.find((g) => g.groupId === groupId);
-  return item && group ? renderNewExpenseDialog(h, model, group, item) : false;
+  const item = workspace.bankInbox.find((b) => b.id === bankId);
+  const group = workspace.groups.find((g) => g.groupId === groupId);
+  return item && group ? renderNewExpenseDialog(h, workspace, group, item) : false;
 };
 
 const renderEditEntry = (
   h: Html.H<GroupLedgerMsg>,
-  { workspace, dayRate }: GroupLedgerModel,
+  workspace: WorkspaceSnapshot,
   entryId: string,
 ) => {
   const entry = findEntry(workspace, entryId);
@@ -167,16 +96,9 @@ const renderEditEntry = (
   }
   return AddExpenseDialog(h, {
     key: `edit:${entry.id}`,
-    props: { group, defaultPayerId: workspace.currentUserId, initialEntry: entry, dayRate },
+    props: { group, defaultPayerId: workspace.currentUserId, initialEntry: entry },
     onEmit: {
-      RequestedDayRate: GroupLedgerMessage.RequestedDayRate,
-      Submitted: (payload) =>
-        GroupLedgerMessage.SubmittedEditExpense({
-          ...payload,
-          expenseId: payload.expenseId ?? entry.id,
-        }),
-      // A recorded expense cannot be made to repeat.
-      SubmittedRepeating: () => GroupLedgerMessage.ClosedDialog(),
+      Saved: (payload) => GroupLedgerMessage.SavedExpenseDialog(payload),
       Cancelled: () => GroupLedgerMessage.ClosedDialog(),
     },
   });
@@ -238,70 +160,43 @@ export const renderDialog = (
   model: GroupLedgerModel,
   activeGroup: GroupSnapshot | undefined,
 ) => {
-  const { dialog, workspace, error } = model;
+  const { dialog, workspace } = model;
   if (dialog === null) return false;
   const closed = GroupLedgerMessage.ClosedDialog();
   const groupById = (groupId: string) => workspace.groups.find((g) => g.groupId === groupId);
 
   switch (dialog._tag) {
     case "AddExpense":
-      return activeGroup !== undefined && renderNewExpenseDialog(h, model, activeGroup);
+      return activeGroup !== undefined && renderNewExpenseDialog(h, workspace, activeGroup);
     case "EditEntry":
-      return renderEditEntry(h, model, dialog.entryId);
+      return renderEditEntry(h, workspace, dialog.entryId);
     case "DeleteEntry":
       return renderDeleteEntry(h, workspace, dialog.entryId);
     case "CreateGroup":
       return CreateGroupDialog(h, {
         key: "create-group",
-        props: { busy: h.isRunning(CreateGroup), error },
+        props: {},
         onEmit: {
-          Submitted: GroupLedgerMessage.SubmittedCreateGroup,
+          Created: ({ groupId }) => GroupLedgerMessage.CreatedGroupSucceeded({ groupId }),
           Cancelled: () => closed,
         },
       });
-    case "Invite": {
-      const group = groupById(dialog.groupId);
-      return (
-        group !== undefined &&
-        InviteMembersDialog(h, {
-          key: group.groupId,
-          props: {
-            group,
-            inviteCode: dialog.code,
-            error,
-            busy: h.isRunning(CreateGroupInvite) || h.isRunning(AddMemberByEmail),
-          },
-          onEmit: {
-            RequestedInvite: GroupLedgerMessage.RequestedCreateInvite,
-            RequestedAddEmail: GroupLedgerMessage.RequestedAddMemberByEmail,
-            Closed: () => closed,
-          },
-        })
-      );
-    }
+    case "Invite":
+      return InviteMembersDialog(h, {
+        key: dialog.groupId,
+        props: { groupId: dialog.groupId },
+        onEmit: { Closed: () => closed },
+      });
     case "ManageGroup": {
       const group = groupById(dialog.groupId);
       return (
         group !== undefined &&
         GroupSettingsDialog(h, {
           key: `${group.groupId}:${group.name}`,
-          props: {
-            group,
-            invites: dialog.invites,
-            loadingInvites: h.isRunning(ListGroupInvites),
-            busy:
-              h.isRunning(RenameGroup) ||
-              h.isRunning(RemoveGroupMember) ||
-              h.isRunning(RevokeGroupInvite) ||
-              h.isRunning(DeleteGroup),
-            error,
-          },
+          props: { groupId: group.groupId, initialName: group.name },
           onEmit: {
-            RequestedRename: GroupLedgerMessage.SubmittedRenameGroup,
-            RequestedRemoveMember: GroupLedgerMessage.RequestedRemoveMember,
-            RequestedRevokeInvite: GroupLedgerMessage.RequestedRevokeInvite,
-            RequestedDeleteGroup: GroupLedgerMessage.RequestedDeleteGroup,
             RequestedImportSplitwise: GroupLedgerMessage.OpenedImportSplitwiseModal,
+            GroupLeftOrDeleted: GroupLedgerMessage.GroupLeftOrDeleted,
             Closed: () => closed,
           },
         })
@@ -326,59 +221,34 @@ export const renderDialog = (
       );
     }
     case "SplitBankExpense":
-      return renderSplitBankExpense(h, model, dialog);
+      return renderSplitBankExpense(h, workspace, dialog);
     case "SettleUp":
       return renderSettleUp(h, workspace, dialog);
     case "RecurringExpense": {
       const group = groupById(dialog.groupId);
-      return group !== undefined && renderRecurringExpenseDialog(h, model, group, dialog.editing);
-    }
-    case "Scheduled": {
-      const group = groupById(dialog.groupId);
       return (
-        group !== undefined &&
-        ScheduledDialog(h, {
-          key: group.groupId,
-          props: {
-            group,
-            schedules: dialog.schedules,
-            recurring: dialog.recurring,
-            loadingSchedules: h.isRunning(ListScheduledSettlements),
-            loadingRecurring: h.isRunning(ListRecurringExpenses),
-            busy:
-              h.isRunning(CreateScheduledSettlement) ||
-              h.isRunning(UpdateScheduledSettlement) ||
-              h.isRunning(DeleteScheduledSettlement) ||
-              h.isRunning(UpdateRecurringExpense) ||
-              h.isRunning(DeleteRecurringExpense),
-            online: model.online,
-            error,
-          },
-          onEmit: {
-            RequestedCreate: GroupLedgerMessage.SubmittedCreateScheduledSettlement,
-            RequestedUpdate: GroupLedgerMessage.SubmittedUpdateScheduledSettlement,
-            RequestedToggleStatus: GroupLedgerMessage.SubmittedUpdateScheduledSettlement,
-            RequestedDelete: GroupLedgerMessage.RequestedDeleteScheduledSettlement,
-            RequestedExpenseForm: GroupLedgerMessage.OpenedRecurringExpenseForm,
-            RequestedToggleExpense: GroupLedgerMessage.SubmittedUpdateRecurringExpense,
-            RequestedDeleteExpense: GroupLedgerMessage.RequestedDeleteRecurringExpense,
-            Closed: () => closed,
-          },
-        })
+        group !== undefined && renderRecurringExpenseDialog(h, workspace, group, dialog.editing)
       );
     }
+    case "Scheduled":
+      return ScheduledDialogFeature.render(h, {
+        key: dialog.groupId,
+        props: { groupId: dialog.groupId },
+        onEmit: {
+          RequestedExpenseForm: GroupLedgerMessage.OpenedRecurringExpenseForm,
+          Closed: () => closed,
+        },
+        fallback: () => h.span.attr("hidden", ""),
+      });
     case "ImportSplitwise":
-      return renderImportSplitwiseDialog(h, groupById(dialog.groupId), dialog, error);
-    case "DeleteAccount":
-      return ConfirmDialog(h, {
-        title: "Delete your account?",
-        description:
-          'Your profile and private bank inbox will be permanently deleted. Historical expenses you participated in will remain in shared groups under "Deleted user".',
-        cancelLabel: "Cancel",
-        confirmLabel: "Delete my account",
-        confirmVariant: "danger",
-        onCancel: closed,
-        onConfirm: GroupLedgerMessage.ConfirmedDeleteAccount(),
+      return ImportSplitwiseFeature.render(h, {
+        key: dialog.groupId,
+        props: { groupId: dialog.groupId },
+        onEmit: {
+          Imported: ({ groupId }) => GroupLedgerMessage.ImportedSplitwiseSucceeded({ groupId }),
+          Cancelled: () => closed,
+        },
+        fallback: () => h.span.attr("hidden", ""),
       });
   }
 };

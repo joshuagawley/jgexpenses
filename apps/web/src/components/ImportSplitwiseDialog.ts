@@ -1,8 +1,25 @@
-import { UiSchema } from "@effect/ui";
+import { Command, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { ByteSize, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import {
+  ImportSplitwise,
+  ReadSplitwiseFile,
+  toastError,
+  toastSuccess,
+} from "#/commands/WorkspaceCommands.ts";
+import { CommandFailedFields, countOf, queryErrorMessage } from "#/components/dialogHelpers.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
-import { GroupSnapshot, type MemberBalance, SplitwisePreview } from "#/state/ledgerSelectors.ts";
+import { ImportSplitwiseFeatureEvents } from "#/features/appFeatures.ts";
+import { PreviewSplitwiseQuery } from "#/queries/ledgerQueries.ts";
+import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
+import {
+  type GroupSnapshot,
+  type MemberBalance,
+  SplitwiseImportSummary,
+  SplitwisePreview,
+  WorkspaceSnapshot,
+} from "#/state/ledgerSelectors.ts";
 import {
   Alert,
   DialogFooter,
@@ -16,18 +33,18 @@ import {
 
 const ImportSplitwiseMessage = UiSchema.TaggedEnum({
   PickedFile: { file: Schema.instanceOf(File) },
+  ReadCsv: { csv: Schema.String },
+  LoadedPreview: { preview: SplitwisePreview },
   PickedMember: { index: Schema.Number, userId: Schema.String },
   Submitted: {},
+  Imported: { workspace: WorkspaceSnapshot, summary: SplitwiseImportSummary },
+  Failed: CommandFailedFields,
   Cancelled: {},
 });
 
 type ImportSplitwiseMsg = typeof ImportSplitwiseMessage.Type;
 
-export const ImportSplitwiseEvents = UiSchema.TaggedEnum({
-  RequestedPreview: { groupId: Schema.String, file: Schema.instanceOf(File) },
-  Submitted: { groupId: Schema.String, memberIds: Schema.Array(Schema.String) },
-  Cancelled: {},
-});
+export const ImportSplitwiseEvents = ImportSplitwiseFeatureEvents;
 
 const words = (name: string) => name.toLowerCase().split(/\s+/).filter(Boolean);
 
@@ -149,7 +166,7 @@ const renderMapping = (
         }),
       ...preview.members.map((name, index) =>
         SelectField(h, {
-          key: `member-${index}`,
+          key: `member-${index}-${preview.members.length}`,
           label: balanceLabel(name, preview.net_minor[index] ?? 0, group.baseCurrency),
           name: `member-${index}`,
           value: memberIds[index] ?? "",
@@ -167,41 +184,100 @@ const renderMapping = (
 export const ImportSplitwiseDialog = Html.component({
   name: "ImportSplitwiseDialog",
   props: Schema.Struct({
-    group: GroupSnapshot,
-    preview: Schema.NullOr(SplitwisePreview),
-    loading: Schema.Boolean,
-    busy: Schema.Boolean,
-    error: Schema.NullOr(Schema.String),
+    groupId: Schema.String,
   }),
   model: Schema.Struct({
+    csv: Schema.NullOr(Schema.String),
     memberIds: Schema.Array(Schema.String),
+    error: Schema.NullOr(Schema.String),
   }),
   message: ImportSplitwiseMessage,
   events: ImportSplitwiseEvents,
+  reads: { workspace: WorkspaceAtom },
+  queries: {
+    preview: {
+      query: PreviewSplitwiseQuery,
+      args: ({ model, props }) =>
+        model.csv === null ? undefined : { groupId: props.groupId, csv: model.csv },
+      onChange: (result) =>
+        AsyncResult.isSuccess(result)
+          ? ImportSplitwiseMessage.LoadedPreview({ preview: result.value })
+          : undefined,
+    },
+  },
 }).make({
-  init: ({ props }) => ({
-    memberIds: props.preview ? suggestMemberIds(props.preview.members, props.group.members) : [],
+  init: () => ({
+    csv: null,
+    memberIds: [],
+    error: null,
   }),
   update: {
     PickedFile: ($, { file }) =>
-      $.emit(ImportSplitwiseEvents.RequestedPreview({ groupId: $.props.group.groupId, file })),
+      $.evolve({ error: null }).run(
+        ReadSplitwiseFile.make({ file }).pipe(
+          Command.match({
+            onSuccess: (csv) => ImportSplitwiseMessage.ReadCsv({ csv }),
+            onFailure: (error) => ImportSplitwiseMessage.Failed({ error }),
+          }),
+        ),
+      ),
+    ReadCsv: ($, { csv }) => $.evolve({ csv, memberIds: [], error: null }),
+    LoadedPreview: ($, { preview }) => {
+      const group = $.reads.workspace.groups.find((g) => g.groupId === $.props.groupId);
+      return $.evolve({
+        memberIds: group ? suggestMemberIds(preview.members, group.members) : [],
+        error: null,
+      });
+    },
     PickedMember: ($, { index, userId }) =>
       $.evolve({
         memberIds: $.model.memberIds.map((id, i) => (i === index ? userId : id)),
       }),
-    Submitted: ($) =>
-      canSubmit($.props.preview, $.model.memberIds, $.props.busy)
-        ? $.emit(
-            ImportSplitwiseEvents.Submitted({
-              groupId: $.props.group.groupId,
-              memberIds: $.model.memberIds,
-            }),
-          )
-        : $,
+    Submitted: ($) => {
+      const preview = AsyncResult.isSuccess($.queries.preview) ? $.queries.preview.value : null;
+      if ($.model.csv === null || !canSubmit(preview, $.model.memberIds, false)) return $;
+      return $.evolve({ error: null }).run(
+        ImportSplitwise.make({
+          groupId: $.props.groupId,
+          csv: $.model.csv,
+          memberIds: $.model.memberIds,
+        }).pipe(
+          Command.match({
+            onSuccess: (res) => ImportSplitwiseMessage.Imported(res),
+            onFailure: (error) => ImportSplitwiseMessage.Failed({ error }),
+          }),
+        ),
+      );
+    },
+    Imported: ($, { workspace, summary }) => {
+      const parts = [
+        `Imported ${countOf(summary.expenses, "expense")} and ${countOf(summary.settlements, "payment")} from Splitwise`,
+      ];
+      if (summary.already_recorded > 0) parts.push(`${summary.already_recorded} already here`);
+      return $.evolve({ error: null })
+        .run(
+          WorkspaceAtom.set(workspace),
+          toastSuccess("splitwise-import-result", parts.join(" · ")),
+        )
+        .emit(ImportSplitwiseEvents.Imported({ groupId: $.props.groupId }));
+    },
+    Failed: ($, { error }) =>
+      error._tag === "Unauthenticated"
+        ? $.evolve({ error: null }).run(SessionErrorAtom.set(error.message))
+        : $.evolve({ error: error.message }).run(toastError(error.message)),
     Cancelled: ($) => $.emit(ImportSplitwiseEvents.Cancelled()),
   },
   view: (h, model) => {
-    const { group, preview, loading, busy, error } = h.props;
+    const group = h.reads.workspace.groups.find((g) => g.groupId === h.props.groupId);
+    if (!group) return h.span.attr("hidden", "");
+    const preview = AsyncResult.isSuccess(h.queries.preview) ? h.queries.preview.value : null;
+    const loading =
+      h.isRunning(ReadSplitwiseFile) ||
+      (model.csv !== null && AsyncResult.isInitial(h.queries.preview));
+    const busy = h.isRunning(ImportSplitwise);
+    const queryError = queryErrorMessage(h.queries.preview);
+    const error = model.error ?? queryError;
+
     return ModalDialog(h, {
       title: "Import from Splitwise",
       description: `Adds a Splitwise group's expenses and payments to ${group.name}. In Splitwise, export the group as a spreadsheet, then choose the CSV file here.`,

@@ -1,6 +1,10 @@
-import { UiSchema, Validation } from "@effect/ui";
+import { Command, UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
+import { CreateGroup, toastError } from "#/commands/WorkspaceCommands.ts";
+import { CommandFailedFields } from "#/components/dialogHelpers.ts";
+import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
+import { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 import {
   Alert,
   DialogFooter,
@@ -35,13 +39,15 @@ const CreateGroupMessage = UiSchema.TaggedEnum({
   BlurredName: {},
   SelectedCurrency: { value: Schema.Literals(["GBP", "EUR", "USD"]) },
   Submitted: {},
+  Created: { workspace: WorkspaceSnapshot, groupId: Schema.String },
+  Failed: CommandFailedFields,
   Cancelled: {},
   KeptEditing: {},
   Discarded: {},
 });
 
 export const CreateGroupEvents = UiSchema.TaggedEnum({
-  Submitted: { name: Schema.String, baseCurrency: Schema.String },
+  Created: { groupId: Schema.String },
   Cancelled: {},
 });
 
@@ -52,13 +58,11 @@ const parseBaseCurrency = (value: string): "GBP" | "EUR" | "USD" => {
 
 export const CreateGroupDialog = Html.component({
   name: "CreateGroupDialog",
-  props: Schema.Struct({
-    busy: Schema.Boolean,
-    error: Schema.NullOr(Schema.String),
-  }),
+  props: Schema.Struct({}),
   model: Schema.Struct({
     form: GroupForm.State,
     confirmingDiscard: Schema.Boolean,
+    error: Schema.NullOr(Schema.String),
   }),
   message: CreateGroupMessage,
   events: CreateGroupEvents,
@@ -69,6 +73,7 @@ export const CreateGroupDialog = Html.component({
       baseCurrency: "GBP",
     }),
     confirmingDiscard: false,
+    error: null,
   }),
   update: {
     ChangedName: ($, { value }) =>
@@ -78,34 +83,44 @@ export const CreateGroupDialog = Html.component({
       $.evolve({
         form: GroupForm.change($.model.form, "baseCurrency", value),
       }),
-    Cancelled: ($) => {
-      if ($.props.busy) return $;
-      return $.model.form.values.name.trim() === ""
+    Cancelled: ($) =>
+      $.model.form.values.name.trim() === ""
         ? $.emit(CreateGroupEvents.Cancelled())
-        : $.evolve({ confirmingDiscard: true });
-    },
+        : $.evolve({ confirmingDiscard: true }),
     KeptEditing: ($) => $.evolve({ confirmingDiscard: false }),
     Discarded: ($) => $.emit(CreateGroupEvents.Cancelled()),
     Submitted: ($) => {
-      if ($.props.busy) return $;
       const submittedForm = GroupForm.submit($.model.form);
       const validated = GroupForm.validate(submittedForm);
       if (Option.isNone(validated.value)) {
         return $.evolve({ form: submittedForm });
       }
-      return $.evolve({ form: submittedForm }).emit(
-        CreateGroupEvents.Submitted({
+      return $.evolve({ form: submittedForm, error: null }).run(
+        CreateGroup.make({
           name: validated.value.value.name.trim(),
           baseCurrency: validated.value.value.baseCurrency,
-        }),
+        }).pipe(
+          Command.match({
+            onSuccess: (res) => CreateGroupMessage.Created(res),
+            onFailure: (error) => CreateGroupMessage.Failed({ error }),
+          }),
+        ),
       );
     },
+    Created: ($, { workspace, groupId }) =>
+      $.evolve({ error: null })
+        .run(WorkspaceAtom.set(workspace))
+        .emit(CreateGroupEvents.Created({ groupId })),
+    Failed: ($, { error }) =>
+      error._tag === "Unauthenticated"
+        ? $.evolve({ error: null }).run(SessionErrorAtom.set(error.message))
+        : $.evolve({ error: error.message }).run(toastError(error.message)),
   },
   view: (h, model) => {
     const validated = GroupForm.validate(model.form);
     const nameField = validated.fields.name;
     const nameError = nameField._tag === "Invalid" ? nameField.errors[0] : null;
-    const busy = h.props.busy;
+    const busy = h.isRunning(CreateGroup);
 
     return ModalDialog(h, {
       title: "New group",
@@ -120,7 +135,7 @@ export const CreateGroupDialog = Html.component({
         FormSurface(h, {
           onSubmit: CreateGroupMessage.Submitted(),
           children: [
-            Alert(h, { tone: "danger", message: h.props.error, className: "mb-4" }),
+            Alert(h, { tone: "danger", message: model.error, className: "mb-4" }),
             Stack(h, {
               gap: "sm-md",
               children: [

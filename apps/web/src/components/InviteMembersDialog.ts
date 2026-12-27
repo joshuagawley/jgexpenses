@@ -1,7 +1,10 @@
-import { UiSchema, Validation } from "@effect/ui";
+import { Command, UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
-import { GroupSnapshot } from "#/state/ledgerSelectors.ts";
+import { AddMemberByEmail, CreateGroupInvite, toastError } from "#/commands/WorkspaceCommands.ts";
+import { CommandFailedFields } from "#/components/dialogHelpers.ts";
+import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
+import { GroupInviteInfo, WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 import {
   Alert,
   Button,
@@ -29,14 +32,15 @@ const InviteMessage = UiSchema.TaggedEnum({
   ChangedEmail: { value: Schema.String },
   BlurredEmail: {},
   SubmittedEmail: {},
+  AddedMember: { workspace: WorkspaceSnapshot },
   ClickedGenerateInvite: {},
+  CreatedInvite: { invite: GroupInviteInfo },
+  Failed: CommandFailedFields,
   ClickedCopyLink: { url: Schema.String },
   ClickedClose: {},
 });
 
 export const InviteMembersEvents = UiSchema.TaggedEnum({
-  RequestedInvite: { groupId: Schema.String },
-  RequestedAddEmail: { groupId: Schema.String, email: Schema.String },
   Closed: {},
 });
 
@@ -117,21 +121,23 @@ const renderAddByEmailForm = (
 export const InviteMembersDialog = Html.component({
   name: "InviteMembersDialog",
   props: Schema.Struct({
-    group: GroupSnapshot,
-    inviteCode: Schema.NullOr(Schema.String),
-    error: Schema.NullOr(Schema.String),
-    busy: Schema.Boolean,
+    groupId: Schema.String,
   }),
   model: Schema.Struct({
     form: EmailForm.State,
+    inviteCode: Schema.NullOr(Schema.String),
     copied: Schema.Boolean,
+    error: Schema.NullOr(Schema.String),
   }),
   message: InviteMessage,
   events: InviteMembersEvents,
+  reads: { workspace: WorkspaceAtom },
 }).make({
   init: () => ({
     form: EmailForm.init({ email: "" }),
+    inviteCode: null,
     copied: false,
+    error: null,
   }),
   update: {
     ChangedEmail: ($, { value }) =>
@@ -144,14 +150,30 @@ export const InviteMembersDialog = Html.component({
         return $.evolve({ form: submitted });
       }
       const email = validated.value.value.email.trim();
-      return $.evolve({ form: EmailForm.init({ email: "" }) }).emit(
-        InviteMembersEvents.RequestedAddEmail({ groupId: $.props.group.groupId, email }),
+      return $.evolve({ form: EmailForm.init({ email: "" }), error: null }).run(
+        AddMemberByEmail.make({ groupId: $.props.groupId, email }).pipe(
+          Command.match({
+            onSuccess: (workspace) => InviteMessage.AddedMember({ workspace }),
+            onFailure: (error) => InviteMessage.Failed({ error }),
+          }),
+        ),
       );
     },
+    AddedMember: ($, { workspace }) => $.evolve({ error: null }).run(WorkspaceAtom.set(workspace)),
     ClickedGenerateInvite: ($) =>
-      $.evolve({ copied: false }).emit(
-        InviteMembersEvents.RequestedInvite({ groupId: $.props.group.groupId }),
+      $.evolve({ copied: false, error: null }).run(
+        CreateGroupInvite.make({ groupId: $.props.groupId }).pipe(
+          Command.match({
+            onSuccess: (invite) => InviteMessage.CreatedInvite({ invite }),
+            onFailure: (error) => InviteMessage.Failed({ error }),
+          }),
+        ),
       ),
+    CreatedInvite: ($, { invite }) => $.evolve({ inviteCode: invite.code, error: null }),
+    Failed: ($, { error }) =>
+      error._tag === "Unauthenticated"
+        ? $.evolve({ error: null }).run(SessionErrorAtom.set(error.message))
+        : $.evolve({ error: error.message }).run(toastError(error.message)),
     ClickedCopyLink: ($, { url }) => {
       if (typeof globalThis.window !== "undefined") {
         void globalThis.navigator?.clipboard?.writeText(url);
@@ -161,24 +183,27 @@ export const InviteMembersDialog = Html.component({
     ClickedClose: ($) => $.emit(InviteMembersEvents.Closed()),
   },
   view: (h, model) => {
+    const group = h.reads.workspace.groups.find((g) => g.groupId === h.props.groupId);
+    if (!group) return h.span.attr("hidden", "");
+    const busy = h.isRunning(CreateGroupInvite) || h.isRunning(AddMemberByEmail);
     const validated = EmailForm.validate(model.form);
     const emailField = validated.fields.email;
     const emailError = emailField._tag === "Invalid" ? emailField.errors[0] : null;
-    const joinUrl = h.props.inviteCode ? shareableJoinUrl(h.props.inviteCode) : null;
+    const joinUrl = model.inviteCode ? shareableJoinUrl(model.inviteCode) : null;
 
     return ModalDialog(h, {
       size: "md",
-      title: `Invite to ${h.props.group.name}`,
+      title: `Invite to ${group.name}`,
       closeLabel: "Done",
       onClose: InviteMessage.ClickedClose(),
       children: () => [
-        Alert(h, { tone: "danger", message: h.props.error, className: "mb-4" }),
+        Alert(h, { tone: "danger", message: model.error, className: "mb-4" }),
         Stack(h, {
           gap: "lg",
           children: [
-            renderShareInviteSection(h, joinUrl, model.copied, h.props.busy),
+            renderShareInviteSection(h, joinUrl, model.copied, busy),
             Divider(h),
-            renderAddByEmailForm(h, model.form.values.email, emailField, emailError, h.props.busy),
+            renderAddByEmailForm(h, model.form.values.email, emailField, emailError, busy),
           ],
         }),
       ],

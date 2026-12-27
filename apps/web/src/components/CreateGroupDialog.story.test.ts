@@ -1,14 +1,31 @@
 import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
 import { Locator, TestHost } from "@effect/ui/testing";
-import { Effect } from "effect";
+import { Toaster } from "@effect/ui-kit";
+import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
+import { CreateGroup, ShowToast } from "#/commands/WorkspaceCommands.ts";
 import { CreateGroupDialog, CreateGroupEvents } from "#/components/CreateGroupDialog.ts";
+import { GROUP_LISBON, makeWorkspace } from "#/components/ledgerTestHelpers.ts";
+import { makeAtomRegistryLayer } from "#/state/appAtoms.ts";
 
 describe("CreateGroupDialog", () => {
-  it("validates group name, reflects busy and error props, and emits Submitted event", async () => {
+  it("validates group name, runs CreateGroup, updates WorkspaceAtom, and emits Created", async () => {
+    const captured: Array<{ readonly name: string; readonly baseCurrency: string }> = [];
+    const layer = Layer.mergeAll(
+      CreateGroup.toLayer((args) => {
+        captured.push(args);
+        return Effect.succeed({ workspace: makeWorkspace(), groupId: GROUP_LISBON });
+      }),
+      ShowToast.layer,
+    ).pipe(
+      Layer.provideMerge(Toaster.layer),
+      Layer.provideMerge(makeAtomRegistryLayer()),
+      Layer.provideMerge(TestHost.layer()),
+    );
+
     await Effect.runPromise(
       Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(CreateGroupDialog, { busy: false, error: null });
+        const play = yield* HtmlPlay.make(CreateGroupDialog, {});
 
         yield* play.expect(HtmlLocator.role("dialog", { name: "New group" })).toExist();
         yield* play
@@ -19,26 +36,31 @@ describe("CreateGroupDialog", () => {
 
         yield* play.type(HtmlLocator.label("Group name"), "Lisbon trip");
         yield* play.click(HtmlLocator.role("button", { name: "Create group" }));
-        expect(play.root.emitted).toEqual([
-          CreateGroupEvents.Submitted({
-            name: "Lisbon trip",
-            baseCurrency: "GBP",
-          }),
-        ]);
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+        expect(captured).toEqual([{ name: "Lisbon trip", baseCurrency: "GBP" }]);
+        expect(play.root.emitted).toEqual([CreateGroupEvents.Created({ groupId: GROUP_LISBON })]);
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+    );
+  });
+
+  it("shows server error returned by CreateGroup", async () => {
+    const layer = Layer.mergeAll(
+      CreateGroup.toLayer(() =>
+        Effect.fail({ _tag: "Failed" as const, message: "Network request failed." }),
+      ),
+      ShowToast.layer,
+    ).pipe(
+      Layer.provideMerge(Toaster.layer),
+      Layer.provideMerge(makeAtomRegistryLayer()),
+      Layer.provideMerge(TestHost.layer()),
     );
 
     await Effect.runPromise(
       Effect.gen(function* () {
-        const busyPlay = yield* HtmlPlay.make(CreateGroupDialog, {
-          busy: true,
-          error: "Network request failed.",
-        });
-        yield* busyPlay.expect(HtmlLocator.role("alert")).toHaveText("Network request failed.");
-        yield* busyPlay
-          .expect(HtmlLocator.role("button", { name: "Creating…" }))
-          .toHaveAttribute("disabled");
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+        const play = yield* HtmlPlay.make(CreateGroupDialog, {});
+        yield* play.type(HtmlLocator.label("Group name"), "Lisbon trip");
+        yield* play.click(HtmlLocator.role("button", { name: "Create group" }));
+        yield* play.expect(HtmlLocator.role("alert")).toHaveText("Network request failed.");
+      }).pipe(Effect.scoped, Effect.provide(layer)),
     );
   });
 });

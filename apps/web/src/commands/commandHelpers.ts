@@ -1,61 +1,64 @@
-import { Command } from "@effect/ui";
+import { Command, type Query } from "@effect/ui";
 import { type Context, Effect, type Schema } from "effect";
-import { GroupLedgerMessage, type GroupLedgerMsg } from "#/commands/messages.ts";
+import { QueryError, toQueryError } from "#/queries/ledgerQueries.ts";
 import { ExpenseSync } from "#/services/ExpenseSync.ts";
 import type { ExpenseSyncError } from "#/services/expenseSync/errors.ts";
-import type { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
+import { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 
-type Sync = Context.Service.Shape<typeof ExpenseSync>;
-
-export const succeeded = (workspace: WorkspaceSnapshot): GroupLedgerMsg =>
-  GroupLedgerMessage.SucceededWorkspace({ workspace });
-
-const toMessage = <A>(
-  eff: Effect.Effect<A, ExpenseSyncError>,
-  onSuccess: (value: A) => GroupLedgerMsg,
-  onFailure: (err: ExpenseSyncError) => GroupLedgerMsg,
-): Effect.Effect<GroupLedgerMsg> =>
-  eff.pipe(
-    Effect.map(onSuccess),
-    Effect.catchReason("ExpenseSyncError", "UnauthenticatedError", (reason) =>
-      Effect.succeed(GroupLedgerMessage.SessionExpired({ reason: reason.message })),
-    ),
-    Effect.catch((err) => Effect.succeed(onFailure(err))),
-  );
+export type Sync = Context.Service.Shape<typeof ExpenseSync>;
 
 /** Identifies one Command in Layer types, as a class per Command would. */
 interface CommandId<out Name extends string> {
   readonly commandName: Name;
 }
 
-/** A Command that runs a workspace operation and reports its outcome as a ledger message. */
-export const ledgerCommand = <
+/** A domain Command that calls `ExpenseSync` and surfaces typed `QueryError` failures. */
+export const syncCommand = <
   const Name extends string,
   const Fields extends Schema.Struct.Fields,
-  A,
+  S extends Schema.Top,
 >(
   name: Name,
   fields: Fields,
-  run: (sync: Sync, args: Command.ArgsOf<Fields>) => Effect.Effect<A, ExpenseSyncError>,
-  onSuccess: (value: A, args: Command.ArgsOf<Fields>) => GroupLedgerMsg,
+  success: S,
+  run: (sync: Sync, args: Command.ArgsOf<Fields>) => Effect.Effect<S["Type"], ExpenseSyncError>,
   {
     mode = "queue",
-    onFailure = (err) => GroupLedgerMessage.FailedWorkspace({ reason: err.message }),
+    invalidates,
   }: {
     readonly mode?: Command.Mode;
-    readonly onFailure?: (err: ExpenseSyncError) => GroupLedgerMsg;
+    readonly invalidates?: (args: Command.ArgsOf<Fields>) => ReadonlyArray<Query.Target>;
   } = {},
 ) => {
   const command = Command.Service<CommandId<Name>>()(`ledger/${name}`, {
     args: fields,
-    success: GroupLedgerMessage,
+    success,
+    error: QueryError,
     mode,
+    invalidates,
   });
   const layer = command.toLayer(
     Effect.gen(function* () {
       const sync = yield* ExpenseSync;
-      return (args) => toMessage(run(sync, args), (value) => onSuccess(value, args), onFailure);
+      return (args) => run(sync, args).pipe(Effect.mapError(toQueryError));
     }),
   );
   return Object.assign(command, { layer });
 };
+
+/** Shorthand for commands that mutate and return the updated `WorkspaceSnapshot`. */
+export const workspaceCommand = <
+  const Name extends string,
+  const Fields extends Schema.Struct.Fields,
+>(
+  name: Name,
+  fields: Fields,
+  run: (
+    sync: Sync,
+    args: Command.ArgsOf<Fields>,
+  ) => Effect.Effect<WorkspaceSnapshot, ExpenseSyncError>,
+  options?: {
+    readonly mode?: Command.Mode;
+    readonly invalidates?: (args: Command.ArgsOf<Fields>) => ReadonlyArray<Query.Target>;
+  },
+) => syncCommand(name, fields, WorkspaceSnapshot, run, options);

@@ -2,13 +2,25 @@ import { Router } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { HtmlPlay } from "@effect/ui/html/testing";
 import { TestHost } from "@effect/ui/testing";
-import { ToastProvider } from "@effect/ui-kit";
+import { Toaster, ToasterRelay, ToastProvider } from "@effect/ui-kit";
 import { Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { LedgerCommandsLayer } from "#/commands/WorkspaceCommands.ts";
-import { GroupLedgerNoDeps } from "#/components/GroupLedger.ts";
+import { AppFeaturesLayer, GroupLedgerNoDeps } from "#/components/GroupLedger.ts";
+import {
+  DayRateQuery,
+  GroupInvitesQuery,
+  LedgerQueriesLayer,
+  PreviewSplitwiseQuery,
+  ReceiptPreviewQuery,
+  RecurringExpensesQuery,
+  ScheduledSettlementsQuery,
+  WorkspacePollQuery,
+} from "#/queries/ledgerQueries.ts";
 import { AppRoute } from "#/routes.ts";
+import { ExpenseSync } from "#/services/ExpenseSync.ts";
+import { makeAtomRegistryLayer } from "#/state/appAtoms.ts";
 import type { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 import { CURRENT_USER_ID } from "#/state/session.ts";
 
@@ -100,6 +112,28 @@ export const makeWorkspace = (overrides?: Partial<WorkspaceSnapshot>): Workspace
   ...overrides,
 });
 
+export const makeBaseQueriesLayer = () =>
+  Layer.mergeAll(
+    DayRateQuery.toLayer(() => Effect.succeed(null)),
+    ReceiptPreviewQuery.toLayer(({ receiptId }) =>
+      Effect.succeed({ receiptId, contentType: "text/plain", dataBase64: "" }),
+    ),
+    GroupInvitesQuery.toLayer(() => Effect.succeed([])),
+    ScheduledSettlementsQuery.toLayer(() => Effect.succeed([])),
+    RecurringExpensesQuery.toLayer(() => Effect.succeed([])),
+    PreviewSplitwiseQuery.toLayer(() =>
+      Effect.succeed({
+        members: [],
+        net_minor: [],
+        expenses: 0,
+        settlements: 0,
+        no_effect: 0,
+        already_recorded: 0,
+      }),
+    ),
+    WorkspacePollQuery.toLayer(() => Effect.succeed(makeWorkspace())),
+  );
+
 export const makeBaseCommandsLayer = () => {
   const dummyHttp = HttpClient.make((req) =>
     Effect.succeed(
@@ -112,10 +146,15 @@ export const makeBaseCommandsLayer = () => {
       ),
     ),
   );
-  return LedgerCommandsLayer.pipe(
-    Layer.provide(
-      Layer.merge(Layer.succeed(HttpClient.HttpClient, dummyHttp), KeyValueStore.layerMemory),
-    ),
+  const baseDeps = Layer.merge(
+    Layer.succeed(HttpClient.HttpClient, dummyHttp),
+    KeyValueStore.layerMemory,
+  );
+  return Layer.mergeAll(LedgerCommandsLayer, LedgerQueriesLayer).pipe(
+    Layer.provide(ExpenseSync.layerWasm),
+    Layer.provide(baseDeps),
+    Layer.provideMerge(Toaster.layer),
+    Layer.provideMerge(makeAtomRegistryLayer()),
   );
 };
 
@@ -131,30 +170,37 @@ export const makeGroupLedgerTestShell = (name: string) =>
     view: (h) =>
       ToastProvider(h, {
         props: { timeout: 6000 },
-        view: () => GroupLedgerNoDeps(h, { key: "ledger", props: h.props }),
+        view: () =>
+          h.div.children(
+            ToasterRelay(h, {}),
+            GroupLedgerNoDeps(h, { key: "ledger", props: h.props }),
+          ),
       }),
   });
 
-export const runGroupLedgerPlay = <A, E>(options: {
+export const runGroupLedgerPlay = <A, E, Out>(options: {
   name: string;
   route: typeof AppRoute.Type;
   url: string;
-  commands: Layer.Layer<Layer.Success<ReturnType<typeof makeBaseCommandsLayer>>, E>;
+  commands: Layer.Layer<Out, E>;
   body: (
     play: HtmlPlay.HtmlPlay<null, never, never, { readonly route: typeof AppRoute.Type }>,
   ) => Effect.Effect<A, E>;
 }) => {
   const TestShell = makeGroupLedgerTestShell(options.name);
+  const fullLayer = Layer.mergeAll(
+    AppFeaturesLayer.pipe(Layer.provide(options.commands)),
+    options.commands,
+  );
   return Effect.runPromise(
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(TestShell, { route: options.route }).pipe(
-        Effect.provide(options.commands),
-      );
+      const play = yield* HtmlPlay.make(TestShell, { route: options.route });
       return yield* options.body(play);
     }).pipe(
       Effect.scoped,
+      Effect.provide(fullLayer),
       Effect.provide(TestHost.layer()),
       Effect.provide(Router.memory({ routes: AppRoute, url: options.url })),
-    ),
+    ) as Effect.Effect<A, E>,
   );
 };

@@ -1,7 +1,15 @@
 import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
 import { Locator, TestHost } from "@effect/ui/testing";
-import { Effect } from "effect";
+import { Toaster } from "@effect/ui-kit";
+import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
+import {
+  CreateRecurringExpense,
+  RecordOfflineExpense,
+  ShowToast,
+  UpdateOfflineExpense,
+  UpdateRecurringExpense,
+} from "#/commands/WorkspaceCommands.ts";
 import { AddExpenseDialog, AddExpenseEvents } from "#/components/AddExpenseDialog.ts";
 import {
   GROUP_TWINS,
@@ -9,13 +17,88 @@ import {
   OTHER_USER,
   THIRD_USER,
 } from "#/components/ledgerTestHelpers.ts";
-import type { RecurringExpenseInfo } from "#/state/ledgerSelectors.ts";
+import { DayRateQuery } from "#/queries/ledgerQueries.ts";
+import { makeAtomRegistryLayer } from "#/state/appAtoms.ts";
+import type { DayRate, RecurringExpenseInfo } from "#/state/ledgerSelectors.ts";
 import { CURRENT_USER_ID } from "#/state/session.ts";
 
+const makeTestLayer = (opts?: {
+  readonly online?: boolean;
+  readonly dayRate?: (args: {
+    readonly from: string;
+    readonly to: string;
+    readonly date: string;
+  }) => DayRate | null;
+}) => {
+  const workspace = makeWorkspace();
+  const recorded: Array<unknown> = [];
+  const updated: Array<unknown> = [];
+  const createdRecurring: Array<unknown> = [];
+  const updatedRecurring: Array<unknown> = [];
+  const rateRequests: Array<{ readonly from: string; readonly to: string; readonly date: string }> =
+    [];
+
+  const savedRecurring = (id: string, input: Record<string, unknown>): RecurringExpenseInfo => ({
+    id,
+    groupId: String(input.groupId),
+    description: String(input.description),
+    paidBy: String(input.paidBy),
+    amountMinor: Number(input.amountMinor),
+    currency: String(input.currency),
+    split: input.split as RecurringExpenseInfo["split"],
+    frequency: input.frequency as RecurringExpenseInfo["frequency"],
+    startDate: String(input.startDate),
+    endDate: (input.endDate as string | null) ?? null,
+    nextRunDate: String(input.startDate),
+    status: "active",
+    createdBy: CURRENT_USER_ID,
+    waitingForRate: false,
+  });
+
+  const layer = Layer.mergeAll(
+    DayRateQuery.toLayer((args) => {
+      rateRequests.push(args);
+      return Effect.succeed(opts?.dayRate ? opts.dayRate(args) : null);
+    }),
+    RecordOfflineExpense.toLayer((args) => {
+      recorded.push(args);
+      return Effect.succeed(workspace);
+    }),
+    UpdateOfflineExpense.toLayer((args) => {
+      updated.push(args);
+      return Effect.succeed(workspace);
+    }),
+    CreateRecurringExpense.toLayer((args) => {
+      createdRecurring.push(args);
+      return Effect.succeed({
+        workspace,
+        recurringExpense: savedRecurring("rec-new", args),
+        materializedCount: 0,
+      });
+    }),
+    UpdateRecurringExpense.toLayer((args) => {
+      updatedRecurring.push(args);
+      return Effect.succeed({
+        workspace,
+        recurringExpense: savedRecurring(args.recurringExpenseId, args),
+        materializedCount: 0,
+      });
+    }),
+    ShowToast.layer.pipe(Layer.provide(Toaster.layer)),
+  ).pipe(
+    Layer.provideMerge(makeAtomRegistryLayer({ workspace, online: opts?.online ?? true })),
+    Layer.provideMerge(TestHost.layer()),
+  );
+
+  return { layer, recorded, updated, createdRecurring, updatedRecurring, rateRequests };
+};
+
 describe("AddExpenseDialog", () => {
-  it("validates fields with @effect/ui Validation and emits typed Submitted event", async () => {
+  it("validates fields with @effect/ui Validation and records via command", async () => {
     const group = makeWorkspace().groups[0];
     if (!group) throw new Error("Expected group fixture");
+    const env = makeTestLayer();
+    const today = new Date().toLocaleDateString("en-CA");
 
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -36,36 +119,41 @@ describe("AddExpenseDialog", () => {
         yield* play.type(HtmlLocator.label("Amount"), "500000000000000");
         yield* play.click(HtmlLocator.role("button", { name: "Save" }));
         yield* play.expect(Locator.text("Enter an amount up to 1,000,000,000.")).toExist();
+        expect(env.recorded).toEqual([]);
         expect(play.root.emitted).toEqual([]);
 
         yield* play.type(HtmlLocator.label("Amount"), "1.75");
         yield* play.click(HtmlLocator.role("combobox", { name: "Currency" }));
         yield* play.click(HtmlLocator.role("option", { name: "EUR" }));
         yield* play.click(HtmlLocator.role("button", { name: "Save" }));
-        expect(play.root.emitted).toEqual([
-          AddExpenseEvents.RequestedDayRate({
-            from: "EUR",
-            to: "GBP",
-            date: new Date().toLocaleDateString("en-CA"),
-          }),
-          AddExpenseEvents.Submitted({
+
+        expect(env.rateRequests).toContainEqual({
+          from: "EUR",
+          to: "GBP",
+          date: today,
+        });
+        expect(env.recorded).toEqual([
+          {
             groupId: GROUP_TWINS,
-            expenseId: null,
             paidBy: CURRENT_USER_ID,
             description: "Milk",
             amountMinor: 175,
             currency: "EUR",
             split: { mode: "equal", participants: [CURRENT_USER_ID, OTHER_USER] },
-            occurredOn: new Date().toLocaleDateString("en-CA"),
-          }),
+            occurredOn: today,
+          },
         ]);
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.Saved({ groupId: GROUP_TWINS, recurring: false }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
 
   it("asks before closing a form that has something in it", async () => {
     const group = makeWorkspace().groups[0];
     if (!group) throw new Error("Expected group fixture");
+    const env = makeTestLayer();
 
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -86,13 +174,14 @@ describe("AddExpenseDialog", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
         yield* play.click(HtmlLocator.role("button", { name: "Discard" }));
         expect(play.root.emitted).toEqual([AddExpenseEvents.Cancelled()]);
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
 
   it("closes an untouched form without asking", async () => {
     const group = makeWorkspace().groups[0];
     if (!group) throw new Error("Expected group fixture");
+    const env = makeTestLayer();
 
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -102,13 +191,14 @@ describe("AddExpenseDialog", () => {
         });
         yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
         expect(play.root.emitted).toEqual([AddExpenseEvents.Cancelled()]);
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
 
   it("supports custom exact and weighted splits", async () => {
     const group = makeWorkspace().groups[0];
     if (!group) throw new Error("Expected group fixture");
+    const env = makeTestLayer();
 
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -127,14 +217,14 @@ describe("AddExpenseDialog", () => {
         yield* play.type(HtmlLocator.label("Nicholas Gawley (GBP)"), "5");
         yield* play.expect(Locator.text("£5.00 left to assign.")).toExist();
         yield* play.click(HtmlLocator.role("button", { name: "Save" }));
+        expect(env.recorded).toEqual([]);
         expect(play.root.emitted).toEqual([]);
 
         yield* play.type(HtmlLocator.label("Nicholas Gawley (GBP)"), "10");
         yield* play.click(HtmlLocator.role("button", { name: "Save" }));
-        expect(play.root.emitted).toEqual([
-          AddExpenseEvents.Submitted({
+        expect(env.recorded).toEqual([
+          {
             groupId: GROUP_TWINS,
-            expenseId: null,
             paidBy: CURRENT_USER_ID,
             description: "Hotel",
             amountMinor: 3000,
@@ -147,9 +237,12 @@ describe("AddExpenseDialog", () => {
               ],
             },
             occurredOn: "2026-06-05",
-          }),
+          },
         ]);
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.Saved({ groupId: GROUP_TWINS, recurring: false }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
 });
@@ -159,6 +252,7 @@ describe("AddExpenseDialog for a bank transaction", () => {
     const ws = makeWorkspace();
     const group = ws.groups[0];
     if (!group) throw new Error("Expected group fixture");
+    const env = makeTestLayer();
     const bankTransaction = {
       id: "bank-1",
       isoDate: "2026-11-03T12:00:00Z",
@@ -179,10 +273,10 @@ describe("AddExpenseDialog for a bank transaction", () => {
         yield* play.type(HtmlLocator.label("You (GBP)"), "6.40");
         yield* play.type(HtmlLocator.label("Nicholas Gawley (GBP)"), "10");
         yield* play.click(HtmlLocator.role("button", { name: "Save" }));
-        expect(play.root.emitted).toEqual([
-          AddExpenseEvents.Submitted({
+        expect(env.recorded).toEqual([
+          {
             groupId: GROUP_TWINS,
-            expenseId: null,
+            bankId: "bank-1",
             paidBy: CURRENT_USER_ID,
             description: "Sainsbury's Local",
             amountMinor: 1640,
@@ -195,15 +289,18 @@ describe("AddExpenseDialog for a bank transaction", () => {
               ],
             },
             occurredOn: "2026-11-03",
-          }),
+          },
         ]);
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.Saved({ groupId: GROUP_TWINS, recurring: false }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
 });
 
 describe("AddExpenseDialog exchange rates", () => {
-  const eurRate = (date: string, rate: string) => ({
+  const eurRate = (date: string, rate: string): DayRate => ({
     date,
     from: "EUR",
     to: "GBP",
@@ -211,49 +308,54 @@ describe("AddExpenseDialog exchange rates", () => {
     rateDate: date,
   });
 
-  it("asks for the rate of the chosen day and submits the one that fits", async () => {
+  it("queries the rate for the chosen day and submits the one that fits", async () => {
     const group = makeWorkspace().groups[0];
     if (!group) throw new Error("Expected group fixture");
-    const fill = (dayRate: ReturnType<typeof eurRate>) =>
+
+    const june = eurRate("2026-06-05", "0.8");
+    const matchingEnv = makeTestLayer({ dayRate: () => june });
+    await Effect.runPromise(
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(AddExpenseDialog, {
           group,
           defaultPayerId: CURRENT_USER_ID,
-          dayRate,
         });
         yield* play.type(HtmlLocator.label("Description"), "Hotel");
         yield* play.type(HtmlLocator.label("Amount"), "10");
         yield* play.type(HtmlLocator.label("Date"), "2026-06-05");
         yield* play.click(HtmlLocator.role("combobox", { name: "Currency" }));
         yield* play.click(HtmlLocator.role("option", { name: "EUR" }));
-        return play;
-      });
-
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const june = eurRate("2026-06-05", "0.8");
-        const play = yield* fill(june);
         yield* play
           .expect(Locator.text("≈ £8.00 in group currency · ECB rate for 05 Jun"))
           .toExist();
         yield* play.click(HtmlLocator.role("button", { name: "Save" }));
-        expect(play.root.emitted).toMatchObject([
-          { _tag: "RequestedDayRate", from: "EUR", to: "GBP", date: "2026-06-05" },
-          { _tag: "Submitted", amountMinor: 1000, dayRate: june },
-        ]);
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+        expect(matchingEnv.rateRequests).toContainEqual({
+          from: "EUR",
+          to: "GBP",
+          date: "2026-06-05",
+        });
+        expect(matchingEnv.recorded).toMatchObject([{ amountMinor: 1000, dayRate: june }]);
+      }).pipe(Effect.scoped, Effect.provide(matchingEnv.layer)),
     );
 
+    // A rate from another day is not used: the cached 0.855 is, as an estimate.
+    const staleEnv = makeTestLayer({ dayRate: () => eurRate("2026-06-04", "0.5") });
     await Effect.runPromise(
       Effect.gen(function* () {
-        // A rate left over from another day is not used: the cached 0.855 is, as an estimate.
-        const play = yield* fill(eurRate("2026-06-04", "0.5"));
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group,
+          defaultPayerId: CURRENT_USER_ID,
+        });
+        yield* play.type(HtmlLocator.label("Description"), "Hotel");
+        yield* play.type(HtmlLocator.label("Amount"), "10");
+        yield* play.type(HtmlLocator.label("Date"), "2026-06-05");
+        yield* play.click(HtmlLocator.role("combobox", { name: "Currency" }));
+        yield* play.click(HtmlLocator.role("option", { name: "EUR" }));
         yield* play.expect(Locator.text("≈ £8.55 in group currency · estimated rate")).toExist();
         yield* play.click(HtmlLocator.role("button", { name: "Save" }));
-        const submitted = play.root.emitted.at(-1);
-        expect(submitted).toMatchObject({ _tag: "Submitted", amountMinor: 1000 });
-        expect(submitted).not.toHaveProperty("dayRate.rate");
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+        expect(staleEnv.recorded).toMatchObject([{ amountMinor: 1000 }]);
+        expect(staleEnv.recorded[0]).not.toHaveProperty("dayRate.rate");
+      }).pipe(Effect.scoped, Effect.provide(staleEnv.layer)),
     );
   });
 });
@@ -302,32 +404,35 @@ describe("AddExpenseDialog for an expense shared with someone who has left", () 
   };
 
   it("keeps their equal share", async () => {
+    const env = makeTestLayer();
     await Effect.runPromise(
       Effect.gen(function* () {
         const play = yield* rename(
           expenseWithFormerMember({ payerId: CURRENT_USER_ID, payerName: "You" }, 500, 500),
         );
-        expect(play.root.emitted).toMatchObject([
+        expect(env.updated).toMatchObject([
           {
-            _tag: "Submitted",
             description: "Hostel",
             split: { mode: "equal", participants: [CURRENT_USER_ID, THIRD_USER] },
           },
         ]);
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.Saved({ groupId: GROUP_TWINS, recurring: false }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
 
   it("keeps their unequal share, and them as the payer", async () => {
+    const env = makeTestLayer();
     await Effect.runPromise(
       Effect.gen(function* () {
         const play = yield* rename(
           expenseWithFormerMember({ payerId: THIRD_USER, payerName: "Member" }, 300, 700),
         );
         yield* play.expect(HtmlLocator.role("combobox", { name: "Paid by" })).toHaveText("Member▾");
-        expect(play.root.emitted).toMatchObject([
+        expect(env.updated).toMatchObject([
           {
-            _tag: "Submitted",
             paidBy: THIRD_USER,
             split: {
               mode: "exact",
@@ -338,7 +443,10 @@ describe("AddExpenseDialog for an expense shared with someone who has left", () 
             },
           },
         ]);
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.Saved({ groupId: GROUP_TWINS, recurring: false }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
 });
@@ -374,12 +482,12 @@ describe("AddExpenseDialog for a repeating expense", () => {
   const save = HtmlLocator.role("button", { name: "Save" });
 
   it("saves a schedule instead of a single expense once Repeat is chosen", async () => {
+    const env = makeTestLayer({ online: true });
     await Effect.runPromise(
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(AddExpenseDialog, {
           group: flat(),
           defaultPayerId: CURRENT_USER_ID,
-          online: true,
         });
         const endDate = HtmlLocator.label("End date (optional)");
         yield* play.expect(endDate).toBeAbsent();
@@ -396,14 +504,14 @@ describe("AddExpenseDialog for a repeating expense", () => {
         yield* play.type(endDate, "2027-01-01");
         yield* play.click(save);
         yield* play.expect(Locator.text("End date must be on or after the start date.")).toExist();
+        expect(env.createdRecurring).toEqual([]);
         expect(play.root.emitted).toEqual([]);
 
         yield* play.type(endDate, "2027-12-31");
         yield* play.click(save);
-        expect(play.root.emitted).toEqual([
-          AddExpenseEvents.SubmittedRepeating({
+        expect(env.createdRecurring).toEqual([
+          {
             groupId: GROUP_TWINS,
-            recurringExpenseId: null,
             description: "Rent",
             paidBy: CURRENT_USER_ID,
             amountMinor: 90000,
@@ -412,59 +520,68 @@ describe("AddExpenseDialog for a repeating expense", () => {
             frequency: "monthly",
             startDate: "2027-01-31",
             endDate: "2027-12-31",
-          }),
+          },
         ]);
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.Saved({ groupId: GROUP_TWINS, recurring: true }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
 
   it("offline, saves nothing until Repeat is set back to Never", async () => {
+    const env = makeTestLayer({ online: false });
     await Effect.runPromise(
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(AddExpenseDialog, {
           group: flat(),
           defaultPayerId: CURRENT_USER_ID,
-          online: false,
         });
         yield* play.type(HtmlLocator.label("Description"), "Rent");
         yield* play.type(HtmlLocator.label("Amount"), "900");
         yield* play.click(HtmlLocator.role("button", { name: "Weekly" }));
         yield* play.expect(Locator.text("You are offline")).toExist();
         yield* play.click(save);
+        expect(env.createdRecurring).toEqual([]);
+        expect(env.recorded).toEqual([]);
         expect(play.root.emitted).toEqual([]);
 
         yield* play.click(HtmlLocator.role("button", { name: "Never" }));
         yield* play.click(save);
-        expect(play.root.emitted.map((event) => event._tag)).toEqual(["Submitted"]);
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+        expect(env.recorded).toHaveLength(1);
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.Saved({ groupId: GROUP_TWINS, recurring: false }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
 
   it("refuses exact amounts in a foreign currency", async () => {
+    const env = makeTestLayer({ online: true });
     await Effect.runPromise(
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(AddExpenseDialog, {
           group: flat(),
           defaultPayerId: CURRENT_USER_ID,
           recurring: { ...RENT, paidBy: OTHER_USER, currency: "EUR" },
-          online: true,
         });
         yield* play.click(HtmlLocator.role("button", { name: "Exact" }));
         yield* play.expect(Locator.text("Exact amounts would stop adding up")).toExist();
         yield* play.click(HtmlLocator.role("button", { name: "Save changes" }));
+        expect(env.updatedRecurring).toEqual([]);
         expect(play.root.emitted).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
 
   it("starts from the saved schedule, and needs a new payer if theirs has left", async () => {
+    const env = makeTestLayer({ online: true });
     await Effect.runPromise(
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(AddExpenseDialog, {
           group: flat(),
           defaultPayerId: CURRENT_USER_ID,
           recurring: RENT,
-          online: true,
         });
         const saveChanges = HtmlLocator.role("button", { name: "Save changes" });
         yield* play
@@ -474,13 +591,14 @@ describe("AddExpenseDialog for a repeating expense", () => {
         yield* play.expect(HtmlLocator.label("You %")).toHaveValue("60");
         yield* play.click(saveChanges);
         yield* play.expect(Locator.text("Select who paid.")).toExist();
+        expect(env.updatedRecurring).toEqual([]);
         expect(play.root.emitted).toEqual([]);
 
         yield* play.click(HtmlLocator.role("combobox", { name: "Paid by" }));
         yield* play.click(HtmlLocator.role("option", { name: "Nicholas Gawley" }));
         yield* play.click(saveChanges);
-        expect(play.root.emitted).toEqual([
-          AddExpenseEvents.SubmittedRepeating({
+        expect(env.updatedRecurring).toEqual([
+          {
             groupId: GROUP_TWINS,
             recurringExpenseId: "rent",
             description: "Rent",
@@ -491,9 +609,13 @@ describe("AddExpenseDialog for a repeating expense", () => {
             frequency: "fortnightly",
             startDate: "2027-01-01",
             endDate: "2027-06-01",
-          }),
+            clearEndDate: false,
+          },
         ]);
-      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.Saved({ groupId: GROUP_TWINS, recurring: true }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
     );
   });
 });
