@@ -369,10 +369,8 @@ private struct ItemizeView: View {
             ToolbarItem(placement: .confirmationAction) {
                 ProminentButton("Apply") {
                     guard case .success(let split) = result else { return }
-                    isSaving = true
-                    Task {
+                    $isSaving.during {
                         if await model.change(.applyReceiptSplit(split.split)) { dismiss() }
-                        isSaving = false
                     }
                 }
                 .disabled(isSaving || (try? result.get()) == nil)

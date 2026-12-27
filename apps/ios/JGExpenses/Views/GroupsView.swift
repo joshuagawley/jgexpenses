@@ -293,7 +293,7 @@ private struct Troubles: View {
         }
         .confirmationDialog(
             "Dismiss “\(dismissing?.summary ?? "")”?",
-            isPresented: Binding(get: { dismissing != nil }, set: { if !$0 { dismissing = nil } }),
+            isPresented: $dismissing.isPresent,
             titleVisibility: .visible, presenting: dismissing
         ) { item in
             Button("Dismiss", role: .destructive) {

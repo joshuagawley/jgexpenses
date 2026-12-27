@@ -1,6 +1,6 @@
+import Accessibility
 import Foundation
 import Observation
-import UIKit
 
 @MainActor
 @Observable
@@ -140,13 +140,7 @@ final class AppModel {
 
     private func show(_ new: Banner) {
         banner = new
-        UIAccessibility.post(notification: .announcement, argument: new.message)
-        // It takes longer to reach with VoiceOver or Switch Control, so there it stays until dismissed.
-        if UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning { return }
-        Task {
-            try? await Task.sleep(for: .seconds(10))
-            if banner?.id == new.id { banner = nil }
-        }
+        AccessibilityNotification.Announcement(new.message).post()
     }
 
     func closeBanner() { banner = nil }

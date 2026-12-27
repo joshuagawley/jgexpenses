@@ -148,12 +148,10 @@ struct InboxView: View {
     }
 
     private func importStatement(_ name: String, _ content: String) {
-        isImporting = true
-        Task {
+        $isImporting.during {
             let result: StatementImported? = await model.update(
                 .importBankStatement(fileName: name, content: content))
             if let result { model.announce(result.summary) }
-            isImporting = false
         }
     }
 }

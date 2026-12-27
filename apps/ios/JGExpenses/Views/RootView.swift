@@ -3,6 +3,8 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityVoiceOverEnabled) private var usesVoiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var usesSwitchControl
 
     var body: some View {
         SwiftUI.Group {
@@ -23,6 +25,11 @@ struct RootView: View {
             guard scenePhase == .active else { return }
             await model.becameActive()
             while (try? await Task.sleep(for: .seconds(30))) != nil { await model.poll() }
+        }
+        .task(id: model.banner?.id) {
+            // It takes longer to reach with VoiceOver or Switch Control, so there it stays until dismissed.
+            guard model.banner != nil, !usesVoiceOver, !usesSwitchControl else { return }
+            if (try? await Task.sleep(for: .seconds(10))) != nil { model.closeBanner() }
         }
         .failureAlert()
     }
@@ -53,6 +60,26 @@ extension View {
     /// Adds Cancel to a form in a sheet, which asks first once something would be lost.
     func cancellable(isEdited: Bool, isBusy: Bool) -> some View {
         modifier(Cancellable(isEdited: isEdited, isBusy: isBusy))
+    }
+}
+
+extension Optional {
+    /// Whether there is a value, as a dialog's `isPresented` needs it. Closing the dialog clears it.
+    var isPresent: Bool {
+        get { self != nil }
+        set { if !newValue { self = nil } }
+    }
+}
+
+extension Binding<Bool> {
+    /// Does `work`, and is true meanwhile.
+    @MainActor
+    func during(_ work: @escaping @MainActor () async -> Void) {
+        wrappedValue = true
+        Task {
+            await work()
+            wrappedValue = false
+        }
     }
 }
 

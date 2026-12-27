@@ -73,10 +73,10 @@ struct SchedulesSheet: View {
                 })
             .confirmationDialog(
                 deleting?.warning ?? "",
-                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                isPresented: $deleting.isPresent,
                 titleVisibility: .visible, presenting: deleting
             ) { item in
-                Button("Delete schedule", role: .destructive) { run { await delete(item) } }
+                Button("Delete schedule", role: .destructive) { $isBusy.during { await delete(item) } }
             }
         }
         .banner()
@@ -94,7 +94,7 @@ struct SchedulesSheet: View {
                     status: expense.status, timing: expense.summary, detail: detail(expense),
                     edit: expense.status == .completed ? nil : { editing = .expense(expense) },
                     setStatus: { status in
-                        run {
+                        $isBusy.during {
                             let result: RecurringSaved? = await model.update(
                                 .setRecurringStatus(expense, status))
                             guard let result else { return }
@@ -128,7 +128,7 @@ struct SchedulesSheet: View {
                     edit: canSettle && schedule.status != .completed
                         ? { editing = .settlement(schedule) } : nil,
                     setStatus: { status in
-                        run {
+                        $isBusy.during {
                             let result: ScheduleSaved? = await model.update(
                                 .setScheduleStatus(schedule, status))
                             if let result { saved(result) }
@@ -192,14 +192,6 @@ struct SchedulesSheet: View {
         case .settlement(let schedule):
             let deleted: ScheduleDeleted? = await model.update(.deleteSchedule(schedule))
             if deleted != nil { settlements?.removeAll { $0.id == schedule.id } }
-        }
-    }
-
-    private func run(_ work: @escaping () async -> Void) {
-        isBusy = true
-        Task {
-            await work()
-            isBusy = false
         }
     }
 }

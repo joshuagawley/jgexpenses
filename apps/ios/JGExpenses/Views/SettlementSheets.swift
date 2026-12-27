@@ -128,11 +128,7 @@ struct FormSheet<Content: View>: View {
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         ProminentButton(action) {
-                            isBusy = true
-                            Task {
-                                if await submit() { close() }
-                                isBusy = false
-                            }
+                            $isBusy.during { if await submit() { close() } }
                         }
                         .disabled(isBusy || !canSubmit)
                     }

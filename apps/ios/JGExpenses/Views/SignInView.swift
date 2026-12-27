@@ -49,7 +49,7 @@ struct SignInView: View {
                 Section("Dev persona") {
                     ForEach(auth.devUsers) { user in
                         Button(user.displayName) {
-                            busy { await model.perform(.switchDevUser(userId: user.userId)) }
+                            $isBusy.during { await model.perform(.switchDevUser(userId: user.userId)) }
                         }
                     }
                 }
@@ -75,7 +75,7 @@ struct SignInView: View {
 
     private var resendButton: some View {
         TextButton("Resend code", variant: .link) {
-            busy { _ = await model.sendCode(to: trimmedEmail) }
+            $isBusy.during { _ = await model.sendCode(to: trimmedEmail) }
         }
     }
 
@@ -92,7 +92,7 @@ struct SignInView: View {
     }
 
     private func submit() {
-        busy {
+        $isBusy.during {
             if codeSent {
                 if await model.perform(.verifyEmailOtp(email: trimmedEmail, otp: code)) {
                     await model.sync()
@@ -100,14 +100,6 @@ struct SignInView: View {
             } else {
                 codeSent = await model.sendCode(to: trimmedEmail)
             }
-        }
-    }
-
-    private func busy(_ work: @escaping () async -> Void) {
-        isBusy = true
-        Task {
-            await work()
-            isBusy = false
         }
     }
 }
@@ -133,11 +125,7 @@ struct CompleteProfileView: View {
             }
             Section {
                 PrimaryButton(title: isBusy ? "Saving…" : "Continue", isBusy: isBusy) {
-                    isBusy = true
-                    Task {
-                        await model.perform(.updateDisplayName(trimmed))
-                        isBusy = false
-                    }
+                    $isBusy.during { await model.perform(.updateDisplayName(trimmed)) }
                 }
                 .disabled(trimmed.isEmpty || trimmed.count > 80)
                 TextButton("Sign out", variant: .ghost) {

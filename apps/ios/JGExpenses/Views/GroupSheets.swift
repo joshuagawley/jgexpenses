@@ -77,7 +77,7 @@ struct InviteSheet: View {
                         InviteLinkRow(code: invite.code)
                     } else {
                         ActionButton("Generate invite link") {
-                            run { invite = await model.load(.createInvite(groupId: group.id)) }
+                            $isBusy.during { invite = await model.load(.createInvite(groupId: group.id)) }
                         }
                     }
                 } header: {
@@ -92,7 +92,7 @@ struct InviteSheet: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     ActionButton("Add") {
-                        run {
+                        $isBusy.during {
                             let address = email.trimmingCharacters(in: .whitespaces)
                             let added = await model.perform(
                                 .addMemberByEmail(groupId: group.id, email: address))
@@ -114,14 +114,6 @@ struct InviteSheet: View {
             .toolbar { DoneButton() }
         }
         .banner()
-    }
-
-    private func run(_ work: @escaping () async -> Void) {
-        isBusy = true
-        Task {
-            await work()
-            isBusy = false
-        }
     }
 }
 
@@ -173,7 +165,7 @@ struct ManageGroupSheet: View {
                     AdaptiveFields {
                         TextField("Group name", text: $name)
                         ActionButton("Save", minHeight: 44) {
-                            run { await model.perform(.renameGroup(groupId: group.id, name: trimmed)) }
+                            $isBusy.during { await model.perform(.renameGroup(groupId: group.id, name: trimmed)) }
                         }
                         .buttonStyle(.borderless)
                         .disabled(
@@ -231,11 +223,11 @@ struct ManageGroupSheet: View {
         }
         .confirmationDialog(
             removing.map(removalQuestion) ?? "",
-            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            isPresented: $removing.isPresent,
             titleVisibility: .visible, presenting: removing
         ) { member in
             Button(member.isMe ? "Leave group" : "Remove member", role: .destructive) {
-                run {
+                $isBusy.during {
                     let _: MemberRemoved? = await model.update(
                         .removeMember(groupId: group.id, userId: member.userId))
                 }
@@ -271,7 +263,7 @@ struct ManageGroupSheet: View {
                         }
                     } trailing: {
                         ActionButton("Revoke", role: .destructive, minHeight: 44) {
-                            run {
+                            $isBusy.during {
                                 let revoked = await model.send(
                                     .revokeInvite(groupId: group.id, code: invite.code))
                                 if revoked { self.invites?.removeAll { $0.code == invite.code } }
@@ -303,7 +295,7 @@ struct ManageGroupSheet: View {
                     isPresented: $confirmsDelete, titleVisibility: .visible
                 ) {
                     Button("Delete group", role: .destructive) {
-                        run { await model.perform(.deleteGroup(groupId: group.id)) }
+                        $isBusy.during { await model.perform(.deleteGroup(groupId: group.id)) }
                     }
                 }
         } footer: {
@@ -311,14 +303,6 @@ struct ManageGroupSheet: View {
                 blocked
                     ? "Settle all group balances and sync pending changes before deleting this group."
                     : "Permanently delete this group, its expenses, and its invite links.")
-        }
-    }
-
-    private func run(_ work: @escaping () async -> Void) {
-        isBusy = true
-        Task {
-            await work()
-            isBusy = false
         }
     }
 }
@@ -351,7 +335,7 @@ private struct ImportSplitwiseView: View {
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $picksFile, allowedContentTypes: [.commaSeparatedText, .text]) {
             guard let content = model.readText($0) else { return }
-            run {
+            $isBusy.during {
                 let read: SplitwisePreview? = await model.load(
                     .previewSplitwise(groupId: group.id, csv: content))
                 guard let read else { return }
@@ -389,7 +373,7 @@ private struct ImportSplitwiseView: View {
         Section {
             ForEach(preview.summary, id: \.self) { Text($0) }
             ActionButton(isBusy ? "Importing…" : "Import") {
-                run {
+                $isBusy.during {
                     let result: SplitwiseImported? = await model.update(
                         .importSplitwise(groupId: group.id, csv: csv, memberIds: chosen))
                     guard let summary = result?.summary else { return }
@@ -403,14 +387,6 @@ private struct ImportSplitwiseView: View {
                 }
             }
             .disabled(!isComplete || preview.expenses + preview.settlements == 0)
-        }
-    }
-
-    private func run(_ work: @escaping () async -> Void) {
-        isBusy = true
-        Task {
-            await work()
-            isBusy = false
         }
     }
 }

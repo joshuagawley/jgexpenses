@@ -67,10 +67,10 @@ struct SettingsView: View {
     private func accountData(_ workspace: Workspace) -> some View {
         Section {
             ActionButton("Export data") {
-                run { export = await model.exportAccount().map(ExportFile.init) }
+                $isBusy.during { export = await model.exportAccount().map(ExportFile.init) }
             }
             .fileExporter(
-                isPresented: Binding(get: { export != nil }, set: { if !$0 { export = nil } }),
+                isPresented: $export.isPresent,
                 document: export, contentType: .json, defaultFilename: "jgexpenses-export"
             ) { result in
                 if case .failure = result {
@@ -90,7 +90,7 @@ struct SettingsView: View {
                     "Delete your account?", isPresented: $confirmsDelete, titleVisibility: .visible
                 ) {
                     Button("Delete my account", role: .destructive) {
-                        run { await model.perform(.deleteAccount) }
+                        $isBusy.during { await model.perform(.deleteAccount) }
                     }
                 } message: {
                     Text(
@@ -111,14 +111,6 @@ struct SettingsView: View {
             ? "Sign out of JGExpenses?"
             : "You have \(pending) unsynced changes. They stay on this device and sync when you sign in again."
     }
-
-    private func run(_ work: @escaping () async -> Void) {
-        isBusy = true
-        Task {
-            await work()
-            isBusy = false
-        }
-    }
 }
 
 private struct DisplayNameRow: View {
@@ -138,11 +130,7 @@ private struct DisplayNameRow: View {
         AdaptiveFields {
             TextField("Display name", text: $text).textContentType(.name)
             ActionButton(isBusy ? "Saving…" : "Save", minHeight: 44) {
-                isBusy = true
-                Task {
-                    await model.perform(.updateDisplayName(trimmed))
-                    isBusy = false
-                }
+                $isBusy.during { await model.perform(.updateDisplayName(trimmed)) }
             }
             .disabled(isBusy || trimmed == name || !(1...80).contains(trimmed.count))
         }

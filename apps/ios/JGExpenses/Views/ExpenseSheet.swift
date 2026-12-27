@@ -177,11 +177,7 @@ struct ExpenseSheet: View {
     }
 
     private func save() {
-        isSaving = true
-        Task {
-            if await submit() { close() }
-            isSaving = false
-        }
+        $isSaving.during { if await submit() { close() } }
     }
 
     private func submit() async -> Bool {
