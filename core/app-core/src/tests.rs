@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::auth::{CONFIG_KEY, DEV_DEFAULT_USER_ID as ME, DEV_USER_KEY, PROFILE_KEY, SESSION_KEY};
 use crate::core::lock;
+use crate::workspace::GroupConfig;
 use crate::{AppCore, AppError, ErrorKind, HttpRequest, HttpResponse, IdentityFailure, Platform};
 
 const BOB: &str = "00000000-0000-0000-0000-0000000000b0";
@@ -555,6 +556,39 @@ fn a_sync_that_outlives_its_account_changes_nothing() {
     let error = try_run(&app, json!({"op": "syncAllGroups"})).unwrap_err();
     assert_eq!(error.message, "Sync stopped because the account changed.");
     assert_eq!(device.get(&group_key()), saved);
+}
+
+/// A list of groups that left the server before a group was added must not remove it again.
+#[test]
+fn a_refresh_that_a_new_group_overtakes_keeps_the_group() {
+    const NEW: &str = "0193b8a0-0000-7000-8000-0000000000bb";
+    for op in ["refreshWorkspace", "syncAllGroups"] {
+        let device = Device::new();
+        let app = Arc::new(device.open());
+        run(&app, json!({"op": "loadWorkspace"}));
+        let adding = Arc::downgrade(&app);
+        device.serve(move |r| {
+            if (r.method, r.path.as_str()) != ("GET", "/v1/groups") {
+                return None;
+            }
+            let app = adding.upgrade().unwrap();
+            let mut added = group(0);
+            added["group_id"] = json!(NEW);
+            let added = GroupConfig::from_api(serde_json::from_value(added).unwrap(), ME);
+            // On its own thread, as this one is already running the refresh.
+            std::thread::spawn(move || block_on(app.upsert_group(added)).unwrap())
+                .join()
+                .unwrap();
+            Some((200, json!({"groups": [group(0)]})))
+        });
+        let refreshed = run(&app, json!({"op": op}));
+        assert_eq!(refreshed["groups"][1]["groupId"], NEW, "{op}");
+
+        // The next list is newer than the group, so what it says goes.
+        device.serve(|_| None);
+        let refreshed = run(&app, json!({"op": op}));
+        assert_eq!(refreshed["groups"].as_array().unwrap().len(), 1, "{op}");
+    }
 }
 
 // --- Validation and reporting ---

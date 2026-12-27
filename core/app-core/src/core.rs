@@ -59,6 +59,8 @@ pub struct State {
     /// Changes whenever the workspace is reset, so work begun before a reset cannot land after it.
     pub epoch: u64,
     pub groups: Vec<GroupConfig>,
+    /// Goes up with every change to `groups`, so a list fetched before one cannot undo it.
+    pub groups_version: u64,
     pub bank_inbox: Vec<BankTransaction>,
     pub engines: HashMap<String, GroupSyncEngine>,
     pub unreadable: BTreeSet<String>,
@@ -77,6 +79,7 @@ impl State {
     fn reset(&mut self) {
         *self = Self {
             epoch: self.epoch + 1,
+            groups_version: self.groups_version + 1,
             ..Self::default()
         };
     }
@@ -86,6 +89,12 @@ impl State {
             .get_mut(group_id)
             .ok_or_else(|| unknown_group(group_id))
     }
+}
+
+/// The server's list of groups, and the `State::groups_version` it was asked for at.
+struct FetchedGroups {
+    groups: Vec<GroupConfig>,
+    version: u64,
 }
 
 fn unknown_group(group_id: &str) -> AppError {
@@ -257,6 +266,7 @@ impl AppCore {
                 let engine = new_engine(&config)?;
                 state.engines.insert(group_id.clone(), engine);
             }
+            state.groups_version += 1;
             match state.groups.iter_mut().find(|g| g.group_id == group_id) {
                 Some(existing) => *existing = config,
                 None => state.groups.push(config),
@@ -271,6 +281,7 @@ impl AppCore {
         let _changing = self.changes.lock().await;
         {
             let mut state = self.state();
+            state.groups_version += 1;
             state.groups.retain(|g| g.group_id != group_id);
             state.engines.remove(group_id);
             state.snapshots.remove(group_id);
@@ -323,15 +334,17 @@ impl AppCore {
         }
     }
 
-    async fn hydrate(&self, server_groups: Option<Vec<GroupConfig>>, load_inbox: bool) {
+    /// Opens the server's groups, or the saved ones without them. A list that a later change has
+    /// overtaken is dropped, as the next refresh brings a newer one.
+    async fn hydrate(&self, server_groups: Option<FetchedGroups>, load_inbox: bool) {
         let keys = StorageKeys::new(&self.user_id());
         if load_inbox {
             let rows = self.read(&keys.bank_inbox()).await.unwrap_or_default();
             self.state().bank_inbox = rows;
         }
-        let from_server = server_groups.is_some();
+        let fetched_at = server_groups.as_ref().map(|fetched| fetched.version);
         let groups = match server_groups {
-            Some(groups) => groups,
+            Some(fetched) => fetched.groups,
             None => self
                 .read::<Vec<GroupConfig>>(&keys.groups())
                 .await
@@ -349,10 +362,14 @@ impl AppCore {
         };
         {
             let mut state = self.state();
+            if fetched_at.is_some_and(|version| version != state.groups_version) {
+                return;
+            }
+            state.groups_version += 1;
             state.groups.clone_from(&groups);
             state.snapshots.clear();
         }
-        if from_server {
+        if fetched_at.is_some() {
             self.save_groups().await;
         }
         for config in &groups {
@@ -360,14 +377,16 @@ impl AppCore {
         }
     }
 
-    async fn fetch_groups(&self) -> Result<Vec<GroupConfig>, AppError> {
+    async fn fetch_groups(&self) -> Result<FetchedGroups, AppError> {
         let me = self.user_id();
+        let version = self.state().groups_version;
         let body: Groups = self.get("/v1/groups").await?;
-        Ok(body
+        let groups = body
             .groups
             .into_iter()
             .map(|g| GroupConfig::from_api(g, &me))
-            .collect())
+            .collect();
+        Ok(FetchedGroups { groups, version })
     }
 
     async fn bootstrap(&self) -> Result<(), AppError> {

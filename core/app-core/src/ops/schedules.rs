@@ -183,6 +183,7 @@ impl AppCore {
         {
             let mut state = self.state();
             let state = &mut *state;
+            state.groups_version += 1;
             let Some(group) = state.groups.iter_mut().find(|g| g.group_id == group_id) else {
                 return;
             };

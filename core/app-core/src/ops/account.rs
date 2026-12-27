@@ -43,6 +43,7 @@ impl AppCore {
         self.auth.set_profile(profile.clone()).await;
         {
             let mut state = self.state();
+            state.groups_version += 1;
             for member in state.groups.iter_mut().flat_map(|g| &mut g.members) {
                 if member.user_id == profile.user_id {
                     member.full_name.clone_from(&profile.display_name);
