@@ -7,6 +7,7 @@ import {
   holdReplies,
   Persona,
   uniqueGroupName,
+  usePersona,
 } from "#e2e/support.ts";
 
 const manage = async (page: Page, group: string) => {
@@ -14,6 +15,8 @@ const manage = async (page: Page, group: string) => {
   return page.getByRole("dialog", { name: `Manage ${group}` });
 };
 
+// Groups are deleted as Rowan: other tests sync all of Joshua's groups at the same time, and one
+// deleted halfway through fails that sync.
 test.describe("closing group settings before a change is saved", () => {
   test("still shows the new name", async ({ page }) => {
     const group = uniqueGroupName();
@@ -45,6 +48,7 @@ test.describe("closing group settings before a change is saved", () => {
   });
 
   test("still removes a deleted group", async ({ page }) => {
+    await usePersona(page, Persona.rowan);
     const group = uniqueGroupName();
     await createGroup(page, group);
     const release = await holdReplies(page, "DELETE", "**/v1/groups/*");
@@ -77,6 +81,7 @@ test.describe("closing group settings before a change is saved", () => {
   });
 
   test("leaves the reader where they went meanwhile", async ({ page }) => {
+    await usePersona(page, Persona.rowan);
     const other = uniqueGroupName();
     await createGroup(page, other);
     const group = uniqueGroupName();
