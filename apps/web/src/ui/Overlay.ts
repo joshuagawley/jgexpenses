@@ -1,6 +1,7 @@
 import { type Component, View } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import { AlertDialog, Dialog } from "@effect/ui-kit";
+import { messages } from "#/i18n/index.ts";
 import { Button } from "#/ui/Button.ts";
 import { FOCUS_RING_CLS, TOUCH_TARGET_CLS, type UiChildren } from "#/ui/tokens.ts";
 
@@ -32,7 +33,8 @@ const DIALOG_FOOTER_CLS =
 export interface DiscardPrompt<M> {
   readonly open: boolean;
   /** What would be lost, such as "expense". */
-  readonly what: string;
+  /** E.g. messages.discard.expense */
+  readonly title: string;
   readonly onKeep: M;
   readonly onDiscard: M;
 }
@@ -121,10 +123,10 @@ export const ModalDialog = <M, R = never>(
               props.discard?.open === true &&
                 ConfirmDialog(h, {
                   nested: true,
-                  title: `Discard this ${props.discard.what}?`,
-                  description: "What you have entered will be lost.",
-                  cancelLabel: "Keep editing",
-                  confirmLabel: "Discard",
+                  title: props.discard.title,
+                  description: messages.discard.warning,
+                  cancelLabel: messages.discard.keepEditing,
+                  confirmLabel: messages.discard.discard,
                   confirmVariant: "danger",
                   onCancel: props.discard.onKeep,
                   onConfirm: props.discard.onDiscard,
@@ -276,7 +278,7 @@ export const BottomSheet = <M, R = never>(
                               FOCUS_RING_CLS,
                             ),
                         )
-                        .children("Close"),
+                        .children(messages.actions.close),
                     ),
                   props.children,
                 ),

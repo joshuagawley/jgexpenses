@@ -70,7 +70,7 @@ const renderMainHeaderActions = (
           onPress: GroupLedgerMessage.OpenedInviteModal({
             groupId: activeGroup.groupId,
           }),
-          children: "Invite",
+          children: messages.groups.invite,
         }),
       route._tag !== "All" &&
         Button(h, {
@@ -79,13 +79,13 @@ const renderMainHeaderActions = (
           onPress: GroupLedgerMessage.OpenedGroupSettingsModal({
             groupId: activeGroup.groupId,
           }),
-          children: "Manage",
+          children: messages.groups.manage,
         }),
       Button(h, {
         variant: "primary",
         className: "max-lg:hidden",
         onPress: GroupLedgerMessage.OpenedAddModal(),
-        children: "+ Add expense",
+        children: messages.ledger.add,
       }),
     ],
   });
@@ -93,12 +93,12 @@ const renderMainHeaderActions = (
 const renderEmptyGroupsState = (h: Html.H<GroupLedgerMsg>) =>
   EmptyState(h, {
     className: "p-6 py-6",
-    message: "No groups yet. Create one to start tracking expenses.",
+    message: messages.groups.noneCreate,
     action: Button(h, {
       variant: "primary",
       className: "px-4 py-2",
       onPress: GroupLedgerMessage.OpenedCreateGroupModal(),
-      children: "+ New group",
+      children: messages.groups.add,
     }),
   });
 
@@ -181,9 +181,7 @@ const renderFailedSyncBanner = (
     children: Stack(h, {
       gap: "sm",
       children: [
-        h.div
-          .class("font-semibold")
-          .children(`Could not sync ${items.length} ${items.length === 1 ? "change" : "changes"}`),
+        h.div.class("font-semibold").children(messages.sync.failedTitle(items.length)),
         ...items.map((item) =>
           Inline(h, {
             align: "center",
@@ -209,7 +207,7 @@ const renderFailedSyncBanner = (
                   groupId: item.groupId,
                   eventId: item.eventId,
                 }),
-                children: "Dismiss",
+                children: messages.actions.dismiss,
               }),
             ],
           }),
@@ -227,7 +225,7 @@ const renderUnreadableGroupsBanner = (h: Html.H<GroupLedgerMsg>, workspace: Work
     names.length > 0 &&
     Alert(h, {
       tone: "warning",
-      message: `The copy of ${names.join(", ")} saved on this device could not be read, so it is being reloaded from the server. Changes you had not synced may be missing.`,
+      message: messages.sync.unreadableGroups(names.join(", ")),
     })
   );
 };
@@ -308,7 +306,10 @@ const renderRightRail = (
     if (selectedEntry !== undefined) {
       content = ExpenseDetailCard(h, {
         entry: selectedEntry,
-        back: { label: "Balances", onPress: GroupLedgerMessage.SelectedEntry({ entryId: null }) },
+        back: {
+          label: messages.balances.title,
+          onPress: GroupLedgerMessage.SelectedEntry({ entryId: null }),
+        },
         onEdit: GroupLedgerMessage.OpenedEditModal({ entryId: selectedEntry.id }),
         onDelete: GroupLedgerMessage.RequestedDeleteEntry({ entryId: selectedEntry.id }),
         receiptSlot: renderEntryReceiptSlot(h, selectedEntry, "desktop"),
@@ -343,7 +344,7 @@ const renderRightRail = (
   }
 
   return h.aside
-    .attr("aria-label", "Balances and details")
+    .attr("aria-label", messages.balances.andDetails)
     .class("hidden flex-col gap-4 lg:sticky lg:top-8 lg:flex lg:self-start")
     .children(content as Parameters<Html.H<GroupLedgerMsg>["aside"]["children"]>[number]);
 };
@@ -404,7 +405,7 @@ export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedg
         className:
           "sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-[max(0.5rem,env(safe-area-inset-left))] focus:z-50 focus:px-3.5 focus:py-2",
         onPress: GroupLedgerMessage.SkippedToContent(),
-        children: "Skip to content",
+        children: messages.pages.skipToContent,
       }),
 
       MobileTopBar(h, {

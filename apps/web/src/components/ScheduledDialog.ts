@@ -63,36 +63,33 @@ const todayIsoDate = (): string => new Date().toISOString().slice(0, 10);
 
 const ScheduleForm = Validation.make(
   {
-    fromUser: { required: "Select who pays." },
+    fromUser: { required: messages.scheduleForm.payerRequired },
     toUser: {
-      required: "Select who receives.",
+      required: messages.scheduleForm.recipientRequired,
       rules: [
-        [
-          (toUser, values) => toUser !== values.fromUser,
-          "Payer and recipient must be different people.",
-        ],
+        [(toUser, values) => toUser !== values.fromUser, messages.errors.samePayerAndRecipient],
       ],
     },
     currency: {},
     amount: {
       value: Schema.NullOr(Schema.Number),
       isEmpty: (v) => v === null,
-      required: "Enter an amount.",
+      required: messages.expenseForm.amountRequired,
       rules: [
         [(v) => v !== null && Number.isFinite(v) && v > 0, positiveAmountMessage(20)],
         [(v, values) => isSupportedAmount(v, values.currency), AMOUNT_LIMIT_MESSAGE],
       ],
     },
     startDate: {
-      required: "Choose a valid start date.",
-      rules: [[(v) => isValidIsoDate(v), "Choose a valid start date."]],
+      required: messages.expenseForm.startDateInvalid,
+      rules: [[(v) => isValidIsoDate(v), messages.expenseForm.startDateInvalid]],
     },
     endDate: {
       rules: [
-        [(v) => isValidIsoDate(v), "Choose a valid end date."],
+        [(v) => isValidIsoDate(v), messages.expenseForm.endDateInvalid],
         [
           (v, values) => !isValidIsoDate(values.startDate) || v >= values.startDate,
-          "End date must be on or after the start date.",
+          messages.errors.endDateBeforeStart,
         ],
       ],
     },
@@ -100,7 +97,7 @@ const ScheduleForm = Validation.make(
       rules: [
         [
           (v) => v.trim().length <= MAX_NOTE_LENGTH,
-          `Note must be ${MAX_NOTE_LENGTH} characters or fewer.`,
+          messages.errors.noteTooLong({ max: MAX_NOTE_LENGTH }),
         ],
       ],
     },
@@ -118,7 +115,7 @@ const defaultPayer = (members: readonly MemberBalance[]): string =>
   members.find((m) => m.isMe)?.userId ?? members[0]?.userId ?? "";
 
 const memberDisplayName = (group: GroupSnapshot, userId: string): string =>
-  group.members.find((m) => m.userId === userId)?.name ?? "Former member";
+  group.members.find((m) => m.userId === userId)?.name ?? messages.people.formerMember;
 
 const STATUS_BADGES = {
   active: { tone: "success", children: messages.schedules.status.active },
@@ -334,7 +331,7 @@ const expenseCard = (
   const payer = group.members.find((m) => m.userId === recurring.paidBy);
   const paidBy = payer?.isMe
     ? messages.repeatingExpense.youPay
-    : messages.repeatingExpense.personPays(payer?.name ?? "Former member");
+    : messages.repeatingExpense.personPays(payer?.name ?? messages.people.formerMember);
   return {
     kind: "expense",
     id: recurring.id,
@@ -523,12 +520,14 @@ const renderScheduleForm = (
       children: [
         Heading(h, {
           level: 4,
-          children: opts.editingId ? "Edit scheduled settlement" : "New scheduled settlement",
+          children: opts.editingId
+            ? messages.scheduleForm.editTitle
+            : messages.scheduleForm.addTitle,
         }),
         h.div.class("grid grid-cols-1 gap-2 sm:grid-cols-2").children(
           SelectField(h, {
             key: "sched-from",
-            label: "From",
+            label: messages.scheduleForm.from,
             name: "fromUser",
             value: values.fromUser,
             items: memberItems,
@@ -537,7 +536,7 @@ const renderScheduleForm = (
           }),
           SelectField(h, {
             key: "sched-to",
-            label: "To",
+            label: messages.scheduleForm.to,
             name: "toUser",
             value: values.toUser,
             items: memberItems,
@@ -548,7 +547,7 @@ const renderScheduleForm = (
         FormMessage(h, samePersonError),
         NumberInputField(h, {
           key: "sched-amount",
-          label: `Fixed amount (${opts.group.baseCurrency})`,
+          label: messages.scheduleForm.fixedAmount(opts.group.baseCurrency),
           name: "amount",
           value: values.amount,
           error: amountError,
@@ -567,10 +566,10 @@ const renderScheduleForm = (
             variant: "small",
             weight: "semibold",
             tone: "secondary",
-            children: "Frequency",
+            children: messages.scheduleForm.frequency,
           }),
           SegmentedControl(h, {
-            ariaLabel: "Recurrence frequency",
+            ariaLabel: messages.scheduleForm.recurrenceFrequency,
             options: FREQUENCY_OPTIONS,
             value: opts.frequency,
             onSelect: (frequency) => ScheduledMessage.SelectedFrequency({ frequency }),
@@ -579,7 +578,7 @@ const renderScheduleForm = (
         h.div.class("grid grid-cols-1 gap-2 sm:grid-cols-2").children(
           TextField(h, {
             key: "sched-start",
-            label: "Start date",
+            label: messages.scheduleForm.startDate,
             name: "startDate",
             type: "date",
             value: values.startDate,
@@ -590,7 +589,7 @@ const renderScheduleForm = (
           }),
           TextField(h, {
             key: "sched-end",
-            label: "End date (optional)",
+            label: messages.scheduleForm.endDate,
             name: "endDate",
             type: "date",
             value: values.endDate,
@@ -608,14 +607,14 @@ const renderScheduleForm = (
         }),
         TextField(h, {
           key: "sched-note",
-          label: "Note (optional)",
+          label: messages.scheduleForm.note,
           name: "note",
           type: "text",
           value: values.note,
           field: fields.note,
           error: noteError,
           disabled: opts.disabled,
-          placeholder: "Rent transfer, utilities…",
+          placeholder: messages.scheduleForm.noteExample,
           onInput: (value) => ScheduledMessage.ChangedNote({ value }),
         }),
         renderPreviewSummary(h, {
@@ -640,7 +639,9 @@ const renderScheduleForm = (
               type: "submit",
               variant: "primary",
               disabled: opts.disabled,
-              children: opts.editingId ? "Save changes" : "Schedule settlement",
+              children: opts.editingId
+                ? messages.actions.saveChanges
+                : messages.scheduleForm.submit,
             }),
           ],
         }),
@@ -837,7 +838,7 @@ export const ScheduledDialog = Html.component({
       onClose: ScheduledMessage.ClickedClose(),
       discard: {
         open: model.confirmingDiscard,
-        what: "schedule",
+        title: messages.discard.schedule,
         onKeep: ScheduledMessage.KeptEditing(),
         onDiscard: ScheduledMessage.Discarded(),
       },

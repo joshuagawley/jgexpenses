@@ -3,6 +3,8 @@ import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
 import { ChevronRightIcon } from "#/design/Icons.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
+import { aroundAmount } from "#/i18n/emphasis.ts";
+import { messages } from "#/i18n/index.ts";
 import type { BreakdownLine, GroupSnapshot } from "#/state/ledgerSelectors.ts";
 import { activeScheduleCount, debtsToSettle, MemberBalance } from "#/state/ledgerSelectors.ts";
 import {
@@ -25,7 +27,6 @@ interface BalancePresentation {
   readonly heroTone: "credit" | "debt" | "primary";
   readonly label: string;
   readonly shortLabel: string;
-  readonly prefix: string;
 }
 
 const outstanding = (tone: "credit" | "debt" | "primary", label: string): BalancePresentation => ({
@@ -33,7 +34,6 @@ const outstanding = (tone: "credit" | "debt" | "primary", label: string): Balanc
   heroTone: tone,
   label,
   shortLabel: label,
-  prefix: `${label} `,
 });
 
 /** 4px leading Ledger Edge Rule (`design/DESIGN.md` §4): emerald credit, rose debt, neutral settled. */
@@ -55,19 +55,21 @@ export const balancePresentation = (
     return {
       tone: "secondary",
       heroTone: "primary",
-      label: subject === "you" ? "All settled up" : "Settled up",
-      shortLabel: "Settled up",
-      prefix: "Settled up",
+      label: subject === "you" ? messages.balances.allSettledUp : messages.balances.settledUp,
+      shortLabel: messages.balances.settledUp,
     };
   }
-  if (subject === "member") return outstanding("primary", minor > 0 ? "Is owed" : "Owes");
-  return minor > 0 ? outstanding("credit", "You are owed") : outstanding("debt", "You owe");
+  if (subject === "member")
+    return outstanding("primary", minor > 0 ? messages.balances.isOwed : messages.balances.owes);
+  return minor > 0
+    ? outstanding("credit", messages.balances.youAreOwed)
+    : outstanding("debt", messages.balances.youOwe);
 };
 
 const syncButtonLabel = (syncing: boolean | undefined, online: boolean | undefined): string => {
-  if (syncing) return "Syncing…";
-  if (online === false) return "Offline";
-  return "Sync";
+  if (syncing) return messages.sync.syncing;
+  if (online === false) return messages.sync.offline;
+  return messages.sync.sync;
 };
 
 const renderUnsyncedNotice = <M>(
@@ -89,7 +91,7 @@ const renderUnsyncedNotice = <M>(
         StatusDot(h, {
           tone: "warning",
           truncate: true,
-          label: `Includes ${opts.pendingCount} unsynced ${opts.pendingCount === 1 ? "expense" : "expenses"}`,
+          label: messages.sync.includesUnsyncedExpenses(opts.pendingCount),
         }),
         syncNow !== undefined &&
           Button(h, {
@@ -105,9 +107,10 @@ const renderUnsyncedNotice = <M>(
   );
 };
 
-const breakdownVerb = (isMe: boolean, isCredit: boolean): string => {
-  if (isMe) return isCredit ? "You are owed " : "You owe ";
-  return isCredit ? "Is owed " : "Owes ";
+const breakdownMessage = (isMe: boolean, isCredit: boolean) => {
+  const { balances } = messages;
+  if (isMe) return isCredit ? balances.youAreOwedBy : balances.youOweTo;
+  return isCredit ? balances.isOwedBy : balances.owesTo;
 };
 
 const renderBreakdownLine = <M>(
@@ -117,8 +120,8 @@ const renderBreakdownLine = <M>(
   currency: string,
 ) => {
   const isCredit = b.direction === "credit";
-  const verb = breakdownVerb(isMe, isCredit);
-  const prep = isCredit ? " by " : " to ";
+  const message = breakdownMessage(isMe, isCredit);
+  const [before, after] = aroundAmount((amount) => message(amount, b.otherName));
   const tone = isCredit ? "text-money-credit" : "text-money-debt";
 
   return h.li
@@ -126,11 +129,11 @@ const renderBreakdownLine = <M>(
     .children(
       h.span.class("h-1 w-1 shrink-0 -translate-y-0.5 rounded-full bg-text-tertiary"),
       h.span.children(
-        verb,
+        before,
         h.span
           .class("font-semibold tabular-nums", isMe ? tone : "")
           .children(formatMinor(b.amountMinor, currency)),
-        `${prep}${b.otherName}`,
+        after,
       ),
     );
 };
@@ -148,7 +151,7 @@ const renderPopoverContent = <M>(
     .class("space-y-1.5 text-small text-text-primary")
     .children(
       ...(member.breakdown.length === 0
-        ? [h.li.children(`All settled up in ${groupName}`)]
+        ? [h.li.children(messages.balances.allSettledUpIn(groupName))]
         : member.breakdown.map((b) => renderBreakdownLine(h, b, member.isMe, baseCurrency))),
     ),
 ];
@@ -179,7 +182,10 @@ export const HeroBalance = <M>(h: Html.H<M>, netMinor: number, baseCurrency: str
 const OTHER_MEMBER_ROW_CLS = "flex items-center gap-3 p-2";
 
 const renderOtherMember = <M>(h: Html.H<M>, member: MemberBalance, baseCurrency: string) => {
-  const { tone, prefix } = balancePresentation(member.netMinor, "member");
+  const { tone } = balancePresentation(member.netMinor, "member");
+  const [before, after] = aroundAmount(
+    member.netMinor > 0 ? messages.balances.isOwedAmount : messages.balances.owesAmount,
+  );
   return [
     Avatar(h, { initials: member.initials }),
     h.div.class("min-w-0 flex-1 leading-snug").children(
@@ -192,10 +198,11 @@ const renderOtherMember = <M>(h: Html.H<M>, member: MemberBalance, baseCurrency:
         tabular: true,
         children:
           member.netMinor === 0
-            ? "Settled up"
+            ? messages.balances.settledUp
             : h.span.children(
-                prefix,
+                before,
                 h.strong.class("font-bold").children(formatMinor(member.netMinor, baseCurrency)),
+                after,
               ),
       }),
     ),
@@ -274,7 +281,7 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
         justify: "between",
         className: "mb-3",
         children: [
-          Heading(h, { level: 2, weight: "semibold", children: "Group balances" }),
+          Heading(h, { level: 2, weight: "semibold", children: messages.balances.group }),
           (props.onInvite !== undefined || props.onManage !== undefined) &&
             Inline(h, {
               gap: "md",
@@ -284,14 +291,14 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
                     variant: "link",
                     size: "sm",
                     onPress: props.onInvite,
-                    children: "Invite",
+                    children: messages.groups.invite,
                   }),
                 props.onManage !== undefined &&
                   Button(h, {
                     variant: "link",
                     size: "sm",
                     onPress: props.onManage,
-                    children: "Manage",
+                    children: messages.groups.manage,
                   }),
               ],
             }),
@@ -311,7 +318,7 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
           fullWidth: true,
           disabled: group.yourNetMinor === 0,
           onPress: props.onSettleUp,
-          children: "Settle up",
+          children: messages.settleUp.title,
         }),
       ),
       props.onScheduled !== undefined &&
@@ -324,17 +331,20 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
             className: "mt-1.5 border border-surface-hairline px-3 py-1.5",
             onPress: props.onScheduled,
             children: h.span.class("flex w-full items-center justify-between gap-2").children(
-              h.span.children("Scheduled"),
+              h.span.children(messages.balances.scheduled),
               activeCount > 0
                 ? Badge(h, {
                     tone: "neutral",
                     size: "xs",
                     tabular: true,
-                    children: `${activeCount} active`,
+                    children: messages.balances.activeSchedules(activeCount),
                   })
                 : h.span
                     .class("inline-flex items-center gap-0.5 text-small text-text-secondary")
-                    .children(h.span.children("Set up"), ChevronRightIcon(h, 14)),
+                    .children(
+                      h.span.children(messages.balances.setUpSchedule),
+                      ChevronRightIcon(h, 14),
+                    ),
             ),
           });
         })(),
@@ -431,19 +441,19 @@ export const OverallBalancesCard = <M>(h: Html.H<M>, props: OverallBalancesCardP
         level: 2,
         weight: "semibold",
         className: "mb-3",
-        children: "Overall balances",
+        children: messages.balances.overall,
       }),
       Stack(h, {
         gap: "sm-md",
         children: [
           Stat(h, {
-            label: "You are owed",
+            label: messages.balances.youAreOwed,
             value: formatTotals(totals, "owedToYouMinor"),
             size: "lg",
             tone: "credit",
           }),
           Stat(h, {
-            label: "You owe",
+            label: messages.balances.youOwe,
             value: formatTotals(totals, "youOweMinor"),
             size: "lg",
             tone: "debt",
@@ -462,13 +472,17 @@ export const OverallBalancesCard = <M>(h: Html.H<M>, props: OverallBalancesCardP
             as: "p",
             variant: "small",
             tone: "secondary",
-            children: "All settled up across all groups.",
+            children: messages.balances.allSettledUpEverywhere,
           })
         : Stack(h, {
             gap: "sm-md",
             children: people.map((person) => {
               const tone = person.netMinor > 0 ? "credit" : "debt";
-              const prefix = person.netMinor > 0 ? "Owes you " : "You owe ";
+              const [before, after] = aroundAmount(
+                person.netMinor > 0
+                  ? messages.balances.owesYouAmount
+                  : messages.balances.youOweAmount,
+              );
               return Inline(h, {
                 justify: "between",
                 children: [
@@ -486,11 +500,11 @@ export const OverallBalancesCard = <M>(h: Html.H<M>, props: OverallBalancesCardP
                       tone,
                       tabular: true,
                       children: h.span.children(
-                        prefix,
+                        before,
                         h.strong
                           .class("font-bold")
                           .children(formatMinor(person.netMinor, person.baseCurrency)),
-                        ` · ${person.groupName}`,
+                        `${after} · ${person.groupName}`,
                       ),
                     }),
                   ),
@@ -499,7 +513,7 @@ export const OverallBalancesCard = <M>(h: Html.H<M>, props: OverallBalancesCardP
                     size: "sm",
                     className: "shrink-0 py-1",
                     onPress: props.onSettlePerson(person),
-                    children: "Settle",
+                    children: messages.balances.settle,
                   }),
                 ],
               });

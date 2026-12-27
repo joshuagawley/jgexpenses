@@ -1,6 +1,7 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
+import { messages } from "#/i18n/index.ts";
 import {
   Alert,
   Button,
@@ -15,10 +16,10 @@ import {
 const CompleteProfileForm = Validation.make(
   {
     displayName: {
-      required: "Enter a display name.",
+      required: messages.profile.displayNameRequired,
       rules: [
-        [(v) => v.trim().length > 0, "Enter a display name."],
-        [(v) => v.trim().length <= 80, "Display name must be 80 characters or fewer."],
+        [(v) => v.trim().length > 0, messages.profile.displayNameRequired],
+        [(v) => v.trim().length <= 80, messages.errors.displayNameTooLong({ max: 80 })],
       ],
     },
   },
@@ -81,15 +82,15 @@ export const CompleteProfileView = Html.component({
       gap: "md",
       children: [
         h.div.children(
-          Heading(h, { level: 1, children: "Set your display name" }),
+          Heading(h, { level: 1, children: messages.profile.title }),
           Text(h, {
             as: "p",
             tone: "secondary",
             className: "mt-1",
             children:
               h.props.email.length > 0
-                ? `Choose the name other members see when splitting expenses (${h.props.email}).`
-                : "Choose the name other members see when splitting expenses.",
+                ? messages.profile.introFor(h.props.email)
+                : messages.profile.intro,
           }),
         ),
 
@@ -101,14 +102,14 @@ export const CompleteProfileView = Html.component({
           children: [
             TextField(h, {
               key: "displayName",
-              label: "Display name",
+              label: messages.profile.displayName,
               value: model.form.values.displayName,
               field: nameField,
               error: nameError,
               type: "text",
               name: "displayName",
               autoComplete: "name",
-              placeholder: "e.g. Alex Smith",
+              placeholder: messages.profile.displayNameExample,
               disabled: busy,
               onInput: (value) => CompleteProfileMessage.ChangedName({ value }),
               onBlur: CompleteProfileMessage.BlurredName(),
@@ -119,7 +120,7 @@ export const CompleteProfileView = Html.component({
               size: "lg",
               fullWidth: true,
               disabled: busy,
-              children: busy ? "Saving…" : "Continue",
+              children: busy ? messages.actions.saving : messages.actions.continue,
             }),
             Inline(h, {
               justify: "end",
@@ -129,7 +130,7 @@ export const CompleteProfileView = Html.component({
                 disabled: busy,
                 className: "px-0 py-0 hover:bg-transparent",
                 onPress: CompleteProfileMessage.ClickedSignOut(),
-                children: "Sign out",
+                children: messages.actions.signOut,
               }),
             }),
           ],

@@ -15,6 +15,7 @@ import {
 } from "@effect/ui-kit";
 import { type ByteSize, Redacted, Schema } from "effect";
 import { formatAmount, parseAmount } from "#/i18n/amountText.ts";
+import { messages } from "#/i18n/index.ts";
 import { Button } from "#/ui/Button.ts";
 import {
   FOCUS_RING_CLS,
@@ -229,7 +230,9 @@ export const CopyableInput = <M>(h: Html.H<M>, props: CopyableInputProps<M>) =>
         size: "sm",
         className: "shrink-0 px-3 py-2",
         onPress: props.onCopy,
-        children: props.copied ? (props.copiedLabel ?? "Copied") : (props.copyLabel ?? "Copy"),
+        children: props.copied
+          ? (props.copiedLabel ?? messages.actions.copied)
+          : (props.copyLabel ?? messages.actions.copy),
       }),
     ),
     props.description !== undefined &&

@@ -6,6 +6,7 @@ import { RevokeGroupInvite, toastError } from "#/commands/WorkspaceCommands.ts";
 import { CommandFailedFields, queryErrorMessage } from "#/components/dialogHelpers.ts";
 import { balancePresentation } from "#/design/GroupBalanceCard.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
+import { messages } from "#/i18n/index.ts";
 import { DATE_LOCALE } from "#/i18n/locale.ts";
 import { GroupInvitesQuery } from "#/queries/ledgerQueries.ts";
 import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
@@ -28,10 +29,10 @@ import {
 const RenameForm = Validation.make(
   {
     name: {
-      required: "Enter a group name.",
+      required: messages.groups.nameRequired,
       rules: [
-        [(v) => v.trim().length > 0, "Enter a group name."],
-        [(v) => v.trim().length <= 80, "Group name must be 80 characters or fewer."],
+        [(v) => v.trim().length > 0, messages.groups.nameRequired],
+        [(v) => v.trim().length <= 80, messages.errors.groupNameTooLong({ max: 80 })],
       ],
     },
   },
@@ -97,12 +98,13 @@ const shareableJoinUrl = (code: string): string => {
 };
 
 const memberStatusText = (member: MemberBalance, baseCurrency: string): string => {
-  if (member.netMinor === 0) return "Settled";
+  if (member.netMinor === 0) return messages.manageGroup.settled;
   const amount = formatMinor(Math.abs(member.netMinor), baseCurrency);
+  const { balances } = messages;
   if (member.isMe) {
-    return member.netMinor > 0 ? `You are owed ${amount}` : `You owe ${amount}`;
+    return member.netMinor > 0 ? balances.youAreOwedAmount(amount) : balances.youOweAmount(amount);
   }
-  return member.netMinor > 0 ? `Is owed ${amount}` : `Owes ${amount}`;
+  return member.netMinor > 0 ? balances.isOwedAmount(amount) : balances.owesAmount(amount);
 };
 
 const renderRenameSection = (
@@ -118,7 +120,7 @@ const renderRenameSection = (
     onSubmit: GroupSettingsMessage.SubmittedRename(),
     children: TextField(h, {
       key: "groupName",
-      label: "Group name",
+      label: messages.groups.name,
       value: nameValue,
       field: nameField,
       error: nameError,
@@ -132,7 +134,7 @@ const renderRenameSection = (
         variant: "secondary",
         disabled: busy || unchanged,
         className: "shrink-0",
-        children: "Save",
+        children: messages.actions.save,
       }),
     }),
   });
@@ -144,12 +146,12 @@ const confirmRemoveMessage = (
   confirmAction: Extract<PendingConfirmAction, { readonly _tag: "RemoveMember" }>,
 ): string => {
   if (!confirmAction.isMe) {
-    return `Remove ${confirmAction.name} from "${groupName}"?`;
+    return messages.manageGroup.removeQuestion(confirmAction.name, groupName);
   }
   if (memberCount === 1) {
-    return `Leave "${groupName}"? Since you are the last member, this group will also be deleted.`;
+    return messages.manageGroup.leaveLastQuestion(groupName);
   }
-  return `Leave "${groupName}"? You can only rejoin with a new invite.`;
+  return messages.manageGroup.leaveQuestion(groupName);
 };
 
 const renderMemberConfirmBar = (
@@ -176,14 +178,16 @@ const renderMemberConfirmBar = (
               size: "sm",
               disabled: busy,
               onPress: GroupSettingsMessage.CancelledConfirm(),
-              children: "Cancel",
+              children: messages.actions.cancel,
             }),
             Button(h, {
               variant: "danger",
               size: "sm",
               disabled: busy,
               onPress: GroupSettingsMessage.ConfirmedAction(),
-              children: confirmAction.isMe ? "Leave group" : "Remove member",
+              children: confirmAction.isMe
+                ? messages.manageGroup.leaveGroup
+                : messages.manageGroup.removeMember,
             }),
           ],
         }),
@@ -205,13 +209,13 @@ const renderMembersSection = (
       Inline(h, {
         justify: "between",
         children: [
-          Heading(h, { level: 4, children: `Members (${group.members.length})` }),
+          Heading(h, { level: 4, children: messages.manageGroup.members(group.members.length) }),
           hasPending &&
             Text(h, {
               as: "span",
               variant: "small",
               tone: "secondary",
-              children: "Sync pending changes before removing",
+              children: messages.manageGroup.syncFirst,
             }),
         ],
       }),
@@ -220,7 +224,7 @@ const renderMembersSection = (
         children: group.members.map((member) => {
           const settled = member.netMinor === 0;
           const disabled = busy || hasPending || !settled;
-          const label = member.isMe ? `${member.fullName} (You)` : member.fullName;
+          const label = member.isMe ? messages.people.me(member.fullName) : member.fullName;
           return Inline(h, {
             justify: "between",
             align: "center",
@@ -262,7 +266,7 @@ const renderMembersSection = (
                   name: member.fullName,
                   isMe: member.isMe,
                 }),
-                children: member.isMe ? "Leave" : "Remove",
+                children: member.isMe ? messages.manageGroup.leave : messages.manageGroup.remove,
               }),
             ],
           });
@@ -285,7 +289,7 @@ const renderInvitesBody = (
       as: "p",
       variant: "small",
       tone: "secondary",
-      children: "Loading active invite links…",
+      children: messages.manageGroup.loadingInvites,
     });
   }
   if (invites.length === 0) {
@@ -293,14 +297,14 @@ const renderInvitesBody = (
       as: "p",
       variant: "small",
       tone: "secondary",
-      children: "No active invite links.",
+      children: messages.manageGroup.noInvites,
     });
   }
   return Stack(h, {
     gap: "xs",
     children: invites.map((inv) => {
       const uses = inv.useCount ?? 0;
-      const usesLabel = uses === 1 ? "1 use" : `${uses} uses`;
+      const usesLabel = messages.manageGroup.uses(uses);
       return Inline(h, {
         justify: "between",
         align: "center",
@@ -327,7 +331,7 @@ const renderInvitesBody = (
               as: "div",
               variant: "small",
               tone: "secondary",
-              children: `Expires ${formatExpiry(inv.expiresAt)}`,
+              children: messages.manageGroup.expires(formatExpiry(inv.expiresAt)),
             }),
           ),
           Inline(h, {
@@ -339,14 +343,14 @@ const renderInvitesBody = (
                 size: "sm",
                 disabled: busy,
                 onPress: GroupSettingsMessage.ClickedCopyInvite({ code: inv.code }),
-                children: copiedCode === inv.code ? "Copied" : "Copy",
+                children: copiedCode === inv.code ? messages.actions.copied : messages.actions.copy,
               }),
               Button(h, {
                 variant: "danger",
                 size: "sm",
                 disabled: busy,
                 onPress: GroupSettingsMessage.ClickedRevokeInvite({ code: inv.code }),
-                children: "Revoke",
+                children: messages.manageGroup.revoke,
               }),
             ],
           }),
@@ -366,7 +370,7 @@ const renderInvitesSection = (
   Stack(h, {
     gap: "sm",
     children: [
-      Heading(h, { level: 4, children: "Active invite links" }),
+      Heading(h, { level: 4, children: messages.manageGroup.invites }),
       renderInvitesBody(h, invites, loadingInvites, copiedCode, busy),
     ],
   });
@@ -375,20 +379,19 @@ const renderImportSection = (h: Html.H<GroupSettingsMsg>, busy: boolean) =>
   Stack(h, {
     gap: "sm",
     children: [
-      Heading(h, { level: 4, children: "Import" }),
+      Heading(h, { level: 4, children: messages.manageGroup.import }),
       Text(h, {
         as: "p",
         variant: "small",
         tone: "secondary",
-        children:
-          "Bring in the expenses and payments from a Splitwise group export. Rows already in this group are skipped.",
+        children: messages.manageGroup.importHint,
       }),
       h.div.children(
         Button(h, {
           variant: "secondary",
           disabled: busy,
           onPress: GroupSettingsMessage.ClickedImportSplitwise(),
-          children: "Import from Splitwise",
+          children: messages.splitwise.title,
         }),
       ),
     ],
@@ -408,15 +411,15 @@ const renderDangerZone = (
   return Stack(h, {
     gap: "sm",
     children: [
-      Heading(h, { level: 4, children: "Danger zone" }),
+      Heading(h, { level: 4, children: messages.manageGroup.dangerZone }),
       Text(h, {
         as: "p",
         variant: "small",
         tone: "secondary",
         children:
           hasUnsettled || hasPending
-            ? "Settle all group balances and sync pending changes before deleting this group."
-            : "Permanently delete this group, its expenses, and its invite links.",
+            ? messages.manageGroup.deleteBlocked
+            : messages.manageGroup.deleteHint,
       }),
       confirmingDelete
         ? Alert(h, {
@@ -428,7 +431,7 @@ const renderDangerZone = (
                   as: "p",
                   variant: "small",
                   weight: "medium",
-                  children: `Delete "${group.name}" permanently for all members?`,
+                  children: messages.manageGroup.deleteQuestion(group.name),
                 }),
                 Inline(h, {
                   justify: "end",
@@ -439,14 +442,14 @@ const renderDangerZone = (
                       size: "sm",
                       disabled: busy,
                       onPress: GroupSettingsMessage.CancelledConfirm(),
-                      children: "Cancel",
+                      children: messages.actions.cancel,
                     }),
                     Button(h, {
                       variant: "danger",
                       size: "sm",
                       disabled: busy,
                       onPress: GroupSettingsMessage.ConfirmedAction(),
-                      children: "Confirm delete",
+                      children: messages.manageGroup.deleteConfirm,
                     }),
                   ],
                 }),
@@ -458,7 +461,7 @@ const renderDangerZone = (
               variant: "danger",
               disabled,
               onPress: GroupSettingsMessage.RequestedConfirmDeleteGroup(),
-              children: "Delete group",
+              children: messages.manageGroup.deleteGroup,
             }),
           ),
     ],
@@ -569,8 +572,8 @@ export const GroupSettingsDialog = Html.component({
 
     return ModalDialog(h, {
       size: "lg",
-      title: `Manage ${group.name}`,
-      closeLabel: "Done",
+      title: messages.manageGroup.title(group.name),
+      closeLabel: messages.actions.done,
       onClose: GroupSettingsMessage.ClickedClose(),
       children: () => [
         Alert(h, { tone: "danger", message: error, className: "mb-4" }),

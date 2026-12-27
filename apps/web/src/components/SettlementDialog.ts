@@ -1,6 +1,7 @@
 import { UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
+import { messages } from "#/i18n/index.ts";
 import {
   fromMinorUnits,
   isSupportedAmount,
@@ -110,7 +111,7 @@ export const SettlementDialog = Html.component({
       onClose: SettlementMessage.Cancelled(),
       discard: {
         open: model.confirmingDiscard,
-        what: "payment",
+        title: messages.discard.payment,
         onKeep: SettlementMessage.KeptEditing(),
         onDiscard: SettlementMessage.Discarded(),
       },
@@ -139,11 +140,14 @@ export const SettlementDialog = Html.component({
                     onChange: (value) => SettlementMessage.ChangedAmount({ id: line.id, value }),
                   });
                 }),
-                FormMessage(h, model.submitted && nothingToRecord ? "Enter an amount." : null),
+                FormMessage(
+                  h,
+                  model.submitted && nothingToRecord ? messages.expenseForm.amountRequired : null,
+                ),
               ],
             }),
             DialogFooter(h, {
-              cancelLabel: "Cancel",
+              cancelLabel: messages.actions.cancel,
               onCancel: SettlementMessage.Cancelled(),
               submitLabel: h.props.submitLabel,
             }),

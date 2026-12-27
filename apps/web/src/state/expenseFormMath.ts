@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
 import { formatAmount } from "#/i18n/amountText.ts";
+import { messages } from "#/i18n/index.ts";
 import {
   fromMinorUnits,
   isSupportedAmount,
@@ -26,10 +27,10 @@ export const SplitMode = Schema.Literals(["equal", "exact", "shares", "percent"]
 export type SplitMode = typeof SplitMode.Type;
 
 export const SPLIT_MODE_OPTIONS = [
-  { value: "equal", label: "Equal" },
-  { value: "exact", label: "Exact" },
-  { value: "shares", label: "Shares" },
-  { value: "percent", label: "%" },
+  { value: "equal", label: messages.split.equal },
+  { value: "exact", label: messages.split.exact },
+  { value: "shares", label: messages.split.shares },
+  { value: "percent", label: messages.split.percent },
 ] as const;
 
 const COMMON_CURRENCIES = ["GBP", "EUR", "USD"] as const;
@@ -121,10 +122,11 @@ export const convertExpense = (
   };
 };
 
-export const rateNote = ({ dayRate, unchanged }: Conversion): string => {
-  if (unchanged) return "";
-  if (dayRate === undefined) return " · estimated rate";
-  return ` · ECB rate for ${formatDateParts(dayRate.rateDate).dayMonth}`;
+/** Which rate was used, if saying so helps. */
+export const rateNote = ({ dayRate, unchanged }: Conversion): readonly string[] => {
+  if (unchanged) return [];
+  if (dayRate === undefined) return [messages.expenseForm.estimatedRate];
+  return [messages.expenseForm.ecbRate(formatDateParts(dayRate.rateDate).dayMonth)];
 };
 
 export interface ExpensePerson {
@@ -176,7 +178,7 @@ const buildEqualSplit = (args: BuildSplitArgs): SplitBuildResult => {
     .map((m) => m.userId)
     .filter((id) => args.equalMemberIds?.includes(id) ?? true);
   if (participants.length === 0) {
-    return { ok: false, error: "Select at least one person to split with.", preview: [] };
+    return { ok: false, error: messages.split.nobody, preview: [] };
   }
   const preview =
     args.targetBaseMinor !== null
@@ -194,7 +196,7 @@ const buildExactSplit = (args: BuildSplitArgs): SplitBuildResult => {
   for (const member of args.people) {
     const raw = args.exactAmounts[member.userId] ?? 0;
     if (!Number.isFinite(raw) || raw < 0) {
-      return { ok: false, error: "Exact shares must be zero or positive.", preview: [] };
+      return { ok: false, error: messages.split.exactNegative, preview: [] };
     }
     const minor = Math.round(raw * baseFactor);
     sumMinor += minor;
@@ -204,14 +206,14 @@ const buildExactSplit = (args: BuildSplitArgs): SplitBuildResult => {
   }
   const preview = splits.map((s) => ({ userId: s.user_id, amountMinor: s.amount_minor }));
   if (splits.length === 0) {
-    return { ok: false, error: "Enter at least one share.", preview };
+    return { ok: false, error: messages.split.exactEmpty, preview };
   }
   if (args.targetBaseMinor !== null && sumMinor !== args.targetBaseMinor) {
     const diff = args.targetBaseMinor - sumMinor;
     const hint =
       diff > 0
-        ? `${formatMinor(diff, baseCurrency)} left to assign.`
-        : `${formatMinor(-diff, baseCurrency)} over total.`;
+        ? messages.split.leftToAssign(formatMinor(diff, baseCurrency))
+        : messages.split.overTotal(formatMinor(-diff, baseCurrency));
     return { ok: false, error: hint, preview };
   }
   return { ok: true, split: { mode: "exact", splits }, preview };
@@ -222,14 +224,14 @@ const buildSharesSplit = (args: BuildSplitArgs): SplitBuildResult => {
   for (const member of args.people) {
     const raw = args.shareWeights[member.userId] ?? 1;
     if (!Number.isFinite(raw) || raw < 0 || !Number.isInteger(raw)) {
-      return { ok: false, error: "Shares must be whole numbers (0 or more).", preview: [] };
+      return { ok: false, error: messages.split.sharesWhole, preview: [] };
     }
     if (raw > 0) {
       weights.push({ user_id: member.userId, weight: raw });
     }
   }
   if (weights.length === 0) {
-    return { ok: false, error: "Give at least one person 1 or more shares.", preview: [] };
+    return { ok: false, error: messages.split.sharesEmpty, preview: [] };
   }
   const preview =
     args.targetBaseMinor !== null
@@ -248,7 +250,7 @@ const buildPercentSplit = (args: BuildSplitArgs): SplitBuildResult => {
   for (const member of args.people) {
     const raw = args.percentValues[member.userId] ?? 0;
     if (!Number.isFinite(raw) || raw < 0) {
-      return { ok: false, error: "Percentages must be zero or positive.", preview: [] };
+      return { ok: false, error: messages.split.percentNegative, preview: [] };
     }
     const bps = Math.round(raw * 100);
     sumBps += bps;
@@ -267,7 +269,8 @@ const buildPercentSplit = (args: BuildSplitArgs): SplitBuildResult => {
   if (sumBps !== 10000 || weights.length === 0) {
     const diff = Math.abs(10000 - sumBps) / 100;
     const diffPct = formatAmount(diff, 2, Number.isInteger(diff) ? 0 : 2);
-    const msg = sumBps < 10000 ? `${diffPct}% left to reach 100%.` : `${diffPct}% over 100%.`;
+    const msg =
+      sumBps < 10000 ? messages.split.percentLeft(diffPct) : messages.split.percentOver(diffPct);
     return { ok: false, error: msg, preview };
   }
   return { ok: true, split: { mode: "weighted", weights }, preview };

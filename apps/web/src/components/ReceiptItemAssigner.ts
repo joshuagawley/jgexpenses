@@ -10,6 +10,7 @@ import {
 } from "#/commands/WorkspaceCommands.ts";
 import { CommandFailedFields, queryErrorMessage } from "#/components/dialogHelpers.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
+import { messages } from "#/i18n/index.ts";
 import { ReceiptPreviewQuery } from "#/queries/ledgerQueries.ts";
 import { exampleAmount } from "#/state/amountInput.ts";
 import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
@@ -123,7 +124,7 @@ const resolveEntryAndGroup = (
 const renderUploadControl = (h: Html.H<ReceiptAssignerMsg>, label: string, uploading: boolean) =>
   FilePicker(h, {
     ariaLabel: label,
-    label: uploading ? "Uploading…" : label,
+    label: uploading ? messages.receipt.uploading : label,
     accept: ["image/jpeg", "image/png", "image/webp", "text/plain", ".txt"],
     maxSize: ByteSize.mebibytes(8),
     busy: uploading,
@@ -140,7 +141,7 @@ const renderPreviewBody = (h: Html.H<ReceiptAssignerMsg>, preview: ReceiptPrevie
   }
   return h.img
     .attr("src", `data:${preview.contentType};base64,${preview.dataBase64}`)
-    .attr("alt", "Uploaded receipt")
+    .attr("alt", messages.receipt.image)
     .class(
       "max-h-64 w-full rounded-md border border-surface-border bg-surface-canvas object-contain",
     );
@@ -155,7 +156,7 @@ const renderMemberChip = (
   h.button
     .attr("type", "button")
     .attr("aria-pressed", active ? "true" : "false")
-    .attr("aria-label", `${member.name} for item ${index + 1}`)
+    .attr("aria-label", messages.receipt.personForItem(member.name, index + 1))
     .class(
       "min-h-[32px] rounded-pill border px-2.5 py-0.5 text-small font-medium transition-colors",
       FOCUS_RING_CLS,
@@ -206,7 +207,7 @@ const renderLineItemRow = (
               Button(h, {
                 variant: "ghost",
                 size: "sm",
-                ariaLabel: `Remove ${item.name}`,
+                ariaLabel: messages.receipt.removeItem(item.name),
                 onPress: ReceiptAssignerMessage.RemovedItem({ index }),
                 children: "×",
               }),
@@ -218,7 +219,7 @@ const renderLineItemRow = (
         h.button
           .attr("type", "button")
           .attr("aria-pressed", allSelected ? "true" : "false")
-          .attr("aria-label", `All for ${item.name}`)
+          .attr("aria-label", messages.receipt.everyoneFor(item.name))
           .class(
             "min-h-[32px] rounded-pill border px-2 py-0.5 text-small font-medium transition-colors",
             FOCUS_RING_CLS,
@@ -227,7 +228,7 @@ const renderLineItemRow = (
               : "border-surface-border bg-surface-card text-text-secondary hover:text-text-primary",
           )
           .on("click", ReceiptAssignerMessage.ToggledAllAssignees({ index }))
-          .children("All"),
+          .children(messages.receipt.everyone),
         ...members.map((member) =>
           renderMemberChip(h, index, member, item.assignedTo.includes(member.userId)),
         ),
@@ -236,8 +237,8 @@ const renderLineItemRow = (
 };
 
 const previewToggleLabel = (loadingPreview: boolean, previewOpen: boolean): string => {
-  if (loadingPreview) return "Loading…";
-  return previewOpen ? "Hide receipt" : "View receipt";
+  if (loadingPreview) return messages.loading.loading;
+  return previewOpen ? messages.receipt.hide : messages.receipt.view;
 };
 
 const renderReceiptHeader = (
@@ -259,7 +260,7 @@ const renderReceiptHeader = (
       Text(h, {
         variant: "small",
         weight: "semibold",
-        children: opts.merchant ? `Receipt · ${opts.merchant}` : "Receipt items",
+        children: opts.merchant ? messages.receipt.from(opts.merchant) : messages.receipt.items,
       }),
       Inline(h, {
         align: "center",
@@ -279,11 +280,11 @@ const renderReceiptHeader = (
               size: "sm",
               disabled: opts.uploading || opts.reparsing,
               onPress: ReceiptAssignerMessage.ClickedReparse(),
-              children: opts.reparsing ? "Reading receipt…" : "Read receipt again",
+              children: opts.reparsing ? messages.receipt.reading : messages.receipt.readAgain,
             }),
           renderUploadControl(
             h,
-            opts.hasReceipt ? "Replace receipt" : "Upload receipt",
+            opts.hasReceipt ? messages.receipt.replace : messages.receipt.upload,
             opts.uploading,
           ),
         ],
@@ -310,7 +311,7 @@ const renderSplitSummaryCard = (
     .children(
       KeyValueRow(h, {
         size: "sm",
-        label: "Items total",
+        label: messages.receipt.total,
         value: formatMinor(splitResult.grandTotalMinor, entry.currency),
       }),
       splitResult.grandTotalMinor !== entry.amountMinor &&
@@ -319,11 +320,15 @@ const renderSplitSummaryCard = (
           variant: "small",
           tone: "secondary",
           tabular: true,
-          children: `Updates expense total from ${formatMinor(entry.amountMinor, entry.currency)} to ${formatMinor(splitResult.grandTotalMinor, entry.currency)}.`,
+          children: messages.receipt.updatesTotal(
+            formatMinor(entry.amountMinor, entry.currency),
+            formatMinor(splitResult.grandTotalMinor, entry.currency),
+          ),
         }),
       Divider(h, { spacing: "sm" }),
       ...(baseShares ?? []).map((share) => {
-        const memberName = group.members.find((m) => m.userId === share.userId)?.name ?? "Member";
+        const memberName =
+          group.members.find((m) => m.userId === share.userId)?.name ?? messages.people.member;
         return KeyValueRow(h, {
           size: "sm",
           boldValue: false,
@@ -348,7 +353,7 @@ const renderAdjustmentsGrid = (
   h.div.class("grid grid-cols-3 gap-2").children(
     NumberInputField(h, {
       key: "receipt-tax",
-      label: `Tax (${opts.currency})`,
+      label: messages.receipt.tax(opts.currency),
       name: "receipt-tax",
       value: opts.taxAmount,
       placeholder: exampleAmount(0),
@@ -358,7 +363,7 @@ const renderAdjustmentsGrid = (
     }),
     NumberInputField(h, {
       key: "receipt-tip",
-      label: `Tip (${opts.currency})`,
+      label: messages.receipt.tip(opts.currency),
       name: "receipt-tip",
       value: opts.tipAmount,
       placeholder: exampleAmount(0),
@@ -368,7 +373,7 @@ const renderAdjustmentsGrid = (
     }),
     NumberInputField(h, {
       key: "receipt-discount",
-      label: `Discount (${opts.currency})`,
+      label: messages.receipt.discount(opts.currency),
       name: "receipt-discount",
       value: opts.discountAmount,
       placeholder: exampleAmount(0),
@@ -596,13 +601,13 @@ export const ReceiptItemAssigner = Html.component({
           align: "center",
           gap: "sm",
           children: [
-            renderUploadControl(h, "Upload receipt", uploading),
+            renderUploadControl(h, messages.receipt.upload, uploading),
             Button(h, {
               variant: "ghost",
               size: "sm",
               touchTarget: true,
               onPress: ReceiptAssignerMessage.ClickedOpenManual(),
-              children: "Enter items by hand",
+              children: messages.receipt.enterByHand,
             }),
           ],
         }),
@@ -654,9 +659,7 @@ export const ReceiptItemAssigner = Html.component({
           tone: "warning",
           role: "status",
           message:
-            receipt.items.length === 0
-              ? "Receipt saved. Add its items below to split them."
-              : "Assign each item below, then apply to update the expense shares.",
+            receipt.items.length === 0 ? messages.receipt.savedEmpty : messages.receipt.assignItems,
         }),
       draft.items.length > 0 &&
         Stack(h, {
@@ -668,14 +671,14 @@ export const ReceiptItemAssigner = Html.component({
       h.div.class("grid grid-cols-[1fr_5.25rem_auto] items-center gap-1.5").children(
         h.input
           .attr("type", "text")
-          .attr("aria-label", "Item name")
-          .attr("placeholder", "Add item")
+          .attr("aria-label", messages.receipt.itemName)
+          .attr("placeholder", messages.receipt.addItem)
           .class(INPUT_BASE_CLS)
           .value(model.newItemName)
           .on("input", ({ value }) => ReceiptAssignerMessage.ChangedNewItemName({ value })),
         NumberInputField(h, {
           key: "new-item-price",
-          label: "Item price",
+          label: messages.receipt.itemPrice,
           name: "new-item-price",
           hideLabel: true,
           value: model.newItemAmount,
@@ -689,7 +692,7 @@ export const ReceiptItemAssigner = Html.component({
           size: "sm",
           disabled: !canAddNewItem,
           onPress: ReceiptAssignerMessage.SubmittedNewItem(),
-          children: "Add",
+          children: messages.actions.add,
         }),
       ),
       renderAdjustmentsGrid(h, {
@@ -709,7 +712,7 @@ export const ReceiptItemAssigner = Html.component({
         touchTarget: true,
         disabled: !splitResult.ok || baseShares === null,
         onPress: ReceiptAssignerMessage.ClickedApply(),
-        children: "Apply item split",
+        children: messages.receipt.apply,
       }),
     );
   },

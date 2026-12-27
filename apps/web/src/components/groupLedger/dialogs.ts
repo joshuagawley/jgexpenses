@@ -20,6 +20,7 @@ import { InviteMembersDialog } from "#/components/InviteMembersDialog.ts";
 import { SettlementDialog } from "#/components/SettlementDialog.ts";
 import { SplitBankDialog } from "#/components/SplitBankDialog.ts";
 import { ImportSplitwiseFeature, ScheduledDialogFeature } from "#/features/appFeatures.ts";
+import { messages } from "#/i18n/index.ts";
 import type {
   BankTransaction,
   GroupSnapshot,
@@ -88,8 +89,8 @@ const renderEditEntry = (
     return SettlementDialog(h, {
       key: `edit:${entry.id}`,
       props: {
-        title: "Edit payment",
-        submitLabel: "Save changes",
+        title: messages.settleUp.editTitle,
+        submitLabel: messages.actions.saveChanges,
         currency: entry.currency,
         lines: [{ id: entry.id, label: entry.title, amountMinor: entry.amountMinor }],
         warning: null,
@@ -122,12 +123,12 @@ const renderDeleteEntry = (
 ) => {
   const entry = findEntry(workspace, entryId);
   if (!entry) return false;
-  const noun = entry.kind === "settlement" ? "payment" : "expense";
+  const isPayment = entry.kind === "settlement";
   return ConfirmDialog(h, {
-    title: `Delete ${noun}?`,
-    description: `Remove "${entry.title}" from the group ledger? This queues an offline deletion that syncs to all members.`,
-    cancelLabel: "Cancel",
-    confirmLabel: `Delete ${noun}`,
+    title: isPayment ? messages.entry.deletePaymentTitle : messages.entry.deleteExpenseTitle,
+    description: messages.entry.deleteWarning(entry.title),
+    cancelLabel: messages.actions.cancel,
+    confirmLabel: isPayment ? messages.entry.deletePayment : messages.entry.deleteExpense,
     confirmVariant: "danger",
     onCancel: GroupLedgerMessage.ClosedDialog(),
     onConfirm: GroupLedgerMessage.ConfirmedDeleteEntry(),
@@ -145,12 +146,15 @@ const renderSettleUp = (
   return SettlementDialog(h, {
     key: `settle:${groupId}`,
     props: {
-      title: "Settle up",
-      submitLabel: debts.length === 1 ? "Record payment" : "Record payments",
+      title: messages.settleUp.title,
+      submitLabel: debts.length === 1 ? messages.settleUp.recordOne : messages.settleUp.recordMany,
       currency: group.baseCurrency,
       lines: debts.map((d) => ({
         id: d.otherUserId,
-        label: d.direction === "debt" ? `You pay ${d.otherName}` : `${d.otherName} pays you`,
+        label:
+          d.direction === "debt"
+            ? messages.settleUp.youPay(d.otherName)
+            : messages.settleUp.paysYou(d.otherName),
         amountMinor: d.amountMinor,
       })),
       warning: unsyncedWarning(group),

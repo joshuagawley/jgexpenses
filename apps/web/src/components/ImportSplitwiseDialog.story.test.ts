@@ -69,7 +69,7 @@ describe("ImportSplitwiseDialog", () => {
         expect(play.root.emitted).toEqual([ImportSplitwiseEvents.Imported({ groupId: "g-twins" })]);
 
         yield* play.click(HtmlLocator.role("combobox", { name: "Priya S · owes £5.00" }));
-        yield* play.click(HtmlLocator.role("option", { name: "Jordan Green (you)" }));
+        yield* play.click(HtmlLocator.role("option", { name: "Jordan Green (You)" }));
         yield* play
           .expect(HtmlLocator.role("button", { name: "Import" }))
           .toHaveAttribute("disabled");

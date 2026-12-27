@@ -1,4 +1,5 @@
 import type { Html } from "@effect/ui/html";
+import { messages } from "#/i18n/index.ts";
 import {
   conditionCount,
   type FilterMember,
@@ -39,30 +40,30 @@ const renderConditions = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>) => {
     .class("grid grid-cols-2 gap-3")
     .children(
       NativeSelect(h, {
-        ariaLabel: "Member",
+        ariaLabel: messages.ledger.member,
         value: filter.memberId ?? "",
         className: SELECT_CLS,
         options: [
-          { value: "", label: "All members" },
+          { value: "", label: messages.ledger.allMembers },
           ...props.members.map((m) => ({ value: m.userId, label: m.name })),
         ],
         onChange: (value) => change({ memberId: orNull(value) }),
       }),
       NativeSelect(h, {
-        ariaLabel: "Type",
+        ariaLabel: messages.ledger.type,
         value: filter.kind ?? "",
         className: SELECT_CLS,
         options: [
-          { value: "", label: "All types" },
-          { value: "expense", label: "Expenses" },
-          { value: "settlement", label: "Settlements" },
+          { value: "", label: messages.ledger.allTypes },
+          { value: "expense", label: messages.ledger.expenses },
+          { value: "settlement", label: messages.ledger.settlements },
         ],
         onChange: (value) =>
           change({ kind: value === "expense" || value === "settlement" ? value : null }),
       }),
       TextField(h, {
         key: "ledger-filter-from",
-        label: "From",
+        label: messages.ledger.from,
         type: "date",
         value: filter.from ?? "",
         attrs: filter.to === null ? {} : { max: filter.to },
@@ -70,18 +71,18 @@ const renderConditions = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>) => {
       }),
       TextField(h, {
         key: "ledger-filter-to",
-        label: "To",
+        label: messages.ledger.to,
         type: "date",
         value: filter.to ?? "",
         attrs: filter.from === null ? {} : { min: filter.from },
         onInput: (value) => change({ to: orNull(value) }),
       }),
       NativeSelect(h, {
-        ariaLabel: "Currency",
+        ariaLabel: messages.ledger.currency,
         value: filter.currency ?? "",
         className: SELECT_CLS,
         options: [
-          { value: "", label: "All currencies" },
+          { value: "", label: messages.ledger.allCurrencies },
           ...props.currencies.map((currency) => ({ value: currency, label: currency })),
         ],
         onChange: (value) => change({ currency: orNull(value) }),
@@ -101,8 +102,8 @@ export const LedgerFilterBar = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>)
         h.input
           .attrs({
             type: "search",
-            "aria-label": "Search expenses",
-            placeholder: "Description or merchant",
+            "aria-label": messages.ledger.search,
+            placeholder: messages.ledger.searchHint,
             autocomplete: "off",
           })
           .class(INPUT_BASE_CLS, "min-w-0 flex-1 border-surface-input-border")
@@ -116,7 +117,7 @@ export const LedgerFilterBar = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>)
           })
           .class(buttonClasses({ variant: "secondary", touchTarget: true, className: "shrink-0" }))
           .on("click", props.onToggle)
-          .children(count > 0 ? `Filters (${count})` : "Filters"),
+          .children(count > 0 ? messages.ledger.filtersOn(count) : messages.ledger.filters),
       ),
       props.open && renderConditions(h, props),
       isFiltering(filter) &&
@@ -126,13 +127,13 @@ export const LedgerFilterBar = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>)
             h.span
               .attr("role", "status")
               .class("tabular-nums")
-              .children(`Showing ${props.shownCount} of ${props.totalCount}`),
+              .children(messages.ledger.showing(props.shownCount, props.totalCount)),
             Button(h, {
               variant: "link",
               size: "sm",
               touchTarget: true,
               onPress: props.onChange(NO_FILTER),
-              children: "Clear filters",
+              children: messages.ledger.clearFilters,
             }),
           ),
     );
@@ -141,6 +142,6 @@ export const LedgerFilterBar = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>)
 /** Stands in for the ledger when filters leave nothing to show. */
 export const NoLedgerMatches = <M>(h: Html.H<M>) =>
   EmptyState(h, {
-    title: "No matches",
-    message: "Nothing in this ledger matches your search and filters.",
+    title: messages.ledger.noMatchesTitle,
+    message: messages.ledger.noMatches,
   });

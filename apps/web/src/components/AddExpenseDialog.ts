@@ -72,23 +72,23 @@ type Repeat = typeof Repeat.Type;
 const ExpenseForm = Validation.make(
   {
     description: {
-      required: "Enter a description.",
-      rules: [[(v) => v.trim().length > 0, "Enter a description."]],
+      required: messages.expenseForm.descriptionRequired,
+      rules: [[(v) => v.trim().length > 0, messages.expenseForm.descriptionRequired]],
     },
     currency: {
-      required: "Select a currency.",
+      required: messages.expenseForm.currencyRequired,
     },
     payerId: {
-      required: "Select who paid.",
+      required: messages.expenseForm.payerRequired,
     },
     occurredOn: {
-      required: "Pick a date.",
-      rules: [[(v) => isValidIsoDate(v), "Choose a valid start date."]],
+      required: messages.expenseForm.dateRequired,
+      rules: [[(v) => isValidIsoDate(v), messages.expenseForm.startDateInvalid]],
     },
     amount: {
       value: Schema.NullOr(Schema.Number),
       isEmpty: (v) => v === null,
-      required: "Enter an amount.",
+      required: messages.expenseForm.amountRequired,
       rules: [
         [(v) => v !== null && Number.isFinite(v) && v > 0, positiveAmountMessage()],
         [(v, values) => isSupportedAmount(v, values.currency), AMOUNT_LIMIT_MESSAGE],
@@ -99,13 +99,16 @@ const ExpenseForm = Validation.make(
     },
     endDate: {
       rules: [
-        [(v, values) => values.repeat === "never" || isValidIsoDate(v), "Choose a valid end date."],
+        [
+          (v, values) => values.repeat === "never" || isValidIsoDate(v),
+          messages.expenseForm.endDateInvalid,
+        ],
         [
           (v, values) =>
             values.repeat === "never" ||
             !isValidIsoDate(values.occurredOn) ||
             v >= values.occurredOn,
-          "End date must be on or after the start date.",
+          messages.errors.endDateBeforeStart,
         ],
       ],
     },
@@ -299,7 +302,7 @@ const renderMemberSplitRow = (
     case "shares":
       return renderWeightedRow(h, {
         key: `shares-${member.userId}`,
-        label: `${member.name} shares`,
+        label: messages.split.sharesOf(member.name),
         name: `shares-${member.userId}`,
         memberName: member.name,
         value: opts.shareWeights[member.userId] ?? 1,
@@ -312,7 +315,7 @@ const renderMemberSplitRow = (
     case "percent":
       return renderWeightedRow(h, {
         key: `pct-${member.userId}`,
-        label: `${member.name} %`,
+        label: messages.split.percentOf(member.name),
         name: `pct-${member.userId}`,
         memberName: member.name,
         value: opts.percentValues[member.userId] ?? 0,
@@ -345,7 +348,7 @@ const repeatSplitError = (model: AddExpenseModel, baseCurrency: string): string 
   model.form.values.repeat !== "never" &&
   model.splitMode === "exact" &&
   model.form.values.currency !== baseCurrency
-    ? "Exact amounts would stop adding up as the exchange rate changes. Split by shares or % instead."
+    ? messages.expenseForm.exactCannotRepeat
     : null;
 
 /** Whether the form changes something saved, rather than adding to it. */
@@ -355,8 +358,8 @@ const isChange = (props: AddExpenseProps): boolean =>
 const titleFor = (props: AddExpenseProps): string => {
   if (props.recurring) return messages.repeatingExpense.editTitle;
   if (props.recurring === null) return messages.repeatingExpense.addTitle;
-  if (props.initialEntry) return "Edit expense";
-  return props.bankTransaction ? "Split transaction" : "Add expense";
+  if (props.initialEntry) return messages.expenseForm.editTitle;
+  return props.bankTransaction ? messages.expenseForm.splitTitle : messages.expenseForm.addTitle;
 };
 
 const initialRepeat = ({ recurring }: AddExpenseProps): Repeat => {
@@ -375,7 +378,7 @@ const splitErrorToShow = (
 ): string | null => {
   const { currency, repeat } = model.form.values;
   if (model.form.submitted && targetBaseMinor === null && repeat === "never") {
-    return `No exchange rate cached for ${currency} to ${baseCurrency}.`;
+    return messages.expenseForm.noCachedRate(currency, baseCurrency);
   }
   const repeatError = repeatSplitError(model, baseCurrency);
   if (repeatError !== null || built.ok) return repeatError;
@@ -515,9 +518,9 @@ const renderFooter = (
   return [
     ...(alert !== false ? [alert] : []),
     DialogFooter(h, {
-      cancelLabel: "Cancel",
+      cancelLabel: messages.actions.cancel,
       onCancel: AddExpenseMessage.Cancelled(),
-      submitLabel: isChange(props) ? "Save changes" : "Save",
+      submitLabel: isChange(props) ? messages.actions.saveChanges : messages.actions.save,
       submitDisabled: repeating && busy,
     }),
   ];
@@ -755,7 +758,7 @@ export const AddExpenseDialog = Html.component({
       onClose: AddExpenseMessage.Cancelled(),
       discard: {
         open: model.confirmingDiscard,
-        what: isChange(h.props) ? "edit" : "expense",
+        title: isChange(h.props) ? messages.discard.edit : messages.discard.expense,
         onKeep: AddExpenseMessage.KeptEditing(),
         onDiscard: AddExpenseMessage.Discarded(),
       },
@@ -768,20 +771,20 @@ export const AddExpenseDialog = Html.component({
               children: [
                 TextField(h, {
                   key: "description",
-                  label: "Description",
+                  label: messages.expenseForm.description,
                   value: model.form.values.description,
                   field: descField,
                   error: descError,
                   type: "text",
                   name: "description",
-                  placeholder: "Sainos shop, Eurostar coffee…",
+                  placeholder: messages.expenseForm.descriptionExample,
                   initialFocusDialog: dialog,
                   onInput: (value) => AddExpenseMessage.ChangedDescription({ value }),
                   onBlur: AddExpenseMessage.BlurredDescription(),
                 }),
                 TextField(h, {
                   key: "occurred-on",
-                  label: repeating ? "Start date" : "Date",
+                  label: repeating ? messages.expenseForm.startDate : messages.expenseForm.date,
                   name: "occurredOn",
                   type: "date",
                   value: model.form.values.occurredOn,
@@ -794,7 +797,7 @@ export const AddExpenseDialog = Html.component({
                 h.div.class("grid grid-cols-[1fr_6rem] gap-2").children(
                   NumberInputField(h, {
                     key: "amount",
-                    label: "Amount",
+                    label: messages.expenseForm.amount,
                     name: "amount",
                     value: amount,
                     error: amountError,
@@ -808,7 +811,7 @@ export const AddExpenseDialog = Html.component({
                   }),
                   SelectField(h, {
                     key: "currency",
-                    label: "Currency",
+                    label: messages.expenseForm.currency,
                     name: "currency",
                     value: currency,
                     items: currencyOptions,
@@ -824,12 +827,17 @@ export const AddExpenseDialog = Html.component({
                     tabular: true,
                     children:
                       targetBaseMinor !== null
-                        ? `≈ ${formatMinor(targetBaseMinor, h.props.group.baseCurrency)} in group currency${rateNote(conversion)}`
-                        : `No saved exchange rate for ${currency} → ${h.props.group.baseCurrency}.`,
+                        ? [
+                            messages.expenseForm.inGroupCurrency(
+                              formatMinor(targetBaseMinor, h.props.group.baseCurrency),
+                            ),
+                            ...rateNote(conversion),
+                          ].join(" · ")
+                        : messages.expenseForm.noSavedRate(currency, h.props.group.baseCurrency),
                   }),
                 SelectField(h, {
                   key: "payer",
-                  label: "Paid by",
+                  label: messages.expenseForm.paidBy,
                   name: "payerId",
                   value: model.form.values.payerId,
                   items: people.map((m) => ({
@@ -850,10 +858,10 @@ export const AddExpenseDialog = Html.component({
                         variant: "small",
                         weight: "semibold",
                         tone: "secondary",
-                        children: "Split",
+                        children: messages.split.title,
                       }),
                       SegmentedControl(h, {
-                        ariaLabel: "Split mode",
+                        ariaLabel: messages.split.mode,
                         options: SPLIT_MODE_OPTIONS,
                         value: model.splitMode,
                         onSelect: (mode) => AddExpenseMessage.SelectedSplitMode({ mode }),
@@ -884,7 +892,7 @@ export const AddExpenseDialog = Html.component({
                     (model.splitMode === "exact" || model.splitMode === "percent") &&
                     KeyValueRow(h, {
                       size: "sm",
-                      label: "Split total",
+                      label: messages.split.total,
                       value: formatMinor(targetBaseMinor, h.props.group.baseCurrency),
                     }),
                 ),

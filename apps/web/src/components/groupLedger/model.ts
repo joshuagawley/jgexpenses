@@ -8,6 +8,7 @@ import {
   WORKSPACE_ERROR_TOAST_ID,
 } from "#/commands/WorkspaceCommands.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
+import { messages } from "#/i18n/index.ts";
 import { AppNavigation, AppRoute } from "#/routes.ts";
 import { LedgerFilter, NO_FILTER } from "#/state/ledgerFilter.ts";
 import {
@@ -65,17 +66,17 @@ export const pushGroupCommand = (groupId: string) =>
 export const pageTitleFor = (route: AppRoute, activeGroup: GroupSnapshot | undefined): string => {
   switch (route._tag) {
     case "Settings":
-      return "Settings";
+      return messages.pages.settings;
     case "Inbox":
-      return "Bank inbox";
+      return messages.pages.bankInbox;
     case "All":
-      return "All expenses";
+      return messages.pages.allExpenses;
     case "Groups":
-      return "Groups";
+      return messages.pages.groups;
     case "Join":
-      return "Join group";
+      return messages.pages.joinGroup;
     default:
-      return activeGroup?.name ?? "Expenses";
+      return activeGroup?.name ?? messages.pages.expenses;
   }
 };
 
@@ -84,9 +85,10 @@ export const documentTitleFor = (
   activeGroup: GroupSnapshot | undefined,
 ): string => {
   if (!model.workspaceLoaded) return "JGExpenses";
-  if (model.workspace.auth.mode === "unauthenticated") return "Sign in · JGExpenses";
+  if (model.workspace.auth.mode === "unauthenticated")
+    return `${messages.pages.signIn} · JGExpenses`;
   if (model.workspace.currentUser.needsDisplayName === true) {
-    return "Set display name · JGExpenses";
+    return `${messages.pages.setDisplayName} · JGExpenses`;
   }
   return `${pageTitleFor(model.route, activeGroup)} · JGExpenses`;
 };
@@ -188,4 +190,7 @@ export const failedItemsForRoute = (
 export const unsyncedWarning = (group: GroupSnapshot): string | null =>
   group.pendingCount === 0
     ? null
-    : `Other members may see ${formatMinor(group.yourSyncedNetMinor, group.baseCurrency)} until ${group.pendingCount} unsynced ${group.pendingCount === 1 ? "change syncs" : "changes sync"}.`;
+    : messages.sync.othersSee(
+        formatMinor(group.yourSyncedNetMinor, group.baseCurrency),
+        group.pendingCount,
+      );

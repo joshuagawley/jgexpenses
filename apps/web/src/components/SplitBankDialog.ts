@@ -2,6 +2,7 @@ import { UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
 import { formatMinor } from "#/design/MoneyText.ts";
+import { messages } from "#/i18n/index.ts";
 import { BankTransaction, GroupSnapshot } from "#/state/ledgerSelectors.ts";
 import { DialogFooter, FormSurface, ModalDialog, SelectField } from "#/ui/index.ts";
 
@@ -43,7 +44,7 @@ export const SplitBankDialog = Html.component({
   },
   view: (h, model) =>
     ModalDialog(h, {
-      title: "Split transaction",
+      title: messages.expenseForm.splitTitle,
       description: `${h.props.item.merchant} · ${formatMinor(h.props.item.amountMinor, h.props.item.currency)}`,
       onClose: SplitBankMessage.Cancelled(),
       children: () =>
@@ -52,7 +53,7 @@ export const SplitBankDialog = Html.component({
           children: [
             SelectField(h, {
               key: "group",
-              label: "Group",
+              label: messages.inbox.group,
               name: "groupId",
               value: model.targetGroupId,
               items: h.props.groups.map((grp) => ({
@@ -62,9 +63,9 @@ export const SplitBankDialog = Html.component({
               onPicked: (groupId) => SplitBankMessage.ChangedGroup({ groupId }),
             }),
             DialogFooter(h, {
-              cancelLabel: "Cancel",
+              cancelLabel: messages.actions.cancel,
               onCancel: SplitBankMessage.Cancelled(),
-              submitLabel: "Continue",
+              submitLabel: messages.actions.continue,
             }),
           ],
         }),

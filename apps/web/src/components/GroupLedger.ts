@@ -613,7 +613,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
               action: {
                 _tag: "add",
                 id: `bank-dismissed:${bankId}`,
-                title: `${row.merchant} marked as not shared`,
+                title: messages.inbox.markedNotShared(row.merchant),
                 type: "info",
                 timeout: 10_000,
               },
@@ -642,9 +642,9 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       $,
       { workspace, bankName, importedCount, duplicateCount, skippedCount },
     ) => {
-      const parts = [`${importedCount} imported from ${bankName}`];
-      if (duplicateCount > 0) parts.push(`${duplicateCount} already in inbox`);
-      if (skippedCount > 0) parts.push(`${skippedCount} credits/transfers skipped`);
+      const parts = [messages.inbox.imported(importedCount, bankName)];
+      if (duplicateCount > 0) parts.push(messages.inbox.duplicates(duplicateCount));
+      if (skippedCount > 0) parts.push(messages.inbox.skipped(skippedCount));
       return clearErrorToast(
         $,
         $.evolve(loadedWorkspace($.model, workspace)).run(
@@ -776,22 +776,21 @@ const renderCrashFallback = (h: Html.H<typeof ShellMessage.Type>, cause: Cause.C
   CenteredPage(h, {
     gap: "md",
     children: [
-      Heading(h, { level: 1, children: "Something went wrong" }),
+      Heading(h, { level: 1, children: messages.loading.crashTitle }),
       Text(h, {
         as: "p",
-        children:
-          "The page stopped working. Everything you had saved is still on this device. Reload to carry on.",
+        children: messages.loading.crashMessage,
       }),
       Button(h, {
         variant: "primary",
         fullWidth: true,
         onPress: ShellMessage.Reloaded(),
-        children: "Reload page",
+        children: messages.loading.reloadPage,
       }),
       h.details
         .class("text-small text-text-secondary")
         .children(
-          h.summary.class("cursor-pointer py-2").children("Technical details"),
+          h.summary.class("cursor-pointer py-2").children(messages.loading.technicalDetails),
           h.pre
             .class("max-h-60 overflow-auto whitespace-pre-wrap break-words")
             .children(Cause.pretty(cause)),
@@ -834,7 +833,7 @@ const GroupLedgerShell = Html.component({
               const bankId = dismissedBankId(toastId);
               return bankId === undefined
                 ? undefined
-                : { label: "Undo", onPress: ShellMessage.PressedUndo({ bankId }) };
+                : { label: messages.actions.undo, onPress: ShellMessage.PressedUndo({ bankId }) };
             },
           }),
         ),

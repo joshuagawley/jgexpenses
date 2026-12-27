@@ -1,4 +1,5 @@
 import { formatAmount } from "#/i18n/amountText.ts";
+import { messages } from "#/i18n/index.ts";
 import { currencyExponent } from "#/state/splitMath.ts";
 
 export const MAX_EXPENSE_AMOUNT = 1_000_000_000;
@@ -8,9 +9,11 @@ export const exampleAmount = (value: number, digits = 2): string =>
   digits === 0 ? String(value * 100) : formatAmount(value, digits, digits);
 
 export const positiveAmountMessage = (example = 16.4): string =>
-  `Enter a positive amount (e.g. ${exampleAmount(example)}).`;
+  messages.expenseForm.amountPositive(exampleAmount(example));
 
-export const AMOUNT_LIMIT_MESSAGE = `Enter an amount up to ${formatAmount(MAX_EXPENSE_AMOUNT, 0)}.`;
+export const AMOUNT_LIMIT_MESSAGE = messages.expenseForm.amountTooLarge(
+  formatAmount(MAX_EXPENSE_AMOUNT, 0),
+);
 
 /** Today as `YYYY-MM-DD` in the user's own time zone. */
 export const localIsoDate = (): string => new Date().toLocaleDateString("en-CA");
@@ -34,7 +37,7 @@ export const validateAmount = (
   showError: boolean,
 ): string | null => {
   if (!showError) return null;
-  if (amount === null) return "Enter an amount.";
+  if (amount === null) return messages.expenseForm.amountRequired;
   if (!Number.isFinite(amount) || amount <= 0) {
     return positiveAmountMessage();
   }

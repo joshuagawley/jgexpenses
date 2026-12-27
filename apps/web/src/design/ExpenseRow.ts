@@ -1,5 +1,6 @@
 import type { Html } from "@effect/ui/html";
 import { type DateParts, formatDateParts, formatMinor } from "#/design/MoneyText.ts";
+import { messages } from "#/i18n/index.ts";
 import type { LedgerEntry } from "#/state/ledgerSelectors.ts";
 import {
   EmptyState,
@@ -53,8 +54,16 @@ const renderDateBlock = <M>(h: Html.H<M>, parts: Pick<DateParts, "day" | "monthS
     }),
   );
 
+/** E.g. "Megan paid £5.00". */
+export const whoPaid = (entry: LedgerEntry, amount: string): string =>
+  entry.payerIsMe
+    ? messages.entry.youPaid(amount)
+    : messages.entry.personPaid(entry.payerName, amount);
+
 const renderUnsyncedBadge = <M>(h: Html.H<M>, unsynced: boolean) =>
-  unsynced ? StatusDot(h, { tone: "warning", label: "Unsynced", nowrap: true }) : false;
+  unsynced
+    ? StatusDot(h, { tone: "warning", label: messages.entry.unsynced, nowrap: true })
+    : false;
 
 type DivElement<M> = ReturnType<typeof renderDateBlock<M>>;
 
@@ -84,7 +93,7 @@ const renderLedgerRowShell = <M>(
 const settlementMetaParts = (entry: LedgerEntry, showGroupName: boolean): string[] => {
   const parts: string[] = [];
   if (showGroupName) parts.push(entry.groupName);
-  if (entry.scheduledSettlementId) parts.push("Scheduled");
+  if (entry.scheduledSettlementId) parts.push(messages.entry.scheduled);
   if (entry.note) parts.push(entry.note);
   return parts;
 };
@@ -110,7 +119,7 @@ const renderSettlementRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: Expen
             ),
       ),
     trailing: h.div.class("shrink-0 text-right leading-snug tabular-nums").children(
-      Text(h, { as: "div", variant: "small", tone: "secondary", children: "Settled" }),
+      Text(h, { as: "div", variant: "small", tone: "secondary", children: messages.entry.settled }),
       Text(h, {
         as: "div",
         weight: "semibold",
@@ -130,12 +139,13 @@ const renderExpenseRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseL
 
   const metaParts: string[] = [];
   if (props.showGroupName) metaParts.push(entry.groupName);
-  metaParts.push(`${entry.payerName} paid ${paidFormatted}`);
-  if (entry.recurringExpenseId) metaParts.push("Repeats");
-  if (entry.fxIsEstimate) metaParts.push("Est. rate");
+  metaParts.push(whoPaid(entry, paidFormatted));
+  if (entry.recurringExpenseId) metaParts.push(messages.entry.repeats);
+  if (entry.fxIsEstimate) metaParts.push(messages.entry.estimatedRate);
 
   const impactTone = entry.impactType === "credit" ? "credit" : "debt";
-  const impactLabel = entry.impactType === "credit" ? "You lent" : "You borrowed";
+  const impactLabel =
+    entry.impactType === "credit" ? messages.entry.youLent : messages.entry.youBorrowed;
 
   return renderLedgerRowShell(h, {
     isSelected: props.selectedEntryId === entry.id,
@@ -179,7 +189,7 @@ const renderExpenseRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseL
 export const ExpenseList = <M>(h: Html.H<M>, props: ExpenseListProps<M>) => {
   if (props.entries.length === 0) {
     return EmptyState(h, {
-      message: "No expenses yet. Add one offline to get started.",
+      message: messages.ledger.empty,
     });
   }
 

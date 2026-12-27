@@ -1,4 +1,5 @@
 import type { Html } from "@effect/ui/html";
+import { messages } from "#/i18n/index.ts";
 import { DATE_LOCALE, NUMBER_LOCALE } from "#/i18n/locale.ts";
 import { ledgerCoreReady } from "#/state/ledgerCore.ts";
 import { currency_exponent } from "#/wasm/jgexpenses_core_wasm.js";
@@ -103,7 +104,12 @@ export interface DateParts {
 export const formatDateParts = (isoDate: string, locale?: string): DateParts => {
   const d = new Date(isoDate);
   if (Number.isNaN(d.getTime())) {
-    return { day: "--", monthShort: "---", dayMonth: "Unknown", monthYear: "Unknown" };
+    return {
+      day: "--",
+      monthShort: "---",
+      dayMonth: messages.dates.unknown,
+      monthYear: messages.dates.unknown,
+    };
   }
   const formats = locale === undefined ? REGION_DATE_FORMATS : dateFormats(locale);
   return {

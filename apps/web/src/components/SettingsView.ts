@@ -14,6 +14,7 @@ import {
   UpdateDisplayName,
 } from "#/commands/WorkspaceCommands.ts";
 import { CommandFailedFields } from "#/components/dialogHelpers.ts";
+import { messages } from "#/i18n/index.ts";
 import { AppNavigation } from "#/routes.ts";
 import {
   SessionErrorAtom,
@@ -39,10 +40,10 @@ import {
 const DisplayNameValidation = Validation.make(
   {
     displayName: {
-      required: "Enter a display name.",
+      required: messages.profile.displayNameRequired,
       rules: [
-        [(v) => v.trim().length > 0, "Enter a display name."],
-        [(v) => v.trim().length <= 80, "Display name must be 80 characters or fewer."],
+        [(v) => v.trim().length > 0, messages.profile.displayNameRequired],
+        [(v) => v.trim().length <= 80, messages.errors.displayNameTooLong({ max: 80 })],
       ],
     },
   },
@@ -109,15 +110,15 @@ export const DisplayNameForm = Html.component({
         props: { ...fieldValidationProps(nameField), disabled: busy },
         view: (field) =>
           field.root(h.div.class("space-y-1")).children(
-            field.label(h.label.class("sr-only")).children("Display name"),
+            field.label(h.label.class("sr-only")).children(messages.profile.displayName),
             h.div.class("flex gap-2").children(
               field
                 .control(h.input)
                 .attrs({
                   type: "text",
                   name: "displayName",
-                  placeholder: "Your name",
-                  "aria-label": "Display name",
+                  placeholder: messages.settings.yourName,
+                  "aria-label": messages.profile.displayName,
                 })
                 .class(
                   "min-w-0 flex-1",
@@ -133,7 +134,7 @@ export const DisplayNameForm = Html.component({
                 size: "sm",
                 disabled: busy || unchanged,
                 className: "min-h-[36px] shrink-0 px-3",
-                children: busy ? "Saving…" : "Save",
+                children: busy ? messages.actions.saving : messages.actions.save,
               }),
             ),
             field.error(h.span.class(FIELD_ERROR_CLS))?.children(nameError ?? false),
@@ -144,14 +145,14 @@ export const DisplayNameForm = Html.component({
 });
 
 const THEME_OPTIONS = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
+  { value: "system", label: messages.settings.system },
+  { value: "light", label: messages.settings.light },
+  { value: "dark", label: messages.settings.dark },
 ] as const;
 
 const SHORTCUT_OPTIONS = [
-  { value: "on", label: "On" },
-  { value: "off", label: "Off" },
+  { value: "on", label: messages.settings.on },
+  { value: "off", label: messages.settings.off },
 ] as const;
 
 const SettingsMessage = UiSchema.TaggedEnum({
@@ -180,7 +181,7 @@ const renderAccountAction = (h: Html.H<SettingsMsg>, auth: AuthState) => {
       size: "sm",
       className: "min-h-[36px] px-3",
       onPress: SettingsMessage.ClickedSignOut(),
-      children: "Sign out",
+      children: messages.actions.signOut,
     });
   }
   return Button(h, {
@@ -188,7 +189,7 @@ const renderAccountAction = (h: Html.H<SettingsMsg>, auth: AuthState) => {
     size: "sm",
     className: "min-h-[36px] px-3",
     onPress: SettingsMessage.ClickedSignOut(),
-    children: "Sign in",
+    children: messages.actions.signIn,
   });
 };
 
@@ -240,7 +241,7 @@ export const SettingsView = Html.component({
           }),
         ),
       ),
-    ExportedAccount: ($) => $.run(toastSuccess("account-exported", "Account data exported")),
+    ExportedAccount: ($) => $.run(toastSuccess("account-exported", messages.settings.exported)),
     RequestedDeleteAccount: ($) => $.evolve({ confirmingDeleteAccount: true }),
     CancelledDeleteAccount: ($) => $.evolve({ confirmingDeleteAccount: false }),
     ConfirmedDeleteAccount: ($) =>
@@ -256,7 +257,7 @@ export const SettingsView = Html.component({
       $.run(
         WorkspaceAtom.set(workspace),
         AppNavigation.Home.push().pipe(Command.asNoop),
-        toastSuccess("account-deleted", "Account deleted"),
+        toastSuccess("account-deleted", messages.settings.deleted),
       ),
     UpdatedWorkspace: ($, { workspace }) => $.run(WorkspaceAtom.set(workspace)),
     Failed: ($, { error }) =>
@@ -276,10 +277,10 @@ export const SettingsView = Html.component({
 
     return h.div.class("divide-y divide-surface-hairline").children(
       SettingRow(h, {
-        title: "Appearance",
-        description: "Choose light, dark, or match your system setting.",
+        title: messages.settings.appearance,
+        description: messages.settings.appearanceHint,
         control: SegmentedControl(h, {
-          ariaLabel: "Appearance theme",
+          ariaLabel: messages.settings.appearanceTheme,
           options: THEME_OPTIONS,
           value: theme,
           onSelect: (next) => SettingsMessage.SelectedTheme({ theme: next }),
@@ -287,10 +288,10 @@ export const SettingsView = Html.component({
       }),
 
       SettingRow(h, {
-        title: "Keyboard shortcut",
-        description: "Press N to add an expense.",
+        title: messages.settings.shortcut,
+        description: messages.settings.shortcutHint,
         control: SegmentedControl(h, {
-          ariaLabel: "Keyboard shortcut",
+          ariaLabel: messages.settings.shortcut,
           options: SHORTCUT_OPTIONS,
           value: shortcuts ? "on" : "off",
           onSelect: (choice) => SettingsMessage.ToggledShortcuts({ enabled: choice === "on" }),
@@ -298,10 +299,10 @@ export const SettingsView = Html.component({
       }),
 
       SettingRow(h, {
-        title: "Account",
+        title: messages.settings.account,
         description:
           workspace.auth.mode === "unauthenticated"
-            ? "Not signed in"
+            ? messages.settings.notSignedIn
             : `${workspace.currentUser.displayName} · ${workspace.currentUser.email}`,
         control: Inline(h, {
           wrap: true,
@@ -311,8 +312,8 @@ export const SettingsView = Html.component({
 
       workspace.auth.mode !== "unauthenticated" &&
         SettingRow(h, {
-          title: "Display name",
-          description: "Shown to other members in your shared groups.",
+          title: messages.profile.displayName,
+          description: messages.settings.displayNameHint,
           control: DisplayNameForm(h, {
             key: `${workspace.currentUser.userId}:${workspace.currentUser.displayName}`,
             props: {
@@ -328,10 +329,10 @@ export const SettingsView = Html.component({
       workspace.auth.allowDevAuth &&
         workspace.auth.devUsers.length > 0 &&
         SettingRow(h, {
-          title: "Dev persona",
-          description: "Switch active local user to test invites and multi-member sync.",
+          title: messages.settings.devPersona,
+          description: messages.settings.devPersonaHint,
           control: NativeSelect(h, {
-            ariaLabel: "Dev persona",
+            ariaLabel: messages.settings.devPersona,
             value: workspace.currentUser.userId,
             options: workspace.auth.devUsers.map((u) => ({
               value: u.userId,
@@ -343,42 +344,43 @@ export const SettingsView = Html.component({
 
       workspace.auth.mode !== "unauthenticated" &&
         SettingRow(h, {
-          title: "Export data",
-          description: "Download your profile, shared group ledgers, and bank inbox as JSON.",
+          title: messages.settings.exportData,
+          description: messages.settings.exportHint,
           control: Button(h, {
             variant: "secondary",
             size: "sm",
             disabled: exporting,
             className: "min-h-[36px] shrink-0 px-3",
             onPress: SettingsMessage.ClickedExportAccount(),
-            children: exporting ? "Exporting…" : "Download JSON",
+            children: exporting ? messages.settings.exporting : messages.settings.downloadJson,
           }),
         }),
 
       workspace.auth.mode !== "unauthenticated" &&
         SettingRow(h, {
-          title: "Delete account",
+          title: messages.settings.deleteAccount,
           description:
             hasUnsettledBalances || hasPendingChanges
-              ? "Settle all group balances and sync pending changes before deleting your account."
-              : "Permanently delete your account and private bank data. Shared expenses stay in their groups, with your name removed.",
+              ? messages.settings.deleteBlocked
+              : messages.settings.deleteHint,
           control: Button(h, {
             variant: "danger",
             size: "sm",
             disabled: hasUnsettledBalances || hasPendingChanges || deletingAccount,
             className: "min-h-[36px] shrink-0 px-3",
             onPress: SettingsMessage.RequestedDeleteAccount(),
-            children: deletingAccount ? "Deleting…" : "Delete account",
+            children: deletingAccount
+              ? messages.settings.deletingAccount
+              : messages.settings.deleteAccount,
           }),
         }),
 
       model.confirmingDeleteAccount &&
         ConfirmDialog(h, {
-          title: "Delete your account?",
-          description:
-            'Your profile and private bank inbox will be permanently deleted. Historical expenses you participated in will remain in shared groups under "Deleted user".',
-          cancelLabel: "Cancel",
-          confirmLabel: "Delete my account",
+          title: messages.settings.deleteTitle,
+          description: messages.settings.deleteWarning,
+          cancelLabel: messages.actions.cancel,
+          confirmLabel: messages.settings.deleteConfirm,
           confirmVariant: "danger",
           onCancel: SettingsMessage.CancelledDeleteAccount(),
           onConfirm: SettingsMessage.ConfirmedDeleteAccount(),

@@ -3,6 +3,7 @@ import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
 import { CreateGroup, toastError } from "#/commands/WorkspaceCommands.ts";
 import { CommandFailedFields } from "#/components/dialogHelpers.ts";
+import { messages } from "#/i18n/index.ts";
 import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
 import { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 import {
@@ -24,8 +25,8 @@ const BASE_CURRENCY_OPTIONS = [
 const GroupForm = Validation.make(
   {
     name: {
-      required: "Enter a group name.",
-      rules: [[(v) => v.trim().length > 0, "Enter a group name."]],
+      required: messages.groups.nameRequired,
+      rules: [[(v) => v.trim().length > 0, messages.groups.nameRequired]],
     },
     baseCurrency: {
       value: Schema.Literals(["GBP", "EUR", "USD"]),
@@ -123,11 +124,11 @@ export const CreateGroupDialog = Html.component({
     const busy = h.isRunning(CreateGroup);
 
     return ModalDialog(h, {
-      title: "New group",
+      title: messages.groups.newTitle,
       onClose: CreateGroupMessage.Cancelled(),
       discard: {
         open: model.confirmingDiscard,
-        what: "group",
+        title: messages.discard.group,
         onKeep: CreateGroupMessage.KeptEditing(),
         onDiscard: CreateGroupMessage.Discarded(),
       },
@@ -141,21 +142,21 @@ export const CreateGroupDialog = Html.component({
               children: [
                 TextField(h, {
                   key: "name",
-                  label: "Group name",
+                  label: messages.groups.name,
                   value: model.form.values.name,
                   field: nameField,
                   error: nameError,
                   disabled: busy,
                   type: "text",
                   name: "groupName",
-                  placeholder: "Lisbon trip, Flat 4B…",
+                  placeholder: messages.groups.nameExample,
                   initialFocusDialog: dialog,
                   onInput: (value) => CreateGroupMessage.ChangedName({ value }),
                   onBlur: CreateGroupMessage.BlurredName(),
                 }),
                 SelectField(h, {
                   key: "baseCurrency",
-                  label: "Base currency",
+                  label: messages.groups.baseCurrency,
                   name: "baseCurrency",
                   value: model.form.values.baseCurrency,
                   items: BASE_CURRENCY_OPTIONS,
@@ -168,9 +169,9 @@ export const CreateGroupDialog = Html.component({
               ],
             }),
             DialogFooter(h, {
-              cancelLabel: "Cancel",
+              cancelLabel: messages.actions.cancel,
               onCancel: CreateGroupMessage.Cancelled(),
-              submitLabel: busy ? "Creating…" : "Create group",
+              submitLabel: busy ? messages.groups.creating : messages.groups.create,
               submitDisabled: busy,
             }),
           ],

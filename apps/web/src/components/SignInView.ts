@@ -1,6 +1,7 @@
 import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Redacted, Schema } from "effect";
+import { messages } from "#/i18n/index.ts";
 import {
   Alert,
   Button,
@@ -16,8 +17,8 @@ import {
 const EmailStepForm = Validation.make(
   {
     email: {
-      required: "Enter your email address.",
-      rules: [Validation.Rule.email("Enter a valid email address.")],
+      required: messages.signIn.emailRequired,
+      rules: [Validation.Rule.email(messages.errors.invalidEmail)],
     },
   },
   { mode: "onBlur" },
@@ -26,8 +27,8 @@ const EmailStepForm = Validation.make(
 const validateOtp = (otp: Redacted.Redacted<string>, showError: boolean): string | null => {
   if (!showError) return null;
   const trimmed = Redacted.value(otp).trim();
-  if (trimmed.length === 0) return "Enter the 6-digit code.";
-  if (!/^\d{6}$/.test(trimmed)) return "Enter the 6-digit code from your email.";
+  if (trimmed.length === 0) return messages.signIn.codeRequired;
+  if (!/^\d{6}$/.test(trimmed)) return messages.signIn.codeInvalid;
   return null;
 };
 
@@ -63,7 +64,7 @@ const renderEmailStepForm = (
     children: [
       TextField(h, {
         key: "email",
-        label: "Email address",
+        label: messages.signIn.email,
         value: email,
         field: emailField,
         error: emailError,
@@ -80,7 +81,7 @@ const renderEmailStepForm = (
         size: "lg",
         fullWidth: true,
         disabled: busy,
-        children: busy ? "Sending code…" : "Send sign-in code",
+        children: busy ? messages.signIn.sendingCode : messages.signIn.sendCode,
       }),
     ],
   });
@@ -97,7 +98,7 @@ const renderOtpStepForm = (
     children: [
       OtpInputField(h, {
         key: "otp",
-        label: "Verification code",
+        label: messages.signIn.code,
         name: "otp",
         value: otp,
         error: otpError,
@@ -110,7 +111,7 @@ const renderOtpStepForm = (
         size: "lg",
         fullWidth: true,
         disabled: busy,
-        children: busy ? "Signing in…" : "Verify and sign in",
+        children: busy ? messages.signIn.signingIn : messages.signIn.verify,
       }),
       Inline(h, {
         justify: "between",
@@ -121,7 +122,7 @@ const renderOtpStepForm = (
             size: "sm",
             disabled: busy,
             onPress: SignInMessage.ClickedResend(),
-            children: "Resend code",
+            children: messages.signIn.resendCode,
           }),
           Button(h, {
             variant: "ghost",
@@ -129,7 +130,7 @@ const renderOtpStepForm = (
             disabled: busy,
             className: "px-0 py-0 hover:bg-transparent",
             onPress: SignInMessage.ClickedChangeEmail(),
-            children: "Use a different email",
+            children: messages.signIn.changeEmail,
           }),
         ],
       }),
@@ -153,7 +154,7 @@ const renderSignInBody = (
     return Text(h, {
       as: "p",
       tone: "secondary",
-      children: "Email sign-in is not configured on this server.",
+      children: messages.errors.emailSignInUnavailable,
     });
   }
   if (opts.pendingEmail === null) {
@@ -237,8 +238,8 @@ export const SignInView = Html.component({
             className: "mt-1",
             children:
               pendingEmail !== null
-                ? `Enter the 6-digit code sent to ${pendingEmail}.`
-                : "Sign in to sync your shared group expenses and balances.",
+                ? messages.signIn.codeSent(pendingEmail)
+                : messages.signIn.intro,
           }),
         ),
 
@@ -246,7 +247,8 @@ export const SignInView = Html.component({
 
         Alert(h, {
           tone: "neutral",
-          message: h.props.inviteCode !== null ? `Group invite code: ${h.props.inviteCode}` : null,
+          message:
+            h.props.inviteCode !== null ? messages.signIn.inviteCode(h.props.inviteCode) : null,
         }),
 
         renderSignInBody(h, {

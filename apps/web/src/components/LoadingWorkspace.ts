@@ -1,4 +1,5 @@
 import type { Html } from "@effect/ui/html";
+import { messages } from "#/i18n/index.ts";
 import {
   Alert,
   Button,
@@ -141,7 +142,7 @@ export interface LoadingRightRailProps {
 
 export const LoadingRightRail = <M>(h: Html.H<M>, props: LoadingRightRailProps) =>
   h.aside
-    .attr("aria-label", "Balances and details")
+    .attr("aria-label", messages.balances.andDetails)
     .class("hidden flex-col gap-4 lg:sticky lg:top-8 lg:flex lg:self-start")
     .children(
       props.showRightRail &&
@@ -201,14 +202,14 @@ const renderFrostBody = <M>(h: Html.H<M>, props: LoadingFrostOverlayProps<M>) =>
                   variant: "primary",
                   size: "sm",
                   onPress: props.onRetry,
-                  children: "Try again",
+                  children: messages.loading.tryAgain,
                 }),
               props.onReload !== undefined &&
                 Button(h, {
                   variant: "secondary",
                   size: "sm",
                   onPress: props.onReload,
-                  children: "Reload page",
+                  children: messages.loading.reloadPage,
                 }),
             ],
           }),
@@ -223,7 +224,7 @@ const renderFrostBody = <M>(h: Html.H<M>, props: LoadingFrostOverlayProps<M>) =>
         .class(
           "h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-surface-border border-t-action-primary motion-reduce:animate-none",
         ),
-      Text(h, { as: "p", tone: "secondary", children: "Loading…" }),
+      Text(h, { as: "p", tone: "secondary", children: messages.loading.loading }),
     ],
   });
 };

@@ -1,6 +1,7 @@
 import type { Component } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import type { ToastProvider } from "@effect/ui-kit";
+import { messages } from "#/i18n/index.ts";
 import {
   FOCUS_RING_CLS,
   TOUCH_TARGET_CLS,
@@ -142,7 +143,7 @@ const TOAST_BUTTON_CLS = `shrink-0 rounded-sm font-semibold hover:underline ${FO
 
 export const ToastViewport = <M>(h: Html.H<M>, props: ToastViewportProps<M>) => {
   const { provider } = props;
-  const dismissLabel = props.dismissLabel ?? "Dismiss";
+  const dismissLabel = props.dismissLabel ?? messages.actions.dismiss;
   return provider
     .viewport(
       h.div.class(

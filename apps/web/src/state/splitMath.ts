@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { messages } from "#/i18n/index.ts";
 import {
   preview_fx_conversion,
   preview_receipt_split_json,
@@ -95,13 +96,13 @@ export const splitEqualForPayer = (
 
 const validateItemForReceipt = (item: ReceiptSplitLineItem): string | null => {
   if (item.name.trim().length === 0) {
-    return "Each receipt item needs a name.";
+    return messages.receipt.itemNeedsName;
   }
   if (!Number.isSafeInteger(item.totalMinor) || item.totalMinor < 0) {
-    return "Each item price must be zero or positive.";
+    return messages.receipt.itemNegative;
   }
   if (item.assignedTo.length === 0) {
-    return `Assign "${item.name}" to at least one person.`;
+    return messages.receipt.itemUnassigned(item.name);
   }
   return null;
 };
@@ -115,10 +116,10 @@ export const splitReceiptPreview = (input: {
   readonly paidBy?: string | undefined;
 }): ReceiptSplitPreviewResult => {
   if (input.taxMinor < 0 || input.tipMinor < 0 || input.discountMinor < 0) {
-    return { ok: false, error: "Tax, tip, and discount must be zero or positive." };
+    return { ok: false, error: messages.receipt.extrasNegative };
   }
   if (input.items.length === 0) {
-    return { ok: false, error: "Add at least one receipt item." };
+    return { ok: false, error: messages.receipt.empty };
   }
   for (const item of input.items) {
     const error = validateItemForReceipt(item);
@@ -144,7 +145,7 @@ export const splitReceiptPreview = (input: {
     return { ok: true, grandTotalMinor, shares };
   } catch {
     // The checks above cover every other reason the core rejects a receipt.
-    return { ok: false, error: "Discount exceeds items plus tax and tip." };
+    return { ok: false, error: messages.receipt.discountTooLarge };
   }
 };
 

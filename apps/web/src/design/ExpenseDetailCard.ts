@@ -1,5 +1,7 @@
 import type { Html } from "@effect/ui/html";
+import { whoPaid } from "#/design/ExpenseRow.ts";
 import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
+import { messages } from "#/i18n/index.ts";
 import { fxRateLabel, type LedgerEntry } from "#/state/ledgerSelectors.ts";
 import {
   Alert,
@@ -29,8 +31,8 @@ export interface ExpenseDetailCardProps<M, R = never> {
  */
 const renderScheduledMetaSection = <M>(h: Html.H<M>, entry: LedgerEntry) => {
   const schedule =
-    (entry.scheduledSettlementId && "Scheduled settlement") ||
-    (entry.recurringExpenseId && "Repeating expense");
+    (entry.scheduledSettlementId && messages.entry.scheduledSettlement) ||
+    (entry.recurringExpenseId && messages.entry.repeatingExpense);
   const note = entry.kind === "settlement" && entry.note;
   if (!schedule && !note) return false;
   return h.div.class("mt-4 border-t border-surface-hairline pt-3").children(
@@ -42,14 +44,14 @@ const renderScheduledMetaSection = <M>(h: Html.H<M>, entry: LedgerEntry) => {
           KeyValueRow(h, {
             size: "sm",
             boldValue: false,
-            label: "Schedule",
+            label: messages.entry.schedule,
             value: schedule,
           }),
         note &&
           KeyValueRow(h, {
             size: "sm",
             boldValue: false,
-            label: "Note",
+            label: messages.entry.note,
             value: note,
           }),
       ],
@@ -70,7 +72,8 @@ export const ExpenseDetailCard = <M, R = never>(
       : formatMinor(entry.amountMinor, entry.currency);
 
   const impactTone = entry.impactType === "credit" ? "credit" : "debt";
-  const impactLabel = entry.impactType === "credit" ? "You lent" : "You borrowed";
+  const impactLabel =
+    entry.impactType === "credit" ? messages.entry.youLent : messages.entry.youBorrowed;
 
   return Card(h, {
     padding: "md",
@@ -105,8 +108,8 @@ export const ExpenseDetailCard = <M, R = never>(
         className: "mt-0.5",
         children:
           entry.kind === "settlement"
-            ? `Settled · ${formatMinor(entry.amountMinor, entry.currency)}`
-            : `${entry.payerName} paid ${paidDisplay}`,
+            ? messages.entry.settledAmount(formatMinor(entry.amountMinor, entry.currency))
+            : whoPaid(entry, paidDisplay),
       }),
       renderScheduledMetaSection(h, entry),
       entry.concurrentEditFlagged &&
@@ -114,8 +117,7 @@ export const ExpenseDetailCard = <M, R = never>(
           tone: "warning",
           role: "status",
           className: "mt-3",
-          message:
-            "This expense was edited in two places at once, and the edits were combined. Check the shares.",
+          message: messages.entry.combinedEdits,
         }),
       (props.onEdit !== undefined || props.onDelete !== undefined) &&
         Inline(h, {
@@ -128,7 +130,7 @@ export const ExpenseDetailCard = <M, R = never>(
                 size: "sm",
                 touchTarget: true,
                 onPress: props.onEdit,
-                children: "Edit",
+                children: messages.actions.edit,
               }),
             props.onDelete !== undefined &&
               Button(h, {
@@ -136,7 +138,7 @@ export const ExpenseDetailCard = <M, R = never>(
                 size: "sm",
                 touchTarget: true,
                 onPress: props.onDelete,
-                children: "Delete",
+                children: messages.actions.delete,
               }),
           ],
         }),
@@ -166,7 +168,7 @@ export const ExpenseDetailCard = <M, R = never>(
             KeyValueRow(h, {
               size: "sm",
               boldValue: false,
-              label: "Original amount",
+              label: messages.entry.originalAmount,
               value: Text(h, {
                 as: "strong",
                 variant: "small",
@@ -177,7 +179,7 @@ export const ExpenseDetailCard = <M, R = never>(
             KeyValueRow(h, {
               size: "sm",
               boldValue: false,
-              label: "Exchange rate",
+              label: messages.entry.exchangeRate,
               value: Text(h, {
                 as: "strong",
                 variant: "small",
@@ -188,7 +190,7 @@ export const ExpenseDetailCard = <M, R = never>(
             KeyValueRow(h, {
               size: "sm",
               boldValue: false,
-              label: `Group base (${entry.baseCurrency})`,
+              label: messages.entry.groupBase(entry.baseCurrency),
               value: Text(h, {
                 as: "strong",
                 variant: "small",

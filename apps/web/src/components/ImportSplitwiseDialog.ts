@@ -8,9 +8,10 @@ import {
   toastError,
   toastSuccess,
 } from "#/commands/WorkspaceCommands.ts";
-import { CommandFailedFields, countOf, queryErrorMessage } from "#/components/dialogHelpers.ts";
+import { CommandFailedFields, queryErrorMessage } from "#/components/dialogHelpers.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
 import { ImportSplitwiseFeatureEvents } from "#/features/appFeatures.ts";
+import { messages } from "#/i18n/index.ts";
 import { PreviewSplitwiseQuery } from "#/queries/ledgerQueries.ts";
 import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
 import {
@@ -83,31 +84,30 @@ export const suggestMemberIds = (
 };
 
 const balanceLabel = (name: string, netMinor: number, currency: string) => {
-  if (netMinor === 0) return `${name} · settled up in Splitwise`;
+  if (netMinor === 0) return messages.splitwise.settledUp(name);
   const amount = formatMinor(netMinor, currency);
-  return netMinor > 0 ? `${name} · is owed ${amount}` : `${name} · owes ${amount}`;
+  return netMinor > 0
+    ? messages.splitwise.isOwed(name, amount)
+    : messages.splitwise.owes(name, amount);
 };
-
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 const summaryLines = (preview: SplitwisePreview): string[] => {
   const lines: string[] = [];
   if (preview.expenses + preview.settlements === 0) {
-    lines.push("Everything in this export is already in the group.");
+    lines.push(messages.splitwise.nothingNew);
   } else {
     lines.push(
-      `Adds ${plural(preview.expenses, "expense", "expenses")} and ${plural(preview.settlements, "payment", "payments")}.`,
+      messages.splitwise.adds(
+        messages.counts.expenses(preview.expenses),
+        messages.counts.payments(preview.settlements),
+      ),
     );
   }
   if (preview.already_recorded > 0) {
-    lines.push(
-      `${plural(preview.already_recorded, "row is", "rows are")} already here and will be skipped.`,
-    );
+    lines.push(messages.splitwise.alreadyHere(preview.already_recorded));
   }
   if (preview.no_effect > 0) {
-    lines.push(
-      `${plural(preview.no_effect, "row changes", "rows change")} no balances and will be skipped.`,
-    );
+    lines.push(messages.splitwise.noEffect(preview.no_effect));
   }
   return lines;
 };
@@ -125,13 +125,13 @@ const canSubmit = (
   new Set(memberIds).size === memberIds.length;
 
 const filePickerLabel = (loading: boolean, hasPreview: boolean) => {
-  if (loading) return "Reading…";
-  return hasPreview ? "Choose a different file" : "Choose CSV file";
+  if (loading) return messages.splitwise.reading;
+  return hasPreview ? messages.splitwise.chooseOther : messages.splitwise.chooseFile;
 };
 
 const renderFilePicker = (h: Html.H<ImportSplitwiseMsg>, loading: boolean, hasPreview: boolean) =>
   FilePicker(h, {
-    ariaLabel: "Splitwise export",
+    ariaLabel: messages.splitwise.file,
     label: filePickerLabel(loading, hasPreview),
     accept: [".csv", "text/csv"],
     maxSize: ByteSize.mebibytes(5),
@@ -147,7 +147,7 @@ const renderMapping = (
 ) => {
   const items = group.members.map((m) => ({
     value: m.userId,
-    label: m.isMe ? `${m.fullName} (you)` : m.fullName,
+    label: m.isMe ? messages.people.me(m.fullName) : m.fullName,
   }));
   const tooFewMembers = group.members.length < preview.members.length;
   return Stack(h, {
@@ -157,12 +157,12 @@ const renderMapping = (
         as: "p",
         variant: "small",
         tone: "secondary",
-        children: "Choose who each person in Splitwise is in this group.",
+        children: messages.splitwise.matchPeople,
       }),
       tooFewMembers &&
         Alert(h, {
           tone: "warning",
-          message: `The export has ${preview.members.length} people but this group has ${group.members.length}. Invite everyone first, then import.`,
+          message: messages.splitwise.tooFewMembers(preview.members.length, group.members.length),
         }),
       ...preview.members.map((name, index) =>
         SelectField(h, {
@@ -251,9 +251,13 @@ export const ImportSplitwiseDialog = Html.component({
     },
     Imported: ($, { workspace, summary }) => {
       const parts = [
-        `Imported ${countOf(summary.expenses, "expense")} and ${countOf(summary.settlements, "payment")} from Splitwise`,
+        messages.splitwise.imported(
+          messages.counts.expenses(summary.expenses),
+          messages.counts.payments(summary.settlements),
+        ),
       ];
-      if (summary.already_recorded > 0) parts.push(`${summary.already_recorded} already here`);
+      if (summary.already_recorded > 0)
+        parts.push(messages.splitwise.skipped(summary.already_recorded));
       return $.evolve({ error: null })
         .run(
           WorkspaceAtom.set(workspace),
@@ -279,8 +283,8 @@ export const ImportSplitwiseDialog = Html.component({
     const error = model.error ?? queryError;
 
     return ModalDialog(h, {
-      title: "Import from Splitwise",
-      description: `Adds a Splitwise group's expenses and payments to ${group.name}. In Splitwise, export the group as a spreadsheet, then choose the CSV file here.`,
+      title: messages.splitwise.title,
+      description: messages.splitwise.intro(group.name),
       onClose: ImportSplitwiseMessage.Cancelled(),
       children: () =>
         FormSurface(h, {
@@ -295,9 +299,9 @@ export const ImportSplitwiseDialog = Html.component({
               ],
             }),
             DialogFooter(h, {
-              cancelLabel: "Cancel",
+              cancelLabel: messages.actions.cancel,
               onCancel: ImportSplitwiseMessage.Cancelled(),
-              submitLabel: busy ? "Importing…" : "Import",
+              submitLabel: busy ? messages.splitwise.importing : messages.splitwise.import,
               submitDisabled: !canSubmit(preview, model.memberIds, busy),
             }),
           ],

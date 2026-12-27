@@ -6,9 +6,6 @@ import { QueryError } from "#/queries/ledgerQueries.ts";
 import type { RecurringExpenseInfo } from "#/state/ledgerSelectors.ts";
 import { formatDisplayDate } from "#/state/recurrence.ts";
 
-export const countOf = (count: number, noun: string): string =>
-  `${count} ${noun}${count === 1 ? "" : "s"}`;
-
 /** Says what saving a repeating expense did, as the ledger may not show anything new yet. */
 export const recurringSavedToast = (recurring: RecurringExpenseInfo, recorded: number) => {
   const text = messages.repeatingExpense;

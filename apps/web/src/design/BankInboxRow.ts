@@ -1,6 +1,7 @@
 import type { Html } from "@effect/ui/html";
 import { ByteSize } from "effect";
 import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
+import { messages } from "#/i18n/index.ts";
 import type { BankTransaction } from "#/state/ledgerSelectors.ts";
 import { Badge, Button, EmptyState, FilePicker, Inline, Text } from "#/ui/index.ts";
 
@@ -29,12 +30,12 @@ const renderImportHeader = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => {
               as: "span",
               variant: "small",
               weight: "semibold",
-              children: "Import a bank statement",
+              children: messages.inbox.importTitle,
             }),
             Badge(h, {
               tone: "info",
               size: "sm",
-              children: "Private to you until split",
+              children: messages.inbox.privateHint,
             }),
           ],
         }),
@@ -42,12 +43,12 @@ const renderImportHeader = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => {
           as: "div",
           variant: "small",
           tone: "secondary",
-          children: "Monzo, Starling, Barclays, HSBC, Lloyds, Amex, Revolut, or an OFX/QFX file.",
+          children: messages.inbox.banks,
         }),
       ),
       FilePicker(h, {
-        ariaLabel: "Import bank statement",
-        label: props.importing ? "Importing…" : "Import statement",
+        ariaLabel: messages.inbox.importLabel,
+        label: props.importing ? messages.inbox.importing : messages.inbox.importStatement,
         accept: [".csv", ".ofx", ".qfx", "text/csv", "application/x-ofx", "text/plain"],
         maxSize: ByteSize.mebibytes(5),
         busy: props.importing,
@@ -65,7 +66,7 @@ export const BankInboxList = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => 
     return h.div.children(
       renderImportHeader(h, props),
       EmptyState(h, {
-        message: "Unsplit bank transactions will appear here.",
+        message: messages.inbox.empty,
       }),
     );
   }
@@ -114,17 +115,17 @@ export const BankInboxList = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => 
                 size: "sm",
                 touchTarget: true,
                 className: "sm:py-2",
-                ariaLabel: `Not shared: ${transaction}`,
+                ariaLabel: messages.inbox.notSharedLabel(transaction),
                 onPress: props.onDismiss(tx.id),
-                children: "Not shared",
+                children: messages.inbox.notShared,
               }),
               Button(h, {
                 variant: "secondary",
                 touchTarget: true,
                 className: "sm:py-1.5",
-                ariaLabel: `Split: ${transaction}`,
+                ariaLabel: messages.inbox.splitLabel(transaction),
                 onPress: props.onSplit(tx.id),
-                children: "Split",
+                children: messages.inbox.split,
               }),
             ],
           }),

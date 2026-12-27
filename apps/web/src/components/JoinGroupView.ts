@@ -1,5 +1,6 @@
 import type { Html } from "@effect/ui/html";
 import { GroupLedgerMessage, type GroupLedgerMsg } from "#/commands/messages.ts";
+import { messages } from "#/i18n/index.ts";
 import { Badge, Button, Stack, Text } from "#/ui/index.ts";
 
 export interface JoinGroupViewProps {
@@ -20,14 +21,12 @@ export const JoinGroupView = (h: Html.H<GroupLedgerMsg>, props: JoinGroupViewPro
           size: "md",
           tabular: true,
           className: "font-medium",
-          children: `Invite · ${props.code}`,
+          children: messages.join.invite(props.code),
         }),
         Text(h, {
           as: "p",
           tone: "secondary",
-          children: props.authenticated
-            ? "Accept this invite to join the group and sync its shared expenses to your device."
-            : "Sign in to accept this group invite.",
+          children: props.authenticated ? messages.join.intro : messages.join.signInFirst,
         }),
         props.authenticated
           ? Button(h, {
@@ -35,13 +34,13 @@ export const JoinGroupView = (h: Html.H<GroupLedgerMsg>, props: JoinGroupViewPro
               className: "px-4 py-2",
               disabled: props.joining,
               onPress: GroupLedgerMessage.RequestedJoinInvite({ code: props.code }),
-              children: props.joining ? "Joining…" : "Join group",
+              children: props.joining ? messages.join.joining : messages.pages.joinGroup,
             })
           : Button(h, {
               variant: "primary",
               className: "px-4 py-2",
               onPress: GroupLedgerMessage.ClickedSignOut(),
-              children: "Sign in to join",
+              children: messages.join.signInToJoin,
             }),
       ],
     }),

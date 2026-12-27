@@ -1,4 +1,5 @@
 import type { Html } from "@effect/ui/html";
+import { messages } from "#/i18n/index.ts";
 import { TOUCH_TARGET_CLS } from "#/ui/index.ts";
 
 export interface SyncStatusPillProps<M> {
@@ -24,12 +25,14 @@ const syncToneClass = <M>(props: SyncStatusPillProps<M>): string => {
 };
 
 const syncStatusLabel = <M>(props: SyncStatusPillProps<M>): string => {
-  if (props.syncing) return "Syncing…";
+  if (props.syncing) return messages.sync.syncing;
   if (props.online === false) {
-    return props.pendingCount > 0 ? `Offline · ${props.pendingCount} unsynced` : "Offline";
+    return props.pendingCount > 0
+      ? messages.sync.offlineUnsynced(props.pendingCount)
+      : messages.sync.offline;
   }
-  if (failedCount(props) > 0) return `${failedCount(props)} could not sync`;
-  return props.pendingCount > 0 ? `${props.pendingCount} unsynced` : "Synced";
+  if (failedCount(props) > 0) return messages.sync.failed(failedCount(props));
+  return props.pendingCount > 0 ? messages.sync.unsynced(props.pendingCount) : messages.sync.synced;
 };
 
 /**

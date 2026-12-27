@@ -3,6 +3,7 @@ import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
 import { CreateGroupInvite, toastError } from "#/commands/WorkspaceCommands.ts";
 import { CommandFailedFields } from "#/components/dialogHelpers.ts";
+import { messages } from "#/i18n/index.ts";
 import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
 import { GroupInviteInfo } from "#/state/ledgerSelectors.ts";
 import {
@@ -21,8 +22,8 @@ import {
 const EmailForm = Validation.make(
   {
     email: {
-      required: "Enter an email address.",
-      rules: [Validation.Rule.email("Enter a valid email address.")],
+      required: messages.invite.emailRequired,
+      rules: [Validation.Rule.email(messages.errors.invalidEmail)],
     },
   },
   { mode: "onBlur" },
@@ -62,29 +63,29 @@ const renderShareInviteSection = (
 ) =>
   joinUrl !== null
     ? CopyableInput(h, {
-        label: "Share invite link",
+        label: messages.invite.share,
         value: joinUrl,
         copied,
-        copyLabel: "Copy link",
+        copyLabel: messages.invite.copyLink,
         onCopy: InviteMessage.ClickedCopyLink({ url: joinUrl }),
-        description: "Anyone signed in with this link can join the group for 7 days.",
+        description: messages.invite.hint,
       })
     : Stack(h, {
         gap: "sm",
         children: [
-          h.div.class(LABEL_TEXT_CLS).children("Share invite link"),
+          h.div.class(LABEL_TEXT_CLS).children(messages.invite.share),
           Button(h, {
             variant: "secondary",
             fullWidth: true,
             disabled: busy,
             onPress: InviteMessage.ClickedGenerateInvite(),
-            children: busy ? "Generating…" : "Generate invite link",
+            children: busy ? messages.invite.generating : messages.invite.generate,
           }),
           Text(h, {
             as: "p",
             variant: "small",
             tone: "secondary",
-            children: "Anyone signed in with this link can join the group for 7 days.",
+            children: messages.invite.hint,
           }),
         ],
       });
@@ -100,7 +101,7 @@ const renderAddByEmailForm = (
     onSubmit: InviteMessage.SubmittedEmail(),
     children: TextField(h, {
       key: "email",
-      label: "Add by email",
+      label: messages.invite.addByEmail,
       value: emailValue,
       field: emailField,
       error: emailError,
@@ -114,7 +115,7 @@ const renderAddByEmailForm = (
         variant: "secondary",
         disabled: busy,
         className: "shrink-0",
-        children: "Add",
+        children: messages.actions.add,
       }),
     }),
   });
@@ -190,8 +191,8 @@ export const InviteMembersDialog = Html.component({
 
     return ModalDialog(h, {
       size: "md",
-      title: `Invite to ${group.name}`,
-      closeLabel: "Done",
+      title: messages.invite.title(group.name),
+      closeLabel: messages.actions.done,
       onClose: InviteMessage.ClickedClose(),
       children: () => [
         Alert(h, { tone: "danger", message: model.error ?? h.props.addError, className: "mb-4" }),
