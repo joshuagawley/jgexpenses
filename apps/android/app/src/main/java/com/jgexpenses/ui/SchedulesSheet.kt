@@ -131,10 +131,7 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
                 )
             }
             isLoading -> Hint("Loading…", Modifier.padding(DesignTokens.spacingMd))
-            else -> {
-                Text("Schedules could not be loaded.", Modifier.padding(DesignTokens.spacingMd))
-                SectionButton("Try again") { scope.launch { load() } }
-            }
+            else -> LoadFailed("Schedules") { scope.launch { load() } }
         }
     }
 
@@ -260,7 +257,7 @@ private fun SettlementSection(
 }
 
 @Composable
-private fun SectionButton(text: String, enabled: Boolean = true, onClick: () -> Unit) = OutlinedButton(
+fun SectionButton(text: String, enabled: Boolean = true, onClick: () -> Unit) = OutlinedButton(
     onClick,
     Modifier.padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm),
     enabled = enabled,

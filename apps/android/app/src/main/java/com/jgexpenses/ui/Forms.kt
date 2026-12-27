@@ -63,6 +63,13 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
+/** Says that [what] could not be loaded. Why is in the failure dialog. */
+@Composable
+fun LoadFailed(what: String, onRetry: () -> Unit) {
+    Text("$what could not be loaded.", Modifier.padding(DesignTokens.spacingMd))
+    SectionButton("Try again", onClick = onRetry)
+}
+
 /** Work that a screen does, disabling its controls meanwhile. */
 @Stable
 class Work(private val scope: CoroutineScope) {

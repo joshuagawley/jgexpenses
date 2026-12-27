@@ -163,16 +163,21 @@ private fun Context.shareInvite(code: String) {
 fun ManageGroupSheet(model: AppModel, group: Group, onClose: () -> Unit) {
     var name by rememberSaveable { mutableStateOf(group.name) }
     var invites by remember { mutableStateOf<List<Invite>?>(null) }
+    var isLoadingInvites by remember { mutableStateOf(true) }
     var removing by remember { mutableStateOf<Member?>(null) }
     var confirmsDelete by remember { mutableStateOf(false) }
     var isImporting by rememberSaveable { mutableStateOf(false) }
     val work = rememberWork()
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val hasPending = group.pendingCount > 0
 
-    LaunchedEffect(group.groupId) {
-        invites = model.load<List<Invite>>(Operation.ListInvites(group.groupId)).orEmpty()
+    suspend fun loadInvites() {
+        isLoadingInvites = true
+        invites = model.load<List<Invite>>(Operation.ListInvites(group.groupId))
+        isLoadingInvites = false
     }
+    LaunchedEffect(group.groupId) { loadInvites() }
 
     FullSheet("Manage ${group.name}", onClose) {
         NameField("Group name", name, group.name, !work.isBusy, { name = it }) {
@@ -201,11 +206,11 @@ fun ManageGroupSheet(model: AppModel, group: Group, onClose: () -> Unit) {
         )
 
         SectionHeader("Active invite links")
-        if (invites?.isEmpty() != false) {
-            Hint(
-                if (invites == null) "Loading…" else "No active invite links.",
-                Modifier.padding(horizontal = DesignTokens.spacingMd),
-            )
+        when {
+            isLoadingInvites -> Hint("Loading…", Modifier.padding(horizontal = DesignTokens.spacingMd))
+            invites == null -> LoadFailed("Invite links") { scope.launch { loadInvites() } }
+            invites?.isEmpty() == true ->
+                Hint("No active invite links.", Modifier.padding(horizontal = DesignTokens.spacingMd))
         }
         invites?.forEach { invite ->
             Column(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
