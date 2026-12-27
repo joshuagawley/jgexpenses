@@ -36,10 +36,6 @@ const outstanding = (tone: "credit" | "debt" | "primary", label: string): Balanc
   prefix: `${label} `,
 });
 
-/**
- * Only your own balances are coloured: what another member owes is no debt of yours, and may even
- * be owed to you.
- */
 /** 4px leading Ledger Edge Rule (`design/DESIGN.md` §4): emerald credit, rose debt, neutral settled. */
 export const ledgerEdgeRuleClass = (minor: number): string => {
   if (minor > 0) return "border-l-4 border-l-money-credit";
@@ -47,6 +43,10 @@ export const ledgerEdgeRuleClass = (minor: number): string => {
   return "border-l-4 border-l-surface-border";
 };
 
+/**
+ * Only your own balances are coloured: what another member owes is no debt of yours, and may even
+ * be owed to you.
+ */
 export const balancePresentation = (
   minor: number,
   subject: "you" | "member",
@@ -162,8 +162,12 @@ const renderInlineBreakdown = <M>(h: Html.H<M>, member: MemberBalance, group: Gr
       ...member.breakdown.map((b) => renderBreakdownLine(h, b, member.isMe, group.baseCurrency)),
     );
 
-const renderHeroStat = <M>(h: Html.H<M>, netMinor: number, baseCurrency: string) => {
+/** Your balance in a group. Once settled, the words stand alone: `£0.00` would only repeat them. */
+export const HeroBalance = <M>(h: Html.H<M>, netMinor: number, baseCurrency: string) => {
   const { label, heroTone } = balancePresentation(netMinor, "you");
+  if (netMinor === 0) {
+    return Text(h, { as: "div", variant: "title", weight: "bold", children: label });
+  }
   return Stat(h, {
     label,
     value: formatMinor(netMinor, baseCurrency),
@@ -226,7 +230,7 @@ const MemberHoverCard = Html.component({
         ? "-mx-2 -mt-1.5 px-2 py-1.5 hover:bg-surface-subtle"
         : `${OTHER_MEMBER_ROW_CLS} hover:bg-surface-subtle`,
       trigger: member.isMe
-        ? renderHeroStat(h, member.netMinor, baseCurrency)
+        ? HeroBalance(h, member.netMinor, baseCurrency)
         : renderOtherMember(h, member, baseCurrency),
       content: renderPopoverContent(h, member, groupName, baseCurrency),
     });
@@ -255,7 +259,7 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
   const { group } = props;
   const me = group.members.find((m) => m.isMe);
   const others = group.members.filter((m) => !m.isMe);
-  const heroStat = renderHeroStat(h, group.yourNetMinor, group.baseCurrency);
+  const heroStat = HeroBalance(h, group.yourNetMinor, group.baseCurrency);
   const hoverCard = (member: MemberBalance) =>
     MemberHoverCard(h, {
       key: member.userId,

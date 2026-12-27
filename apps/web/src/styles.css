@@ -24,7 +24,7 @@ html {
   }
 
   .frosted-backdrop {
-    background-color: var(--color-surface-canvas);
+    background-color: var(--color-surface-card);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }

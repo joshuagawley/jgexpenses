@@ -1,7 +1,11 @@
+import { UiSchema } from "@effect/ui";
+import { Html, HtmlServer } from "@effect/ui/html";
+import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   balancePresentation,
   computeOverallBalances,
+  HeroBalance,
   ledgerEdgeRuleClass,
 } from "#/design/GroupBalanceCard.ts";
 import {
@@ -142,5 +146,27 @@ describe("ledgerEdgeRuleClass", () => {
     expect(ledgerEdgeRuleClass(100)).toBe("border-l-4 border-l-money-credit");
     expect(ledgerEdgeRuleClass(-100)).toBe("border-l-4 border-l-money-debt");
     expect(ledgerEdgeRuleClass(0)).toBe("border-l-4 border-l-surface-border");
+  });
+});
+
+describe("HeroBalance", () => {
+  const render = (netMinor: number) => {
+    const Host = Html.component({
+      name: "HeroBalanceHost",
+      model: Schema.Null,
+      message: UiSchema.TaggedEnum({ Noop: {} }),
+    }).make({
+      init: () => null,
+      update: ($) => $.model,
+      view: (h) => HeroBalance(h, netMinor, "GBP"),
+    });
+    return Effect.runPromise(HtmlServer.renderToHtml(Host, {}));
+  };
+
+  it("shows the amount only while something is owed", async () => {
+    const settled = await render(0);
+    expect(settled.html).toContain("All settled up");
+    expect(settled.html).not.toContain("£0.00");
+    expect((await render(-500)).html).toContain("£5.00");
   });
 });

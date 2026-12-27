@@ -11,6 +11,7 @@ import {
   computeOverallBalances,
   formatTotals,
   GroupBalanceCard,
+  HeroBalance,
   ledgerEdgeRuleClass,
   OverallBalancesCard,
 } from "#/design/GroupBalanceCard.ts";
@@ -283,8 +284,6 @@ export const MobileTabBar = (h: Html.H<GroupLedgerMsg>, props: MobileTabBarProps
 };
 
 export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSnapshot) => {
-  const { heroTone, label } = balancePresentation(group.yourNetMinor, "you");
-
   return Card(h, {
     padding: "none",
     overflowHidden: true,
@@ -297,12 +296,7 @@ export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSn
         className: "p-4",
         children: [
           h.div.children(
-            Stat(h, {
-              label,
-              value: formatMinor(group.yourNetMinor, group.baseCurrency),
-              size: "display",
-              tone: heroTone,
-            }),
+            HeroBalance(h, group.yourNetMinor, group.baseCurrency),
             group.pendingCount > 0 &&
               StatusDot(h, {
                 tone: "warning",
