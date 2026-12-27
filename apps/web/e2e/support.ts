@@ -104,12 +104,16 @@ export const groupWithTwoMembers = async (page: Page, browser: Browser) => {
 
 /** Holds back the server's replies to matching requests until the returned function is called. */
 export const holdReplies = async (page: Page, method: string, url: string) => {
+  let holding = true;
   let release: () => void = () => undefined;
   const released = new Promise<void>((resolve) => {
-    release = resolve;
+    release = () => {
+      holding = false;
+      resolve();
+    };
   });
   await page.route(url, async (route) => {
-    if (route.request().method() !== method) return route.fallback();
+    if (!holding || route.request().method() !== method) return route.fallback();
     const response = await route.fetch();
     await released;
     await route.fulfill({ response });
