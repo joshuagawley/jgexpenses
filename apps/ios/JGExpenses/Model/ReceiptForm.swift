@@ -100,17 +100,16 @@ struct ReceiptForm {
     }
 
     private static func preview(_ split: ReceiptSplit, paidBy: String) -> [String: Int64]? {
-        struct Item: Encodable { let name: String, total_minor: Int64, assigned_to: [String] }
         struct Input: Encodable {
-            let items: [Item], tax_minor: Int64, tip_minor: Int64, discount_minor: Int64, paid_by: String
+            let items: [ReceiptItem], taxMinor: Int64, tipMinor: Int64, discountMinor: Int64, paidBy: String
         }
         let input = Input(
-            items: split.items.map {
-                Item(name: $0.name, total_minor: $0.totalMinor, assigned_to: $0.assignedTo)
-            },
-            tax_minor: split.taxMinor, tip_minor: split.tipMinor, discount_minor: split.discountMinor,
-            paid_by: paidBy)
-        guard let json = try? JSONEncoder().encode(input),
+            items: split.items, taxMinor: split.taxMinor, tipMinor: split.tipMinor,
+            discountMinor: split.discountMinor, paidBy: paidBy)
+        // The core's ledger types keep Rust's names in JSON.
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        guard let json = try? encoder.encode(input),
             let result = try? previewReceiptSplitJson(inputJson: String(decoding: json, as: UTF8.self)),
             let shares = try? JSONDecoder().decode([ExactShare].self, from: Data(result.utf8))
         else { return nil }
