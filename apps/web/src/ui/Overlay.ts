@@ -19,7 +19,8 @@ const modalWidthClass = (size: ModalSize): string => {
 
 export const DIALOG_BACKDROP_CLS =
   "fixed inset-0 bg-surface-popover/45 backdrop-blur-[2px] frosted-backdrop";
-export const DIALOG_VIEWPORT_CLS = "fixed inset-0 grid place-items-center p-4";
+export const DIALOG_VIEWPORT_CLS =
+  "fixed inset-0 grid place-items-center py-4 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]";
 /** The popup scrolls itself, so a dialog taller than the window never runs out of reach. */
 export const DIALOG_POPUP_CLS =
   "max-h-[calc(100dvh-2rem)] w-full scroll-pb-24 overflow-y-auto overscroll-contain rounded-lg border border-surface-border bg-surface-card p-6 text-text-primary shadow-xl";
@@ -255,7 +256,7 @@ export const BottomSheet = <M, R = never>(
               dialog
                 .popup(
                   h.div.class(
-                    "max-h-[85dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl border-t border-surface-border bg-surface-card px-4 pt-2.5 pb-[calc(2rem+env(safe-area-inset-bottom))] text-text-primary",
+                    "max-h-[85dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl border-t border-surface-border bg-surface-card pt-2.5 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(2rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] text-text-primary",
                   ),
                 )
                 .children(

@@ -148,7 +148,7 @@ export const ToastViewport = <M>(h: Html.H<M>, props: ToastViewportProps<M>) => 
       h.div.class(
         // `top-auto` undoes the browser's `inset: 0` for popovers, which would pin toasts to the top,
         // and `w-auto` its shrink-to-fit width.
-        "fixed top-auto right-4 bottom-20 left-4 z-50 w-auto m-0 flex flex-col gap-2 overflow-visible border-0 bg-transparent p-0 sm:left-auto sm:w-[360px] lg:bottom-4",
+        "fixed top-auto right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(5rem+env(safe-area-inset-bottom))] left-[max(1rem,env(safe-area-inset-left))] z-50 w-auto m-0 flex flex-col gap-2 overflow-visible border-0 bg-transparent p-0 sm:left-auto sm:w-[360px] lg:bottom-4",
         props.className ?? "",
       ),
     )

@@ -102,7 +102,7 @@ export const TabBar = <M>(h: Html.H<M>, props: TabBarProps<M>) =>
           h.nav
             .attr("aria-label", props.ariaLabel)
             .class(
-              "fixed right-0 bottom-0 left-0 z-20 border-t border-surface-border bg-surface-card pb-[env(safe-area-inset-bottom)] lg:hidden",
+              "fixed right-0 bottom-0 left-0 z-20 border-t border-surface-border bg-surface-card pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] lg:hidden",
               props.className ?? "",
             ),
         )

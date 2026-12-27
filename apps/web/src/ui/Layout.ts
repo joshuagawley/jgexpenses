@@ -203,7 +203,10 @@ export const CenteredPage = <M, R = never>(
   props: CenteredPageProps<UiChildren<M, R>>,
 ) =>
   h.div
-    .class("grid min-h-screen place-items-center bg-surface-canvas px-4", props.className ?? "")
+    .class(
+      "grid min-h-screen place-items-center bg-surface-canvas pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]",
+      props.className ?? "",
+    )
     .children(
       Card(h, {
         elevated: true,

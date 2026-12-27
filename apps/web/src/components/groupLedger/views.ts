@@ -450,12 +450,14 @@ export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedg
         ? { "aria-hidden": undefined, inert: undefined }
         : { "aria-hidden": "true", inert: "" }),
     })
-    .class("min-h-screen bg-surface-canvas pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0")
+    .class(
+      "min-h-screen bg-surface-canvas pr-[env(safe-area-inset-right)] pb-[calc(5rem+env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] lg:pb-0",
+    )
     .children(
       Button(h, {
         variant: "primary",
         className:
-          "sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3.5 focus:py-2",
+          "sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-[max(0.5rem,env(safe-area-inset-left))] focus:z-50 focus:px-3.5 focus:py-2",
         onPress: GroupLedgerMessage.SkippedToContent(),
         children: "Skip to content",
       }),
