@@ -449,6 +449,10 @@ async fn someone_leaving_pauses_only_the_schedules_that_involve_them(pool: PgPoo
     };
     assert_eq!(status(shared).await, ScheduledSettlementStatus::Paused);
     assert_eq!(status(solo).await, ScheduledSettlementStatus::Active);
+    let groups = store.list_groups(flat.joshua).await.unwrap();
+    let summary = groups.iter().find(|g| g.group_id == flat.group).unwrap();
+    assert_eq!(summary.active_recurring_expense_count, 1);
+    assert_eq!(summary.active_scheduled_settlement_count, 0);
     let resume = UpdateRecurringExpenseInput {
         status: Some(ScheduledSettlementStatus::Active),
         ..Default::default()

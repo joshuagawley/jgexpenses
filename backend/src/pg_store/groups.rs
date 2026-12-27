@@ -57,16 +57,7 @@ impl PgLedgerStore {
                 .push(member_from_row(row)?);
         }
 
-        let active_counts: Vec<(Uuid, i64)> = sqlx::query_as(
-            "SELECT group_id, COUNT(*)
-             FROM scheduled_settlements
-             WHERE group_id = ANY($1) AND status = 'active'
-             GROUP BY group_id",
-        )
-        .bind(&group_ids)
-        .fetch_all(&self.pool)
-        .await?;
-        let mut active_count_by_group: HashMap<Uuid, i64> = active_counts.into_iter().collect();
+        let mut active_counts = self.active_schedule_counts(&group_ids).await?;
 
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
@@ -75,18 +66,40 @@ impl PgLedgerStore {
             let base_raw: String = row.try_get("base_currency")?;
             let base_currency = parse_db_currency(&base_raw, "invalid currency in db")?;
             let current_seq: i64 = row.try_get("current_seq")?;
+            let (settlements, recurring) = active_counts.remove(&group_id).unwrap_or_default();
             out.push(GroupSummary {
                 group_id,
                 name,
                 base_currency,
                 current_seq,
                 members: members_by_group.remove(&group_id).unwrap_or_default(),
-                active_scheduled_settlement_count: active_count_by_group
-                    .remove(&group_id)
-                    .unwrap_or(0),
+                active_scheduled_settlement_count: settlements,
+                active_recurring_expense_count: recurring,
             });
         }
         Ok(out)
+    }
+
+    /// How many scheduled settlements and recurring expenses are active in each group.
+    async fn active_schedule_counts(
+        &self,
+        group_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, (i64, i64)>, ApiError> {
+        let rows: Vec<(Uuid, i64, i64)> = sqlx::query_as(
+            "SELECT g.id,
+                    (SELECT COUNT(*) FROM scheduled_settlements s
+                     WHERE s.group_id = g.id AND s.status = 'active'),
+                    (SELECT COUNT(*) FROM recurring_expenses r
+                     WHERE r.group_id = g.id AND r.status = 'active')
+             FROM UNNEST($1::uuid[]) AS g(id)",
+        )
+        .bind(group_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, settlements, recurring)| (id, (settlements, recurring)))
+            .collect())
     }
 
     async fn fetch_members(&self, group_id: Uuid) -> Result<Vec<MemberSummary>, ApiError> {
@@ -121,19 +134,19 @@ impl PgLedgerStore {
         let base_raw: String = row.try_get("base_currency")?;
         let base_currency = parse_db_currency(&base_raw, "invalid currency in db")?;
         let members = self.fetch_members(group_id).await?;
-        let active_scheduled_settlement_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM scheduled_settlements WHERE group_id = $1 AND status = 'active'",
-        )
-        .bind(group_id)
-        .fetch_one(&self.pool)
-        .await?;
+        let (settlements, recurring) = self
+            .active_schedule_counts(&[group_id])
+            .await?
+            .remove(&group_id)
+            .unwrap_or_default();
         Ok(GroupSummary {
             group_id,
             name: row.try_get("name")?,
             base_currency,
             current_seq: row.try_get("current_seq")?,
             members,
-            active_scheduled_settlement_count,
+            active_scheduled_settlement_count: settlements,
+            active_recurring_expense_count: recurring,
         })
     }
 
@@ -178,6 +191,7 @@ impl PgLedgerStore {
             current_seq: log.head(),
             members,
             active_scheduled_settlement_count: 0,
+            active_recurring_expense_count: 0,
         })
     }
 

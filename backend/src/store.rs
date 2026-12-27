@@ -22,6 +22,8 @@ pub struct GroupSummary {
     pub members: Vec<MemberSummary>,
     #[serde(default)]
     pub active_scheduled_settlement_count: i64,
+    #[serde(default)]
+    pub active_recurring_expense_count: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
