@@ -22,9 +22,12 @@ pub struct Expense {
     pub updated_at: DateTime<Utc>,
     pub concurrent_edit_flagged: bool,
     pub occurred_on: NaiveDate,
+    /// The recurring expense that produced this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recurring_expense_id: Option<Uuid>,
 }
 
-/// `Expense` as saved in client snapshots, which predate `occurred_on`.
+/// `Expense` as saved in client snapshots, which can predate the optional fields.
 #[derive(Deserialize)]
 struct StoredExpense {
     expense_id: Uuid,
@@ -37,6 +40,7 @@ struct StoredExpense {
     updated_at: DateTime<Utc>,
     concurrent_edit_flagged: bool,
     occurred_on: Option<NaiveDate>,
+    recurring_expense_id: Option<Uuid>,
 }
 
 impl From<StoredExpense> for Expense {
@@ -52,6 +56,7 @@ impl From<StoredExpense> for Expense {
             deleted: s.deleted,
             updated_at: s.updated_at,
             concurrent_edit_flagged: s.concurrent_edit_flagged,
+            recurring_expense_id: s.recurring_expense_id,
         }
     }
 }
@@ -141,6 +146,7 @@ impl GroupState {
         fx_snapshot: FxSnapshot,
         splits: Vec<SplitShare>,
         occurred_on: Option<NaiveDate>,
+        recurring_expense_id: Option<Uuid>,
         created_at: DateTime<Utc>,
     ) {
         self.expenses.insert(
@@ -156,6 +162,7 @@ impl GroupState {
                 updated_at: created_at,
                 concurrent_edit_flagged: false,
                 occurred_on: occurred_on.unwrap_or_else(|| created_at.date_naive()),
+                recurring_expense_id,
             },
         );
     }
@@ -259,6 +266,7 @@ impl GroupState {
                 fx_snapshot,
                 splits,
                 occurred_on,
+                recurring_expense_id,
             } => self.insert_created_expense(
                 expense_id,
                 description,
@@ -267,6 +275,7 @@ impl GroupState {
                 fx_snapshot,
                 splits,
                 occurred_on,
+                recurring_expense_id,
                 event.created_at,
             ),
             EventKind::ExpensePatched { expense_id, patch } => {
@@ -440,6 +449,7 @@ mod tests {
             actor_id: alice,
             created_at: now,
             kind: EventKind::ExpenseCreated {
+                recurring_expense_id: None,
                 occurred_on: None,
                 expense_id,
                 description: "Tesco".into(),
@@ -530,6 +540,7 @@ mod tests {
             actor_id: alice,
             created_at: now,
             kind: EventKind::ExpenseCreated {
+                recurring_expense_id: None,
                 occurred_on: None,
                 expense_id,
                 description: "Dinner".into(),
@@ -612,6 +623,7 @@ mod tests {
                 seq,
                 alice,
                 EventKind::ExpenseCreated {
+                    recurring_expense_id: None,
                     occurred_on: None,
                     expense_id: Uuid::now_v7(),
                     description: "Dinner".into(),
@@ -711,6 +723,7 @@ mod tests {
             actor_id: alice,
             created_at,
             kind: EventKind::ExpenseCreated {
+                recurring_expense_id: None,
                 expense_id,
                 description: "Dinner".into(),
                 paid_by: alice,
@@ -838,13 +851,7 @@ mod tests {
             created_at: t0,
             kind,
         };
-        let fx = |base| FxSnapshot {
-            rate_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-            rate: Decimal::ONE,
-            source: FxSource::DailyOfficial,
-            base_currency: Currency::GBP,
-            base_amount_minor: base,
-        };
+        let fx = gbp_snapshot;
         let split = |a, b| {
             let s = |user_id, amount_minor| SplitShare {
                 user_id,
@@ -878,6 +885,7 @@ mod tests {
             needs_review: false,
         };
         let created = EventKind::ExpenseCreated {
+            recurring_expense_id: None,
             occurred_on: None,
             expense_id,
             description: "Dinner".into(),
@@ -908,6 +916,38 @@ mod tests {
             ev(9, alice, EventKind::ExpenseDeleted { expense_id }),
             ev(10, alice, EventKind::MemberLeft { user_id: bob }),
         ]
+    }
+
+    #[test]
+    fn expense_remembers_its_recurring_expense_and_older_ones_have_none() {
+        let recurring = Uuid::now_v7();
+        let mut event = serde_json::json!({
+            "type": "expense_created",
+            "expense_id": Uuid::from_u128(9),
+            "description": "Rent",
+            "paid_by": Uuid::from_u128(1),
+            "original_amount": Money::new(1000, Currency::GBP),
+            "fx_snapshot": gbp_snapshot(1000),
+            "splits": split_equal(1000, &[Uuid::from_u128(1)]).unwrap(),
+        });
+        let fold = |payload: &serde_json::Value| {
+            let mut state = GroupState::new(Uuid::from_u128(5), Currency::GBP);
+            state.apply_owned(GroupEvent {
+                event_id: Uuid::now_v7(),
+                group_id: state.group_id,
+                seq: None,
+                actor_id: Uuid::from_u128(1),
+                created_at: Utc::now(),
+                kind: serde_json::from_value(payload.clone()).unwrap(),
+            });
+            let saved = serde_json::to_string(&state).unwrap();
+            let state: GroupState = serde_json::from_str(&saved).unwrap();
+            state.expenses[&Uuid::from_u128(9)].recurring_expense_id
+        };
+
+        assert_eq!(fold(&event), None);
+        event["recurring_expense_id"] = serde_json::json!(recurring);
+        assert_eq!(fold(&event), Some(recurring));
     }
 
     #[test]

@@ -2358,6 +2358,14 @@
                 "type": "string",
                 "format": "uuid"
               },
+              "recurring_expense_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The recurring expense that produced this one."
+              },
               "splits": {
                 "type": "array",
                 "items": {

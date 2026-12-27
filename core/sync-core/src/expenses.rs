@@ -51,6 +51,7 @@ impl GroupSyncEngine {
             actor_id,
             created_at: now,
             kind: EventKind::ExpenseCreated {
+                recurring_expense_id: None,
                 occurred_on: None,
                 expense_id: Uuid::now_v7(),
                 description,
@@ -95,6 +96,7 @@ impl GroupSyncEngine {
             actor_id,
             created_at: now,
             kind: EventKind::ExpenseCreated {
+                recurring_expense_id: None,
                 occurred_on: None,
                 expense_id: Uuid::now_v7(),
                 description,
@@ -173,6 +175,7 @@ impl GroupSyncEngine {
             actor_id,
             created_at: now,
             kind: EventKind::ExpenseCreated {
+                recurring_expense_id: None,
                 occurred_on,
                 expense_id: Uuid::now_v7(),
                 description,

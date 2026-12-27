@@ -354,6 +354,7 @@ fn paginated_sync_advances_last_seq_per_page_without_skipping_events() {
         actor_id: bob,
         created_at: now,
         kind: EventKind::ExpenseCreated {
+            recurring_expense_id: None,
             occurred_on: None,
             expense_id: Uuid::now_v7(),
             description: desc.into(),

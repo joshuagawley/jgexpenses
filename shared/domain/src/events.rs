@@ -35,6 +35,9 @@ pub enum EventKind {
         /// Day the expense happened; absent on older events, which fall back to `created_at`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         occurred_on: Option<NaiveDate>,
+        /// The recurring expense that produced this one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recurring_expense_id: Option<Uuid>,
     },
     /// Field-level LWW patch so non-overlapping offline edits merge cleanly.
     ExpensePatched {
@@ -459,6 +462,7 @@ mod tests {
             actor_id,
             created_at: Utc::now(),
             kind: EventKind::ExpenseCreated {
+                recurring_expense_id: None,
                 occurred_on: None,
                 expense_id: Uuid::now_v7(),
                 description: "Lunch".into(),
@@ -696,6 +700,7 @@ mod tests {
             actor_id: alice,
             created_at: Utc::now(),
             kind: EventKind::ExpenseCreated {
+                recurring_expense_id: None,
                 occurred_on: None,
                 expense_id: Uuid::now_v7(),
                 description: "Lunch".into(),

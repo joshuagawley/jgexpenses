@@ -19,6 +19,7 @@ pub(crate) fn test_expense(
         actor_id,
         created_at: Utc::now(),
         kind: EventKind::ExpenseCreated {
+            recurring_expense_id: None,
             occurred_on: None,
             expense_id: Uuid::now_v7(),
             description: "Dinner".into(),

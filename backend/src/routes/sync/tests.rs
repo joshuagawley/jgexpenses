@@ -40,6 +40,7 @@ async fn create_group_and_sync_events_idempotently(pool: PgPool) {
         actor_id: user_id,
         created_at: Utc::now(),
         kind: EventKind::ExpenseCreated {
+            recurring_expense_id: None,
             occurred_on: None,
             expense_id: Uuid::now_v7(),
             description: "Sainsburys".into(),
@@ -210,6 +211,7 @@ async fn sync_reports_per_command_rejections_without_blocking_valid_events(pool:
         actor_id: joshua_id,
         created_at: Utc::now(),
         kind: EventKind::ExpenseCreated {
+            recurring_expense_id: None,
             occurred_on: None,
             expense_id: Uuid::now_v7(),
             description: "Bad split".into(),
@@ -235,6 +237,7 @@ async fn sync_reports_per_command_rejections_without_blocking_valid_events(pool:
         actor_id: joshua_id,
         created_at: Utc::now(),
         kind: EventKind::ExpenseCreated {
+            recurring_expense_id: None,
             occurred_on: None,
             expense_id: Uuid::now_v7(),
             description: "Valid coffee".into(),
@@ -406,6 +409,7 @@ async fn rename_delete_group_remove_member_and_revoke_invite_routes(pool: PgPool
         actor_id: joshua_id,
         created_at: Utc::now(),
         kind: EventKind::ExpenseCreated {
+            recurring_expense_id: None,
             occurred_on: None,
             expense_id: Uuid::now_v7(),
             description: "Coffee".into(),

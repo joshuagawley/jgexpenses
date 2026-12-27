@@ -51,6 +51,7 @@ async fn sync_group_is_idempotent_and_decodes_fx_decimal(pool: PgPool) {
         actor_id: alice.user_id,
         created_at: Utc::now(),
         kind: EventKind::ExpenseCreated {
+            recurring_expense_id: None,
             occurred_on: None,
             expense_id,
             description: "Coffee".into(),
