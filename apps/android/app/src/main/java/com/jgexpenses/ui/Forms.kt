@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -135,6 +136,7 @@ fun FormSheet(
                     "Discard what you have entered?",
                     "Discard",
                     cancel = "Keep editing",
+                    destructive = true,
                     onClose = { asksToDiscard = false },
                     onConfirm = onClose,
                 )
@@ -309,6 +311,7 @@ fun ConfirmDialog(
     action: String,
     text: String? = null,
     cancel: String = "Cancel",
+    destructive: Boolean = false,
     onClose: () -> Unit,
     onConfirm: () -> Unit,
 ) =
@@ -317,10 +320,20 @@ fun ConfirmDialog(
         title = { Text(title) },
         text = text?.let { { Text(it) } },
         confirmButton = {
-            Button({
-                onClose()
-                onConfirm()
-            }) { Text(action) }
+            Button(
+                onClick = {
+                    onClose()
+                    onConfirm()
+                },
+                colors = if (destructive) {
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    )
+                } else {
+                    ButtonDefaults.buttonColors()
+                },
+            ) { Text(action) }
         },
         dismissButton = { TextButton(onClose) { Text(cancel) } },
     )

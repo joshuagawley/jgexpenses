@@ -2,19 +2,25 @@ package com.jgexpenses.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.BankTransaction
@@ -64,38 +71,71 @@ fun InboxScreen(model: AppModel, workspace: Workspace) {
         }
     }
 
-    LazyColumn(Modifier.listWidth()) {
-        item {
-            Column(Modifier.padding(DesignTokens.spacingMd)) {
-                Hint(
-                    "Import a statement from Monzo, Starling, Barclays, HSBC, Lloyds, Amex or Revolut, " +
-                        "or an OFX/QFX file. It stays private until you split it.",
-                )
-                // Files apps label these formats in many ways, so any file can be chosen.
-                Button({ files.launch(arrayOf("*/*")) }, enabled = !isImporting) {
-                    Text(if (isImporting) "Importing…" else "Import statement")
+    LazyColumn(
+        Modifier.listWidth(),
+        contentPadding = PaddingValues(bottom = DesignTokens.spacingLg),
+    ) {
+        item(key = "header") {
+            LedgerCard(Modifier.padding(DesignTokens.spacingMd)) {
+                Column(
+                    Modifier.padding(DesignTokens.spacingMd),
+                    verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSmMd),
+                ) {
+                    val colors = LocalLedgerColors.current
+                    Surface(
+                        shape = RoundedCornerShape(DesignTokens.radiusMd),
+                        color = colors.bankPrivateBg,
+                        border = BorderStroke(1.dp, colors.bankPrivateBorder),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = DesignTokens.spacingSmMd, vertical = DesignTokens.spacingSm),
+                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(8.dp).background(colors.bankPrivateAccent, CircleShape))
+                            Text(
+                                "Private to you until split",
+                                color = colors.bankPrivateAccent,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    Hint(
+                        "Import a statement from Monzo, Starling, Barclays, HSBC, Lloyds, Amex or Revolut, " +
+                            "or an OFX/QFX file. It stays private until you split it.",
+                    )
+                    // Files apps label these formats in many ways, so any file can be chosen.
+                    Button({ files.launch(arrayOf("*/*")) }, enabled = !isImporting) {
+                        Text(if (isImporting) "Importing…" else "Import statement")
+                    }
                 }
             }
         }
-        if (workspace.bankInbox.isEmpty()) {
-            item {
-                Text(
-                    "Unsplit bank transactions will appear here.",
-                    Modifier.padding(horizontal = DesignTokens.spacingMd),
-                )
+        item(key = "inbox-card") {
+            LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
+                if (workspace.bankInbox.isEmpty()) {
+                    Text(
+                        "Unsplit bank transactions will appear here.",
+                        Modifier.padding(DesignTokens.spacingMd),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    workspace.bankInbox.forEachIndexed { index, item ->
+                        BankRow(
+                            item,
+                            workspace.groups,
+                            onDismiss = { scope.launch { model.dismiss(item) } },
+                            onSplit = {
+                                splittingId = item.id
+                                splitGroupId = it.groupId
+                            },
+                        )
+                        if (index < workspace.bankInbox.lastIndex) HairlineDivider()
+                    }
+                }
             }
-        }
-        items(workspace.bankInbox, key = { it.id }) { item ->
-            BankRow(
-                item,
-                workspace.groups,
-                onDismiss = { scope.launch { model.dismiss(item) } },
-                onSplit = {
-                    splittingId = item.id
-                    splitGroupId = it.groupId
-                },
-            )
-            HorizontalDivider()
         }
     }
 
@@ -127,10 +167,13 @@ private fun BankRow(
             Text("Not shared")
         }
         Box {
+            val enabled = groups.isNotEmpty()
             OutlinedButton(
                 { groups.singleOrNull()?.let(onSplit) ?: run { isChoosing = true } },
                 Modifier.semantics { contentDescription = "Split: ${item.merchant}" },
-                enabled = groups.isNotEmpty(),
+                enabled = enabled,
+                colors = secondaryButtonColors(),
+                border = secondaryButtonBorder(enabled),
             ) { Text("Split") }
             DropdownMenu(isChoosing, { isChoosing = false }) {
                 groups.forEach {

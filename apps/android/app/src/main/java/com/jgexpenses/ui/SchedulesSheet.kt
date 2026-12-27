@@ -161,6 +161,7 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
             "Stop repeating this expense?",
             "Delete",
             "Past expenses stay in the ledger.",
+            destructive = true,
             onClose = { deletingExpense = null },
         ) {
             run {
@@ -176,6 +177,7 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
             "Delete this schedule?",
             "Delete",
             "Future payments stop. Past settlements stay in the ledger.",
+            destructive = true,
             onClose = { deletingSettlement = null },
         ) {
             run {

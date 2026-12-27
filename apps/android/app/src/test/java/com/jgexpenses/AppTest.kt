@@ -8,6 +8,7 @@ import com.jgexpenses.platform.Cipher
 import com.jgexpenses.platform.DevicePlatform
 import com.jgexpenses.platform.DeviceStorage
 import com.jgexpenses.platform.mergeCookies
+import com.jgexpenses.ui.initialsOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,6 +80,14 @@ class AppTest {
         storage.remove(DeviceStorage.SESSION_KEY)
         storage.remove("never saved")
         assertNull(storage.get(DeviceStorage.SESSION_KEY))
+    }
+
+    @Test
+    fun derivesMemberInitials() {
+        assertEquals("?", initialsOf("   "))
+        assertEquals("ME", initialsOf("Megan"))
+        assertEquals("JG", initialsOf("Joshua Gawley"))
+        assertEquals("JS", initialsOf("  Jane  Anne  Smith "))
     }
 
     /** Runs the real Rust core through its Kotlin binding, against a port nothing listens on. */

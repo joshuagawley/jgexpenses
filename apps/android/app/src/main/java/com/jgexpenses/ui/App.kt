@@ -51,7 +51,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -67,7 +66,7 @@ import com.jgexpenses.model.Workspace
 import kotlinx.coroutines.delay
 
 @Composable
-fun App(model: AppModel, appearance: Appearance, onAppearance: (Appearance) -> Unit) {
+fun App(model: AppModel) {
     val state by model.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
@@ -87,7 +86,7 @@ fun App(model: AppModel, appearance: Appearance, onAppearance: (Appearance) -> U
             workspace.auth.mode == AuthMode.Unauthenticated -> SignInScreen(model, workspace.auth)
             workspace.currentUser.needsDisplayName == true -> CompleteProfileScreen(model)
             else -> CompositionLocalProvider(LocalSnackbars provides remember { SnackbarHostState() }) {
-                MainScreen(model, state, workspace, appearance, onAppearance)
+                MainScreen(model, state, workspace)
             }
         }
     }
@@ -104,11 +103,11 @@ fun App(model: AppModel, appearance: Appearance, onAppearance: (Appearance) -> U
 
 private const val POLL_MILLIS = 30_000L
 
-private enum class Destination(val label: String, val icon: Int) {
-    Groups("Groups", R.drawable.ic_group),
-    AllExpenses("All expenses", R.drawable.ic_list),
-    Inbox("Bank inbox", R.drawable.ic_inbox),
-    Settings("Settings", R.drawable.ic_settings),
+private enum class Destination(val label: String, val title: String, val icon: Int) {
+    Groups("Groups", "Groups", R.drawable.ic_group),
+    AllExpenses("Activity", "All expenses", R.drawable.ic_list),
+    Inbox("Inbox", "Bank inbox", R.drawable.ic_inbox),
+    Settings("Settings", "Settings", R.drawable.ic_settings),
 }
 
 private enum class Sheet { NewGroup, JoinGroup, AddExpense, SettleUp, Schedules, Invite, Manage }
@@ -119,8 +118,6 @@ private fun MainScreen(
     model: AppModel,
     state: AppState,
     workspace: Workspace,
-    appearance: Appearance,
-    onAppearance: (Appearance) -> Unit,
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.Groups) }
     var openGroupId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -191,7 +188,7 @@ private fun MainScreen(
                 val statusBelow = isTight || group != null && !showsRail
                 Column {
                     TopAppBar(
-                        title = { BarTitle(group?.name ?: if (showsPanes) "" else destination.label) },
+                        title = { BarTitle(group?.name ?: if (showsPanes) "" else destination.title) },
                         navigationIcon = {
                             if (group != null && !showsPanes) {
                                 IconButton({ openGroupId = null }) {
@@ -217,7 +214,7 @@ private fun MainScreen(
                         },
                     )
                     if (statusBelow) {
-                        Row(Modifier.padding(horizontal = DesignTokens.spacingXs)) {
+                        Row(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
                             SyncStatusPill(state, model::requestSync)
                         }
                     }
@@ -263,7 +260,7 @@ private fun MainScreen(
                         },
                     ) { openEntryId = it.id }
                     Destination.Inbox -> InboxScreen(model, workspace)
-                    Destination.Settings -> SettingsScreen(model, state, workspace, appearance, onAppearance)
+                    Destination.Settings -> SettingsScreen(model, state, workspace)
                 }
             }
         }
@@ -332,20 +329,20 @@ private fun DestinationRail(current: Destination, inboxCount: Int, onChoose: (De
 @Composable
 private fun DestinationIcon(destination: Destination, inboxCount: Int) {
     val badge = if (destination == Destination.Inbox) inboxCount else 0
-    BadgedBox({ if (badge > 0) Badge { Text("$badge") } }) {
+    val colors = LocalLedgerColors.current
+    BadgedBox({
+        if (badge > 0) {
+            Badge(containerColor = colors.bankPrivateBg, contentColor = colors.bankPrivateAccent) {
+                Text("$badge")
+            }
+        }
+    }) {
         Icon(painterResource(destination.icon), null)
     }
 }
 
-/** Four labels share the width, so past a point larger text would only break them mid-word. */
 @Composable
-private fun DestinationLabel(destination: Destination) {
-    val density = LocalDensity.current
-    val capped = Density(density.density, density.fontScale.coerceAtMost(MAX_LABEL_SCALE))
-    CompositionLocalProvider(LocalDensity provides capped) { BarTitle(destination.label) }
-}
-
-private const val MAX_LABEL_SCALE = 1.2f
+private fun DestinationLabel(destination: Destination) = BarTitle(destination.label)
 
 /** An icon that opens a menu of [actions]. */
 @Composable

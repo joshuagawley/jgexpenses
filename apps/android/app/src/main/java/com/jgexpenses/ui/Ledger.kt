@@ -1,22 +1,28 @@
 package com.jgexpenses.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
@@ -95,6 +102,54 @@ fun UnsyncedNote(count: Int) {
 }
 
 @Composable
+fun LedgerCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val colors = LocalLedgerColors.current
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(DesignTokens.radiusLg),
+        color = colors.surfaceCard,
+        border = BorderStroke(1.dp, colors.surfaceBorder),
+    ) {
+        Column(content = content)
+    }
+}
+
+@Composable
+fun HairlineDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(modifier, thickness = 1.dp, color = LocalLedgerColors.current.surfaceHairline)
+}
+
+internal fun initialsOf(name: String): String {
+    val parts = name.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
+    return when {
+        parts.isEmpty() -> "?"
+        parts.size == 1 -> parts[0].take(2).uppercase()
+        else -> "${parts.first().first()}${parts.last().first()}".uppercase()
+    }
+}
+
+@Composable
+fun Avatar(name: String, modifier: Modifier = Modifier, size: Dp = 36.dp) {
+    val colors = LocalLedgerColors.current
+    Surface(
+        modifier = modifier.size(size),
+        shape = CircleShape,
+        color = colors.surfaceSubtle,
+        border = BorderStroke(1.dp, colors.surfaceBorder),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                initialsOf(name),
+                color = colors.textTertiary,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 fun SyncStatusPill(state: AppState, onSync: () -> Unit) {
     val pending = state.workspace?.totalPendingCount ?: 0
     val failed = state.workspace?.totalFailedCount ?: 0
@@ -105,14 +160,33 @@ fun SyncStatusPill(state: AppState, onSync: () -> Unit) {
         showsFailed -> "$failed could not sync"
         else -> if (pending > 0) "$pending unsynced" else "Synced"
     }
-    TextButton(onSync, enabled = !state.isSyncing) {
-        val colors = LocalLedgerColors.current
-        val color = when {
-            showsFailed -> MaterialTheme.colorScheme.error
-            pending > 0 -> colors.pending
-            else -> colors.settled
+    val colors = LocalLedgerColors.current
+    val (fg, bg, border) = when {
+        showsFailed -> Triple(colors.syncError, colors.syncErrorBg, colors.syncErrorBorder)
+        state.isOffline || pending > 0 -> Triple(colors.syncPending, colors.syncPendingBg, colors.syncPendingBorder)
+        else -> Triple(colors.syncSynced, colors.syncSyncedBg, colors.syncSyncedBorder)
+    }
+    Surface(
+        onClick = onSync,
+        enabled = !state.isSyncing,
+        shape = RoundedCornerShape(DesignTokens.radiusPill),
+        color = bg,
+        border = BorderStroke(1.dp, border),
+    ) {
+        Row(
+            Modifier.padding(horizontal = DesignTokens.spacingSmMd, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(8.dp).background(fg, CircleShape))
+            Text(
+                label,
+                color = fg,
+                style = MaterialTheme.typography.labelMedium.tabular,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
         }
-        Text(label, color = color)
     }
 }
 
@@ -153,21 +227,30 @@ fun LazyListScope.ledger(
         }
     }
     if (shown.isEmpty()) {
-        item {
-            Text(
-                if (entries.isEmpty()) {
-                    "No expenses yet. Add one offline to get started."
-                } else {
-                    "Nothing in this ledger matches your search and filters."
-                },
-                Modifier.padding(DesignTokens.spacingMd),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        item(key = "empty") {
+            LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm)) {
+                Text(
+                    if (entries.isEmpty()) {
+                        "No expenses yet. Add one offline to get started."
+                    } else {
+                        "Nothing in this ledger matches your search and filters."
+                    },
+                    Modifier.padding(DesignTokens.spacingMd),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
     shown.groupBy { LedgerDate.of(it.isoDate).monthYear }.forEach { (month, inMonth) ->
-        item(key = month) { SectionHeader(month) }
-        items(inMonth, key = { it.id }) { ExpenseRow(it, showsGroup) { onOpen(it) } }
+        item(key = "header-$month") { SectionHeader(month) }
+        item(key = "month-$month") {
+            LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
+                inMonth.forEachIndexed { index, entry ->
+                    ExpenseRow(entry, showsGroup) { onOpen(entry) }
+                    if (index < inMonth.lastIndex) HairlineDivider()
+                }
+            }
+        }
     }
 }
 
@@ -314,17 +397,14 @@ fun EntryDetailSheet(model: AppModel, entry: LedgerEntry, group: Group, onClose:
         }
     }
     if (confirmsDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmsDelete = false },
-            title = { Text("Delete “${entry.title}”?") },
-            text = { Text("It will be deleted for everyone in ${entry.groupName}.") },
-            confirmButton = {
-                Button({
-                    confirmsDelete = false
-                    scope.launch { if (model.change(Operation.delete(entry))) onClose() }
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton({ confirmsDelete = false }) { Text("Cancel") } },
-        )
+        ConfirmDialog(
+            title = "Delete “${entry.title}”?",
+            action = "Delete",
+            text = "It will be deleted for everyone in ${entry.groupName}.",
+            destructive = true,
+            onClose = { confirmsDelete = false },
+        ) {
+            scope.launch { if (model.change(Operation.delete(entry))) onClose() }
+        }
     }
 }

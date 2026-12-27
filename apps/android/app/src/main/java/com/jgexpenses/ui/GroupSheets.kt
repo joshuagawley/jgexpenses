@@ -274,6 +274,7 @@ fun ManageGroupSheet(model: AppModel, group: Group, onClose: () -> Unit) {
                 group.members.size == 1 -> "Since you are the last member, this group will also be deleted."
                 else -> "You can only rejoin with a new invite."
             },
+            destructive = true,
             onClose = { removing = null },
         ) { run { model.update<MemberRemoved>(Operation.RemoveMember(group.groupId, member.userId)) } }
     }
@@ -281,6 +282,7 @@ fun ManageGroupSheet(model: AppModel, group: Group, onClose: () -> Unit) {
         ConfirmDialog(
             "Delete “${group.name}” permanently for all members?",
             "Delete group",
+            destructive = true,
             onClose = { confirmsDelete = false },
         ) { run { model.perform(Operation.DeleteGroup(group.groupId)) } }
     }
