@@ -30,6 +30,8 @@ data class LedgerColors(
     val debt: Color,
     val settled: Color,
     val pending: Color,
+    val actionPrimary: Color,
+    val textInverse: Color,
     val textLink: Color,
     val textTertiary: Color,
     val surfaceCard: Color,
@@ -58,11 +60,13 @@ data class LedgerColors(
     }
 }
 
-private val Light = LedgerColors(
+internal val Light = LedgerColors(
     credit = DesignTokens.moneyCredit,
     debt = DesignTokens.moneyDebt,
     settled = DesignTokens.textSecondary,
     pending = DesignTokens.syncPending,
+    actionPrimary = DesignTokens.actionPrimary,
+    textInverse = DesignTokens.textInverse,
     textLink = DesignTokens.textLink,
     textTertiary = DesignTokens.textTertiary,
     surfaceCard = DesignTokens.surfaceCard,
@@ -85,11 +89,13 @@ private val Light = LedgerColors(
     syncErrorBorder = DesignTokens.syncErrorBorder,
 )
 
-private val Dark = LedgerColors(
+internal val Dark = LedgerColors(
     credit = DesignTokens.Dark.moneyCredit,
     debt = DesignTokens.Dark.moneyDebt,
     settled = DesignTokens.Dark.textSecondary,
     pending = DesignTokens.Dark.syncPending,
+    actionPrimary = DesignTokens.Dark.actionPrimary,
+    textInverse = DesignTokens.Dark.textInverse,
     textLink = DesignTokens.Dark.textLink,
     textTertiary = DesignTokens.Dark.textTertiary,
     surfaceCard = DesignTokens.Dark.surfaceCard,
@@ -112,24 +118,30 @@ private val Dark = LedgerColors(
     syncErrorBorder = DesignTokens.Dark.syncErrorBorder,
 )
 
-private val LightContrast = Light.copy(
+internal val LightContrast = Light.copy(
     credit = DesignTokens.LightContrast.moneyCredit,
     debt = DesignTokens.LightContrast.moneyDebt,
     settled = DesignTokens.LightContrast.textSecondary,
     pending = DesignTokens.LightContrast.syncPending,
+    actionPrimary = DesignTokens.LightContrast.actionPrimary,
     textLink = DesignTokens.LightContrast.textLink,
+    bankPrivateAccent = DesignTokens.LightContrast.bankPrivateAccent,
+    syncSynced = DesignTokens.LightContrast.syncSynced,
     surfaceBorder = DesignTokens.LightContrast.surfaceBorder,
     surfaceHairline = DesignTokens.LightContrast.surfaceHairline,
     syncPending = DesignTokens.LightContrast.syncPending,
     syncError = DesignTokens.LightContrast.syncError,
 )
 
-private val DarkContrast = Dark.copy(
+internal val DarkContrast = Dark.copy(
     credit = DesignTokens.DarkContrast.moneyCredit,
     debt = DesignTokens.DarkContrast.moneyDebt,
     settled = DesignTokens.DarkContrast.textSecondary,
     pending = DesignTokens.DarkContrast.syncPending,
+    actionPrimary = DesignTokens.DarkContrast.actionPrimary,
     textLink = DesignTokens.DarkContrast.textLink,
+    bankPrivateAccent = DesignTokens.DarkContrast.bankPrivateAccent,
+    syncSynced = DesignTokens.DarkContrast.syncSynced,
     surfaceBorder = DesignTokens.DarkContrast.surfaceBorder,
     surfaceHairline = DesignTokens.DarkContrast.surfaceHairline,
     syncPending = DesignTokens.DarkContrast.syncPending,
@@ -138,7 +150,7 @@ private val DarkContrast = Dark.copy(
 
 val LocalLedgerColors = staticCompositionLocalOf { Light }
 
-private val LightScheme = lightColorScheme(
+internal val LightScheme = lightColorScheme(
     primary = DesignTokens.actionPrimary,
     onPrimary = DesignTokens.textInverse,
     secondary = DesignTokens.actionPrimary,
@@ -164,11 +176,15 @@ private val LightScheme = lightColorScheme(
     inversePrimary = DesignTokens.Dark.textLink,
 )
 
-private val DarkScheme = darkColorScheme(
-    primary = DesignTokens.Dark.actionPrimary,
-    onPrimary = DesignTokens.Dark.textInverse,
-    secondary = DesignTokens.Dark.actionPrimary,
-    onSecondary = DesignTokens.Dark.textInverse,
+/**
+ * Material also draws text, focus outlines and ticks in `primary`, and the dark action fill is too
+ * dark for those. Filled controls take the action colours from [primaryButtonColors] instead.
+ */
+internal val DarkScheme = darkColorScheme(
+    primary = DesignTokens.Dark.textLink,
+    onPrimary = DesignTokens.Dark.surfaceCanvas,
+    secondary = DesignTokens.Dark.textLink,
+    onSecondary = DesignTokens.Dark.surfaceCanvas,
     secondaryContainer = DesignTokens.Dark.surfaceSubtle,
     onSecondaryContainer = DesignTokens.Dark.textLink,
     background = DesignTokens.Dark.surfaceCanvas,
@@ -190,7 +206,7 @@ private val DarkScheme = darkColorScheme(
     inversePrimary = DesignTokens.Dark.textLink,
 )
 
-private val LightContrastScheme = LightScheme.copy(
+internal val LightContrastScheme = LightScheme.copy(
     primary = DesignTokens.LightContrast.actionPrimary,
     secondary = DesignTokens.LightContrast.actionPrimary,
     onSecondaryContainer = DesignTokens.LightContrast.textLink,
@@ -199,9 +215,9 @@ private val LightContrastScheme = LightScheme.copy(
     error = DesignTokens.LightContrast.syncError,
 )
 
-private val DarkContrastScheme = DarkScheme.copy(
-    primary = DesignTokens.DarkContrast.actionPrimary,
-    secondary = DesignTokens.DarkContrast.actionPrimary,
+internal val DarkContrastScheme = DarkScheme.copy(
+    primary = DesignTokens.DarkContrast.textLink,
+    secondary = DesignTokens.DarkContrast.textLink,
     onSecondaryContainer = DesignTokens.DarkContrast.textLink,
     onSurfaceVariant = DesignTokens.DarkContrast.textSecondary,
     outlineVariant = DesignTokens.DarkContrast.surfaceBorder,
@@ -248,6 +264,12 @@ fun AppTheme(
         MaterialTheme(colorScheme = colorScheme, content = content)
     }
 }
+
+@Composable
+fun primaryButtonColors() = ButtonDefaults.buttonColors(
+    containerColor = LocalLedgerColors.current.actionPrimary,
+    contentColor = LocalLedgerColors.current.textInverse,
+)
 
 @Composable
 fun secondaryButtonColors() = ButtonDefaults.outlinedButtonColors(

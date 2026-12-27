@@ -86,6 +86,7 @@ fun SignInScreen(model: AppModel, auth: AuthState) {
                 },
                 Modifier.fillMaxWidth(),
                 enabled = !isBusy && code.trim().length == 6,
+                colors = primaryButtonColors(),
             ) { Text(if (isBusy) "Signing in…" else "Verify and sign in") }
             TextButton({ busy { model.sendCode(address) } }, enabled = !isBusy) { Text("Resend code") }
             TextButton({ codeSent = false; code = "" }, enabled = !isBusy) { Text("Use a different email") }
@@ -102,6 +103,7 @@ fun SignInScreen(model: AppModel, auth: AuthState) {
                 { busy { codeSent = model.sendCode(address) } },
                 Modifier.fillMaxWidth(),
                 enabled = !isBusy && "@" in address,
+                colors = primaryButtonColors(),
             ) { Text(if (isBusy) "Sending code…" else "Send sign-in code") }
         }
         auth.devUsers.forEach { user ->
@@ -140,6 +142,7 @@ fun CompleteProfileScreen(model: AppModel) {
             },
             Modifier.fillMaxWidth(),
             enabled = !isBusy && name.trim().length in 1..80,
+            colors = primaryButtonColors(),
         ) { Text(if (isBusy) "Saving…" else "Continue") }
         TextButton({ scope.launch { model.perform(Operation.SignOut) } }, enabled = !isBusy) {
             Text("Sign out")

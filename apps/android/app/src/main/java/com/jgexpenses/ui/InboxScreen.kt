@@ -107,7 +107,11 @@ fun InboxScreen(model: AppModel, workspace: Workspace) {
                             "or an OFX/QFX file. It stays private until you split it.",
                     )
                     // Files apps label these formats in many ways, so any file can be chosen.
-                    Button({ files.launch(arrayOf("*/*")) }, enabled = !isImporting) {
+                    Button(
+                        { files.launch(arrayOf("*/*")) },
+                        enabled = !isImporting,
+                        colors = primaryButtonColors(),
+                    ) {
                         Text(if (isImporting) "Importing…" else "Import statement")
                     }
                 }

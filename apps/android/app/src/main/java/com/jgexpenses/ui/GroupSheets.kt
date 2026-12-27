@@ -128,10 +128,11 @@ fun InviteSheet(model: AppModel, group: Group, onClose: () -> Unit) {
             Hint("Anyone signed in with this link can join the group for 7 days.")
             code?.let {
                 Text(it, fontFamily = FontFamily.Monospace)
-                Button({ context.shareInvite(it) }) { Text("Share link") }
+                Button({ context.shareInvite(it) }, colors = primaryButtonColors()) { Text("Share link") }
             } ?: Button(
                 { run { code = model.load<Invite>(Operation.CreateInvite(group.groupId))?.code } },
                 enabled = !isBusy,
+                colors = primaryButtonColors(),
             ) { Text("Generate invite link") }
         }
         SectionHeader("Add by email")

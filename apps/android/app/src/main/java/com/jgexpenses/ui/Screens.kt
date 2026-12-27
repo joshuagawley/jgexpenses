@@ -90,7 +90,7 @@ fun GroupsScreen(
                         "No groups yet. Create one to start tracking expenses, or join with an invite.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Button(onCreate) { Text("New group") }
+                    Button(onCreate, colors = primaryButtonColors()) { Text("New group") }
                     TextButton(onJoin) { Text("Join with invite") }
                 }
             }

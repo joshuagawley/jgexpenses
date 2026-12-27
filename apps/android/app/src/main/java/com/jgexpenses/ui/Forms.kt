@@ -151,6 +151,7 @@ fun FormSheet(
                 },
                 Modifier.fillMaxWidth().padding(top = DesignTokens.spacingMd),
                 enabled = canSubmit && !isBusy,
+                colors = primaryButtonColors(),
             ) { Text(action) }
             TextButton({ if (mayClose()) onClose() }, Modifier.fillMaxWidth(), enabled = !isBusy) { Text("Cancel") }
         }
@@ -215,9 +216,9 @@ fun <T> Choice(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Uni
                     null
                 },
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                    selectedContainerColor = LocalLedgerColors.current.actionPrimary,
+                    selectedLabelColor = LocalLedgerColors.current.textInverse,
+                    selectedLeadingIconColor = LocalLedgerColors.current.textInverse,
                 ),
             )
         }
@@ -331,7 +332,7 @@ fun ConfirmDialog(
                         contentColor = MaterialTheme.colorScheme.onError,
                     )
                 } else {
-                    ButtonDefaults.buttonColors()
+                    primaryButtonColors()
                 },
             ) { Text(action) }
         },
