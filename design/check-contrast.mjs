@@ -89,6 +89,27 @@ const results = Object.entries({ light, dark }).flatMap(([themeName, theme]) => 
       ),
     ),
   ),
+  ...["surface.canvas", "surface.card"].map((bg) =>
+    measure(
+      hexOf(more[themeName], "surface.border"),
+      hexOf(theme, bg),
+      MORE,
+      `${themeName}, increased contrast: surface.border on ${bg}`,
+    ),
+  ),
+  ...[
+    ["sync.synced", "sync.syncedBg"],
+    ["sync.pending", "sync.pendingBg"],
+    ["sync.error", "sync.errorBg"],
+    ["bank.privateAccent", "bank.privateBg"],
+  ].map(([fg, bg]) =>
+    measure(
+      hexOf(more[themeName], fg),
+      hexOf(theme, bg),
+      MORE,
+      `${themeName}, increased contrast: ${fg} on ${bg}`,
+    ),
+  ),
   measure(
     hexOf(theme, "text.inverse"),
     hexOf(more[themeName], "action.primary"),

@@ -78,6 +78,7 @@
       "200": { "$type": "color", "$value": "#bae6fd" },
       "400": { "$type": "color", "$value": "#38bdf8" },
       "700": { "$type": "color", "$value": "#0369a1" },
+      "850": { "$type": "color", "$value": "#0c4a6e" },
       "900": { "$type": "color", "$value": "#1e3a5f" },
       "950": { "$type": "color", "$value": "#0c1b2a" }
     }

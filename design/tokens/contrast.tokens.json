@@ -23,7 +23,7 @@
       "surface": {
         "border": {
           "$type": "color",
-          "$value": "{color.slate.400}",
+          "$value": "{color.slate.600}",
           "$description": "Structural card and panel border"
         },
         "hairline": {
@@ -45,6 +45,11 @@
         }
       },
       "sync": {
+        "synced": {
+          "$type": "color",
+          "$value": "{color.emerald.850}",
+          "$description": "Synced status text"
+        },
         "pending": {
           "$type": "color",
           "$value": "{color.amber.875}",
@@ -54,6 +59,13 @@
           "$type": "color",
           "$value": "{color.rose.850}",
           "$description": "Sync or validation error text"
+        }
+      },
+      "bank": {
+        "privateAccent": {
+          "$type": "color",
+          "$value": "{color.sky.850}",
+          "$description": "Private bank inbox text"
         }
       }
     },
@@ -80,7 +92,7 @@
       "surface": {
         "border": {
           "$type": "color",
-          "$value": "{color.slate.600}",
+          "$value": "{color.slate.300}",
           "$description": "Structural card and panel border"
         },
         "hairline": {
@@ -102,6 +114,11 @@
         }
       },
       "sync": {
+        "synced": {
+          "$type": "color",
+          "$value": "{color.emerald.300}",
+          "$description": "Synced status text"
+        },
         "pending": {
           "$type": "color",
           "$value": "{color.amber.400}",
@@ -111,6 +128,13 @@
           "$type": "color",
           "$value": "{color.rose.300}",
           "$description": "Sync or validation error text"
+        }
+      },
+      "bank": {
+        "privateAccent": {
+          "$type": "color",
+          "$value": "{color.sky.400}",
+          "$description": "Private bank inbox text"
         }
       }
     }

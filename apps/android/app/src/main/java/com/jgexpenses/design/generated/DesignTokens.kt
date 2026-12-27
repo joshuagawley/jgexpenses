@@ -96,24 +96,28 @@ object DesignTokens {
 
     object LightContrast {
         val actionPrimary = Color(0xff16306d)
+        val bankPrivateAccent = Color(0xff0c4a6e)
         val moneyCredit = Color(0xff05523c)
         val moneyDebt = Color(0xff941033)
-        val surfaceBorder = Color(0xff94a3b8)
+        val surfaceBorder = Color(0xff475569)
         val surfaceHairline = Color(0xffcbd5e1)
         val syncError = Color(0xff941033)
         val syncPending = Color(0xff71310c)
+        val syncSynced = Color(0xff05523c)
         val textLink = Color(0xff16306d)
         val textSecondary = Color(0xff334155)
     }
 
     object DarkContrast {
         val actionPrimary = Color(0xff1b43a8)
+        val bankPrivateAccent = Color(0xff38bdf8)
         val moneyCredit = Color(0xff6ee7b7)
         val moneyDebt = Color(0xfffda4af)
-        val surfaceBorder = Color(0xff475569)
+        val surfaceBorder = Color(0xffcbd5e1)
         val surfaceHairline = Color(0xff2e3b54)
         val syncError = Color(0xfffda4af)
         val syncPending = Color(0xfffbbf24)
+        val syncSynced = Color(0xff6ee7b7)
         val textLink = Color(0xff9ec8ff)
         val textSecondary = Color(0xffcbd5e1)
     }
