@@ -1,9 +1,9 @@
 import { Router } from "@effect/ui";
 import { Html } from "@effect/ui/html";
-import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay, TestFiles } from "@effect/ui/html/testing";
 import { Locator, Story, TestHost } from "@effect/ui/testing";
 import { ToastProvider } from "@effect/ui-kit";
-import { Effect, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   DeleteAccount,
@@ -15,6 +15,7 @@ import {
 import { GroupLedgerNoDeps } from "#/components/GroupLedger.ts";
 import { DisplayNameForm, DisplayNameFormEvents, SettingsView } from "#/components/SettingsView.ts";
 import { AppRoute } from "#/routes.ts";
+import { ExpenseSync } from "#/services/ExpenseSync.ts";
 import type { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 import { CURRENT_USER_ID } from "#/state/session.ts";
 
@@ -223,5 +224,38 @@ describe("Settings account management commands", () => {
         }),
       ),
     );
+  });
+
+  it("downloads exported account JSON through HtmlFiles", async () => {
+    const payload = {
+      exported_at: "2026-12-19T12:00:00Z",
+      profile: { user_id: CURRENT_USER_ID },
+      groups: [],
+      bank_inbox: [],
+    };
+    const fakeSync = Layer.succeed(ExpenseSync, {
+      exportAccountData: Effect.succeed(payload),
+    } as unknown as typeof ExpenseSync.Service);
+    const layer = ExportAccountData.layer.pipe(
+      Layer.provide(fakeSync),
+      Layer.provideMerge(TestFiles.layer),
+    );
+
+    const files = await Effect.runPromise(
+      Effect.gen(function* () {
+        const result = yield* ExportAccountData.make().effect;
+        expect(result).toEqual(
+          GroupLedgerMessage.ExportedAccountSucceeded({ exportedAt: payload.exported_at }),
+        );
+        return yield* TestFiles.downloads;
+      }).pipe(Effect.provide(layer)),
+    );
+
+    expect(files).toHaveLength(1);
+    const file = files[0];
+    if (!file) throw new Error("Expected downloaded file");
+    expect(file.name).toBe("jgexpenses-export-2026-12-19.json");
+    expect(file.type).toBe("application/json");
+    expect(JSON.parse(await file.text())).toEqual(payload);
   });
 });

@@ -1,3 +1,4 @@
+import { HtmlFiles } from "@effect/ui/html";
 import { Context, Duration, Effect, Exit, Layer, Schema } from "effect";
 import { makeAppHost } from "#/services/appHost.ts";
 import { type ExpenseSyncError, fromAppError, localError } from "#/services/expenseSync/errors.ts";
@@ -49,10 +50,10 @@ const bytesToBase64 = (bytes: Uint8Array): string => {
 const makeExpenseSync = Effect.gen(function* () {
   const host = yield* makeAppHost;
   const app = yield* Effect.cachedWithTTL(
-    Effect.tryPromise({
-      try: () => loadLedgerCore().then(() => new WasmApp(host)),
-      catch: (e) => localError(`WASM init failed: ${String(e)}`),
-    }),
+    loadLedgerCore().pipe(
+      Effect.map(() => new WasmApp(host)),
+      Effect.mapError((e) => localError(`WASM init failed: ${String(e)}`)),
+    ),
     (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
   );
 
@@ -84,7 +85,11 @@ const makeExpenseSync = Effect.gen(function* () {
       execute(op, result, input);
 
   /** Reads a file once the app has agreed to its type and size. */
-  const readFile = <A>(kind: string, file: File, read: () => Promise<A>) =>
+  const readFile = <A>(
+    kind: string,
+    file: File,
+    read: (file: File) => Effect.Effect<A, HtmlFiles.FileReadError>,
+  ) =>
     app.pipe(
       Effect.andThen(
         Effect.try({
@@ -93,10 +98,9 @@ const makeExpenseSync = Effect.gen(function* () {
         }),
       ),
       Effect.andThen(
-        Effect.tryPromise({
-          try: read,
-          catch: (e) => localError(`Failed to read ${kind} file: ${String(e)}`),
-        }),
+        read(file).pipe(
+          Effect.mapError((e) => localError(`Failed to read ${kind} file: ${String(e.cause)}`)),
+        ),
       ),
     );
 
@@ -149,7 +153,7 @@ const makeExpenseSync = Effect.gen(function* () {
       WorkspaceSnapshot,
     ),
     importBankStatement: ({ file }: InputOf<"file">) =>
-      readFile("statement", file, () => file.text()).pipe(
+      readFile("statement", file, (f) => HtmlFiles.readAsText(f)).pipe(
         Effect.flatMap((content) =>
           execute(
             "importBankStatement",
@@ -165,7 +169,7 @@ const makeExpenseSync = Effect.gen(function* () {
         ),
       ),
     previewSplitwise: ({ groupId, file }: InputOf<"previewSplitwise">) =>
-      readFile("splitwise", file, () => file.text()).pipe(
+      readFile("splitwise", file, (f) => HtmlFiles.readAsText(f)).pipe(
         Effect.flatMap((csv) =>
           execute("previewSplitwise", SplitwisePreview, { groupId, csv }).pipe(
             Effect.map((preview) => ({ csv, preview })),
@@ -232,7 +236,7 @@ const makeExpenseSync = Effect.gen(function* () {
     ),
 
     uploadReceipt: ({ file, ...ids }: InputOf<"uploadReceipt">) =>
-      readFile("receipt", file, async () => new Uint8Array(await file.arrayBuffer())).pipe(
+      readFile("receipt", file, (f) => HtmlFiles.readAsBytes(f)).pipe(
         Effect.flatMap((bytes) =>
           execute("uploadReceipt", WorkspaceSnapshot, {
             ...ids,

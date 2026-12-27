@@ -1,4 +1,5 @@
 import { Command } from "@effect/ui";
+import { HtmlFiles } from "@effect/ui/html";
 import { Effect, Schema } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { ledgerCommand, succeeded } from "#/commands/commandHelpers.ts";
@@ -31,19 +32,6 @@ export const VerifyEmailOtp = ledgerCommand(
   succeeded,
 );
 
-const triggerJsonDownload = (filename: string, data: unknown): void => {
-  if (typeof document === "undefined" || typeof URL.createObjectURL !== "function") return;
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-};
-
 export const UpdateDisplayName = ledgerCommand(
   "UpdateDisplayName",
   Inputs.updateDisplayName,
@@ -54,11 +42,19 @@ export const UpdateDisplayName = ledgerCommand(
 export const ExportAccountData = ledgerCommand(
   "ExportAccountData",
   {},
-  (sync) => sync.exportAccountData,
-  (res) => {
-    triggerJsonDownload(`jgexpenses-export-${res.exported_at.slice(0, 10)}.json`, res);
-    return GroupLedgerMessage.ExportedAccountSucceeded({ exportedAt: res.exported_at });
-  },
+  (sync) =>
+    sync.exportAccountData.pipe(
+      Effect.tap((res) =>
+        HtmlFiles.download(
+          new File(
+            [JSON.stringify(res, null, 2)],
+            `jgexpenses-export-${res.exported_at.slice(0, 10)}.json`,
+            { type: "application/json" },
+          ),
+        ),
+      ),
+    ),
+  (res) => GroupLedgerMessage.ExportedAccountSucceeded({ exportedAt: res.exported_at }),
 );
 
 export const DeleteAccount = ledgerCommand(
