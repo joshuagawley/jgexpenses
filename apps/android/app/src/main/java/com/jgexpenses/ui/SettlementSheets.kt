@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.Group
@@ -21,8 +22,8 @@ import com.jgexpenses.model.unsyncedWarning
 fun SettleUpSheet(model: AppModel, group: Group, withUserId: String? = null, onClose: () -> Unit) {
     val exponent = Money.exponent(group.baseCurrency)
     val lines = group.debts(withUserId)
-    var amounts by rememberForm {
-        lines.associate { it.otherUserId to Money.input(it.amountMinor, exponent) }
+    var amounts by rememberSerializable {
+        mutableStateOf(lines.associate { it.otherUserId to Money.input(it.amountMinor, exponent) })
     }
     val minors = lines.map { Money.parseOrZero(amounts[it.otherUserId].orEmpty(), exponent) }
     // Lines left empty or at zero are skipped.

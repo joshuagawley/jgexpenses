@@ -28,6 +28,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -207,7 +208,7 @@ private fun show(receipt: ReceiptImage): Shown {
 /** Assigns line items to people and applies the split that makes. */
 @Composable
 private fun ItemizeSheet(model: AppModel, entry: LedgerEntry, group: Group, onClose: () -> Unit) {
-    var form by rememberForm { ReceiptForm.of(entry) }
+    var form by rememberSerializable { mutableStateOf(ReceiptForm.of(entry)) }
     var newName by rememberSaveable { mutableStateOf("") }
     var newPrice by rememberSaveable { mutableStateOf("") }
     val exponent = Money.exponent(entry.currency)

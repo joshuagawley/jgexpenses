@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -50,12 +51,13 @@ fun ExpenseSheet(
     onClose: () -> Unit,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
-    var fields by rememberForm {
-        if (recurring != null) {
+    var fields by rememberSerializable {
+        val initial = if (recurring != null) {
             ExpenseFields.of(group, recurring)
         } else {
             ExpenseFields.of(group, entry, bank).copy(repeats = Frequency.Monthly.takeIf { alwaysRepeats })
         }
+        mutableStateOf(initial)
     }
     var dayRate by remember { mutableStateOf<DayRate?>(null) }
     val form = remember(group, entry, bank, recurring, fields, dayRate) {

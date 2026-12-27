@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -331,9 +332,9 @@ private fun ScheduleForm(
     onClose: () -> Unit,
 ) {
     val exponent = Money.exponent(group.baseCurrency)
-    var fields by rememberForm {
+    var fields by rememberSerializable {
         val payer = schedule?.fromUser ?: group.me?.userId.orEmpty()
-        ScheduleFields(
+        val initial = ScheduleFields(
             from = payer,
             to = schedule?.toUser ?: group.members.first { it.userId != payer }.userId,
             amount = schedule?.let { Money.input(it.baseAmountMinor, exponent) }.orEmpty(),
@@ -342,6 +343,7 @@ private fun ScheduleForm(
             end = schedule?.endDate,
             note = schedule?.note.orEmpty(),
         )
+        mutableStateOf(initial)
     }
     val minor = Money.parse(fields.amount, exponent)
     val note = fields.note.trim()

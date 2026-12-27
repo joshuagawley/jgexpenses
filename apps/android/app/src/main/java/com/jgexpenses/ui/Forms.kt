@@ -39,13 +39,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -57,19 +55,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.jgexpenses.R
 import com.jgexpenses.design.generated.DesignTokens
-import com.jgexpenses.model.CoreJson
 import com.jgexpenses.model.LedgerDate
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.launch
-
-/** A serializable value that survives the activity being recreated. */
-@Composable
-inline fun <reified T : Any> rememberForm(crossinline initial: () -> T): MutableState<T> {
-    val saver = Saver<T, String>({ CoreJson.encodeToString(it) }, { CoreJson.decodeFromString(it) })
-    return rememberSaveable(stateSaver = saver) { mutableStateOf(initial()) }
-}
 
 /** What was just done. Sheets show it too, as they cover the screen that does. */
 val LocalSnackbars = staticCompositionLocalOf { SnackbarHostState() }
