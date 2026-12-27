@@ -43,6 +43,8 @@ test("supports custom exact splits, editing, deleting, and itemized receipt spli
   });
   await expect(rail.getByText("Milk", { exact: true })).toBeVisible();
   await rail.getByRole("button", { name: "Read receipt again" }).click();
+  // The button changes its name meanwhile. The items it brings replace any assigned before.
+  await expect(rail.getByRole("button", { name: "Read receipt again" })).toBeEnabled();
   await expect(rail.getByText("Milk", { exact: true })).toBeVisible();
   await rail.getByRole("button", { name: "All for Milk" }).click();
   await rail.getByRole("button", { name: "All for Bread" }).click();
