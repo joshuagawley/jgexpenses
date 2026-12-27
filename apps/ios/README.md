@@ -14,6 +14,6 @@ open apps/ios/JGExpenses.xcodeproj
 
 Debug builds talk to `http://localhost:8080` (`moon run backend:dev`) and release builds to production. Override with the `JG_SERVER_ORIGIN` build setting, and optionally set `JG_VERSION_NAME` / `JG_VERSION_CODE` when running `moon run ios:build-release` or `moon run ios:archive-release`.
 
-Text is in `JGExpenses/Localizable.xcstrings`, which `moon run ios:strings` fills from the code. Tests fail when the two differ, and on text that is not localisable. To find layouts that longer words break, run with the launch arguments `-NSDoubleLocalizedStrings YES`, or `-NSShowNonLocalizedStrings YES` to put text without an entry in capitals.
+Text is in `JGExpenses/Localizable.xcstrings`, which `moon run ios:strings` fills from the code. Tests fail when the two differ, and on text that is not localisable. To find layouts that longer words break, run with the launch arguments `-NSDoubleLocalizedStrings YES`.
 
 The app does what the web app does, except that it cannot be opened by an invite link: paste the link or its code under Groups → Join with invite.

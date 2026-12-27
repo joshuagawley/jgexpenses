@@ -11,8 +11,9 @@ struct NetBalance: View {
 
     var body: some View {
         let impact: Impact = netMinor > 0 ? .credit : netMinor < 0 ? .debt : .settled
-        VStack(alignment: typeSize.isAccessibilitySize ? .leading : alignment, spacing: 2) {
-            Text(label(impact)).font(.footnote.weight(.medium))
+        let alignment = typeSize.isAccessibilitySize ? .leading : alignment
+        VStack(alignment: alignment, spacing: 2) {
+            Text(label(impact)).multilineTextAlignment(alignment == .trailing ? .trailing : .leading).font(.footnote.weight(.medium))
             if impact != .settled {
                 Text(Money.format(netMinor, currency))
                     .fontWeight(.semibold).monospacedDigit().amountLine()
