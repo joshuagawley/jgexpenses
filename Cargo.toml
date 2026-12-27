@@ -49,6 +49,10 @@ must_use_candidate = "allow"
 lto = "thin"
 codegen-units = 1
 
+[profile.mobile-sim]
+inherits = "dev"
+debug = false
+
 [profile.wasm-release]
 inherits = "release"
 opt-level = "z"

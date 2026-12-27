@@ -20,13 +20,17 @@ tasks:
       bin="$(echo "$ndk"/toolchains/llvm/prebuilt/*/bin)"
       export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android28-clang"
       rustup target add aarch64-linux-android
-      cargo build --release -p jgexpenses-core-uniffi --lib --target aarch64-linux-android
+      cargo rustc --release -p jgexpenses-core-uniffi --lib --crate-type cdylib --target aarch64-linux-android
       lib=libjgexpenses_core_uniffi.so
       out=apps/android/app/core
       rm -rf "$out"
       mkdir -p "$out/jniLibs/arm64-v8a"
-      cargo run --quiet -p jgexpenses-core-uniffi --features bindgen --bin uniffi-bindgen -- \
-        generate --language kotlin --no-format --out-dir "$out/kotlin" "target/aarch64-linux-android/release/$lib"
+      if [[ -n "${UNIFFI_BINDGEN:-}" && -x "${UNIFFI_BINDGEN}" ]]; then
+        "${UNIFFI_BINDGEN}" generate --language kotlin --no-format --out-dir "$out/kotlin" "target/aarch64-linux-android/release/$lib"
+      else
+        cargo run --quiet -p jgexpenses-core-uniffi --features bindgen --bin uniffi-bindgen -- \
+          generate --language kotlin --no-format --out-dir "$out/kotlin" "target/aarch64-linux-android/release/$lib"
+      fi
       "$bin/llvm-strip" -o "$out/jniLibs/arm64-v8a/$lib" "target/aarch64-linux-android/release/$lib"
     options:
       runFromWorkspaceRoot: true
@@ -36,7 +40,9 @@ tasks:
     description: 'Run Android unit tests and lint (needs android:build-core first)'
     script: |
       set -euo pipefail
-      cargo build -p jgexpenses-core-uniffi --lib
+      if [[ "${JG_SKIP_HOST_CORE_BUILD:-0}" != "1" ]]; then
+        cargo rustc -p jgexpenses-core-uniffi --lib --crate-type cdylib
+      fi
       cd apps/android && ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}" ./gradlew testDebugUnitTest lintDebug
     options:
       runFromWorkspaceRoot: true
@@ -47,10 +53,27 @@ tasks:
     script: |
       set -euo pipefail
       args=()
+      if [[ "${JG_SKIP_LINT_VITAL:-0}" == "1" ]]; then args+=("-x" "lintVitalRelease"); fi
       if [[ -n "${JG_SERVER_ORIGIN:-}" ]]; then args+=("-Pjg.serverOrigin=${JG_SERVER_ORIGIN}"); fi
       if [[ -n "${JG_VERSION_NAME:-}" ]]; then args+=("-Pjg.versionName=${JG_VERSION_NAME}"); fi
       if [[ -n "${JG_VERSION_CODE:-}" ]]; then args+=("-Pjg.versionCode=${JG_VERSION_CODE}"); fi
       cd apps/android && ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}" ./gradlew :app:bundleRelease ${args[@]+"${args[@]}"}
+    options:
+      runFromWorkspaceRoot: true
+      cache: false
+
+  ci:
+    description: 'Run Android unit tests, lint, and release AAB in one Gradle invocation (needs android:build-core first)'
+    script: |
+      set -euo pipefail
+      if [[ "${JG_SKIP_HOST_CORE_BUILD:-0}" != "1" ]]; then
+        cargo rustc -p jgexpenses-core-uniffi --lib --crate-type cdylib
+      fi
+      args=()
+      if [[ -n "${JG_SERVER_ORIGIN:-}" ]]; then args+=("-Pjg.serverOrigin=${JG_SERVER_ORIGIN}"); fi
+      if [[ -n "${JG_VERSION_NAME:-}" ]]; then args+=("-Pjg.versionName=${JG_VERSION_NAME}"); fi
+      if [[ -n "${JG_VERSION_CODE:-}" ]]; then args+=("-Pjg.versionCode=${JG_VERSION_CODE}"); fi
+      cd apps/android && ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}" ./gradlew testDebugUnitTest lintDebug :app:bundleRelease -x lintVitalRelease ${args[@]+"${args[@]}"}
     options:
       runFromWorkspaceRoot: true
       cache: false
