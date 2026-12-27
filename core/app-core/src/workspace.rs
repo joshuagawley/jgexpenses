@@ -38,6 +38,8 @@ pub struct GroupConfig {
     pub members: Vec<MemberProfile>,
     #[serde(default)]
     pub active_scheduled_count: i64,
+    #[serde(default)]
+    pub active_recurring_count: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,6 +185,7 @@ pub struct LedgerEntry {
     pub receipt: Option<ReceiptView>,
     pub note: Option<String>,
     pub scheduled_settlement_id: Option<Uuid>,
+    pub recurring_expense_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -210,7 +213,10 @@ pub struct GroupSnapshot {
     pub members: Vec<MemberBalance>,
     pub entries: Vec<LedgerEntry>,
     pub failed_items: Vec<FailedSyncItem>,
+    /// Active scheduled settlements.
     pub active_scheduled_count: i64,
+    /// Active recurring expenses.
+    pub active_recurring_count: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -306,6 +312,7 @@ impl GroupConfig {
                 })
                 .collect(),
             active_scheduled_count: group.active_scheduled_settlement_count,
+            active_recurring_count: group.active_recurring_expense_count,
         }
     }
 }
@@ -418,6 +425,7 @@ impl Projection<'_> {
             receipt: receipt.map(Into::into),
             note: None,
             scheduled_settlement_id: None,
+            recurring_expense_id: e.recurring_expense_id,
         }
     }
 
@@ -453,6 +461,7 @@ impl Projection<'_> {
             receipt: None,
             note: s.note.clone(),
             scheduled_settlement_id: s.scheduled_settlement_id,
+            recurring_expense_id: None,
         }
     }
 }
@@ -524,6 +533,7 @@ pub fn project(config: &GroupConfig, engine: &GroupSyncEngine, me: &str) -> Grou
             })
             .collect(),
         active_scheduled_count: config.active_scheduled_count,
+        active_recurring_count: config.active_recurring_count,
     }
 }
 
@@ -556,6 +566,7 @@ mod tests {
                 member(BOB, "Bob Example", false),
             ],
             active_scheduled_count: 2,
+            active_recurring_count: 1,
         }
     }
 
@@ -702,8 +713,10 @@ mod tests {
 
     #[test]
     fn shows_receipts_and_scheduled_settlements() {
+        let mut recurring = expense(EXPENSE, "EUR", 1000, false, "2026-12-13");
+        recurring["recurring_expense_id"] = json!(SCHEDULE);
         let group = view(
-            &json!({EXPENSE: expense(EXPENSE, "EUR", 1000, false, "2026-12-13")}),
+            &json!({EXPENSE: recurring}),
             &json!({SETTLEMENT: {
                 "from": ME,
                 "to": BOB,
@@ -724,12 +737,15 @@ mod tests {
             &json!({}),
         );
         assert_eq!(group["activeScheduledCount"], 2);
+        assert_eq!(group["activeRecurringCount"], 1);
         let rent = &group["entries"][0];
         assert_eq!(rent["title"], "You paid Bob");
         assert_eq!(rent["note"], "Rent transfer");
         assert_eq!(rent["scheduledSettlementId"], SCHEDULE);
+        assert_eq!(rent["recurringExpenseId"], Value::Null);
 
         let shop = &group["entries"][1];
+        assert_eq!(shop["recurringExpenseId"], SCHEDULE);
         assert_eq!(shop["concurrentEditFlagged"], true);
         assert_eq!(shop.get("fxRateValue"), None);
         assert_eq!(shop["fxIsEstimate"], false);

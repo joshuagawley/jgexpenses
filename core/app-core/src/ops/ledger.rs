@@ -59,6 +59,19 @@ impl AppCore {
         }
     }
 
+    pub(super) fn split_between_everyone(&self, group_id: &str) -> Result<SplitSpec, AppError> {
+        Ok(SplitSpec::Equal {
+            participants: self
+                .state()
+                .groups
+                .iter()
+                .filter(|g| g.group_id == group_id)
+                .flat_map(|g| &g.members)
+                .map(|m| Uuid::parse_str(&m.user_id))
+                .collect::<Result<_, _>>()?,
+        })
+    }
+
     async fn record_expense(
         &self,
         input: ExpenseInput,
@@ -67,25 +80,17 @@ impl AppCore {
         let money = input.money()?;
         let fx_rate = input.fx_rate()?;
         let bank_row = bank_id.map(|id| id.to_string());
-        let split = {
+        {
             let state = self.state();
             if let Some(row) = &bank_row
                 && !state.bank_inbox.iter().any(|b| b.id == *row)
             {
                 return Err(AppError::local("Bank transaction not found"));
             }
-            match input.split {
-                Some(split) => split,
-                None => SplitSpec::Equal {
-                    participants: state
-                        .groups
-                        .iter()
-                        .filter(|g| g.group_id == input.group_id)
-                        .flat_map(|g| &g.members)
-                        .map(|m| Uuid::parse_str(&m.user_id))
-                        .collect::<Result<_, _>>()?,
-                },
-            }
+        }
+        let split = match input.split {
+            Some(split) => split,
+            None => self.split_between_everyone(&input.group_id)?,
         };
         self.change_group(&input.group_id, |engine, actor| {
             let event_id = engine

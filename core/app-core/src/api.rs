@@ -30,6 +30,8 @@ pub struct Group {
     pub current_seq: i64,
     #[serde(default)]
     pub active_scheduled_settlement_count: i64,
+    #[serde(default)]
+    pub active_recurring_expense_count: i64,
     pub members: Vec<Member>,
 }
 

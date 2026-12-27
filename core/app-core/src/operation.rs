@@ -35,6 +35,10 @@ impl Amount {
     }
 }
 
+pub fn money(amount: Amount, currency: &str) -> Result<Money, AppError> {
+    Ok(Money::new(amount.get()?, parse_currency(currency)?))
+}
+
 /// The official exchange rate to use for an expense on `date`.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,10 +81,7 @@ pub struct ExpenseInput {
 
 impl ExpenseInput {
     pub fn money(&self) -> Result<Money, AppError> {
-        Ok(Money::new(
-            self.amount_minor.get()?,
-            parse_currency(&self.currency)?,
-        ))
+        money(self.amount_minor, &self.currency)
     }
 
     pub fn fx_rate(&self) -> Result<Option<FxRate>, AppError> {
@@ -153,6 +154,63 @@ pub struct ScheduleChanges {
     pub clear_end_date: Option<bool>,
     #[serde(default)]
     pub status: Option<ScheduledSettlementStatus>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewRecurringExpense {
+    pub group_id: String,
+    pub description: String,
+    pub paid_by: Uuid,
+    pub amount_minor: Amount,
+    pub currency: String,
+    /// Defaults to an equal split between all members.
+    #[serde(default)]
+    pub split: Option<SplitSpec>,
+    pub frequency: RecurrenceFrequency,
+    pub start_date: NaiveDate,
+    #[serde(default)]
+    pub end_date: Option<NaiveDate>,
+}
+
+/// Absent fields are left alone. The amount and its currency change together.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecurringExpenseChanges {
+    pub group_id: String,
+    pub recurring_expense_id: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub paid_by: Option<Uuid>,
+    #[serde(default)]
+    pub amount_minor: Option<Amount>,
+    #[serde(default)]
+    pub currency: Option<String>,
+    #[serde(default)]
+    pub split: Option<SplitSpec>,
+    #[serde(default)]
+    pub frequency: Option<RecurrenceFrequency>,
+    #[serde(default)]
+    pub start_date: Option<NaiveDate>,
+    #[serde(default)]
+    pub end_date: Option<NaiveDate>,
+    #[serde(default)]
+    pub clear_end_date: Option<bool>,
+    #[serde(default)]
+    pub status: Option<ScheduledSettlementStatus>,
+}
+
+impl RecurringExpenseChanges {
+    pub fn money(&self) -> Result<Option<Money>, AppError> {
+        match (self.amount_minor, &self.currency) {
+            (Some(amount), Some(currency)) => Ok(Some(money(amount, currency)?)),
+            (None, None) => Ok(None),
+            _ => Err(AppError::local(
+                "The amount and its currency must change together.",
+            )),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -280,6 +338,16 @@ pub enum Operation {
     DeleteScheduledSettlement {
         group_id: String,
         schedule_id: String,
+    },
+
+    ListRecurringExpenses {
+        group_id: String,
+    },
+    CreateRecurringExpense(NewRecurringExpense),
+    UpdateRecurringExpense(RecurringExpenseChanges),
+    DeleteRecurringExpense {
+        group_id: String,
+        recurring_expense_id: String,
     },
 
     UploadReceipt {

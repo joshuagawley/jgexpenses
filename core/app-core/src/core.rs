@@ -47,6 +47,13 @@ impl StorageKeys {
     }
 }
 
+/// What a schedule adds to its group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ScheduleKind {
+    Settlement,
+    Expense,
+}
+
 #[derive(Default)]
 pub struct State {
     /// Changes whenever the workspace is reset, so work begun before a reset cannot land after it.
@@ -63,7 +70,7 @@ pub struct State {
     /// Rows dismissed since the app opened, so that a dismissal can be undone.
     pub dismissed_rows: Vec<BankTransaction>,
     /// Active schedules of each group whose schedules have been listed.
-    pub active_schedules: HashMap<String, HashSet<String>>,
+    pub active_schedules: HashMap<(ScheduleKind, String), HashSet<String>>,
 }
 
 impl State {

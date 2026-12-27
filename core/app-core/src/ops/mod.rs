@@ -5,6 +5,7 @@ mod groups;
 mod imports;
 mod ledger;
 mod receipts;
+mod recurring;
 mod schedules;
 
 use serde::{Deserialize, Serialize};
@@ -98,6 +99,10 @@ impl AppCore {
             | Op::CreateScheduledSettlement(_)
             | Op::UpdateScheduledSettlement(_)
             | Op::DeleteScheduledSettlement { .. }) => self.schedule_op(op).await,
+            op @ (Op::ListRecurringExpenses { .. }
+            | Op::CreateRecurringExpense(_)
+            | Op::UpdateRecurringExpense(_)
+            | Op::DeleteRecurringExpense { .. }) => self.recurring_op(op).await,
             op @ (Op::UploadReceipt { .. }
             | Op::ReparseReceipt { .. }
             | Op::LoadReceiptImage { .. }) => self.receipt_op(op).await,

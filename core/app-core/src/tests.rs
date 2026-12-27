@@ -705,6 +705,141 @@ fn schedule_changes_update_the_active_count() {
     assert_eq!(count(&deleted["workspace"]), 1);
 }
 
+fn recurring(id: &str, currency: &str, next: &str, status: &str) -> Value {
+    json!({
+        "id": id, "group_id": GROUP, "description": "Rent", "paid_by": ME,
+        "original_amount": {"amount_minor": 1001, "currency": currency},
+        "split": {"mode": "equal", "participants": [ME, BOB]},
+        "frequency": "monthly", "start_date": "2026-12-01", "next_run_date": next,
+        "status": status, "created_by": ME, "created_at": "2026-12-01T00:00:00Z",
+        "updated_at": "2026-12-01T00:00:00Z",
+    })
+}
+
+#[test]
+fn a_new_recurring_expense_brings_in_what_it_already_recorded() {
+    let device = Device::new();
+    let app = device.open();
+    device.serve(|r| match (r.method, r.path.as_str()) {
+        ("POST", path) if path.ends_with("/recurring-expenses") => Some((
+            201,
+            json!({
+                "recurring_expense": recurring("a", "GBP", "2999-01-01", "active"),
+                "materialized_count": 1,
+            }),
+        )),
+        ("POST", path) if path.ends_with("/sync") => {
+            let mut rent = remote_expense(1, 1, "Rent");
+            rent["kind"]["recurring_expense_id"] = json!(ROW);
+            Some((200, page(1, false, json!([rent]))))
+        }
+        _ => None,
+    });
+
+    let created = run(
+        &app,
+        json!({
+            "op": "createRecurringExpense",
+            "groupId": GROUP,
+            "description": "Rent",
+            "paidBy": ME,
+            "amountMinor": 1001,
+            "currency": "GBP",
+            "frequency": "monthly",
+            "startDate": "2026-12-01",
+        }),
+    );
+    // Without a split, everyone shares it equally.
+    assert_eq!(
+        device.sent("POST", "/recurring-expenses"),
+        [json!({
+            "description": "Rent",
+            "paid_by": ME,
+            "original_amount": {"amount_minor": 1001, "currency": "GBP"},
+            "split": {"mode": "equal", "participants": [ME, BOB]},
+            "frequency": "monthly",
+            "start_date": "2026-12-01",
+        })]
+    );
+    assert_eq!(created["materializedCount"], 1);
+    assert_eq!(created["recurringExpense"]["amountMinor"], 1001);
+    assert_eq!(created["recurringExpense"]["currency"], "GBP");
+    let group = &created["workspace"]["groups"][0];
+    assert_eq!(group["activeRecurringCount"], 1);
+    assert_eq!(group["activeScheduledCount"], 0);
+    assert_eq!(group["entries"][0]["recurringExpenseId"], ROW);
+}
+
+#[test]
+fn recurring_expense_changes_update_the_active_count() {
+    let device = Device::new();
+    let app = device.open();
+    device.serve(|r| match r.method {
+        "GET" if r.path.ends_with("/recurring-expenses") => Some((
+            200,
+            json!({"recurring_expenses": [
+                recurring("a", "EUR", "2026-12-01", "active"),
+                recurring("b", "EUR", "2026-12-01", "paused"),
+                recurring("c", "EUR", "2999-01-01", "active"),
+            ]}),
+        )),
+        "PATCH" => Some((
+            200,
+            json!({
+                "recurring_expense": recurring("b", "EUR", "2999-01-01", "active"),
+                "materialized_count": 0,
+            }),
+        )),
+        "DELETE" => Some((204, Value::Null)),
+        _ => None,
+    });
+    let count = |w: &Value| w["groups"][0]["activeRecurringCount"].as_i64().unwrap();
+    let change = |fields: Value| {
+        let mut operation = json!({
+            "op": "updateRecurringExpense", "groupId": GROUP, "recurringExpenseId": "b",
+        });
+        let changes = fields.as_object().unwrap().clone();
+        operation.as_object_mut().unwrap().extend(changes);
+        try_run(&app, operation)
+    };
+
+    let listed = run(
+        &app,
+        json!({"op": "listRecurringExpenses", "groupId": GROUP}),
+    );
+    // Only an active expense that is still due waits for a rate.
+    let waiting: Vec<_> = (0..3).map(|i| &listed[i]["waitingForRate"]).collect();
+    assert_eq!(waiting, [true, false, false]);
+
+    let resumed = change(json!({"status": "active", "amountMinor": 5, "currency": "EUR"}));
+    assert_eq!(count(&resumed.unwrap()["workspace"]), 3);
+    assert_eq!(
+        device.sent("PATCH", "/recurring-expenses/b"),
+        [json!({"status": "active", "original_amount": {"amount_minor": 5, "currency": "EUR"}})]
+    );
+    let half = change(json!({"amountMinor": 5})).unwrap_err();
+    assert_eq!(half.kind, ErrorKind::LocalState);
+    assert_eq!(device.sent("PATCH", "/recurring-expenses/b").len(), 1);
+
+    let deleted = run(
+        &app,
+        json!({"op": "deleteRecurringExpense", "groupId": GROUP, "recurringExpenseId": "a"}),
+    );
+    assert_eq!(count(&deleted["workspace"]), 2);
+    assert_eq!(deleted["recurringExpenseId"], "a");
+}
+
+#[test]
+fn recurring_expenses_need_a_connection() {
+    let device = Device::new();
+    let app = device.open();
+    run(&app, json!({"op": "loadWorkspace"}));
+    device.offline.store(true, Ordering::SeqCst);
+    let list = json!({"op": "listRecurringExpenses", "groupId": GROUP});
+    assert!(try_run(&app, list).is_err());
+    assert_eq!(run(&app, dinner())["totalPendingCount"], 1);
+}
+
 // --- Signing in ---
 
 fn auth_config(neon: Option<&str>, dev: bool, users: &[Value]) -> Value {

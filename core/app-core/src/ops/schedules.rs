@@ -6,10 +6,12 @@ use uuid::Uuid;
 
 use super::{NO_BODY, group_path, json};
 use crate::api::segment;
-use crate::core::AppCore;
+use crate::core::{AppCore, ScheduleKind};
 use crate::error::AppError;
 use crate::operation::{Amount, Operation};
 use crate::workspace::Workspace;
+
+const KIND: ScheduleKind = ScheduleKind::Settlement;
 
 /// The backend's schedule create and update payload; absent fields are left alone.
 #[derive(Default, Serialize)]
@@ -98,8 +100,8 @@ impl AppCore {
                     .collect();
                 self.state()
                     .active_schedules
-                    .insert(group_id.clone(), active);
-                self.update_schedule_count(&group_id, None).await;
+                    .insert((KIND, group_id.clone()), active);
+                self.update_schedule_count(KIND, &group_id, None).await;
                 json(&list.scheduled_settlements)
             }
             Operation::CreateScheduledSettlement(input) => {
@@ -139,7 +141,7 @@ impl AppCore {
             } => {
                 let path = schedule_path(&group_id, &schedule_id);
                 self.send("DELETE", &path, NO_BODY, 0).await?;
-                self.update_schedule_count(&group_id, Some((&schedule_id, false)))
+                self.update_schedule_count(KIND, &group_id, Some((&schedule_id, false)))
                     .await;
                 json(&ScheduleDeleted {
                     workspace: self.workspace().await?,
@@ -158,7 +160,7 @@ impl AppCore {
     ) -> Result<String, AppError> {
         let schedule = saved.scheduled_settlement;
         let active = schedule.status == ScheduledSettlementStatus::Active;
-        self.update_schedule_count(group_id, Some((&schedule.id, active)))
+        self.update_schedule_count(KIND, group_id, Some((&schedule.id, active)))
             .await;
         if saved.materialized_count > 0 {
             self.sync_group(group_id, false).await?;
@@ -172,14 +174,24 @@ impl AppCore {
 
     /// Updates a group's count of active schedules after `change`: a schedule and whether it is
     /// now active. Before the schedules are listed, only new active ones can be counted.
-    async fn update_schedule_count(&self, group_id: &str, change: Option<(&str, bool)>) {
+    pub(super) async fn update_schedule_count(
+        &self,
+        kind: ScheduleKind,
+        group_id: &str,
+        change: Option<(&str, bool)>,
+    ) {
         {
             let mut state = self.state();
             let state = &mut *state;
             let Some(group) = state.groups.iter_mut().find(|g| g.group_id == group_id) else {
                 return;
             };
-            match (state.active_schedules.get_mut(group_id), change) {
+            let count = match kind {
+                ScheduleKind::Settlement => &mut group.active_scheduled_count,
+                ScheduleKind::Expense => &mut group.active_recurring_count,
+            };
+            let tracked = state.active_schedules.get_mut(&(kind, group_id.to_owned()));
+            match (tracked, change) {
                 (Some(tracked), change) => {
                     match change {
                         Some((id, true)) => {
@@ -190,9 +202,9 @@ impl AppCore {
                         }
                         None => {}
                     }
-                    group.active_scheduled_count = i64::try_from(tracked.len()).unwrap_or(i64::MAX);
+                    *count = i64::try_from(tracked.len()).unwrap_or(i64::MAX);
                 }
-                (None, Some((_, true))) => group.active_scheduled_count += 1,
+                (None, Some((_, true))) => *count += 1,
                 (None, _) => return,
             }
             state.snapshots.remove(group_id);
