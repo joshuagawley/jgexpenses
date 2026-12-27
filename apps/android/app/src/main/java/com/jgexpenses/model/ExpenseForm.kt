@@ -11,6 +11,9 @@ import uniffi.jgexpenses_core_uniffi.previewWeightedSplitJson
 private const val FIRST_RATE_DATE = "1999-01-04"
 private const val MAX_SHARES = 1000L
 
+/** 100% as saved, in hundredths of a percent. */
+private const val FULL_PERCENT = 10_000L
+
 enum class SplitMode(val label: String) { Equal("Equal"), Exact("Exact"), Shares("Shares"), Percent("%") }
 
 /** Someone an expense can be split with or paid by. */
@@ -31,10 +34,54 @@ data class ExpenseFields(
     val exact: Map<String, String> = emptyMap(),
     val shares: Map<String, String>,
     val percents: Map<String, String>,
+    /** How often the expense repeats, from [day] on, or null for one that does not. */
+    val repeats: Frequency? = null,
+    /** The last day it may repeat on. */
+    val end: String? = null,
 ) {
     fun includes(id: String) = included?.contains(id) ?: true
 
     companion object {
+        /** The fields for changing [recurring], a repeating expense of [group]. */
+        fun of(group: Group, recurring: RecurringExpense): ExpenseFields {
+            val ids = group.members.map { it.userId }
+            val blank = of(group).copy(
+                title = recurring.description,
+                amount = Money.input(recurring.amountMinor, Money.exponent(recurring.currency)),
+                currency = recurring.currency,
+                day = recurring.startDate,
+                // Someone who has left can no longer pay, so another payer must be picked.
+                paidBy = recurring.paidBy.takeIf { it in ids }.orEmpty(),
+                repeats = recurring.frequency,
+                end = recurring.endDate,
+            )
+            return when (val split = recurring.split) {
+                is SplitSpec.Equal -> blank.copy(included = split.participants.intersect(ids.toSet()))
+                is SplitSpec.Weighted -> {
+                    val weights = split.weights.associate { it.userId to it.weight }
+                    if (weights.values.sum() == FULL_PERCENT) {
+                        blank.copy(
+                            mode = SplitMode.Percent,
+                            percents = ids.associateWith { percentText(weights[it] ?: 0) },
+                        )
+                    } else {
+                        blank.copy(
+                            mode = SplitMode.Shares,
+                            shares = ids.associateWith { "${weights[it] ?: 0}" },
+                        )
+                    }
+                }
+                is SplitSpec.Exact -> {
+                    val exponent = Money.exponent(group.baseCurrency)
+                    blank.copy(
+                        mode = SplitMode.Exact,
+                        exact = split.splits.filter { it.userId in ids }
+                            .associate { it.userId to Money.input(it.amountMinor, exponent) },
+                    )
+                }
+            }
+        }
+
         /** The fields for a new expense in [group], for [entry], or for splitting [bank]. */
         fun of(group: Group, entry: LedgerEntry? = null, bank: BankTransaction? = null): ExpenseFields {
             val ids = people(group, entry).map { it.id }
@@ -118,6 +165,8 @@ class ExpenseForm(
     private val bank: BankTransaction?,
     private val fields: ExpenseFields,
     private val dayRate: DayRate? = null,
+    /** The repeating expense being changed. */
+    private val recurring: RecurringExpense? = null,
 ) {
     val people = people(group, entry)
     val exponent = Money.exponent(fields.currency)
@@ -128,13 +177,16 @@ class ExpenseForm(
     val currencies: List<String>
         get() {
             val common = listOf("GBP", "EUR", "USD").filter { it in group.fxRates }
-            val source = listOfNotNull(group.baseCurrency, entry?.currency, bank?.currency)
+            val source = listOfNotNull(group.baseCurrency, entry?.currency, bank?.currency, recurring?.currency)
             return (source + common + group.fxRates.keys.sorted()).distinct()
         }
 
-    /** The official rate to look up, when the expense needs one. */
+    /**
+     * The official rate to look up, when the expense needs one. A repeating expense gets the rate of
+     * each day it falls on, from the server.
+     */
     val rateQuery: Operation.LoadDayRate? =
-        if (fields.currency == group.baseCurrency || fields.day < FIRST_RATE_DATE) {
+        if (fields.currency == group.baseCurrency || fields.day < FIRST_RATE_DATE || fields.repeats != null) {
             null
         } else {
             Operation.LoadDayRate(fields.currency, group.baseCurrency, fields.day)
@@ -167,7 +219,11 @@ class ExpenseForm(
     val conversionNote: String?
         get() {
             if (fields.currency == group.baseCurrency || amountMinor == null) return null
-            if (baseMinor == null) return "No saved exchange rate for ${fields.currency} → ${group.baseCurrency}."
+            if (baseMinor == null) {
+                // The server looks up what a repeating expense needs.
+                if (fields.repeats != null) return null
+                return "No saved exchange rate for ${fields.currency} → ${group.baseCurrency}."
+            }
             val note = "≈ ${Money.format(baseMinor, group.baseCurrency)} in group currency"
             if (keepsTotal) return note
             val date = fittingDayRate?.let { LedgerDate.of(it.rateDate) }
@@ -188,6 +244,12 @@ class ExpenseForm(
     }
 
     private fun exactSplit(): Split {
+        if (fields.repeats != null && fields.currency != group.baseCurrency) {
+            return Split(
+                problem = "Exact amounts would stop adding up as the exchange rate changes. " +
+                    "Split by shares or % instead.",
+            )
+        }
         val entered = numbers(fields.exact, baseExponent)
             ?: return Split(problem = "Exact shares must be zero or positive.")
         if (entered.isEmpty()) return Split(problem = "Enter at least one share.")
@@ -227,9 +289,13 @@ class ExpenseForm(
     private fun amounts(weights: List<Weight>) =
         baseMinor?.let { divide(it, weights, fields.paidBy) }.orEmpty()
 
+    val endProblem: String? = "End date must be on or after the start date."
+        .takeIf { fields.repeats != null && fields.end != null && fields.end < fields.day }
+
     /** What saves the expense, or null while something is missing or wrong. */
     val operation: Operation?
         get() {
+            if (fields.repeats != null) return repeating(fields.repeats)
             val description = fields.title.trim()
             val spec = split.spec
             if (description.isEmpty() || amountMinor == null || baseMinor == null || spec == null) return null
@@ -246,4 +312,22 @@ class ExpenseForm(
                 )
             }
         }
+
+    private fun repeating(frequency: Frequency): Operation? {
+        val description = fields.title.trim()
+        val spec = split.spec
+        val isMissing = description.isEmpty() || fields.paidBy.isEmpty()
+        if (isMissing || amountMinor == null || spec == null || endProblem != null) return null
+        return if (recurring == null) {
+            Operation.CreateRecurringExpense(
+                group.groupId, fields.paidBy, description, amountMinor, fields.currency, spec, frequency,
+                fields.day, fields.end,
+            )
+        } else {
+            Operation.UpdateRecurringExpense(
+                group.groupId, recurring.id, fields.paidBy, description, amountMinor, fields.currency, spec,
+                frequency, fields.day, fields.end, clearEndDate = fields.end == null,
+            )
+        }
+    }
 }

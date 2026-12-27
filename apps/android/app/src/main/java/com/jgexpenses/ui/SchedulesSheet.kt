@@ -27,32 +27,58 @@ import com.jgexpenses.model.Group
 import com.jgexpenses.model.LedgerDate
 import com.jgexpenses.model.Money
 import com.jgexpenses.model.Operation
+import com.jgexpenses.model.RecurringExpense
+import com.jgexpenses.model.RecurringSaved
 import com.jgexpenses.model.Schedule
 import com.jgexpenses.model.ScheduleDeleted
 import com.jgexpenses.model.ScheduleSaved
 import com.jgexpenses.model.ScheduleStatus
+import com.jgexpenses.model.announcement
 import com.jgexpenses.model.countOf
 import com.jgexpenses.model.nameOf
+import com.jgexpenses.model.summary
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 private const val MAX_NOTE_LENGTH = 120
 
-/** A group's recurring payments. */
+/** What the sheet lists. */
+private data class Schedules(val expenses: List<RecurringExpense>, val settlements: List<Schedule>)
+
+/** [items] with [saved] in place of its older version, or first when it is new. */
+private fun <T> replacing(items: List<T>, saved: T, id: (T) -> String): List<T> =
+    if (items.any { id(it) == id(saved) }) {
+        items.map { if (id(it) == id(saved)) saved else it }
+    } else {
+        listOf(saved) + items
+    }
+
+/** A group's repeating expenses and settlements. */
 @Composable
 fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
-    var schedules by remember { mutableStateOf<List<Schedule>?>(null) }
-    var isCreating by rememberSaveable { mutableStateOf(false) }
+    var schedules by remember { mutableStateOf<Schedules?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    var isAddingExpense by rememberSaveable { mutableStateOf(false) }
+    var isAddingSettlement by rememberSaveable { mutableStateOf(false) }
+    // The expense or settlement being edited.
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var deleting by remember { mutableStateOf<Schedule?>(null) }
+    var deletingExpense by remember { mutableStateOf<RecurringExpense?>(null) }
+    var deletingSettlement by remember { mutableStateOf<Schedule?>(null) }
     var isBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val canCreate = group.members.size >= 2
 
-    LaunchedEffect(group.groupId) {
-        schedules = model.load<List<Schedule>>(Operation.ListScheduledSettlements(group.groupId)).orEmpty()
+    suspend fun load() {
+        isLoading = true
+        val expenses = model.load<List<RecurringExpense>>(Operation.ListRecurringExpenses(group.groupId))
+        // One failure is enough to say so.
+        val settlements = expenses?.let {
+            model.load<List<Schedule>>(Operation.ListScheduledSettlements(group.groupId))
+        }
+        schedules = settlements?.let { Schedules(expenses, it) }
+        isLoading = false
     }
+    LaunchedEffect(group.groupId) { load() }
 
     fun run(work: suspend () -> Unit) {
         isBusy = true
@@ -62,74 +88,102 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
         }
     }
 
+    fun keep(expense: RecurringExpense) {
+        schedules = schedules?.let { it.copy(expenses = replacing(it.expenses, expense) { e -> e.id }) }
+    }
+
     fun saved(result: ScheduleSaved) {
-        val old = schedules.orEmpty()
-        schedules = if (old.any { it.id == result.schedule.id }) {
-            old.map { if (it.id == result.schedule.id) result.schedule else it }
-        } else {
-            listOf(result.schedule) + old
-        }
+        schedules = schedules?.let { it.copy(settlements = replacing(it.settlements, result.schedule) { s -> s.id }) }
         if (result.materializedCount > 0) {
             model.announce("Scheduled settlement saved · ${countOf(result.materializedCount, "payment")} recorded")
         }
     }
 
-    FullSheet("Scheduled settlements", onClose) {
+    FullSheet("Scheduled", onClose) {
         val loaded = schedules
-        if (loaded == null) {
-            Hint("Loading…", Modifier.padding(DesignTokens.spacingMd))
-        } else if (loaded.isEmpty()) {
-            Text(
-                if (canCreate) {
-                    "No scheduled settlements yet. Set up a recurring fixed payment, such as a monthly rent share."
-                } else {
-                    "Add another member to this group before scheduling a settlement."
-                },
-                Modifier.padding(DesignTokens.spacingMd),
-            )
+        when {
+            loaded != null -> {
+                ExpenseSection(
+                    loaded.expenses,
+                    group,
+                    enabled = !isBusy,
+                    onAdd = { isAddingExpense = true },
+                    onEdit = { editingId = it.id },
+                    onStatus = { expense, status ->
+                        run {
+                            val operation =
+                                Operation.UpdateRecurringExpense(group.groupId, expense.id, status = status)
+                            model.update<RecurringSaved>(operation)?.let {
+                                keep(it.recurringExpense)
+                                if (it.materializedCount > 0) model.announce(it.announcement)
+                            }
+                        }
+                    },
+                    onDelete = { deletingExpense = it },
+                )
+                SettlementSection(
+                    loaded.settlements,
+                    group,
+                    enabled = !isBusy,
+                    onAdd = { isAddingSettlement = true },
+                    onEdit = { editingId = it.id },
+                    onStatus = { schedule, status ->
+                        run {
+                            val operation =
+                                Operation.UpdateScheduledSettlement(group.groupId, schedule.id, status = status)
+                            model.update<ScheduleSaved>(operation)?.let(::saved)
+                        }
+                    },
+                    onDelete = { deletingSettlement = it },
+                )
+            }
+            isLoading -> Hint("Loading…", Modifier.padding(DesignTokens.spacingMd))
+            else -> {
+                Text("Schedules could not be loaded.", Modifier.padding(DesignTokens.spacingMd))
+                SectionButton("Try again") { scope.launch { load() } }
+            }
         }
-        loaded?.forEach { schedule ->
-            ScheduleRow(
-                schedule,
-                group,
-                enabled = !isBusy,
-                onEdit = { editingId = schedule.id }.takeIf { canCreate },
-                onToggle = {
-                    val isActive = schedule.status == ScheduleStatus.Active
-                    run {
-                        model.update<ScheduleSaved>(
-                            Operation.UpdateScheduledSettlement(
-                                group.groupId,
-                                schedule.id,
-                                status = if (isActive) ScheduleStatus.Paused else ScheduleStatus.Active,
-                            ),
-                        )?.let(::saved)
-                    }
-                },
-                onDelete = { deleting = schedule },
-            )
-            HorizontalDivider()
-        }
-        OutlinedButton(
-            { isCreating = true },
-            Modifier.padding(DesignTokens.spacingMd),
-            enabled = canCreate && loaded != null,
-        ) { Text("Add schedule") }
     }
 
-    if (isCreating) ScheduleForm(model, group, null, ::saved) { isCreating = false }
-    schedules?.find { it.id == editingId }?.let { ScheduleForm(model, group, it, ::saved) { editingId = null } }
-    deleting?.let { schedule ->
+    val editedExpense = schedules?.expenses?.find { it.id == editingId }
+    if (isAddingExpense || editedExpense != null) {
+        ExpenseSheet(model, group, recurring = editedExpense, alwaysRepeats = true, onSaveRecurring = ::keep) {
+            isAddingExpense = false
+            editingId = null
+        }
+    }
+    if (isAddingSettlement) ScheduleForm(model, group, null, ::saved) { isAddingSettlement = false }
+    schedules?.settlements?.find { it.id == editingId }?.let {
+        ScheduleForm(model, group, it, ::saved) { editingId = null }
+    }
+    deletingExpense?.let { expense ->
+        ConfirmDialog(
+            "Stop repeating this expense?",
+            "Delete",
+            "Past expenses stay in the ledger.",
+            onClose = { deletingExpense = null },
+        ) {
+            run {
+                val operation = Operation.DeleteRecurringExpense(group.groupId, expense.id)
+                if (model.update<ScheduleDeleted>(operation) != null) {
+                    schedules = schedules?.let { it.copy(expenses = it.expenses.filter { e -> e.id != expense.id }) }
+                }
+            }
+        }
+    }
+    deletingSettlement?.let { schedule ->
         ConfirmDialog(
             "Delete this schedule?",
             "Delete",
             "Future payments stop. Past settlements stay in the ledger.",
-            onClose = { deleting = null },
+            onClose = { deletingSettlement = null },
         ) {
             run {
                 val operation = Operation.DeleteScheduledSettlement(group.groupId, schedule.id)
                 if (model.update<ScheduleDeleted>(operation) != null) {
-                    schedules = schedules?.filter { it.id != schedule.id }
+                    schedules = schedules?.let {
+                        it.copy(settlements = it.settlements.filter { s -> s.id != schedule.id })
+                    }
                 }
             }
         }
@@ -137,36 +191,122 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
 }
 
 @Composable
-private fun ScheduleRow(
-    schedule: Schedule,
+private fun ExpenseSection(
+    expenses: List<RecurringExpense>,
     group: Group,
     enabled: Boolean,
+    onAdd: () -> Unit,
+    onEdit: (RecurringExpense) -> Unit,
+    onStatus: (RecurringExpense, ScheduleStatus) -> Unit,
+    onDelete: (RecurringExpense) -> Unit,
+) {
+    SectionHeader("Expenses")
+    if (expenses.isEmpty()) {
+        Text(
+            "Nothing repeats yet. Add rent, bills or anything else you share regularly.",
+            Modifier.padding(horizontal = DesignTokens.spacingMd),
+        )
+    }
+    expenses.forEach { expense ->
+        val payer = if (expense.paidBy == group.me?.userId) "You pay" else "${group.nameOf(expense.paidBy)} pays"
+        val count = expense.split.peopleCount
+        ScheduleRow(
+            expense.description,
+            { MoneyText(expense.amountMinor, expense.currency) },
+            expense.status,
+            expense.summary,
+            "$payer · Split between $count ${if (count == 1) "person" else "people"}",
+            enabled,
+            onEdit = { onEdit(expense) },
+            onStatus = { onStatus(expense, it) },
+            onDelete = { onDelete(expense) },
+        )
+    }
+    SectionButton("Add expense", enabled, onAdd)
+}
+
+@Composable
+private fun SettlementSection(
+    settlements: List<Schedule>,
+    group: Group,
+    enabled: Boolean,
+    onAdd: () -> Unit,
+    onEdit: (Schedule) -> Unit,
+    onStatus: (Schedule, ScheduleStatus) -> Unit,
+    onDelete: (Schedule) -> Unit,
+) {
+    // A settlement is between two people.
+    val canSettle = group.members.size >= 2
+    SectionHeader("Settlements")
+    if (settlements.isEmpty()) {
+        Text(
+            if (canSettle) {
+                "No scheduled settlements yet. Add a fixed payment that one of you makes regularly."
+            } else {
+                "Add another member to this group before scheduling a settlement."
+            },
+            Modifier.padding(horizontal = DesignTokens.spacingMd),
+        )
+    }
+    settlements.forEach { schedule ->
+        ScheduleRow(
+            "${group.nameOf(schedule.fromUser)} → ${group.nameOf(schedule.toUser)}",
+            { MoneyText(schedule.baseAmountMinor, group.baseCurrency) },
+            schedule.status,
+            schedule.timing,
+            schedule.note.orEmpty(),
+            enabled,
+            onEdit = { onEdit(schedule) }.takeIf { canSettle },
+            onStatus = { onStatus(schedule, it) },
+            onDelete = { onDelete(schedule) },
+        )
+    }
+    if (canSettle) SectionButton("Add settlement", enabled, onAdd)
+}
+
+@Composable
+private fun SectionButton(text: String, enabled: Boolean = true, onClick: () -> Unit) = OutlinedButton(
+    onClick,
+    Modifier.padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm),
+    enabled = enabled,
+) { Text(text) }
+
+/** One schedule and what can be done with it. */
+@Composable
+private fun ScheduleRow(
+    title: String,
+    amount: @Composable () -> Unit,
+    status: ScheduleStatus,
+    timing: String,
+    detail: String,
+    enabled: Boolean,
+    /** Null while it cannot be edited. */
     onEdit: (() -> Unit)?,
-    onToggle: () -> Unit,
+    onStatus: (ScheduleStatus) -> Unit,
     onDelete: () -> Unit,
 ) {
     Column(Modifier.padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${group.nameOf(schedule.fromUser)} → ${group.nameOf(schedule.toUser)}",
-                Modifier.weight(1f),
-                fontWeight = FontWeight.SemiBold,
-            )
-            MoneyText(schedule.baseAmountMinor, group.baseCurrency)
+            Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            amount()
         }
-        val isPaused = schedule.status == ScheduleStatus.Paused
+        val isPaused = status == ScheduleStatus.Paused
         val colors = LocalLedgerColors.current
-        Text(schedule.status.name, color = if (isPaused) colors.pending else colors.settled)
-        Hint(schedule.summary)
-        schedule.note?.takeIf { it.isNotEmpty() }?.let { Hint(it) }
+        Text(status.name, color = if (isPaused) colors.pending else colors.settled)
+        Hint(timing)
+        if (detail.isNotEmpty()) Hint(detail)
         Row {
-            if (schedule.status != ScheduleStatus.Completed) {
+            if (status != ScheduleStatus.Completed) {
                 onEdit?.let { TextButton(it, enabled = enabled) { Text("Edit") } }
-                TextButton(onToggle, enabled = enabled) { Text(if (isPaused) "Resume" else "Pause") }
+                TextButton(
+                    { onStatus(if (isPaused) ScheduleStatus.Active else ScheduleStatus.Paused) },
+                    enabled = enabled,
+                ) { Text(if (isPaused) "Resume" else "Pause") }
             }
             DangerButton("Delete", enabled, onDelete)
         }
     }
+    HorizontalDivider()
 }
 
 @Serializable

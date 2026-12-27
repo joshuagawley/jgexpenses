@@ -270,6 +270,9 @@ fun EntryDetailSheet(model: AppModel, entry: LedgerEntry, group: Group, onClose:
                 if (entry.scheduledSettlementId != null) {
                     LabeledRow("Schedule") { Text("Scheduled settlement") }
                 }
+                if (entry.recurringExpenseId != null) {
+                    LabeledRow("Schedule") { Text("Repeating expense") }
+                }
                 entry.note?.let { LabeledRow("Note") { Text(it) } }
             }
             if (entry.shares.isNotEmpty()) {

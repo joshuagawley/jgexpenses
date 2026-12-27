@@ -129,8 +129,8 @@ fun GroupScreen(
                     UnsyncedNote(group.pendingCount)
                     if (group.debts().isNotEmpty()) Button(onSettle) { Text("Settle up") }
                 }
-                LabeledRow("Scheduled settlements", Modifier.clickable(onClick = onSchedules)) {
-                    val active = group.activeScheduledCount
+                LabeledRow("Scheduled", Modifier.clickable(onClick = onSchedules)) {
+                    val active = group.activeScheduledCount + group.activeRecurringCount
                     Text(if (active > 0) "$active active" else "Set up", color = MaterialTheme.colorScheme.primary)
                 }
             }

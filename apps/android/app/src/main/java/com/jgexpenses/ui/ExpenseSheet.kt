@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,47 +17,79 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.BankTransaction
 import com.jgexpenses.model.DayRate
 import com.jgexpenses.model.ExpenseFields
 import com.jgexpenses.model.ExpenseForm
+import com.jgexpenses.model.Frequency
 import com.jgexpenses.model.Group
 import com.jgexpenses.model.LedgerEntry
 import com.jgexpenses.model.Money
+import com.jgexpenses.model.RecurringExpense
+import com.jgexpenses.model.RecurringSaved
 import com.jgexpenses.model.SplitMode
+import com.jgexpenses.model.announcement
+import com.jgexpenses.model.hint
 
-/** Adds an expense, edits [entry], or splits [bank]. */
+/**
+ * Adds an expense, edits [entry], or splits [bank]. With [alwaysRepeats] it sets up a repeating
+ * expense, or changes [recurring].
+ */
 @Composable
 fun ExpenseSheet(
     model: AppModel,
     group: Group,
     entry: LedgerEntry? = null,
     bank: BankTransaction? = null,
+    recurring: RecurringExpense? = null,
+    alwaysRepeats: Boolean = false,
+    onSaveRecurring: (RecurringExpense) -> Unit = {},
     onClose: () -> Unit,
 ) {
-    var fields by rememberForm { ExpenseFields.of(group, entry, bank) }
+    val state by model.state.collectAsStateWithLifecycle()
+    var fields by rememberForm {
+        if (recurring != null) {
+            ExpenseFields.of(group, recurring)
+        } else {
+            ExpenseFields.of(group, entry, bank).copy(repeats = Frequency.Monthly.takeIf { alwaysRepeats })
+        }
+    }
     var dayRate by remember { mutableStateOf<DayRate?>(null) }
-    val form = remember(group, entry, bank, fields, dayRate) {
-        ExpenseForm(group, entry, bank, fields, dayRate)
+    val form = remember(group, entry, bank, recurring, fields, dayRate) {
+        ExpenseForm(group, entry, bank, fields, dayRate, recurring)
     }
     LaunchedEffect(form.rateQuery) {
         form.rateQuery?.let { query -> model.dayRate(query)?.let { dayRate = it } }
     }
 
     val title = when {
+        recurring != null -> "Edit repeating expense"
+        alwaysRepeats -> "Add repeating expense"
         entry != null -> "Edit expense"
         bank != null -> "Split transaction"
         else -> "Add expense"
     }
     val operation = form.operation
+    val repeats = fields.repeats
+
+    suspend fun save(): Boolean {
+        if (operation == null) return false
+        if (repeats == null) return model.change(operation)
+        val saved = model.update<RecurringSaved>(operation) ?: return false
+        onSaveRecurring(saved.recurringExpense)
+        model.announce(saved.announcement)
+        return true
+    }
+
     FormSheet(
         title,
         "Save",
         values = fields,
-        canSubmit = operation != null,
-        onSubmit = { operation != null && model.change(operation) },
+        canSubmit = operation != null && (repeats == null || !state.isOffline),
+        onSubmit = ::save,
         onClose = onClose,
     ) {
         OutlinedTextField(
@@ -81,9 +114,13 @@ fun ExpenseSheet(
                 fields = fields.copy(currency = it)
             }
         }
-        DateRow("Date", fields.day) { fields = fields.copy(day = it) }
+        DateRow(if (repeats == null) "Date" else "Start date", fields.day) { fields = fields.copy(day = it) }
         FormLabel("Paid by")
         Choice(form.people.map { it.id to it.name }, fields.paidBy) { fields = fields.copy(paidBy = it) }
+        // Only a new expense can be made to repeat.
+        if (entry == null && bank == null) {
+            RepeatFields(fields, form.endProblem, alwaysRepeats, recurring != null, state.isOffline) { fields = it }
+        }
         FormLabel("Split")
         Choice(SplitMode.entries.map { it to it.label }, fields.mode) { fields = fields.copy(mode = it) }
         form.people.forEach { person ->
@@ -106,5 +143,38 @@ fun ExpenseSheet(
             }
         }
         form.split.problem?.let { Problem(it) }
+    }
+}
+
+/** How often the expense repeats, and until when. */
+@Composable
+private fun RepeatFields(
+    fields: ExpenseFields,
+    endProblem: String?,
+    alwaysRepeats: Boolean,
+    isEditing: Boolean,
+    isOffline: Boolean,
+    onChange: (ExpenseFields) -> Unit,
+) {
+    FormLabel("Repeat")
+    val never = if (alwaysRepeats) emptyList() else listOf<Pair<Frequency?, String>>(null to "Never")
+    Choice(never + Frequency.entries.map { it to it.label }, fields.repeats) {
+        onChange(fields.copy(repeats = it))
+    }
+    val repeats = fields.repeats ?: return
+    val end = fields.end
+    CheckRow("End date", end != null) { onChange(fields.copy(end = if (it) fields.day else null)) }
+    if (end != null) DateRow("Ends", end) { onChange(fields.copy(end = it)) }
+    if (endProblem != null) return Problem(endProblem)
+
+    Hint("${repeats.hint(fields.day)}.")
+    if (isEditing) Hint("Expenses already recorded stay as they are.")
+    if (isOffline) {
+        val instead = if (alwaysRepeats) "." else ", or choose Never to add it once."
+        Text(
+            "You are offline. Reconnect to save a repeating expense$instead",
+            color = LocalLedgerColors.current.pending,
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }

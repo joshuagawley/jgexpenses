@@ -83,6 +83,7 @@ data class Group(
     val entries: List<LedgerEntry>,
     val failedItems: List<FailedItem>,
     val activeScheduledCount: Int,
+    val activeRecurringCount: Int,
 ) {
     val me: Member? get() = members.find { it.isMe }
 }
@@ -139,6 +140,8 @@ data class LedgerEntry(
     val receipt: Receipt? = null,
     val note: String? = null,
     val scheduledSettlementId: String? = null,
+    /** The repeating expense that recorded this one. */
+    val recurringExpenseId: String? = null,
 ) {
     /** E.g. "1 USD = £0.79", for entries in another currency than their group's. */
     val rateLabel: String?
@@ -156,6 +159,7 @@ data class LedgerEntry(
                 if (currency == baseCurrency) "" else " (${Money.format(baseAmountMinor, baseCurrency)})"
             add("$payerName paid ${Money.format(amountMinor, currency)}$converted")
             if (fxIsEstimate) add("Est. rate")
+            if (recurringExpenseId != null) add("Repeats")
         }
     }.joinToString(" · ")
 }
@@ -218,24 +222,30 @@ data class Schedule(
     val toUser: String,
     val baseAmountMinor: Long,
     val note: String? = null,
-    val frequency: Frequency,
-    val startDate: String,
-    val endDate: String? = null,
-    val nextRunDate: String? = null,
-    val status: ScheduleStatus,
-) {
-    /** E.g. "Every month · Next 1 Jan 2027". */
-    val summary: String
-        get() = buildList {
-            add(frequency.cadence)
-            if (status == ScheduleStatus.Completed) {
-                add("Ended ${LedgerDate.of(endDate ?: startDate).short}")
-            } else {
-                nextRunDate?.let { add("Next ${LedgerDate.of(it).short}") }
-                endDate?.let { add("Ends ${LedgerDate.of(it).short}") }
-            }
-        }.joinToString(" · ")
-}
+    override val frequency: Frequency,
+    override val startDate: String,
+    override val endDate: String? = null,
+    override val nextRunDate: String? = null,
+    override val status: ScheduleStatus,
+) : Recurring
+
+@Serializable
+data class RecurringExpense(
+    val id: String,
+    val groupId: String,
+    val description: String,
+    val paidBy: String,
+    val amountMinor: Long,
+    val currency: String,
+    val split: SplitSpec,
+    override val frequency: Frequency,
+    override val startDate: String,
+    override val endDate: String? = null,
+    override val nextRunDate: String? = null,
+    override val status: ScheduleStatus,
+    /** An expense is due, but its day has no exchange rate yet. */
+    val waitingForRate: Boolean,
+) : Recurring
 
 @Serializable
 data class Invite(val code: String, val expiresAt: String, val useCount: Int)
@@ -321,6 +331,13 @@ data class SplitwiseImported(
 data class ScheduleSaved(
     override val workspace: Workspace,
     val schedule: Schedule,
+    val materializedCount: Int,
+) : WorkspaceResult
+
+@Serializable
+data class RecurringSaved(
+    override val workspace: Workspace,
+    val recurringExpense: RecurringExpense,
     val materializedCount: Int,
 ) : WorkspaceResult
 

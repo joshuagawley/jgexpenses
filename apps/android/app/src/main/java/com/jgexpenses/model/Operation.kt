@@ -192,6 +192,42 @@ sealed interface Operation {
     @Serializable @SerialName("deleteScheduledSettlement")
     data class DeleteScheduledSettlement(val groupId: String, val scheduleId: String) : Operation
 
+    @Serializable @SerialName("listRecurringExpenses")
+    data class ListRecurringExpenses(val groupId: String) : Operation
+
+    @Serializable @SerialName("createRecurringExpense")
+    data class CreateRecurringExpense(
+        val groupId: String,
+        val paidBy: String,
+        val description: String,
+        val amountMinor: Long,
+        val currency: String,
+        val split: SplitSpec,
+        val frequency: Frequency,
+        val startDate: String,
+        val endDate: String? = null,
+    ) : Operation
+
+    /** Fields left out stay as they are, so removing the end date takes [clearEndDate]. */
+    @Serializable @SerialName("updateRecurringExpense")
+    data class UpdateRecurringExpense(
+        val groupId: String,
+        val recurringExpenseId: String,
+        val paidBy: String? = null,
+        val description: String? = null,
+        val amountMinor: Long? = null,
+        val currency: String? = null,
+        val split: SplitSpec? = null,
+        val frequency: Frequency? = null,
+        val startDate: String? = null,
+        val endDate: String? = null,
+        val clearEndDate: Boolean? = null,
+        val status: ScheduleStatus? = null,
+    ) : Operation
+
+    @Serializable @SerialName("deleteRecurringExpense")
+    data class DeleteRecurringExpense(val groupId: String, val recurringExpenseId: String) : Operation
+
     companion object {
         fun delete(entry: LedgerEntry): Operation = when (entry.kind) {
             EntryKind.Expense -> DeleteExpense(entry.groupId, entry.id)
@@ -204,14 +240,22 @@ sealed interface Operation {
 @Serializable
 @JsonClassDiscriminator("mode")
 sealed interface SplitSpec {
+    val peopleCount: Int
+
     @Serializable @SerialName("equal")
-    data class Equal(val participants: List<String>) : SplitSpec
+    data class Equal(val participants: List<String>) : SplitSpec {
+        override val peopleCount get() = participants.size
+    }
 
     @Serializable @SerialName("weighted")
-    data class Weighted(val weights: List<Weight>) : SplitSpec
+    data class Weighted(val weights: List<Weight>) : SplitSpec {
+        override val peopleCount get() = weights.size
+    }
 
     @Serializable @SerialName("exact")
-    data class Exact(val splits: List<ExactShare>) : SplitSpec
+    data class Exact(val splits: List<ExactShare>) : SplitSpec {
+        override val peopleCount get() = splits.size
+    }
 }
 
 // The core's ledger types keep Rust's names in JSON.

@@ -7,6 +7,7 @@ import com.jgexpenses.model.EntryKind
 import com.jgexpenses.model.ExactShare
 import com.jgexpenses.model.ExpenseFields
 import com.jgexpenses.model.ExpenseForm
+import com.jgexpenses.model.Frequency
 import com.jgexpenses.model.Group
 import com.jgexpenses.model.Impact
 import com.jgexpenses.model.InviteLink
@@ -18,12 +19,15 @@ import com.jgexpenses.model.Operation
 import com.jgexpenses.model.Payment
 import com.jgexpenses.model.Receipt
 import com.jgexpenses.model.ReceiptForm
+import com.jgexpenses.model.RecurringExpense
 import com.jgexpenses.model.Share
 import com.jgexpenses.model.SplitMode
 import com.jgexpenses.model.SplitSpec
+import com.jgexpenses.model.hint
 import com.jgexpenses.model.payment
 import com.jgexpenses.model.people
 import com.jgexpenses.model.suggestMembers
+import com.jgexpenses.model.summary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -50,6 +54,7 @@ private val trip = Group(
     entries = emptyList(),
     failedItems = emptyList(),
     activeScheduledCount = 0,
+    activeRecurringCount = 0,
 )
 
 private fun expense(
@@ -122,6 +127,96 @@ class LedgerFilterTest {
     fun offersEachMemberOnceWithYouFirst() {
         val other = trip.copy(members = listOf(member(DOM, "Dom"), member(ME, "You", isMe = true)))
         assertEquals(listOf(ME, DOM, MEGAN), listOf(trip, other).people.map { it.userId })
+    }
+}
+
+class RepeatingExpenseTest {
+    private fun form(change: ExpenseFields.() -> ExpenseFields) = ExpenseForm(
+        trip, null, null, ExpenseFields.of(trip).copy(title = " Rent ", amount = "900", day = "2027-01-31").change(),
+    )
+
+    private fun rent(split: String, paidBy: String = ME) = CoreJson.decodeFromString<RecurringExpense>(
+        """{"id": "r", "groupId": "g", "description": "Rent", "paidBy": "$paidBy", "amountMinor": 90000,
+            "currency": "GBP", "split": $split, "frequency": "monthly", "startDate": "2027-01-31",
+            "endDate": null, "nextRunDate": "2027-01-31", "status": "active", "createdBy": "$ME",
+            "waitingForRate": false}""",
+    )
+
+    private fun editing(saved: RecurringExpense, change: ExpenseFields.() -> ExpenseFields = { this }) =
+        ExpenseForm(trip, null, null, ExpenseFields.of(trip, saved).change(), recurring = saved)
+            .operation as Operation.UpdateRecurringExpense?
+
+    @Test
+    fun savesWhatWasEntered() {
+        assertTrue(form { this }.operation is Operation.RecordExpense)
+        val monthly = form { copy(repeats = Frequency.Monthly) }.operation!!
+        assertEquals(
+            """{"op":"createRecurringExpense","groupId":"g","paidBy":"$ME","description":"Rent",""" +
+                """"amountMinor":90000,"currency":"GBP","split":{"mode":"equal","participants":["$ME","$MEGAN"]},""" +
+                """"frequency":"monthly","startDate":"2027-01-31"}""",
+            CoreJson.encodeToString(Operation.serializer(), monthly),
+        )
+        val early = form { copy(repeats = Frequency.Monthly, end = "2027-01-30") }
+        assertNotNull(early.endProblem)
+        assertNull(early.operation)
+        val ending = form { copy(repeats = Frequency.Monthly, end = "2027-01-31") }.operation
+        assertEquals("2027-01-31", (ending as Operation.CreateRecurringExpense).endDate)
+    }
+
+    @Test
+    fun foreignExpensesNeedNoRateButCannotHaveExactShares() {
+        val weekly = form { copy(repeats = Frequency.Weekly, currency = "USD") }
+        assertNull(weekly.rateQuery)
+        assertNull(weekly.conversionNote)
+        assertNotNull(weekly.operation)
+        val exact = form {
+            copy(repeats = Frequency.Weekly, currency = "USD", mode = SplitMode.Exact, exact = mapOf(ME to "900"))
+        }
+        assertTrue(exact.split.problem.orEmpty().startsWith("Exact amounts would stop adding up"))
+        assertNull(exact.operation)
+    }
+
+    @Test
+    fun editingOpensTheSplitAsItWasSaved() {
+        fun weighted(mine: Int, megans: Int) =
+            """{"mode": "weighted", "weights": [{"user_id": "$ME", "weight": $mine}, """ +
+                """{"user_id": "$MEGAN", "weight": $megans}]}"""
+        val splits = listOf(
+            """{"mode": "equal", "participants": ["$MEGAN"]}""" to SplitMode.Equal,
+            weighted(2, 1) to SplitMode.Shares,
+            weighted(3334, 6666) to SplitMode.Percent,
+            """{"mode": "exact", "splits": [{"user_id": "$ME", "amount_minor": 30000}, """ +
+                """{"user_id": "$MEGAN", "amount_minor": 60000}]}""" to SplitMode.Exact,
+        )
+        splits.forEach { (json, mode) ->
+            val saved = rent(json)
+            assertEquals(mode, ExpenseFields.of(trip, saved).mode)
+            val operation = editing(saved)
+            assertEquals(saved.split, operation?.split)
+            assertEquals("r", operation?.recurringExpenseId)
+            assertEquals(true, operation?.clearEndDate)
+        }
+    }
+
+    @Test
+    fun aPayerWhoLeftMustBeReplaced() {
+        val saved = rent("""{"mode": "equal", "participants": ["$ME", "$MEGAN"]}""", paidBy = DOM)
+        assertNull(editing(saved))
+        assertEquals(MEGAN, editing(saved) { copy(paidBy = MEGAN) }?.paidBy)
+    }
+
+    @Test
+    fun saysWhenItRepeats() {
+        assertEquals("Repeats every Friday", Frequency.Weekly.hint("2027-01-01"))
+        assertEquals(
+            "Repeats on day 31 of each month, or the last day of shorter months",
+            Frequency.Monthly.hint("2027-01-31"),
+        )
+        val saved = rent("""{"mode": "equal", "participants": ["$ME"]}""")
+        assertEquals("Every month · Next 31 Jan 2027", saved.summary)
+        assertEquals("Every month · Waiting for an exchange rate", saved.copy(waitingForRate = true).summary)
+        val recorded = expense(ME to 1000).copy(recurringExpenseId = "r")
+        assertEquals("You paid £10.00 · Repeats", recorded.detail(showsGroup = false))
     }
 }
 
