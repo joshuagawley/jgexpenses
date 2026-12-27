@@ -16,9 +16,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jgexpenses.R
 import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.BankTransaction
@@ -68,21 +71,22 @@ fun ExpenseSheet(
     }
 
     val title = when {
-        recurring != null -> "Edit repeating expense"
-        alwaysRepeats -> "Add repeating expense"
+        recurring != null -> stringResource(R.string.recurring_edit_title)
+        alwaysRepeats -> stringResource(R.string.recurring_add_title)
         entry != null -> "Edit expense"
         bank != null -> "Split transaction"
         else -> "Add expense"
     }
     val operation = form.operation
     val repeats = fields.repeats
+    val resources = LocalResources.current
 
     suspend fun save(): Boolean {
         if (operation == null) return false
         if (repeats == null) return model.change(operation)
         val saved = model.update<RecurringSaved>(operation) ?: return false
         onSaveRecurring(saved.recurringExpense)
-        model.announce(saved.announcement)
+        model.announce(saved.announcement(resources))
         return true
     }
 
@@ -158,23 +162,23 @@ private fun RepeatFields(
     isOffline: Boolean,
     onChange: (ExpenseFields) -> Unit,
 ) {
-    FormLabel("Repeat")
-    val never = if (alwaysRepeats) emptyList() else listOf<Pair<Frequency?, String>>(null to "Never")
-    Choice(never + Frequency.entries.map { it to it.label }, fields.repeats) {
+    FormLabel(stringResource(R.string.recurring_repeat))
+    val never = stringResource(R.string.recurring_never)
+    val frequencies = Frequency.entries.map { it to stringResource(it.label) }
+    Choice(if (alwaysRepeats) frequencies else listOf(null to never) + frequencies, fields.repeats) {
         onChange(fields.copy(repeats = it))
     }
     val repeats = fields.repeats ?: return
     val end = fields.end
-    CheckRow("End date", end != null) { onChange(fields.copy(end = if (it) fields.day else null)) }
-    if (end != null) DateRow("Ends", end) { onChange(fields.copy(end = it)) }
+    CheckRow(stringResource(R.string.recurring_end_date), end != null) { onChange(fields.copy(end = if (it) fields.day else null)) }
+    if (end != null) DateRow(stringResource(R.string.recurring_ends), end) { onChange(fields.copy(end = it)) }
     if (endProblem != null) return Problem(endProblem)
 
-    Hint("${repeats.hint(fields.day)}.")
-    if (isEditing) Hint("Expenses already recorded stay as they are.")
+    Hint(repeats.hint(LocalResources.current, fields.day))
+    if (isEditing) Hint(stringResource(R.string.recurring_edit_note))
     if (isOffline) {
-        val instead = if (alwaysRepeats) "." else ", or choose Never to add it once."
         Text(
-            "You are offline. Reconnect to save a repeating expense$instead",
+            stringResource(if (alwaysRepeats) R.string.recurring_offline else R.string.recurring_offline_or_never),
             color = LocalLedgerColors.current.pending,
             style = MaterialTheme.typography.bodySmall,
         )

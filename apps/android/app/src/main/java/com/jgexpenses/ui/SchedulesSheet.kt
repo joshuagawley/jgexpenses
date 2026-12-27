@@ -20,7 +20,11 @@ import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import com.jgexpenses.R
 import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.Frequency
@@ -35,8 +39,8 @@ import com.jgexpenses.model.ScheduleDeleted
 import com.jgexpenses.model.ScheduleSaved
 import com.jgexpenses.model.ScheduleStatus
 import com.jgexpenses.model.announcement
-import com.jgexpenses.model.countOf
 import com.jgexpenses.model.nameOf
+import com.jgexpenses.model.settlementPreview
 import com.jgexpenses.model.summary
 import java.time.LocalDate
 import kotlinx.coroutines.launch
@@ -68,6 +72,7 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
     var deletingSettlement by remember { mutableStateOf<Schedule?>(null) }
     val work = rememberWork()
     val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
 
     suspend fun load() {
         isLoading = true
@@ -87,12 +92,10 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
 
     fun saved(result: ScheduleSaved) {
         schedules = schedules?.let { it.copy(settlements = replacing(it.settlements, result.schedule) { s -> s.id }) }
-        if (result.materializedCount > 0) {
-            model.announce("Scheduled settlement saved · ${countOf(result.materializedCount, "payment")} recorded")
-        }
+        if (result.materializedCount > 0) model.announce(result.announcement(resources))
     }
 
-    FullSheet("Scheduled", onClose) {
+    FullSheet(stringResource(R.string.schedules_title), onClose) {
         val loaded = schedules
         when {
             loaded != null -> {
@@ -108,7 +111,7 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
                                 Operation.UpdateRecurringExpense(group.groupId, expense.id, status = status)
                             model.update<RecurringSaved>(operation)?.let {
                                 keep(it.recurringExpense)
-                                if (it.materializedCount > 0) model.announce(it.announcement)
+                                if (it.materializedCount > 0) model.announce(it.announcement(resources))
                             }
                         }
                     },
@@ -148,9 +151,9 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
     }
     deletingExpense?.let { expense ->
         ConfirmDialog(
-            "Stop repeating this expense?",
-            "Delete",
-            "Past expenses stay in the ledger.",
+            stringResource(R.string.recurring_delete_title),
+            stringResource(R.string.action_delete),
+            stringResource(R.string.recurring_delete_detail),
             destructive = true,
             onClose = { deletingExpense = null },
         ) {
@@ -164,9 +167,9 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
     }
     deletingSettlement?.let { schedule ->
         ConfirmDialog(
-            "Delete this schedule?",
-            "Delete",
-            "Future payments stop. Past settlements stay in the ledger.",
+            stringResource(R.string.settlement_delete_title),
+            stringResource(R.string.action_delete),
+            stringResource(R.string.settlement_delete_detail),
             destructive = true,
             onClose = { deletingSettlement = null },
         ) {
@@ -192,29 +195,33 @@ private fun ExpenseSection(
     onStatus: (RecurringExpense, ScheduleStatus) -> Unit,
     onDelete: (RecurringExpense) -> Unit,
 ) {
-    SectionHeader("Expenses")
+    SectionHeader(stringResource(R.string.schedules_expenses))
     if (expenses.isEmpty()) {
         Text(
-            "Nothing repeats yet. Add rent, bills or anything else you share regularly.",
+            stringResource(R.string.schedules_no_expenses),
             Modifier.padding(horizontal = DesignTokens.spacingMd),
         )
     }
     expenses.forEach { expense ->
-        val payer = if (expense.paidBy == group.me?.userId) "You pay" else "${group.nameOf(expense.paidBy)} pays"
+        val payer = if (expense.paidBy == group.me?.userId) {
+            stringResource(R.string.recurring_you_pay)
+        } else {
+            stringResource(R.string.recurring_person_pays, group.nameOf(expense.paidBy))
+        }
         val count = expense.split.peopleCount
         ScheduleRow(
             expense.description,
             { MoneyText(expense.amountMinor, expense.currency) },
             expense.status,
-            expense.summary,
-            "$payer · Split between $count ${if (count == 1) "person" else "people"}",
+            expense.summary(LocalResources.current),
+            "$payer · ${pluralStringResource(R.plurals.recurring_split_between, count, count)}",
             enabled,
             onEdit = { onEdit(expense) },
             onStatus = { onStatus(expense, it) },
             onDelete = { onDelete(expense) },
         )
     }
-    SectionButton("Add expense", enabled, onAdd)
+    SectionButton(stringResource(R.string.schedules_add_expense), enabled, onAdd)
 }
 
 @Composable
@@ -229,14 +236,10 @@ private fun SettlementSection(
 ) {
     // A settlement is between two people.
     val canSettle = group.members.size >= 2
-    SectionHeader("Settlements")
+    SectionHeader(stringResource(R.string.schedules_settlements))
     if (settlements.isEmpty()) {
         Text(
-            if (canSettle) {
-                "No scheduled settlements yet. Add a fixed payment that one of you makes regularly."
-            } else {
-                "Add another member to this group before scheduling a settlement."
-            },
+            stringResource(if (canSettle) R.string.schedules_no_settlements else R.string.schedules_needs_member),
             Modifier.padding(horizontal = DesignTokens.spacingMd),
         )
     }
@@ -245,7 +248,7 @@ private fun SettlementSection(
             "${group.nameOf(schedule.fromUser)} → ${group.nameOf(schedule.toUser)}",
             { MoneyText(schedule.baseAmountMinor, group.baseCurrency) },
             schedule.status,
-            schedule.timing,
+            schedule.timing(LocalResources.current),
             schedule.note.orEmpty(),
             enabled,
             onEdit = { onEdit(schedule) }.takeIf { canSettle },
@@ -253,7 +256,7 @@ private fun SettlementSection(
             onDelete = { onDelete(schedule) },
         )
     }
-    if (canSettle) SectionButton("Add settlement", enabled, onAdd)
+    if (canSettle) SectionButton(stringResource(R.string.schedules_add_settlement), enabled, onAdd)
 }
 
 @Composable
@@ -284,18 +287,18 @@ private fun ScheduleRow(
         }
         val isPaused = status == ScheduleStatus.Paused
         val colors = LocalLedgerColors.current
-        Text(status.name, color = if (isPaused) colors.pending else colors.settled)
+        Text(stringResource(status.label), color = if (isPaused) colors.pending else colors.settled)
         Hint(timing)
         if (detail.isNotEmpty()) Hint(detail)
         Row {
             if (status != ScheduleStatus.Completed) {
-                onEdit?.let { TextButton(it, enabled = enabled) { Text("Edit") } }
+                onEdit?.let { TextButton(it, enabled = enabled) { Text(stringResource(R.string.action_edit)) } }
                 TextButton(
                     { onStatus(if (isPaused) ScheduleStatus.Active else ScheduleStatus.Paused) },
                     enabled = enabled,
-                ) { Text(if (isPaused) "Resume" else "Pause") }
+                ) { Text(stringResource(if (isPaused) R.string.action_resume else R.string.action_pause)) }
             }
-            DangerButton("Delete", enabled, onDelete)
+            DangerButton(stringResource(R.string.action_delete), enabled, onDelete)
         }
     }
     HorizontalDivider()
@@ -385,7 +388,9 @@ private fun ScheduleForm(
             isError = fields.amount.isNotEmpty() && minor == null,
         ) { fields = fields.copy(amount = it) }
         FormLabel("Frequency")
-        Choice(Frequency.entries.map { it to it.label }, fields.frequency) { fields = fields.copy(frequency = it) }
+        Choice(Frequency.entries.map { it to stringResource(it.label) }, fields.frequency) {
+            fields = fields.copy(frequency = it)
+        }
         DateRow("Start date", fields.start) { fields = fields.copy(start = it) }
         CheckRow("End date", end != null) { fields = fields.copy(end = if (it) fields.start else null) }
         if (end != null) DateRow("Ends", end) { fields = fields.copy(end = it) }
@@ -400,9 +405,13 @@ private fun ScheduleForm(
             Problem(problem)
         } else if (minor != null) {
             Hint(
-                "Records ${Money.format(minor, group.baseCurrency)} from ${group.nameOf(fields.from)} to " +
-                    "${group.nameOf(fields.to)} ${fields.frequency.cadence.lowercase()} starting " +
-                    "${LedgerDate.of(fields.start).short}, regardless of current balance.",
+                fields.frequency.settlementPreview(
+                    LocalResources.current,
+                    amount = Money.format(minor, group.baseCurrency),
+                    from = group.nameOf(fields.from),
+                    to = group.nameOf(fields.to),
+                    start = LedgerDate.of(fields.start).short,
+                ),
             )
         }
     }

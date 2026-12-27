@@ -1,5 +1,7 @@
 package com.jgexpenses
 
+import com.jgexpenses.model.AuthMode
+import com.jgexpenses.model.AuthState
 import com.jgexpenses.model.BreakdownLine
 import com.jgexpenses.model.CoreJson
 import com.jgexpenses.model.DayRate
@@ -20,12 +22,17 @@ import com.jgexpenses.model.Payment
 import com.jgexpenses.model.Receipt
 import com.jgexpenses.model.ReceiptForm
 import com.jgexpenses.model.RecurringExpense
+import com.jgexpenses.model.RecurringSaved
 import com.jgexpenses.model.Share
 import com.jgexpenses.model.SplitMode
 import com.jgexpenses.model.SplitSpec
+import com.jgexpenses.model.UserProfile
+import com.jgexpenses.model.Workspace
+import com.jgexpenses.model.announcement
 import com.jgexpenses.model.hint
 import com.jgexpenses.model.payment
 import com.jgexpenses.model.people
+import com.jgexpenses.model.settlementPreview
 import com.jgexpenses.model.suggestMembers
 import com.jgexpenses.model.summary
 import org.junit.Assert.assertEquals
@@ -206,15 +213,45 @@ class RepeatingExpenseTest {
     }
 
     @Test
-    fun saysWhenItRepeats() {
-        assertEquals("Repeats every Friday", Frequency.Weekly.hint("2027-01-01"))
+    fun saysHowManyExpensesWereRecorded() {
+        val saved = rent("""{"mode": "equal", "participants": ["$ME"]}""")
+        val workspace = Workspace(
+            currentUser = UserProfile(ME, "You", ""),
+            auth = AuthState(AuthMode.Dev, devUsers = emptyList()),
+            groups = emptyList(),
+            bankInbox = emptyList(),
+            unreadableGroupIds = emptyList(),
+            totalPendingCount = 0,
+            totalFailedCount = 0,
+        )
+        fun announcement(count: Int) = RecurringSaved(workspace, saved, count).announcement(EnglishResources)
+        assertEquals("Repeating expense saved · next on 31 Jan 2027", announcement(0))
+        assertEquals("Repeating expense saved · 1 expense recorded", announcement(1))
+        assertEquals("Repeating expense saved · 2 expenses recorded", announcement(2))
+    }
+
+    @Test
+    fun previewsAScheduledSettlement() {
         assertEquals(
-            "Repeats on day 31 of each month, or the last day of shorter months",
-            Frequency.Monthly.hint("2027-01-31"),
+            "Records £5.00 from You to Megan every 2 weeks starting 01 Jan 2027, regardless of current balance.",
+            Frequency.Fortnightly.settlementPreview(EnglishResources, "£5.00", "You", "Megan", "01 Jan 2027"),
+        )
+    }
+
+    @Test
+    fun saysWhenItRepeats() {
+        assertEquals("Repeats every Friday.", Frequency.Weekly.hint(EnglishResources, "2027-01-01"))
+        assertEquals("Repeats on day 28 of each month.", Frequency.Monthly.hint(EnglishResources, "2027-01-28"))
+        assertEquals(
+            "Repeats on day 31 of each month, or the last day of shorter months.",
+            Frequency.Monthly.hint(EnglishResources, "2027-01-31"),
         )
         val saved = rent("""{"mode": "equal", "participants": ["$ME"]}""")
-        assertEquals("Every month · Next 31 Jan 2027", saved.summary)
-        assertEquals("Every month · Waiting for an exchange rate", saved.copy(waitingForRate = true).summary)
+        assertEquals("Every month · Next 31 Jan 2027", saved.summary(EnglishResources))
+        assertEquals(
+            "Every month · Waiting for an exchange rate",
+            saved.copy(waitingForRate = true).summary(EnglishResources),
+        )
         val recorded = expense(ME to 1000).copy(recurringExpenseId = "r")
         assertEquals("You paid £10.00 · Repeats", recorded.detail(showsGroup = false))
     }

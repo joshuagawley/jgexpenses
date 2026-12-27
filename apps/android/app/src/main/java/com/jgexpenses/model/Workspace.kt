@@ -1,5 +1,7 @@
 package com.jgexpenses.model
 
+import androidx.annotation.StringRes
+import com.jgexpenses.R
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -201,17 +203,17 @@ data class BankTransaction(
 )
 
 @Serializable
-enum class Frequency(val label: String, val cadence: String) {
-    @SerialName("weekly") Weekly("Weekly", "Every week"),
-    @SerialName("fortnightly") Fortnightly("Fortnightly", "Every 2 weeks"),
-    @SerialName("monthly") Monthly("Monthly", "Every month"),
+enum class Frequency(@param:StringRes val label: Int, @param:StringRes val cadence: Int) {
+    @SerialName("weekly") Weekly(R.string.frequency_weekly, R.string.cadence_weekly),
+    @SerialName("fortnightly") Fortnightly(R.string.frequency_fortnightly, R.string.cadence_fortnightly),
+    @SerialName("monthly") Monthly(R.string.frequency_monthly, R.string.cadence_monthly),
 }
 
 @Serializable
-enum class ScheduleStatus {
-    @SerialName("active") Active,
-    @SerialName("paused") Paused,
-    @SerialName("completed") Completed,
+enum class ScheduleStatus(@param:StringRes val label: Int) {
+    @SerialName("active") Active(R.string.schedule_status_active),
+    @SerialName("paused") Paused(R.string.schedule_status_paused),
+    @SerialName("completed") Completed(R.string.schedule_status_completed),
 }
 
 @Serializable

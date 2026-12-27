@@ -1,4 +1,82 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">JGExpenses</string>
+
+    <!-- Actions -->
+    <string name="action_delete">Delete</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+
+    <!-- How often something repeats -->
+    <string name="frequency_weekly">Weekly</string>
+    <string name="frequency_fortnightly">Fortnightly</string>
+    <string name="frequency_monthly">Monthly</string>
+    <string name="cadence_weekly">Every week</string>
+    <string name="cadence_fortnightly">Every 2 weeks</string>
+    <string name="cadence_monthly">Every month</string>
+    <!-- %1$s is a weekday, e.g. Friday. -->
+    <string name="repeats_weekly">Repeats every %1$s.</string>
+    <string name="repeats_fortnightly">Repeats every second %1$s.</string>
+    <string name="repeats_monthly">Repeats on day %1$d of each month.</string>
+    <string name="repeats_monthly_or_last_day">Repeats on day %1$d of each month, or the last day of shorter months.</string>
+
+    <!-- A schedule in the list. Each %1$s is a date, e.g. 01 Jan 2027. -->
+    <string name="schedule_status_active">Active</string>
+    <string name="schedule_status_paused">Paused</string>
+    <string name="schedule_status_completed">Completed</string>
+    <string name="schedule_ended">Ended %1$s</string>
+    <string name="schedule_next">Next %1$s</string>
+    <string name="schedule_ends">Ends %1$s</string>
+    <string name="schedule_waiting_for_rate">Waiting for an exchange rate</string>
+    <string name="recurring_you_pay">You pay</string>
+    <!-- %1$s is a person's name. -->
+    <string name="recurring_person_pays">%1$s pays</string>
+    <plurals name="recurring_split_between">
+        <item quantity="one">Split between %1$d person</item>
+        <item quantity="other">Split between %1$d people</item>
+    </plurals>
+
+    <!-- What saving did. The last three follow "Repeating expense saved · ". -->
+    <string name="recurring_saved">Repeating expense saved</string>
+    <plurals name="recurring_saved_recorded">
+        <item quantity="one">%1$d expense recorded</item>
+        <item quantity="other">%1$d expenses recorded</item>
+    </plurals>
+    <string name="recurring_saved_waiting_for_rate">waiting for an exchange rate</string>
+    <string name="recurring_saved_next">next on %1$s</string>
+    <plurals name="settlement_saved_recorded">
+        <item quantity="one">Scheduled settlement saved · %1$d payment recorded</item>
+        <item quantity="other">Scheduled settlement saved · %1$d payments recorded</item>
+    </plurals>
+
+    <!-- The schedules sheet -->
+    <string name="schedules_title">Scheduled</string>
+    <string name="schedules_expenses">Expenses</string>
+    <string name="schedules_no_expenses">Nothing repeats yet. Add rent, bills or anything else you share regularly.</string>
+    <string name="schedules_add_expense">Add expense</string>
+    <string name="schedules_settlements">Settlements</string>
+    <string name="schedules_no_settlements">No scheduled settlements yet. Add a fixed payment that one of you makes regularly.</string>
+    <string name="schedules_needs_member">Add another member to this group before scheduling a settlement.</string>
+    <string name="schedules_add_settlement">Add settlement</string>
+    <string name="recurring_delete_title">Stop repeating this expense?</string>
+    <string name="recurring_delete_detail">Past expenses stay in the ledger.</string>
+    <string name="settlement_delete_title">Delete this schedule?</string>
+    <string name="settlement_delete_detail">Future payments stop. Past settlements stay in the ledger.</string>
+
+    <!-- What a scheduled settlement will do: amount, payer, recipient, start date. -->
+    <string name="settlement_preview_weekly">Records %1$s from %2$s to %3$s every week starting %4$s, regardless of current balance.</string>
+    <string name="settlement_preview_fortnightly">Records %1$s from %2$s to %3$s every 2 weeks starting %4$s, regardless of current balance.</string>
+    <string name="settlement_preview_monthly">Records %1$s from %2$s to %3$s every month starting %4$s, regardless of current balance.</string>
+
+    <!-- Setting up a repeating expense -->
+    <string name="recurring_edit_title">Edit repeating expense</string>
+    <string name="recurring_add_title">Add repeating expense</string>
+    <string name="recurring_repeat">Repeat</string>
+    <string name="recurring_never">Never</string>
+    <string name="recurring_end_date">End date</string>
+    <string name="recurring_ends">Ends</string>
+    <string name="recurring_edit_note">Expenses already recorded stay as they are.</string>
+    <string name="recurring_offline">You are offline. Reconnect to save a repeating expense.</string>
+    <string name="recurring_offline_or_never">You are offline. Reconnect to save a repeating expense, or choose Never to add it once.</string>
 </resources>
