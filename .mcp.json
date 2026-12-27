@@ -3,6 +3,10 @@
     "serena": {
       "command": "./scripts/agents/serena-mcp.sh",
       "args": ["claude-code"]
+    },
+    "codebase-memory": {
+      "command": "./scripts/agents/codebase-memory-mcp.sh",
+      "args": []
     }
   }
 }

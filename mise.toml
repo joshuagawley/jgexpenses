@@ -12,6 +12,7 @@ sccache = "0.22.0"
 mold = { version = "3.0.0", os = ["linux"] }
 terraform = "1.17.3"
 lefthook = "2.3.3"
+"github:DeusData/codebase-memory-mcp" = "0.13.0"
 
 [env]
 RUSTC_WRAPPER = "sccache"

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "codebase-memory": {
+      "command": "/Users/jg/dev/projects/jgexpenses/scripts/agents/codebase-memory-mcp.sh",
+      "args": []
+    }
+  }
+}

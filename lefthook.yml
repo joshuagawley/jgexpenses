@@ -60,3 +60,21 @@ ai-validate:
   jobs:
     - name: lint-dirty-subprojects
       run: ./scripts/hooks/lint-dirty.sh
+
+post-commit:
+  jobs:
+    - name: refresh-code-graph
+      run: ./scripts/hooks/index-graph.sh
+
+post-merge:
+  jobs:
+    - name: refresh-code-graph
+      run: ./scripts/hooks/index-graph.sh
+
+post-checkout:
+  jobs:
+    - name: refresh-code-graph
+      run: |
+        if [ "{3}" = "1" ]; then
+          ./scripts/hooks/index-graph.sh
+        fi

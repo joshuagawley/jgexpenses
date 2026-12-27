@@ -54,3 +54,17 @@ tasks:
     options:
       cache: false
       runInCI: false
+
+  graph-index:
+    description: 'Incrementally update the local codebase-memory knowledge graph'
+    command: './scripts/hooks/index-graph.sh --require'
+    options:
+      cache: false
+      runInCI: false
+
+  graph-rebuild:
+    description: 'Force a full rebuild of the local codebase-memory knowledge graph'
+    command: './scripts/hooks/index-graph.sh --require --full'
+    options:
+      cache: false
+      runInCI: false
