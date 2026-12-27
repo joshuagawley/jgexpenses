@@ -151,7 +151,7 @@ export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarP
             size: "sm",
             className: "rounded-sm px-1.5 py-0.5 hover:bg-surface-subtle hover:no-underline",
             onPress: GroupLedgerMessage.OpenedCreateGroupModal(),
-            children: "+ New",
+            children: messages.groups.addShort,
           }),
         ],
       }),

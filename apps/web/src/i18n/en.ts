@@ -277,6 +277,7 @@ export const en = {
     noneCreate: "No groups yet. Create one to start tracking expenses.",
     noneCreateOrJoin: "Create a group or open an invite link to start sharing expenses.",
     add: "+ New group",
+    addShort: "+ New",
     newTitle: "New group",
     name: "Group name",
     nameRequired: "Enter a group name.",
