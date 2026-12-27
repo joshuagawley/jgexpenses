@@ -28,6 +28,8 @@ struct ExpenseForm: Equatable {
     private(set) var group: Group
     let entry: LedgerEntry?
     let bank: BankTransaction?
+    /// The repeating expense being changed.
+    let recurring: RecurringExpense?
     /// The group's members, and anyone who has left but is part of the expense being edited.
     private(set) var people: [Person]
 
@@ -44,11 +46,20 @@ struct ExpenseForm: Equatable {
     var shares: [String: String]
     var percents: [String: String]
     var dayRate: DayRate?
+    /// How often the expense repeats, from `day` on, or nil for one that does not.
+    var repeats: Schedule.Frequency?
+    var hasEnd = false
+    var end = Date.now.isoDay
 
-    init(group: Group, entry: LedgerEntry? = nil, bank: BankTransaction? = nil) {
+    init(
+        group: Group, entry: LedgerEntry? = nil, bank: BankTransaction? = nil,
+        recurring: RecurringExpense? = nil, repeats: Schedule.Frequency? = nil
+    ) {
         self.group = group
         self.entry = entry
         self.bank = bank
+        self.recurring = recurring
+        self.repeats = recurring?.frequency ?? repeats
         var people = group.members.map { Person(id: $0.userId, name: $0.name) }
         if let entry {
             let involved =
@@ -95,7 +106,45 @@ struct ExpenseForm: Equatable {
                 mode = .exact
             }
         }
+        if let recurring { fill(from: recurring) }
     }
+
+    private mutating func fill(from recurring: RecurringExpense) {
+        title = recurring.description
+        amount = Money.input(recurring.amountMinor, exponent: Money.exponent(recurring.currency))
+        currency = recurring.currency
+        day = recurring.startDate
+        hasEnd = recurring.endDate != nil
+        end = recurring.endDate ?? recurring.startDate
+        // Someone who has left can no longer pay, so another payer must be picked.
+        paidBy = people.contains { $0.id == recurring.paidBy } ? recurring.paidBy : ""
+        switch recurring.split {
+        case .equal(let participants):
+            included = Set(participants).intersection(people.map(\.id))
+        case .weighted(let weights):
+            let byId = Dictionary(weights.map { ($0.userId, $0.weight) }, uniquingKeysWith: +)
+            // Percentages are saved as hundredths of a percent.
+            let isPercent = weights.reduce(0) { $0 + $1.weight } == 10000
+            mode = isPercent ? .percent : .shares
+            for person in people {
+                let weight = byId[person.id] ?? 0
+                if isPercent {
+                    percents[person.id] = Self.percentText(weight)
+                } else {
+                    shares[person.id] = String(weight)
+                }
+            }
+        case .exact(let splits):
+            mode = .exact
+            for share in splits where people.contains(where: { $0.id == share.userId }) {
+                exact[share.userId] = Money.input(share.amountMinor, exponent: baseExponent)
+            }
+        }
+    }
+
+    private var isNew: Bool { entry == nil && recurring == nil }
+    /// Only a new expense can be made to repeat.
+    var canRepeat: Bool { entry == nil && bank == nil }
 
     /// Whether anything was entered. The day's rate arrives on its own.
     func hasEdits(since opened: Self) -> Bool {
@@ -107,11 +156,11 @@ struct ExpenseForm: Equatable {
     /// Adds whoever has joined while the form was open. A new expense split between everyone
     /// includes them too.
     mutating func groupChanged(to fresh: Group) {
-        let includesEveryone = entry == nil && included.count == people.count
+        let includesEveryone = isNew && included.count == people.count
         for member in fresh.members where !people.contains(where: { $0.id == member.userId }) {
             people.append(Person(id: member.userId, name: member.name))
             if includesEveryone { included.insert(member.userId) }
-            shares[member.userId] = entry == nil ? "1" : "0"
+            shares[member.userId] = isNew ? "1" : "0"
             percents[member.userId] = "0"
         }
         group = fresh
@@ -124,7 +173,7 @@ struct ExpenseForm: Equatable {
 
     /// The group's currency first, then the expense's own, common ones and the rest.
     var currencies: [String] {
-        let source = entry?.currency ?? bank?.currency
+        let source = entry?.currency ?? bank?.currency ?? recurring?.currency
         let common = ["GBP", "EUR", "USD"].filter { group.fxRates[$0] != nil }
         let all = [group.baseCurrency] + [source].compactMap(\.self) + common + group.fxRates.keys.sorted()
         return all.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
@@ -132,9 +181,10 @@ struct ExpenseForm: Equatable {
 
     // MARK: Exchange
 
-    /// The day and currency to look an official rate up for, when the expense needs one.
+    /// The day and currency to look an official rate up for, when the expense needs one. A repeating
+    /// expense gets the rate of each day it falls on, from the server.
     var rateQuery: RateQuery? {
-        currency == group.baseCurrency || day < Self.firstRateDate
+        currency == group.baseCurrency || day < Self.firstRateDate || repeats != nil
             ? nil : RateQuery(from: currency, to: group.baseCurrency, date: day)
     }
 
@@ -171,6 +221,8 @@ struct ExpenseForm: Equatable {
     var conversionNote: String? {
         guard currency != group.baseCurrency, amountMinor != nil else { return nil }
         guard let baseMinor else {
+            // The server looks up what a repeating expense needs.
+            if repeats != nil { return nil }
             return "No saved exchange rate for \(currency) → \(group.baseCurrency)."
         }
         var note = "≈ \(Money.format(baseMinor, group.baseCurrency)) in group currency"
@@ -192,11 +244,16 @@ struct ExpenseForm: Equatable {
     }
 
     var split: Split {
+        if repeats != nil, mode == .exact, currency != group.baseCurrency {
+            return Split(
+                problem: "Exact amounts would stop adding up as the exchange rate changes. Split by shares or % instead."
+            )
+        }
         switch mode {
-        case .equal: equalSplit
-        case .exact: exactSplit
-        case .shares: sharesSplit
-        case .percent: percentSplit
+        case .equal: return equalSplit
+        case .exact: return exactSplit
+        case .shares: return sharesSplit
+        case .percent: return percentSplit
         }
     }
 
@@ -291,5 +348,21 @@ struct ExpenseForm: Equatable {
             groupId: group.id, expenseId: entry?.id, bankId: bank?.id, paidBy: paidBy,
             description: trimmedTitle, amountMinor: amountMinor, currency: currency, occurredOn: day,
             dayRate: keepsTotal ? nil : fittingDayRate, split: spec)
+    }
+
+    var endProblem: String? {
+        repeats != nil && hasEnd && end < day ? "End date must be on or after the start date." : nil
+    }
+
+    /// What to save for an expense that repeats, or nil while something is missing or wrong.
+    var recurringInput: RecurringExpenseInput? {
+        guard let repeats, !trimmedTitle.isEmpty, let amountMinor, !paidBy.isEmpty, endProblem == nil,
+            let spec = split.spec
+        else { return nil }
+        return RecurringExpenseInput(
+            groupId: group.id, recurringExpenseId: recurring?.id, paidBy: paidBy,
+            description: trimmedTitle, amountMinor: amountMinor, currency: currency, split: spec,
+            frequency: repeats, startDate: day, endDate: hasEnd ? end : nil,
+            clearEndDate: recurring == nil ? nil : !hasEnd)
     }
 }

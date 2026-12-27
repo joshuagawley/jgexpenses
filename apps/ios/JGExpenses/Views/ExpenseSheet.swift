@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Adds an expense, edits one, or splits a bank transaction.
+/// Adds an expense, edits one, or splits a bank transaction. Also sets up and edits repeating expenses.
 struct ExpenseSheet: View {
     @Environment(AppModel.self) private var model
     private let close = CloseForm()
@@ -8,18 +8,38 @@ struct ExpenseSheet: View {
     /// The form as it opened, to tell what has been entered since.
     @State private var opened: ExpenseForm
     @State private var isSaving = false
+    @State private var announcement: String?
+    /// Whether the form is only for expenses that repeat.
+    private let alwaysRepeats: Bool
+    private let onSaveRecurring: (RecurringExpense) -> Void
     @FocusState private var isTitleFocused: Bool
 
     init(group: Group, entry: LedgerEntry? = nil, bank: BankTransaction? = nil) {
-        let form = ExpenseForm(group: group, entry: entry, bank: bank)
+        self.init(form: ExpenseForm(group: group, entry: entry, bank: bank))
+    }
+
+    /// Changes a repeating expense, or sets one up.
+    init(group: Group, recurring: RecurringExpense?, onSave: @escaping (RecurringExpense) -> Void) {
+        self.init(
+            form: ExpenseForm(group: group, recurring: recurring, repeats: .monthly),
+            alwaysRepeats: true, onSaveRecurring: onSave)
+    }
+
+    private init(
+        form: ExpenseForm, alwaysRepeats: Bool = false,
+        onSaveRecurring: @escaping (RecurringExpense) -> Void = { _ in }
+    ) {
         _form = State(initialValue: form)
         _opened = State(initialValue: form)
+        self.alwaysRepeats = alwaysRepeats
+        self.onSaveRecurring = onSaveRecurring
     }
 
     var body: some View {
         NavigationStack {
             CardForm {
                 details
+                if form.canRepeat { repeatSection }
                 splitSection
             }
             .monospacedDigit()
@@ -30,10 +50,12 @@ struct ExpenseSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     ProminentButton("Save", action: save)
-                        .disabled(isSaving || form.input == nil)
+                        .disabled(isSaving || !canSave)
                 }
             }
-            .onAppear { isTitleFocused = form.entry == nil && form.bank == nil }
+            .onAppear { isTitleFocused = form.canRepeat && form.recurring == nil }
+            // Said once the form is gone, as its closing would take the message with it.
+            .onDisappear { if let announcement { model.announce(announcement) } }
             .onChange(of: model.group(form.group.id)) { _, fresh in
                 guard let fresh else { return }
                 form.groupChanged(to: fresh)
@@ -49,6 +71,8 @@ struct ExpenseSheet: View {
     }
 
     private var title: String {
+        if form.recurring != nil { return "Edit repeating expense" }
+        if alwaysRepeats { return "Add repeating expense" }
         if form.entry != nil { return "Edit expense" }
         return form.bank == nil ? "Add expense" : "Split transaction"
     }
@@ -64,8 +88,10 @@ struct ExpenseSheet: View {
                 .labelsHidden()
                 .fixedSize()
             }
-            DatePicker("Date", selection: $form.day.date, displayedComponents: .date)
+            DatePicker(
+                form.repeats == nil ? "Date" : "Start date", selection: $form.day.date, displayedComponents: .date)
             Picker("Paid by", selection: $form.paidBy) {
+                if form.paidBy.isEmpty { Text("Choose").tag("") }
                 ForEach(form.people) { Text($0.name).tag($0.id) }
             }
         } footer: {
@@ -73,6 +99,45 @@ struct ExpenseSheet: View {
                 AmountProblem(exponent: form.exponent)
             } else if let note = form.conversionNote {
                 Text(note)
+            }
+        }
+    }
+
+    private var canSave: Bool {
+        form.repeats == nil ? form.input != nil : form.recurringInput != nil && !model.isOffline
+    }
+
+    private var repeatSection: some View {
+        Section {
+            Picker("Repeat", selection: $form.repeats) {
+                if !alwaysRepeats { Text("Never").tag(Schedule.Frequency?.none) }
+                ForEach(Schedule.Frequency.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
+            }
+            if form.repeats != nil {
+                Toggle("End date", isOn: $form.hasEnd)
+                    .onChange(of: form.hasEnd) { _, hasEnd in
+                        if hasEnd, form.end < form.day { form.end = form.day }
+                    }
+                if form.hasEnd {
+                    DatePicker("Ends", selection: $form.end.date, displayedComponents: .date)
+                }
+            }
+        } footer: {
+            if let problem = form.endProblem {
+                Text(problem).foregroundStyle(Theme.error)
+            } else if let repeats = form.repeats {
+                VStack(alignment: .leading, spacing: DesignTokens.spacingXs) {
+                    Text("\(repeats.hint(from: form.day)).")
+                    if form.recurring != nil { Text("Expenses already recorded stay as they are.") }
+                    if model.isOffline {
+                        Text(
+                            alwaysRepeats
+                                ? "You are offline. Reconnect to save a repeating expense."
+                                : "You are offline. Reconnect to save a repeating expense, or choose Never to add it once."
+                        )
+                        .foregroundStyle(Theme.pending)
+                    }
+                }
             }
         }
     }
@@ -113,12 +178,24 @@ struct ExpenseSheet: View {
     }
 
     private func save() {
-        guard let input = form.input else { return }
         isSaving = true
         Task {
-            if await model.change(.saveExpense(input)) { close() }
+            if await submit() { close() }
             isSaving = false
         }
+    }
+
+    private func submit() async -> Bool {
+        guard form.repeats != nil else {
+            guard let input = form.input else { return false }
+            return await model.change(.saveExpense(input))
+        }
+        guard let input = form.recurringInput,
+            let saved: RecurringSaved = await model.update(.saveRecurringExpense(input))
+        else { return false }
+        onSaveRecurring(saved.recurringExpense)
+        announcement = saved.announcement
+        return true
     }
 }
 

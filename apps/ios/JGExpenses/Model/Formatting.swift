@@ -132,6 +132,7 @@ extension LedgerEntry {
                 currency == baseCurrency ? "" : " (\(Money.format(baseAmountMinor, baseCurrency)))"
             parts.append("\(payerName) paid \(paid)\(converted)")
             if fxIsEstimate { parts.append("Est. rate") }
+            if recurringExpenseId != nil { parts.append("Repeats") }
         }
         return parts.joined(separator: " · ")
     }

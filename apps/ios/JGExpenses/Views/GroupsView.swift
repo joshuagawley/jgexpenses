@@ -171,13 +171,11 @@ struct GroupView: View {
             if !group.debts().isEmpty {
                 ActionButton("Settle up") { sheet = .settleUp }
             }
-            DisclosureRow(
-                value: group.activeScheduledCount > 0
-                    ? "\(group.activeScheduledCount) active" : "Set up"
-            ) {
+            let activeSchedules = group.activeScheduledCount + group.activeRecurringCount
+            DisclosureRow(value: activeSchedules > 0 ? "\(activeSchedules) active" : "Set up") {
                 sheet = .schedules
             } label: {
-                Text("Scheduled settlements")
+                Text("Scheduled")
             }
             ForEach(group.members.filter { !$0.isMe }) { member in
                 AdaptiveRow {

@@ -316,6 +316,9 @@ struct EntryDetailSheet: View {
                     if entry.scheduledSettlementId != nil {
                         LabeledContent("Schedule", value: "Scheduled settlement")
                     }
+                    if entry.recurringExpenseId != nil {
+                        LabeledContent("Schedule", value: "Repeating expense")
+                    }
                     if let note = entry.note { LabeledContent("Note", value: note) }
                 }
                 if !entry.shares.isEmpty {

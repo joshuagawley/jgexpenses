@@ -178,7 +178,7 @@ private let trip = Group(
     groupId: "g", name: "Trip", baseCurrency: "GBP", fxRates: ["EUR": "0.85", "JPY": "0.005"],
     pendingCount: 0, yourNetMinor: 0, yourSyncedNetMinor: 0,
     members: [member(me, "You", isMe: true), member(megan, "Megan")], entries: [], failedItems: [],
-    activeScheduledCount: 0)
+    activeScheduledCount: 0, activeRecurringCount: 0)
 
 private func expense(
     _ shares: [(String, Int64)], amount: Int64 = 1000, currency: String = "GBP", base: Int64 = 1000
@@ -190,7 +190,7 @@ private func expense(
         fxIsEstimate: false, impactType: .credit, impactMinor: 0, unsynced: false,
         concurrentEditFlagged: false,
         shares: shares.map { Share(userId: $0.0, name: "Someone", amountMinor: $0.1) }, receipt: nil,
-        note: nil, scheduledSettlementId: nil)
+        note: nil, scheduledSettlementId: nil, recurringExpenseId: nil)
 }
 
 /// These use the core's own sums through its Swift binding.
@@ -304,6 +304,79 @@ struct ExpenseFormTests {
         let withFormer = ExpenseForm(group: trip, entry: expense([(me, 500), (dom, 500)]))
         #expect(withFormer.people.map(\.id) == [me, megan, dom])
         #expect(withFormer.input?.split == .equal([me, dom]))
+    }
+}
+
+struct RepeatingExpenseTests {
+    private func rent(_ split: String, paidBy: String = me, currency: String = "GBP") throws -> RecurringExpense {
+        let json = """
+            {"id": "r", "groupId": "g", "description": "Rent", "paidBy": "\(paidBy)", "amountMinor": 90000,
+             "currency": "\(currency)", "split": \(split), "frequency": "monthly", "startDate": "2027-01-31",
+             "endDate": null, "nextRunDate": "2027-01-31", "status": "active", "createdBy": "\(me)",
+             "waitingForRate": false}
+            """
+        return try JSONDecoder().decode(RecurringExpense.self, from: Data(json.utf8))
+    }
+
+    @Test func savesWhatWasEntered() throws {
+        var form = ExpenseForm(group: trip)
+        (form.title, form.amount, form.day) = (" Rent ", "900", "2027-01-31")
+        #expect(form.recurringInput == nil)
+        form.repeats = .monthly
+        let input = try #require(form.recurringInput)
+        #expect(input.description == "Rent" && input.startDate == "2027-01-31")
+        #expect(input.split == .equal([me, megan]))
+        #expect(input.endDate == nil && input.clearEndDate == nil)
+
+        (form.hasEnd, form.end) = (true, "2027-01-30")
+        #expect(form.endProblem != nil && form.recurringInput == nil)
+        form.end = "2027-01-31"
+        #expect(form.recurringInput?.endDate == "2027-01-31")
+    }
+
+    @Test func foreignExpensesNeedNoRateButCannotHaveExactShares() {
+        var form = ExpenseForm(group: trip, repeats: .weekly)
+        (form.title, form.amount, form.currency) = ("Hosting", "10", "USD")
+        #expect(form.rateQuery == nil && form.conversionNote == nil)
+        #expect(form.recurringInput != nil)
+        (form.mode, form.exact) = (.exact, [me: "10"])
+        #expect(form.split.problem?.hasPrefix("Exact amounts would stop adding up") == true)
+        #expect(form.recurringInput == nil)
+    }
+
+    @Test func editingOpensTheSplitAsItWasSaved() throws {
+        let splits: [(String, SplitMode)] = [
+            (#"{"mode": "equal", "participants": ["\#(megan)"]}"#, .equal),
+            (#"{"mode": "weighted", "weights": [{"user_id": "\#(me)", "weight": 2}, {"user_id": "\#(megan)", "weight": 1}]}"#, .shares),
+            (#"{"mode": "weighted", "weights": [{"user_id": "\#(me)", "weight": 3334}, {"user_id": "\#(megan)", "weight": 6666}]}"#, .percent),
+            (#"{"mode": "exact", "splits": [{"user_id": "\#(me)", "amount_minor": 30000}, {"user_id": "\#(megan)", "amount_minor": 60000}]}"#, .exact),
+        ]
+        for (json, mode) in splits {
+            let saved = try rent(json)
+            let form = ExpenseForm(group: trip, recurring: saved)
+            #expect(form.mode == mode)
+            #expect(form.recurringInput?.split == saved.split)
+            #expect(form.recurringInput?.recurringExpenseId == "r")
+            #expect(form.recurringInput?.clearEndDate == true)
+        }
+    }
+
+    @Test func aPayerWhoLeftMustBeReplaced() throws {
+        let split = #"{"mode": "equal", "participants": ["\#(me)", "\#(megan)"]}"#
+        var form = ExpenseForm(group: trip, recurring: try rent(split, paidBy: dom))
+        #expect(form.recurringInput == nil)
+        form.paidBy = megan
+        #expect(form.recurringInput?.paidBy == megan)
+    }
+
+    @Test func saysWhenItRepeats() {
+        #expect(Schedule.Frequency.weekly.hint(from: "2027-01-01") == "Repeats every Friday")
+        #expect(
+            Schedule.Frequency.monthly.hint(from: "2027-01-31")
+                == "Repeats on day 31 of each month, or the last day of shorter months")
+        var entry = expense([(me, 1000)])
+        entry.recurringExpenseId = "r"
+        #expect(entry.detail(showingGroup: false) == "You paid £10.00 · Repeats")
     }
 }
 

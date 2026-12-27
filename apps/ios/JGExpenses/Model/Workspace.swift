@@ -71,6 +71,7 @@ struct Group: Decodable, Equatable, Identifiable {
     var entries: [LedgerEntry]
     var failedItems: [FailedItem]
     var activeScheduledCount: Int
+    var activeRecurringCount: Int
     var id: String { groupId }
     var me: Member? { members.first(where: \.isMe) }
 }
@@ -121,6 +122,8 @@ struct LedgerEntry: Codable, Equatable, Identifiable {
     var receipt: Receipt?
     var note: String?
     var scheduledSettlementId: String?
+    /// The repeating expense that recorded this one.
+    var recurringExpenseId: String?
 }
 
 struct Share: Codable, Equatable, Identifiable {
@@ -178,6 +181,23 @@ struct Schedule: Decodable, Equatable, Identifiable {
     var endDate: String?
     var nextRunDate: String?
     var status: Status
+}
+
+struct RecurringExpense: Decodable, Equatable, Identifiable {
+    var id: String
+    var groupId: String
+    var description: String
+    var paidBy: String
+    var amountMinor: Int64
+    var currency: String
+    var split: SplitSpec
+    var frequency: Schedule.Frequency
+    var startDate: String
+    var endDate: String?
+    var nextRunDate: String?
+    var status: Schedule.Status
+    /// An expense is due, but its day has no exchange rate yet.
+    var waitingForRate: Bool
 }
 
 struct Invite: Decodable, Equatable, Identifiable {
@@ -248,6 +268,12 @@ struct SplitwiseImported: WorkspaceResult {
 struct ScheduleSaved: WorkspaceResult {
     var workspace: Workspace
     var schedule: Schedule
+    var materializedCount: Int
+}
+
+struct RecurringSaved: WorkspaceResult {
+    var workspace: Workspace
+    var recurringExpense: RecurringExpense
     var materializedCount: Int
 }
 

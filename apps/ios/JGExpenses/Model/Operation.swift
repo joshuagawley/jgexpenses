@@ -167,6 +167,28 @@ struct Operation: Encodable {
             "deleteScheduledSettlement", to: "delete the schedule",
             ["groupId": schedule.groupId, "scheduleId": schedule.id])
     }
+
+    // MARK: Repeating expenses
+
+    static func listRecurringExpenses(groupId: String) -> Self {
+        Self("listRecurringExpenses", to: "load the repeating expenses", ["groupId": groupId])
+    }
+    static func saveRecurringExpense(_ expense: RecurringExpenseInput) -> Self {
+        Self(
+            expense.recurringExpenseId == nil ? "createRecurringExpense" : "updateRecurringExpense",
+            to: "save the repeating expense", expense)
+    }
+    static func setRecurringStatus(_ expense: RecurringExpense, _ status: Schedule.Status) -> Self {
+        Self(
+            "updateRecurringExpense",
+            to: status == .paused ? "pause the repeating expense" : "resume the repeating expense",
+            ["groupId": expense.groupId, "recurringExpenseId": expense.id, "status": status.rawValue])
+    }
+    static func deleteRecurringExpense(_ expense: RecurringExpense) -> Self {
+        Self(
+            "deleteRecurringExpense", to: "delete the repeating expense",
+            ["groupId": expense.groupId, "recurringExpenseId": expense.id])
+    }
 }
 
 /// A new expense, or changes to the one with `expenseId`.
@@ -185,12 +207,31 @@ struct ExpenseInput: Encodable, Equatable {
     var split: SplitSpec
 }
 
-enum SplitSpec: Encodable, Equatable {
+enum SplitSpec: Codable, Equatable {
     case equal([String])
     case weighted([Weight])
     case exact([ExactShare])
 
     private enum Key: CodingKey { case mode, participants, weights, splits }
+
+    private enum Mode: String, Decodable { case equal, weighted, exact }
+
+    init(from decoder: any Decoder) throws {
+        let json = try decoder.container(keyedBy: Key.self)
+        switch try json.decode(Mode.self, forKey: .mode) {
+        case .equal: self = .equal(try json.decode([String].self, forKey: .participants))
+        case .weighted: self = .weighted(try json.decode([Weight].self, forKey: .weights))
+        case .exact: self = .exact(try json.decode([ExactShare].self, forKey: .splits))
+        }
+    }
+
+    var peopleCount: Int {
+        switch self {
+        case .equal(let participants): participants.count
+        case .weighted(let weights): weights.count
+        case .exact(let splits): splits.count
+        }
+    }
 
     func encode(to encoder: any Encoder) throws {
         var json = encoder.container(keyedBy: Key.self)
@@ -257,6 +298,21 @@ struct ScheduleInput: Encodable, Equatable {
     var toUser: String
     var baseAmountMinor: Int64
     var note: String
+    var frequency: Schedule.Frequency
+    var startDate: String
+    var endDate: String?
+    var clearEndDate: Bool?
+}
+
+struct RecurringExpenseInput: Encodable, Equatable {
+    var groupId: String
+    /// Set when changing a repeating expense.
+    var recurringExpenseId: String?
+    var paidBy: String
+    var description: String
+    var amountMinor: Int64
+    var currency: String
+    var split: SplitSpec
     var frequency: Schedule.Frequency
     var startDate: String
     var endDate: String?

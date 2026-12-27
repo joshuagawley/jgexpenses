@@ -42,7 +42,7 @@ Success means groups trust the numbers completely, capture expenses immediately 
 - Receipt uploads (JPEG, PNG, WebP, plain text) with AI line-item parsing and per-item participant assignment.
 - Owner-private bank statement import supporting CSV presets (Monzo, Starling, Barclays, HSBC, Lloyds, Amex, Revolut, generic CSV) and OFX/QFX files; each transaction can be split once or dismissed as `Not shared`.
 - Scheduled recurring settlements (weekly, fortnightly, monthly).
-- Repeating expenses (weekly, fortnightly, monthly), recorded on the day they are due and editable by any member. Web only so far.
+- Repeating expenses (weekly, fortnightly, monthly), recorded on the day they are due and editable by any member. Web and iOS so far.
 - Ledger search and filtering by description/merchant, member, date, type, and currency (balances always reflect the whole ledger).
 - Splitwise CSV import with automatic member-matching suggestions and deduplication preview.
 - Passwordless email OTP authentication (Neon Managed Auth), display-name onboarding, full JSON data export, and account deletion.

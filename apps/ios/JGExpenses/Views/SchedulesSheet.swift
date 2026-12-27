@@ -1,55 +1,60 @@
 import SwiftUI
 
-/// A group's recurring payments.
+/// A group's repeating expenses and settlements.
 struct SchedulesSheet: View {
     private enum Editing: Identifiable {
-        case new
-        case existing(Schedule)
-        var schedule: Schedule? { if case .existing(let schedule) = self { schedule } else { nil } }
-        var id: String { schedule?.id ?? "new" }
+        case expense(RecurringExpense?)
+        case settlement(Schedule?)
+        var id: String {
+            switch self {
+            case .expense(let expense): expense?.id ?? "new expense"
+            case .settlement(let schedule): schedule?.id ?? "new settlement"
+            }
+        }
+    }
+
+    private enum Deleting {
+        case expense(RecurringExpense)
+        case settlement(Schedule)
+        var warning: String {
+            switch self {
+            case .expense: "Stop repeating this expense? Past expenses stay in the ledger."
+            case .settlement:
+                "Stop future payments from this schedule? Past settlements stay in the ledger."
+            }
+        }
     }
 
     let group: Group
     @Environment(AppModel.self) private var model
-    @State private var schedules: [Schedule]?
+    @State private var expenses: [RecurringExpense]?
+    @State private var settlements: [Schedule]?
     @State private var loadFailure: LoadFailure?
     @State private var editing: Editing?
     @State private var lastSaved: ScheduleSaved?
-    @State private var deleting: Schedule?
+    @State private var deleting: Deleting?
     @State private var isBusy = false
 
-    private var canCreate: Bool { group.members.count >= 2 }
+    /// A settlement is between two people.
+    private var canSettle: Bool { group.members.count >= 2 }
 
     var body: some View {
         NavigationStack {
             CardList {
-                if let schedules {
-                    ForEach(schedules) { schedule in Section { row(schedule) } }
-                    if schedules.isEmpty {
-                        Text(
-                            canCreate
-                                ? "No scheduled settlements yet. Set up a recurring fixed payment, such as a monthly rent share."
-                                : "Add another member to this group before scheduling a settlement."
-                        )
-                        .foregroundStyle(Theme.textSecondary)
-                    }
+                if let expenses, let settlements {
+                    expenseSection(expenses)
+                    settlementSection(settlements)
                 } else if let loadFailure {
-                    LoadFailedRows(what: "Scheduled settlements", failure: loadFailure, retry: load)
+                    LoadFailedRows(what: "Schedules", failure: loadFailure, retry: load)
                 } else {
                     ProgressView()
                 }
             }
             .disabled(isBusy)
             .ledgerBackground()
-            .navigationTitle("Scheduled settlements")
+            .navigationTitle("Scheduled")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Add schedule", systemImage: "plus") { editing = .new }
-                        .disabled(!canCreate || schedules == nil)
-                }
-                DoneButton()
-            }
+            .toolbar { DoneButton() }
             .task { await load() }
             .sheet(
                 item: $editing,
@@ -58,81 +63,136 @@ struct SchedulesSheet: View {
                     if let result = lastSaved { saved(result) }
                     lastSaved = nil
                 },
-                content: { ScheduleForm(group: group, schedule: $0.schedule) { lastSaved = $0 } })
+                content: {
+                    switch $0 {
+                    case .expense(let expense):
+                        ExpenseSheet(group: group, recurring: expense) { keep($0) }
+                    case .settlement(let schedule):
+                        ScheduleForm(group: group, schedule: schedule) { lastSaved = $0 }
+                    }
+                })
             .confirmationDialog(
-                "Stop future payments from this schedule? Past settlements stay in the ledger.",
+                deleting?.warning ?? "",
                 isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                 titleVisibility: .visible, presenting: deleting
-            ) { schedule in
-                Button("Delete schedule", role: .destructive) {
-                    run {
-                        let deleted: ScheduleDeleted? = await model.update(.deleteSchedule(schedule))
-                        if deleted != nil { schedules?.removeAll { $0.id == schedule.id } }
-                    }
-                }
+            ) { item in
+                Button("Delete schedule", role: .destructive) { run { await delete(item) } }
             }
         }
         .failureAlert()
         .banner()
     }
 
-    private func load() async {
-        loadFailure = nil
-        switch await model.fetch(.listScheduledSettlements(groupId: group.id)) as Result<[Schedule], _> {
-        case .success(let loaded): schedules = loaded
-        case .failure(let failure): loadFailure = failure
+    private func expenseSection(_ expenses: [RecurringExpense]) -> some View {
+        Section {
+            if expenses.isEmpty {
+                Text("Nothing repeats yet. Add rent, bills or anything else you share regularly.")
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            ForEach(expenses) { expense in
+                ScheduleRow(
+                    title: expense.description, amount: Money.format(expense.amountMinor, expense.currency),
+                    status: expense.status, timing: expense.summary, detail: detail(expense),
+                    edit: expense.status == .completed ? nil : { editing = .expense(expense) },
+                    setStatus: { status in
+                        run {
+                            let result: RecurringSaved? = await model.update(
+                                .setRecurringStatus(expense, status))
+                            guard let result else { return }
+                            keep(result.recurringExpense)
+                            if result.materializedCount > 0 { model.announce(result.announcement) }
+                        }
+                    },
+                    delete: { deleting = .expense(expense) })
+            }
+            ActionButton("Add expense") { editing = .expense(nil) }
+        } header: {
+            Text("Expenses").textCase(nil)
         }
     }
 
-    @ViewBuilder
-    private func row(_ schedule: Schedule) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            AdaptiveRow {
-                Text("\(group.name(of: schedule.fromUser)) → \(group.name(of: schedule.toUser))")
-                    .fontWeight(.semibold)
-            } trailing: {
-                Text(Money.format(schedule.baseAmountMinor, group.baseCurrency))
-                    .fontWeight(.bold).amountLine()
+    private func settlementSection(_ settlements: [Schedule]) -> some View {
+        Section {
+            if settlements.isEmpty {
+                Text(
+                    canSettle
+                        ? "No scheduled settlements yet. Add a fixed payment that one of you makes regularly."
+                        : "Add another member to this group before scheduling a settlement."
+                )
+                .foregroundStyle(Theme.textSecondary)
             }
-            Text(schedule.status.rawValue.capitalized)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(schedule.status == .paused ? Theme.pending : Theme.textSecondary)
-            Text(schedule.summary).font(.footnote).foregroundStyle(Theme.textSecondary)
-            if let note = schedule.note, !note.isEmpty { Text(note).font(.footnote) }
-        }
-        .monospacedDigit()
-        .accessibilityElement(children: .combine)
-        AdaptiveRow {
-            AdaptiveFields(spacing: DesignTokens.spacingMd) {
-                if schedule.status != .completed {
-                    if canCreate {
-                        ActionButton("Edit", minHeight: 44) { editing = .existing(schedule) }
-                    }
-                    ActionButton(schedule.status == .active ? "Pause" : "Resume", minHeight: 44) {
-                        let status: Schedule.Status = schedule.status == .active ? .paused : .active
+            ForEach(settlements) { schedule in
+                ScheduleRow(
+                    title: "\(group.name(of: schedule.fromUser)) → \(group.name(of: schedule.toUser))",
+                    amount: Money.format(schedule.baseAmountMinor, group.baseCurrency),
+                    status: schedule.status, timing: schedule.timing, detail: schedule.note ?? "",
+                    edit: canSettle && schedule.status != .completed
+                        ? { editing = .settlement(schedule) } : nil,
+                    setStatus: { status in
                         run {
                             let result: ScheduleSaved? = await model.update(
                                 .setScheduleStatus(schedule, status))
                             if let result { saved(result) }
                         }
-                    }
-                }
+                    },
+                    delete: { deleting = .settlement(schedule) })
             }
-        } trailing: {
-            ActionButton("Delete", role: .destructive, minHeight: 44) { deleting = schedule }
+            if canSettle { ActionButton("Add settlement") { editing = .settlement(nil) } }
+        } header: {
+            Text("Settlements").textCase(nil)
         }
-        .buttonStyle(.borderless)
+    }
+
+    /// E.g. "You pay · Split between 2 people".
+    private func detail(_ expense: RecurringExpense) -> String {
+        let payer =
+            expense.paidBy == group.me?.userId ? "You pay" : "\(group.name(of: expense.paidBy)) pays"
+        let count = expense.split.peopleCount
+        return "\(payer) · Split between \(count) \(count == 1 ? "person" : "people")"
+    }
+
+    private func load() async {
+        loadFailure = nil
+        async let loadedExpenses: Result<[RecurringExpense], LoadFailure> = model.fetch(
+            .listRecurringExpenses(groupId: group.id))
+        async let loadedSettlements: Result<[Schedule], LoadFailure> = model.fetch(
+            .listScheduledSettlements(groupId: group.id))
+        switch (await loadedExpenses, await loadedSettlements) {
+        case (.success(let expenses), .success(let settlements)):
+            (self.expenses, self.settlements) = (expenses, settlements)
+        case (.failure(let failure), _), (_, .failure(let failure)):
+            loadFailure = failure
+        }
+    }
+
+    private func keep(_ expense: RecurringExpense) {
+        if let index = expenses?.firstIndex(where: { $0.id == expense.id }) {
+            expenses?[index] = expense
+        } else {
+            expenses?.insert(expense, at: 0)
+        }
     }
 
     private func saved(_ result: ScheduleSaved) {
-        if let index = schedules?.firstIndex(where: { $0.id == result.schedule.id }) {
-            schedules?[index] = result.schedule
+        if let index = settlements?.firstIndex(where: { $0.id == result.schedule.id }) {
+            settlements?[index] = result.schedule
         } else {
-            schedules?.insert(result.schedule, at: 0)
+            settlements?.insert(result.schedule, at: 0)
         }
         if result.materializedCount > 0 {
             model.announce(
                 "Scheduled settlement saved · \(countOf(result.materializedCount, "payment")) recorded")
+        }
+    }
+
+    private func delete(_ item: Deleting) async {
+        switch item {
+        case .expense(let expense):
+            let deleted: ScheduleDeleted? = await model.update(.deleteRecurringExpense(expense))
+            if deleted != nil { expenses?.removeAll { $0.id == expense.id } }
+        case .settlement(let schedule):
+            let deleted: ScheduleDeleted? = await model.update(.deleteSchedule(schedule))
+            if deleted != nil { settlements?.removeAll { $0.id == schedule.id } }
         }
     }
 
@@ -145,28 +205,50 @@ struct SchedulesSheet: View {
     }
 }
 
-extension Schedule.Frequency {
-    var label: String { rawValue.capitalized }
-    var cadence: String {
-        switch self {
-        case .weekly: "Every week"
-        case .fortnightly: "Every 2 weeks"
-        case .monthly: "Every month"
-        }
-    }
-}
+/// One schedule and what can be done with it.
+private struct ScheduleRow: View {
+    let title: String
+    let amount: String
+    let status: Schedule.Status
+    let timing: String
+    let detail: String
+    /// Nil while it cannot be edited.
+    let edit: (() -> Void)?
+    let setStatus: (Schedule.Status) -> Void
+    let delete: () -> Void
 
-extension Schedule {
-    /// E.g. "Every month · Next 1 Jan 2027".
-    var summary: String {
-        var parts = [frequency.cadence]
-        if status == .completed {
-            parts.append("Ended \(LedgerDate(endDate ?? startDate).short)")
-        } else {
-            if let nextRunDate { parts.append("Next \(LedgerDate(nextRunDate).short)") }
-            if let endDate { parts.append("Ends \(LedgerDate(endDate).short)") }
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.spacingXs) {
+            VStack(alignment: .leading, spacing: 2) {
+                AdaptiveRow {
+                    Text(title).fontWeight(.semibold)
+                } trailing: {
+                    Text(amount).fontWeight(.bold).amountLine()
+                        // The stack would otherwise take height from the one text that can shrink.
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(status.rawValue.capitalized)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(status == .paused ? Theme.pending : Theme.textSecondary)
+                Text(timing).font(.footnote).foregroundStyle(Theme.textSecondary)
+                if !detail.isEmpty { Text(detail).font(.footnote) }
+            }
+            .monospacedDigit()
+            .accessibilityElement(children: .combine)
+            AdaptiveRow {
+                AdaptiveFields(spacing: DesignTokens.spacingMd) {
+                    if let edit { ActionButton("Edit", minHeight: 44, action: edit) }
+                    if status != .completed {
+                        ActionButton(status == .active ? "Pause" : "Resume", minHeight: 44) {
+                            setStatus(status == .active ? .paused : .active)
+                        }
+                    }
+                }
+            } trailing: {
+                ActionButton("Delete", role: .destructive, minHeight: 44, action: delete)
+            }
+            .buttonStyle(.borderless)
         }
-        return parts.joined(separator: " · ")
     }
 }
 
