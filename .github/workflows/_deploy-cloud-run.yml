@@ -127,6 +127,8 @@ jobs:
           TF_VAR_receipt_parser_enabled: ${{ vars.RECEIPT_PARSER_ENABLED || 'false' }}
           TF_VAR_receipt_parser_api_url: ${{ vars.RECEIPT_PARSER_API_URL }}
           TF_VAR_receipt_parser_model: ${{ vars.RECEIPT_PARSER_MODEL }}
+          TF_VAR_app_store_bundle_id: ${{ vars.APP_STORE_BUNDLE_ID }}
+          TF_VAR_app_store_apple_id: ${{ vars.APP_STORE_APPLE_ID }}
           CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
           DISPLAY_NAME: ${{ inputs.display_name }}
         run: |

@@ -63,7 +63,7 @@ Or publish a release in the GitHub UI. When published:
 To configure [deploy-prod.yml](../.github/workflows/deploy-prod.yml) in GitHub:
 - **Secrets:** `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT`
 - **Variables (required):** `GCP_PROJECT_ID`, `NEON_AUTH_BASE_URL`
-- **Variables (optional):** `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_AUDIENCE`, `OIDC_JWKS_URI`, `CORS_ORIGINS`, `CUSTOM_DOMAIN`, `RECEIPT_PARSER_ENABLED`, `RECEIPT_PARSER_API_URL`, `RECEIPT_PARSER_MODEL`
+- **Variables (optional):** `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_AUDIENCE`, `OIDC_JWKS_URI`, `CORS_ORIGINS`, `CUSTOM_DOMAIN`, `RECEIPT_PARSER_ENABLED`, `RECEIPT_PARSER_API_URL`, `RECEIPT_PARSER_MODEL`, `APP_STORE_BUNDLE_ID` (defaults to `com.jgexpenses`), `APP_STORE_APPLE_ID`
 
 ---
 
