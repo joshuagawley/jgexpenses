@@ -9,6 +9,10 @@ inputs:
     description: Install Rust toolchain components and targets from rust-toolchain.toml
     required: false
     default: "false"
+  rust-targets:
+    description: Optional space-separated Rust targets to install with minimal profile (skips rustfmt, clippy, and rust-toolchain.toml targets)
+    required: false
+    default: ""
   sccache:
     description: Export GitHub Actions Cache credentials for sccache
     required: false
@@ -24,7 +28,23 @@ runs:
 
     - if: inputs.rust == 'true'
       shell: bash
-      run: rustup toolchain install
+      env:
+        RUST_TARGETS: ${{ inputs.rust-targets }}
+      run: |
+        set -euo pipefail
+        if [[ -n "${RUST_TARGETS}" ]]; then
+          CHANNEL="$(awk -F'"' '/^channel[[:space:]]*=/{print $2; exit}' rust-toolchain.toml)"
+          if [[ -z "${CHANNEL}" ]]; then
+            echo "::error::Failed to parse Rust channel from rust-toolchain.toml" >&2
+            exit 1
+          fi
+          rustup toolchain install "${CHANNEL}" --profile minimal --no-self-update
+          # shellcheck disable=SC2086
+          rustup target add --toolchain "${CHANNEL}" ${RUST_TARGETS}
+          echo "RUSTUP_TOOLCHAIN=${CHANNEL}" >> "$GITHUB_ENV"
+        else
+          rustup toolchain install
+        fi
 
     - if: inputs.sccache == 'true'
       uses: actions/github-script@v7
