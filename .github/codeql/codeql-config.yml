@@ -4,8 +4,7 @@ queries:
   - uses: security-extended
 
 paths-ignore:
-  # Generated OpenAPI client and WASM bindings
-  - apps/web/src/api/generated.ts
+  # Generated WASM bindings
   - apps/web/src/wasm/**
   # Generated UniFFI bindings and native libraries
   - apps/android/app/core/**

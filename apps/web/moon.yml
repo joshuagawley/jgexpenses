@@ -4,7 +4,7 @@ language: typescript
 layer: application
 stack: frontend
 project:
-  description: "Effect UI + Vite + Tailwind v4 offline-capable PWA consuming core-wasm, design tokens, and generated OpenAPI client."
+  description: "Effect UI + Vite + Tailwind v4 offline-capable PWA consuming core-wasm and design tokens."
 
 dependsOn:
   - core-wasm
@@ -59,20 +59,11 @@ tasks:
     outputs:
       - "dist"
 
-  generate-api:
-    description: "Export backend OpenAPI spec and regenerate TypeScript Effect API client"
+  ci-api:
+    description: "Verify backend OpenAPI spec matches apps/web/openapi.json"
     deps:
       - "backend:export-openapi"
-    script: |
-      mkdir -p src/api
-      pnpm exec openapigen --spec openapi.json --format httpapi --name Api > src/api/generated.ts
-    options:
-      cache: false
-
-  ci-api:
-    deps:
-      - "generate-api"
-    command: "git diff --exit-code apps/web/openapi.json apps/web/src/api/generated.ts"
+    command: "git diff --exit-code apps/web/openapi.json"
     options:
       runFromWorkspaceRoot: true
       cache: false

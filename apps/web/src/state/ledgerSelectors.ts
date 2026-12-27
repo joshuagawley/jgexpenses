@@ -251,6 +251,17 @@ export const GroupInviteInfo = Schema.Struct({
 });
 export type GroupInviteInfo = typeof GroupInviteInfo.Type;
 
+export const AccountExportResponse = Schema.StructWithRest(
+  Schema.Struct({
+    exported_at: Schema.String,
+    profile: Schema.Json,
+    groups: Schema.Array(Schema.Json),
+    bank_inbox: Schema.Array(Schema.Json),
+  }),
+  [Schema.Record(Schema.String, Schema.Json)],
+);
+export type AccountExportResponse = typeof AccountExportResponse.Type;
+
 const compareIsoDesc = (
   a: { readonly isoDate: string },
   b: { readonly isoDate: string },

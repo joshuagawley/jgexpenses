@@ -127,7 +127,7 @@ jobs:
               android: ($ci_changed or has_any($projects; ["android"])),
               ios: ($ci_changed or has_any($projects; ["ios"])),
               design: ($ci_changed or has_any($projects; ["design"])),
-              openapi: ($ci_changed or has_any($projects; ["backend"]) or has_any($files; ["apps/web/openapi.json", "apps/web/src/api/generated.ts"])),
+              openapi: ($ci_changed or has_any($projects; ["backend"]) or has_any($files; ["apps/web/openapi.json"])),
               infra: ($ci_changed or has_any($projects; ["infra"])),
               deploy_dev: ($deploy_changed or has_any($projects; ["backend", "web", "infra"]))
             }

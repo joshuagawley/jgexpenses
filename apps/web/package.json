@@ -33,7 +33,6 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
-    "@effect/openapi-generator": "4.2.1",
     "@playwright/test": "^1.66.1",
     "@storybook/html-vite": "^11.0.7",
     "@tailwindcss/vite": "^4.3.5",
