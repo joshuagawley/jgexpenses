@@ -136,7 +136,14 @@ struct LedgerDateTests {
     @Test func readsTheDayWithoutMovingItBetweenTimeZones() {
         let date = LedgerDate("2026-12-14T23:59:59Z")
         #expect([date.day, date.month, date.monthYear] == ["14", "Dec", "December 2026"])
+        #expect(LedgerDate("2026-09-04").short == "04 Sep 2026")
         #expect(LedgerDate("nonsense").monthYear == "Unknown")
+    }
+
+    @Test(arguments: ["2026-01-01", "2026-03-29", "2026-10-25", "2028-02-29"])
+    func datePickersKeepTheDay(day: String) {
+        #expect(Date(isoDay: day).isoDay == day)
+        #expect(Date(isoDay: day + "T23:59:59Z").isoDay == day)
     }
 }
 

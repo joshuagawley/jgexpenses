@@ -54,26 +54,25 @@ enum Money {
 
 /// Ledger dates are days, so they are read from the text rather than moved between time zones.
 struct LedgerDate: Equatable {
-    private static let months = [
-        "January", "February", "March", "April", "May", "June", "July", "August", "September",
-        "October", "November", "December",
-    ]
+    private static let iso = Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day()
+    private static let dayStyle = style("\(day: .twoDigits)")
+    private static let monthStyle = style("\(month: .abbreviated)")
+    private static let monthYearStyle = style("\(month: .wide) \(year: .defaultDigits)")
 
-    let day: String
-    let month: String
-    let monthYear: String
-
-    init(_ isoDate: String) {
-        let parts = isoDate.prefix(10).split(separator: "-")
-        guard parts.count == 3, let month = Int(parts[1]), (1...12).contains(month) else {
-            (day, self.month, monthYear) = ("--", "---", "Unknown")
-            return
-        }
-        let name = Self.months[month - 1]
-        day = String(parts[2])
-        self.month = String(name.prefix(3))
-        monthYear = "\(name) \(parts[0])"
+    private static func style(_ format: Date.FormatString) -> Date.VerbatimFormatStyle {
+        // Not en_GB, which shortens September to "Sept".
+        Date.VerbatimFormatStyle(
+            format: format, locale: Locale(identifier: "en"), timeZone: .gmt,
+            calendar: Calendar(identifier: .gregorian))
     }
+
+    private let date: Date?
+
+    init(_ isoDate: String) { date = try? Self.iso.parse(String(isoDate.prefix(10))) }
+
+    var day: String { date?.formatted(Self.dayStyle) ?? "--" }
+    var month: String { date?.formatted(Self.monthStyle) ?? "---" }
+    var monthYear: String { date?.formatted(Self.monthYearStyle) ?? "Unknown" }
 }
 
 extension LedgerDate {
@@ -82,20 +81,18 @@ extension LedgerDate {
 }
 
 extension Date {
-    private static var gregorian: Calendar { Calendar(identifier: .gregorian) }
+    /// Reads and writes days in the user's time zone, which may change while the app is open.
+    private static var iso: ISO8601FormatStyle {
+        ISO8601FormatStyle(timeZone: .current).year().month().day()
+    }
 
     /// `YYYY-MM-DD` in the user's time zone.
-    var isoDay: String {
-        let day = Self.gregorian.dateComponents([.year, .month, .day], from: self)
-        return String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
-    }
+    var isoDay: String { formatted(Self.iso) }
 
     /// Midday on the day that `isoDate` starts with, or now when it has none.
     init(isoDay isoDate: String) {
-        let parts = isoDate.prefix(10).split(separator: "-").compactMap { Int($0) }
-        let day = parts.count == 3
-            ? DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12) : nil
-        self = day.flatMap(Self.gregorian.date(from:)) ?? .now
+        let midnight = try? Self.iso.parse(String(isoDate.prefix(10)))
+        self = midnight?.addingTimeInterval(12 * 60 * 60) ?? .now
     }
 }
 
