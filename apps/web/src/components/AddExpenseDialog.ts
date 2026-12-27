@@ -11,6 +11,7 @@ import {
 } from "#/commands/WorkspaceCommands.ts";
 import { CommandFailedFields, recurringSavedToast } from "#/components/dialogHelpers.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
+import { messages } from "#/i18n/index.ts";
 import { DayRateQuery } from "#/queries/ledgerQueries.ts";
 import {
   fromMinorUnits,
@@ -115,7 +116,10 @@ const ExpenseForm = Validation.make(
 const fieldError = (field: Validation.Field<unknown>): string | null =>
   field._tag === "Invalid" ? (field.errors[0] ?? null) : null;
 
-const REPEAT_OPTIONS = [{ value: "never", label: "Never" }, ...FREQUENCY_OPTIONS] as const;
+const REPEAT_OPTIONS = [
+  { value: "never", label: messages.repeatingExpense.never },
+  ...FREQUENCY_OPTIONS,
+] as const;
 
 const AddExpenseMessage = UiSchema.TaggedEnum({
   ChangedDescription: { value: Schema.String },
@@ -351,8 +355,8 @@ const isChange = (props: AddExpenseProps): boolean =>
   props.initialEntry !== undefined || !!props.recurring;
 
 const titleFor = (props: AddExpenseProps): string => {
-  if (props.recurring) return "Edit repeating expense";
-  if (props.recurring === null) return "Add repeating expense";
+  if (props.recurring) return messages.repeatingExpense.editTitle;
+  if (props.recurring === null) return messages.repeatingExpense.addTitle;
   if (props.initialEntry) return "Edit expense";
   return props.bankTransaction ? "Split transaction" : "Add expense";
 };
@@ -455,9 +459,14 @@ const renderRepeat = (
   return Stack(h, {
     gap: "xs",
     children: [
-      Text(h, { variant: "small", weight: "semibold", tone: "secondary", children: "Repeat" }),
+      Text(h, {
+        variant: "small",
+        weight: "semibold",
+        tone: "secondary",
+        children: messages.repeatingExpense.repeat,
+      }),
       SegmentedControl<AddExpenseMsg, Repeat>(h, {
-        ariaLabel: "Repeat",
+        ariaLabel: messages.repeatingExpense.repeat,
         options: props.recurring === undefined ? REPEAT_OPTIONS : FREQUENCY_OPTIONS,
         value: repeat,
         onSelect,
@@ -472,7 +481,7 @@ const renderRepeat = (
       repeat !== "never" &&
         TextField(h, {
           key: "end-date",
-          label: "End date (optional)",
+          label: messages.repeatingExpense.endDate,
           name: "endDate",
           type: "date",
           value: endDate,
@@ -486,8 +495,8 @@ const renderRepeat = (
           tone: "warning",
           message:
             props.recurring === undefined
-              ? "You are offline. Reconnect to save a repeating expense, or choose Never to add it once."
-              : "You are offline. Reconnect to save a repeating expense.",
+              ? messages.repeatingExpense.offlineOrNever
+              : messages.repeatingExpense.offline,
         }),
     ],
   });

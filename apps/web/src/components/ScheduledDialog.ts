@@ -13,12 +13,12 @@ import {
 } from "#/commands/WorkspaceCommands.ts";
 import {
   CommandFailedFields,
-  countOf,
   queryErrorMessage,
   recurringSavedToast,
 } from "#/components/dialogHelpers.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
 import { ScheduledDialogFeatureEvents } from "#/features/appFeatures.ts";
+import { messages } from "#/i18n/index.ts";
 import {
   type QueryError,
   RecurringExpensesQuery,
@@ -42,7 +42,6 @@ import {
 } from "#/state/ledgerSelectors.ts";
 import {
   describeTiming,
-  FREQUENCY_LABELS,
   FREQUENCY_OPTIONS,
   formatDisplayDate,
   isValidIsoDate,
@@ -134,9 +133,9 @@ const memberDisplayName = (group: GroupSnapshot, userId: string): string =>
   group.members.find((m) => m.userId === userId)?.name ?? "Former member";
 
 const STATUS_BADGES = {
-  active: { tone: "success", children: "Active" },
-  paused: { tone: "warning", children: "Paused" },
-  completed: { tone: "neutral", children: "Completed" },
+  active: { tone: "success", children: messages.schedules.status.active },
+  paused: { tone: "warning", children: messages.schedules.status.paused },
+  completed: { tone: "neutral", children: messages.schedules.status.completed },
 } as const;
 
 const ScheduleKind = Schema.Literals(["expense", "settlement"]);
@@ -203,8 +202,8 @@ const renderScheduleDeleteBar = (
           weight: "medium",
           children:
             kind === "expense"
-              ? "Stop repeating this expense? Past expenses stay in the ledger."
-              : "Stop future payments from this schedule? Past settlements stay in the ledger.",
+              ? messages.schedules.deleteExpenseWarning
+              : messages.schedules.deleteSettlementWarning,
         }),
         Inline(h, {
           justify: "end",
@@ -215,14 +214,14 @@ const renderScheduleDeleteBar = (
               size: "sm",
               disabled: busy,
               onPress: ScheduledMessage.CancelledDelete(),
-              children: "Cancel",
+              children: messages.actions.cancel,
             }),
             Button(h, {
               variant: "danger",
               size: "sm",
               disabled: busy,
               onPress: ScheduledMessage.ConfirmedDelete({ kind, scheduleId }),
-              children: "Delete schedule",
+              children: messages.schedules.deleteSchedule,
             }),
           ],
         }),
@@ -253,7 +252,7 @@ const renderScheduleActions = (h: Html.H<ScheduledMsg>, card: ScheduleCard, disa
           size: "sm",
           disabled,
           onPress: card.onEdit,
-          children: "Edit",
+          children: messages.actions.edit,
         }),
       card.status !== "completed" &&
         Button(h, {
@@ -265,14 +264,14 @@ const renderScheduleActions = (h: Html.H<ScheduledMsg>, card: ScheduleCard, disa
             scheduleId: card.id,
             status: card.status === "active" ? "paused" : "active",
           }),
-          children: card.status === "active" ? "Pause" : "Resume",
+          children: card.status === "active" ? messages.actions.pause : messages.actions.resume,
         }),
       Button(h, {
         variant: "danger",
         size: "sm",
         disabled,
         onPress: ScheduledMessage.RequestedConfirmDelete({ scheduleId: card.id }),
-        children: "Delete",
+        children: messages.actions.delete,
       }),
     ],
   });
@@ -358,8 +357,9 @@ const expenseCard = (
   settlementFormOpen: boolean,
 ): ScheduleCard => {
   const payer = group.members.find((m) => m.userId === recurring.paidBy);
-  const paidBy = payer?.isMe ? "You pay" : `${payer?.name ?? "Former member"} pays`;
-  const people = peopleInSplit(recurring);
+  const paidBy = payer?.isMe
+    ? messages.repeatingExpense.youPay
+    : messages.repeatingExpense.personPays(payer?.name ?? "Former member");
   return {
     kind: "expense",
     id: recurring.id,
@@ -367,9 +367,11 @@ const expenseCard = (
     title: recurring.description,
     amount: formatMinor(recurring.amountMinor, recurring.currency),
     timing: recurring.waitingForRate
-      ? `${FREQUENCY_LABELS[recurring.frequency]} · Waiting for an exchange rate`
+      ? [messages.recurrence.cadence[recurring.frequency], messages.recurrence.waitingForRate].join(
+          " · ",
+        )
       : describeTiming(recurring),
-    detail: `${paidBy} · Split between ${people} ${people === 1 ? "person" : "people"}`,
+    detail: `${paidBy} · ${messages.repeatingExpense.splitBetween(peopleInSplit(recurring))}`,
     // Its form replaces this screen, which would lose what is in the settlement form.
     onEdit:
       recurring.status === "completed" || settlementFormOpen
@@ -413,7 +415,7 @@ const renderSection = (
           as: "p",
           variant: "small",
           tone: "secondary",
-          children: opts.loading ? "Loading…" : opts.empty,
+          children: opts.loading ? messages.schedules.loading : opts.empty,
         }),
       ...opts.cards.map((card) =>
         renderScheduleCard(h, card, {
@@ -506,20 +508,20 @@ const renderPreviewSummary = (
 ) => {
   if (!isSupportedAmount(opts.amount, opts.group.baseCurrency)) return false;
   if (opts.fromUser === opts.toUser) return false;
-  const formatted = formatMinor(
-    toMinorUnits(opts.amount, opts.group.baseCurrency),
-    opts.group.baseCurrency,
-  );
-  const fromName = memberDisplayName(opts.group, opts.fromUser);
-  const toName = memberDisplayName(opts.group, opts.toUser);
-  const cadence = FREQUENCY_LABELS[opts.frequency].toLowerCase();
-  const startLabel = formatDisplayDate(opts.startDate);
   return Text(h, {
     as: "p",
     variant: "small",
     tone: "secondary",
     className: "rounded-md bg-surface-subtle px-3 py-2",
-    children: `Records ${formatted} from ${fromName} to ${toName} ${cadence} starting ${startLabel}, regardless of current balance.`,
+    children: messages.schedules.settlementPreview[opts.frequency]({
+      amount: formatMinor(
+        toMinorUnits(opts.amount, opts.group.baseCurrency),
+        opts.group.baseCurrency,
+      ),
+      from: memberDisplayName(opts.group, opts.fromUser),
+      to: memberDisplayName(opts.group, opts.toUser),
+      start: formatDisplayDate(opts.startDate),
+    }),
   });
 };
 
@@ -660,7 +662,7 @@ const renderScheduleForm = (
               variant: "secondary",
               disabled: opts.disabled,
               onPress: ScheduledMessage.CancelledForm(),
-              children: "Cancel",
+              children: messages.actions.cancel,
             }),
             Button(h, {
               type: "submit",
@@ -875,7 +877,9 @@ export const ScheduledDialog = Html.component({
         ? next.run(
             toastSuccess(
               `sched-${verb}-${schedule.id}`,
-              `Scheduled settlement ${verb} · ${countOf(materializedCount, "payment")} recorded`,
+              verb === "saved"
+                ? messages.schedules.settlementSaved(materializedCount)
+                : messages.schedules.settlementUpdated(materializedCount),
             ),
           )
         : next;
@@ -913,8 +917,8 @@ export const ScheduledDialog = Html.component({
 
     return ModalDialog(h, {
       size: "lg",
-      title: `Scheduled · ${group.name}`,
-      closeLabel: "Done",
+      title: messages.schedules.title(group.name),
+      closeLabel: messages.schedules.done,
       onClose: ScheduledMessage.ClickedClose(),
       discard: {
         open: model.confirmingDiscard,
@@ -927,7 +931,7 @@ export const ScheduledDialog = Html.component({
           Alert(h, {
             tone: "warning",
             className: "mb-4",
-            message: "You are offline. Reconnect to change what is scheduled.",
+            message: messages.schedules.offline,
           }),
         Alert(h, { tone: "danger", message: error, className: "mb-4" }),
         Stack(h, {
@@ -936,25 +940,29 @@ export const ScheduledDialog = Html.component({
           children: [
             renderSection(h, {
               ...list,
-              title: "Expenses",
+              title: messages.schedules.expenses,
               add: showForm
                 ? null
-                : { label: "+ Add expense", onPress: ScheduledMessage.ClickedAddExpense() },
-              empty: "Nothing repeats yet. Add rent, bills or anything else you share regularly.",
+                : {
+                    label: messages.schedules.addExpense,
+                    onPress: ScheduledMessage.ClickedAddExpense(),
+                  },
+              empty: messages.schedules.noExpenses,
               cards: recurring.map((r) => expenseCard(group, r, showForm)),
               loading: AsyncResult.isInitial(h.queries.recurring),
             }),
             Divider(h),
             renderSection(h, {
               ...list,
-              title: "Settlements",
+              title: messages.schedules.settlements,
               add:
                 canCreate && !showForm
-                  ? { label: "+ Add settlement", onPress: ScheduledMessage.OpenedAddForm() }
+                  ? {
+                      label: messages.schedules.addSettlement,
+                      onPress: ScheduledMessage.OpenedAddForm(),
+                    }
                   : null,
-              empty: canCreate
-                ? "No scheduled settlements yet. Add a fixed payment that one of you makes regularly."
-                : "Add another member to this group before scheduling a settlement.",
+              empty: canCreate ? messages.schedules.noSettlements : messages.schedules.needsMember,
               cards: schedules.map((schedule) => settlementCard(group, schedule)),
               loading: AsyncResult.isInitial(h.queries.schedules),
             }),

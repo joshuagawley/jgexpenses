@@ -1,16 +1,11 @@
+import { messages } from "#/i18n/index.ts";
 import type { RecurrenceFrequency, ScheduledSettlementStatus } from "#/state/ledgerSelectors.ts";
 
 export const FREQUENCY_OPTIONS = [
-  { value: "weekly", label: "Weekly" },
-  { value: "fortnightly", label: "Fortnightly" },
-  { value: "monthly", label: "Monthly" },
+  { value: "weekly", label: messages.recurrence.frequency.weekly },
+  { value: "fortnightly", label: messages.recurrence.frequency.fortnightly },
+  { value: "monthly", label: messages.recurrence.frequency.monthly },
 ] as const;
-
-export const FREQUENCY_LABELS: Record<RecurrenceFrequency, string> = {
-  weekly: "Every week",
-  fortnightly: "Every 2 weeks",
-  monthly: "Every month",
-};
 
 const DATE_FORMATTER = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -39,14 +34,14 @@ export const formatDisplayDate = (iso: string): string => {
 
 export const recurrenceHint = (frequency: RecurrenceFrequency, startDate: string): string => {
   const parsed = parseIsoDateUtc(startDate);
-  if (!parsed) return FREQUENCY_LABELS[frequency];
+  const text = messages.recurrence;
+  if (!parsed) return text.cadence[frequency];
   if (frequency === "monthly") {
     const day = parsed.getUTCDate();
-    const shorter = day > 28 ? ", or the last day of shorter months" : "";
-    return `Repeats on day ${day} of each month${shorter}`;
+    return day > 28 ? text.repeatsMonthlyOrLastDay(day) : text.repeatsMonthly(day);
   }
   const weekday = WEEKDAY_FORMATTER.format(parsed);
-  return frequency === "weekly" ? `Repeats every ${weekday}` : `Repeats every second ${weekday}`;
+  return frequency === "weekly" ? text.repeatsWeekly(weekday) : text.repeatsFortnightly(weekday);
 };
 
 /** When a schedule runs, in a few words. */
@@ -57,14 +52,15 @@ export const describeTiming = (schedule: {
   readonly nextRunDate: string | null;
   readonly status: ScheduledSettlementStatus;
 }): string => {
-  const parts = [FREQUENCY_LABELS[schedule.frequency]];
+  const text = messages.recurrence;
+  const parts = [text.cadence[schedule.frequency]];
   if (schedule.status === "completed") {
-    parts.push(`Ended ${formatDisplayDate(schedule.endDate ?? schedule.startDate)}`);
+    parts.push(text.ended(formatDisplayDate(schedule.endDate ?? schedule.startDate)));
   } else if (schedule.nextRunDate) {
-    parts.push(`Next ${formatDisplayDate(schedule.nextRunDate)}`);
+    parts.push(text.next(formatDisplayDate(schedule.nextRunDate)));
   }
   if (schedule.endDate && schedule.status !== "completed") {
-    parts.push(`Ends ${formatDisplayDate(schedule.endDate)}`);
+    parts.push(text.ends(formatDisplayDate(schedule.endDate)));
   }
   return parts.join(" · ");
 };

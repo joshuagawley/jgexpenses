@@ -1,6 +1,7 @@
 import { Cause, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { toastSuccess } from "#/commands/WorkspaceCommands.ts";
+import { messages } from "#/i18n/index.ts";
 import { QueryError } from "#/queries/ledgerQueries.ts";
 import type { RecurringExpenseInfo } from "#/state/ledgerSelectors.ts";
 import { formatDisplayDate } from "#/state/recurrence.ts";
@@ -10,18 +11,16 @@ export const countOf = (count: number, noun: string): string =>
 
 /** Says what saving a repeating expense did, as the ledger may not show anything new yet. */
 export const recurringSavedToast = (recurring: RecurringExpenseInfo, recorded: number) => {
+  const text = messages.repeatingExpense;
   const outcome = [
-    recorded > 0 && `${countOf(recorded, "expense")} recorded`,
-    recurring.waitingForRate && "waiting for an exchange rate",
+    recorded > 0 && text.savedRecorded(recorded),
+    recurring.waitingForRate && text.savedWaitingForRate,
     recorded === 0 &&
       !recurring.waitingForRate &&
       recurring.nextRunDate !== null &&
-      `next on ${formatDisplayDate(recurring.nextRunDate)}`,
+      text.savedNext(formatDisplayDate(recurring.nextRunDate)),
   ].filter((part) => part !== false);
-  return toastSuccess(
-    `recurring-saved-${recurring.id}`,
-    ["Repeating expense saved", ...outcome].join(" · "),
-  );
+  return toastSuccess(`recurring-saved-${recurring.id}`, [text.saved, ...outcome].join(" · "));
 };
 
 export const CommandFailedFields = {
