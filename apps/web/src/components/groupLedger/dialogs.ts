@@ -1,5 +1,9 @@
 import type { Html } from "@effect/ui/html";
-import { GroupLedgerMessage, type GroupLedgerMsg } from "#/commands/WorkspaceCommands.ts";
+import {
+  AddMemberByEmail,
+  GroupLedgerMessage,
+  type GroupLedgerMsg,
+} from "#/commands/WorkspaceCommands.ts";
 import { AddExpenseDialog } from "#/components/AddExpenseDialog.ts";
 import { CreateGroupDialog } from "#/components/CreateGroupDialog.ts";
 import { GroupSettingsDialog } from "#/components/GroupSettingsDialog.ts";
@@ -184,8 +188,16 @@ export const renderDialog = (
     case "Invite":
       return InviteMembersDialog(h, {
         key: dialog.groupId,
-        props: { groupId: dialog.groupId },
-        onEmit: { Closed: () => closed },
+        props: {
+          groupId: dialog.groupId,
+          adding: h.isRunning(AddMemberByEmail),
+          addError: model.error,
+        },
+        onEmit: {
+          RequestedAddMember: ({ email }) =>
+            GroupLedgerMessage.SubmittedAddMember({ groupId: dialog.groupId, email }),
+          Closed: () => closed,
+        },
       });
     case "ManageGroup": {
       const group = groupById(dialog.groupId);

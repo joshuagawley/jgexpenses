@@ -77,6 +77,7 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   RequestedVerifyEmailOtp: { email: Schema.String, otp: Schema.String },
   ResetSignInEmail: {},
   SubmittedDisplayName: Inputs.updateDisplayName,
+  SubmittedAddMember: Inputs.addMemberByEmail,
   ClickedSignOut: {},
 
   // Sync & workspace loading

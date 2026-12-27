@@ -4,6 +4,7 @@ import { Toaster, ToasterRelay, ToastProvider } from "@effect/ui-kit";
 import { Cause, Layer, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import {
+  AddMemberByEmail,
   AutoSyncGroups,
   DeleteOfflineExpense,
   DeleteOfflineSettlement,
@@ -544,6 +545,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     RequestedVerifyEmailOtp: ($, { email, otp }) =>
       $.evolve({ error: null }).run(matchWorkspace(VerifyEmailOtp.make({ email, otp }))),
     ResetSignInEmail: ($) => $.evolve({ pendingSignInEmail: null, error: null }),
+    SubmittedAddMember: ($, args) =>
+      $.evolve({ error: null }).run(matchWorkspace(AddMemberByEmail.make(args))),
     SubmittedDisplayName: ($, args) =>
       $.evolve({ error: null }).run(matchWorkspace(UpdateDisplayName.make(args))),
     ClickedSignOut: ($) => $.evolve(SESSION_RESET_STATE).run(matchWorkspace(SignOut.make())),
