@@ -1,8 +1,10 @@
 package com.jgexpenses.model
 
 import java.util.UUID
-import kotlinx.serialization.SerialName
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNamingStrategy
 import uniffi.jgexpenses_core_uniffi.MobileCoreException
 import uniffi.jgexpenses_core_uniffi.previewReceiptSplitJson
 
@@ -83,32 +85,23 @@ data class ReceiptForm(
         }
 
         private fun preview(split: Operation.ApplyReceiptSplit, paidBy: String): Map<String, Long>? = try {
-            val input = PreviewInput(
-                split.items.map { PreviewItem(it.name, it.totalMinor, it.assignedTo) },
-                split.taxMinor,
-                split.tipMinor,
-                split.discountMinor,
-                paidBy,
-            )
-            readShares(previewReceiptSplitJson(CoreJson.encodeToString(input)))
+            val input = PreviewInput(split.items, split.taxMinor, split.tipMinor, split.discountMinor, paidBy)
+            readShares(previewReceiptSplitJson(LedgerJson.encodeToString(input)))
         } catch (_: MobileCoreException) {
             null
         }
     }
 }
 
-@Serializable
-private data class PreviewItem(
-    val name: String,
-    @SerialName("total_minor") val totalMinor: Long,
-    @SerialName("assigned_to") val assignedTo: List<String>,
-)
+/** Writes what the core's ledger types read, which keep Rust's names in JSON. */
+@OptIn(ExperimentalSerializationApi::class)
+private val LedgerJson = Json { namingStrategy = JsonNamingStrategy.SnakeCase }
 
 @Serializable
 private data class PreviewInput(
-    val items: List<PreviewItem>,
-    @SerialName("tax_minor") val taxMinor: Long,
-    @SerialName("tip_minor") val tipMinor: Long,
-    @SerialName("discount_minor") val discountMinor: Long,
-    @SerialName("paid_by") val paidBy: String,
+    val items: List<ReceiptItem>,
+    val taxMinor: Long,
+    val tipMinor: Long,
+    val discountMinor: Long,
+    val paidBy: String,
 )

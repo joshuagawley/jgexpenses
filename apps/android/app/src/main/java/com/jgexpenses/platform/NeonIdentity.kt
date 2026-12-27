@@ -2,12 +2,9 @@ package com.jgexpenses.platform
 
 import java.io.IOException
 import java.net.HttpCookie
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import uniffi.jgexpenses_core_uniffi.MobileIdentityFailure
 
 /**
@@ -34,7 +31,7 @@ class NeonIdentity(private val storage: DeviceStorage, private val origin: Strin
             return null
         }
         if (reply.status != 200) return null
-        return field(reply.body, "token")?.takeIf { it.split(".").size == 3 }
+        return read<Token>(reply.body)?.token?.takeIf { it.split(".").size == 3 }
     }
 
     fun signOut(authUrl: String) {
@@ -54,11 +51,8 @@ class NeonIdentity(private val storage: DeviceStorage, private val origin: Strin
             throw MobileIdentityFailure.Failure(false, null, e.localizedMessage)
         }
         if (reply.status in 200..299) return
-        throw MobileIdentityFailure.Failure(
-            true,
-            field(reply.body, "code"),
-            field(reply.body, "message"),
-        )
+        val problem = read<Problem>(reply.body)
+        throw MobileIdentityFailure.Failure(true, problem?.code, problem?.message)
     }
 
     private fun call(
@@ -71,11 +65,8 @@ class NeonIdentity(private val storage: DeviceStorage, private val origin: Strin
             put("Origin", origin)
             if (withCookies) cookies()?.let { put("Cookie", it) }
         }
-        val json = body?.let { fields ->
-            buildJsonObject { fields.forEach { (k, v) -> put(k, JsonPrimitive(v)) } }.toString()
-        }
         val method = if (body == null) "GET" else "POST"
-        val reply = send(method, authUrl.trimEnd('/') + path, headers, json)
+        val reply = send(method, authUrl.trimEnd('/') + path, headers, body?.let { ProviderJson.encodeToString(it) })
         saveCookies(reply.header("Set-Cookie"))
         return reply
     }
@@ -92,12 +83,20 @@ class NeonIdentity(private val storage: DeviceStorage, private val origin: Strin
         }
     }
 
-    private fun field(json: String, name: String): String? = try {
-        ((Json.parseToJsonElement(json) as? JsonObject)?.get(name) as? JsonPrimitive)?.contentOrNull
+    private inline fun <reified T> read(json: String): T? = try {
+        ProviderJson.decodeFromString<T>(json)
     } catch (_: SerializationException) {
         null
     }
 }
+
+private val ProviderJson = Json { ignoreUnknownKeys = true }
+
+@Serializable
+private class Token(val token: String? = null)
+
+@Serializable
+private class Problem(val code: String? = null, val message: String? = null)
 
 /** Applies `Set-Cookie` values to a saved `Cookie` header; expired and empty ones are dropped. */
 fun mergeCookies(saved: String?, updated: List<String>): String? {
