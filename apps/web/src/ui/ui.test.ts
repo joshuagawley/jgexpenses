@@ -173,8 +173,6 @@ describe("ui/Form & ui/Overlay", () => {
     const Msg = UiSchema.TaggedEnum({
       ChangedText: { value: Schema.String },
       ChangedNumber: { value: Schema.NullOr(Schema.Number) },
-      OpenedSelect: {},
-      ClosedSelect: {},
       PickedSelect: { value: Schema.String },
       PickedNative: { value: Schema.String },
       SelectedSegment: { value: Schema.Literals(["a", "b"]) },
@@ -198,7 +196,6 @@ describe("ui/Form & ui/Overlay", () => {
       model: Schema.Struct({
         text: Schema.String,
         num: Schema.NullOr(Schema.Number),
-        selectOpen: Schema.Boolean,
         selectVal: Schema.String,
         nativeVal: Schema.String,
         segment: Schema.Literals(["a", "b"]),
@@ -212,7 +209,6 @@ describe("ui/Form & ui/Overlay", () => {
       init: () => ({
         text: "",
         num: null,
-        selectOpen: false,
         selectVal: "gbp",
         nativeVal: "u1",
         segment: "a" as const,
@@ -223,9 +219,7 @@ describe("ui/Form & ui/Overlay", () => {
       update: {
         ChangedText: ($, { value }) => $.evolve({ text: value }),
         ChangedNumber: ($, { value }) => $.evolve({ num: value }),
-        OpenedSelect: ($) => $.evolve({ selectOpen: true }),
-        ClosedSelect: ($) => $.evolve({ selectOpen: false }),
-        PickedSelect: ($, { value }) => $.evolve({ selectVal: value, selectOpen: false }),
+        PickedSelect: ($, { value }) => $.evolve({ selectVal: value }),
         PickedNative: ($, { value }) => $.evolve({ nativeVal: value }),
         SelectedSegment: ($, { value }) => $.evolve({ segment: value }),
         ToggledCheck: ($, { checked }) => $.evolve({ checked }),
@@ -270,14 +264,11 @@ describe("ui/Form & ui/Overlay", () => {
                     key: "cur",
                     label: "Currency",
                     name: "cur",
-                    open: model.selectOpen,
                     value: model.selectVal,
                     items: [
                       { value: "gbp", label: "GBP" },
                       { value: "eur", label: "EUR" },
                     ],
-                    onRequestedOpen: Msg.OpenedSelect(),
-                    onRequestedClose: Msg.ClosedSelect(),
                     onPicked: (value) => Msg.PickedSelect({ value }),
                   }),
                   NativeSelect(h, {

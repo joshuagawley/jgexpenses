@@ -212,8 +212,6 @@ export const NumberInputFieldStates: Story = {
 };
 
 const SelectMsg = UiSchema.TaggedEnum({
-  OpenedSelect: {},
-  ClosedSelect: {},
   PickedSelect: { value: Schema.String },
   PickedNative: { value: Schema.String },
 });
@@ -221,17 +219,14 @@ const SelectMsg = UiSchema.TaggedEnum({
 const SelectShowcase = Html.component({
   name: "SelectShowcase",
   model: Schema.Struct({
-    open: Schema.Boolean,
     currency: Schema.String,
     nativePayer: Schema.String,
   }),
   message: SelectMsg,
 }).make({
-  init: () => ({ open: false, currency: "GBP", nativePayer: "u-you" }),
+  init: () => ({ currency: "GBP", nativePayer: "u-you" }),
   update: {
-    OpenedSelect: ($) => $.evolve({ open: true }),
-    ClosedSelect: ($) => $.evolve({ open: false }),
-    PickedSelect: ($, { value }) => $.evolve({ currency: value, open: false }),
+    PickedSelect: ($, { value }) => $.evolve({ currency: value }),
     PickedNative: ($, { value }) => $.evolve({ nativePayer: value }),
   },
   view: (h, model) =>
@@ -244,7 +239,6 @@ const SelectShowcase = Html.component({
             key: "sel-currency",
             label: "SelectField (Headless popup)",
             name: "currency",
-            open: model.open,
             value: model.currency,
             items: [
               { value: "GBP", label: "GBP (£)" },
@@ -252,20 +246,15 @@ const SelectShowcase = Html.component({
               { value: "USD", label: "USD ($)" },
               { value: "JPY", label: "JPY (¥)" },
             ],
-            onRequestedOpen: SelectMsg.OpenedSelect(),
-            onRequestedClose: SelectMsg.ClosedSelect(),
             onPicked: (value) => SelectMsg.PickedSelect({ value }),
           }),
           SelectField(h, {
             key: "sel-disabled",
             label: "SelectField (Disabled)",
             name: "currency-disabled",
-            open: false,
             value: "GBP",
             disabled: true,
             items: [{ value: "GBP", label: "GBP (£)" }],
-            onRequestedOpen: SelectMsg.OpenedSelect(),
-            onRequestedClose: SelectMsg.ClosedSelect(),
             onPicked: (value) => SelectMsg.PickedSelect({ value }),
           }),
           h.div.class("space-y-1").children(

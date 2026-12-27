@@ -1,5 +1,5 @@
-import type { Component, Validation } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
+import { type Component, UiSchema, type Validation } from "@effect/ui";
+import { Html } from "@effect/ui/html";
 import {
   Checkbox,
   type Dialog,
@@ -11,7 +11,7 @@ import {
   Select,
   Switch,
 } from "@effect/ui-kit";
-import { Redacted } from "effect";
+import { Redacted, Schema } from "effect";
 import { Button } from "#/ui/Button.ts";
 import {
   FOCUS_RING_CLS,
@@ -293,80 +293,130 @@ export interface SelectOption {
   readonly label: string;
 }
 
+const SelectOptionSchema = Schema.Struct({
+  value: Schema.String,
+  label: Schema.String,
+});
+
+const SelectFieldMessage = UiSchema.TaggedEnum({
+  RequestedOpen: {},
+  RequestedClose: {},
+  Picked: { value: Schema.String },
+});
+
+const SelectFieldEvents = UiSchema.TaggedEnum({
+  Selected: { value: Schema.String },
+});
+
+const SelectFieldInner = Html.component({
+  name: "SelectField",
+  props: Schema.Struct({
+    label: Schema.String,
+    name: Schema.String,
+    value: Schema.String,
+    items: Schema.Array(SelectOptionSchema),
+    disabled: Schema.optional(Schema.Boolean),
+    triggerClassName: Schema.optional(Schema.String),
+  }),
+  model: Schema.Struct({ open: Schema.Boolean }),
+  message: SelectFieldMessage,
+  events: SelectFieldEvents,
+  restore: false,
+}).make({
+  init: () => ({ open: false }),
+  update: {
+    RequestedOpen: ($) => ($.props.disabled ? $ : $.evolve({ open: true })),
+    RequestedClose: ($) => $.evolve({ open: false }),
+    Picked: ($, { value }) => $.evolve({ open: false }).emit(SelectFieldEvents.Selected({ value })),
+  },
+  view: (h, model) =>
+    Field(h, {
+      key: h.props.name,
+      props: { filled: h.props.value.length > 0, disabled: h.props.disabled },
+      view: (field) =>
+        Select(h, {
+          props: {
+            open: model.open && h.props.disabled !== true,
+            value: h.props.value,
+            items: [...h.props.items],
+            name: h.props.name,
+            disabled: field.disabled,
+          },
+          onEmit: {
+            RequestedOpen: () => SelectFieldMessage.RequestedOpen(),
+            RequestedClose: () => SelectFieldMessage.RequestedClose(),
+            Picked: ({ value }) => SelectFieldMessage.Picked({ value: String(value) }),
+            Settled: () => undefined,
+          },
+          view: (select) =>
+            field
+              .root(h.div.class("space-y-1"))
+              .children(
+                select.label(h.div.class(LABEL_TEXT_CLS)).children(h.props.label),
+                field
+                  .focusWithin(h.div)
+                  .children(
+                    select
+                      .trigger(
+                        field.member(
+                          h.button
+                            .attr("type", "button")
+                            .class(h.props.triggerClassName ?? SELECT_TRIGGER_CLS),
+                        ),
+                      )
+                      .children(
+                        select.value(h.span.class("truncate")),
+                        select.icon(h.span.class("shrink-0 text-text-secondary")).children("▾"),
+                      ),
+                    select
+                      .positioner(h.div.class(SELECT_POSITIONER_CLS))
+                      .children(
+                        select
+                          .popup(h.div.class(SELECT_POPUP_CLS))
+                          .children(
+                            h.props.items.map(({ label: itemLabel, value: itemValue }) =>
+                              select
+                                .item({ element: h.div.class(SELECT_ITEM_CLS), value: itemValue })
+                                .children(
+                                  select.itemText(h.div).children(itemLabel),
+                                  select
+                                    .itemIndicator({ element: h.span, value: itemValue })
+                                    ?.children("✓"),
+                                ),
+                            ),
+                          ),
+                      ),
+                  ),
+              ),
+        }),
+    }),
+});
+
 export interface SelectFieldProps<M> {
   readonly key: string;
   readonly label: string;
   readonly name: string;
-  readonly open: boolean;
   readonly value: string;
   readonly items: readonly SelectOption[];
   readonly disabled?: boolean | undefined;
   readonly triggerClassName?: string | undefined;
-  readonly onRequestedOpen: M;
-  readonly onRequestedClose: M;
   readonly onPicked: (value: string) => M;
 }
 
 export const SelectField = <M>(h: Html.H<M>, props: SelectFieldProps<M>) =>
-  Field(h, {
+  SelectFieldInner(h, {
     key: props.key,
-    props: { filled: props.value.length > 0, disabled: props.disabled },
-    view: (field) =>
-      Select(h, {
-        props: {
-          open: props.open,
-          value: props.value,
-          items: [...props.items],
-          name: props.name,
-          disabled: field.disabled,
-        },
-        onEmit: {
-          RequestedOpen: () => props.onRequestedOpen,
-          RequestedClose: () => props.onRequestedClose,
-          Picked: ({ value }) => props.onPicked(String(value)),
-          Settled: () => undefined,
-        },
-        view: (select) =>
-          field
-            .root(h.div.class("space-y-1"))
-            .children(
-              select.label(h.div.class(LABEL_TEXT_CLS)).children(props.label),
-              field
-                .focusWithin(h.div)
-                .children(
-                  select
-                    .trigger(
-                      field.member(
-                        h.button
-                          .attr("type", "button")
-                          .class(props.triggerClassName ?? SELECT_TRIGGER_CLS),
-                      ),
-                    )
-                    .children(
-                      select.value(h.span.class("truncate")),
-                      select.icon(h.span.class("shrink-0 text-text-secondary")).children("▾"),
-                    ),
-                  select
-                    .positioner(h.div.class(SELECT_POSITIONER_CLS))
-                    .children(
-                      select
-                        .popup(h.div.class(SELECT_POPUP_CLS))
-                        .children(
-                          props.items.map(({ label: itemLabel, value: itemValue }) =>
-                            select
-                              .item({ element: h.div.class(SELECT_ITEM_CLS), value: itemValue })
-                              .children(
-                                select.itemText(h.div).children(itemLabel),
-                                select
-                                  .itemIndicator({ element: h.span, value: itemValue })
-                                  ?.children("✓"),
-                              ),
-                          ),
-                        ),
-                    ),
-                ),
-            ),
-      }),
+    props: {
+      label: props.label,
+      name: props.name,
+      value: props.value,
+      items: [...props.items],
+      disabled: props.disabled,
+      triggerClassName: props.triggerClassName,
+    },
+    onEmit: {
+      Selected: ({ value }) => props.onPicked(value),
+    },
   });
 
 export interface NativeSelectProps<M> {

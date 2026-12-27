@@ -82,11 +82,7 @@ const ScheduledMessage = UiSchema.TaggedEnum({
   ClickedEditExpense: { recurring: RecurringExpenseInfo },
   StartedEdit: { schedule: ScheduledSettlementInfo },
   CancelledForm: {},
-  RequestedOpenFrom: {},
-  RequestedCloseFrom: {},
   SelectedFrom: { userId: Schema.String },
-  RequestedOpenTo: {},
-  RequestedCloseTo: {},
   SelectedTo: { userId: Schema.String },
   ChangedAmount: { value: Schema.NullOr(Schema.Number) },
   BlurredAmount: {},
@@ -385,8 +381,7 @@ const ScheduleFormModel = Schema.Struct({
   editingId: Schema.NullOr(Schema.String),
   fromUser: Schema.String,
   toUser: Schema.String,
-  fromSelectOpen: Schema.Boolean,
-  toSelectOpen: Schema.Boolean,
+
   amount: Schema.NullOr(Schema.Number),
   amountTouched: Schema.Boolean,
   frequency: RecurrenceFrequency,
@@ -406,8 +401,7 @@ const blankForm = (members: readonly MemberBalance[]): ScheduleFormModel => {
     editingId: null,
     fromUser,
     toUser: defaultCounterparty(members, fromUser),
-    fromSelectOpen: false,
-    toSelectOpen: false,
+
     amount: null,
     amountTouched: false,
     frequency: "monthly",
@@ -519,24 +513,18 @@ const renderScheduleForm = (
             key: "sched-from",
             label: "From",
             name: "fromUser",
-            open: opts.fromSelectOpen,
             value: opts.fromUser,
             items: memberItems,
             disabled: opts.disabled,
-            onRequestedOpen: ScheduledMessage.RequestedOpenFrom(),
-            onRequestedClose: ScheduledMessage.RequestedCloseFrom(),
             onPicked: (userId) => ScheduledMessage.SelectedFrom({ userId }),
           }),
           SelectField(h, {
             key: "sched-to",
             label: "To",
             name: "toUser",
-            open: opts.toSelectOpen,
             value: opts.toUser,
             items: memberItems,
             disabled: opts.disabled,
-            onRequestedOpen: ScheduledMessage.RequestedOpenTo(),
-            onRequestedClose: ScheduledMessage.RequestedCloseTo(),
             onPicked: (userId) => ScheduledMessage.SelectedTo({ userId }),
           }),
         ),
@@ -675,21 +663,17 @@ export const ScheduledDialog = Html.component({
         confirmDeleteId: null,
       }),
     CancelledForm: ($) => $.set(blankForm($.props.group.members)),
-    RequestedOpenFrom: ($) => $.evolve({ fromSelectOpen: true }),
-    RequestedCloseFrom: ($) => $.evolve({ fromSelectOpen: false }),
     SelectedFrom: ($, { userId }) => {
       const members = $.props.group.members;
       const nextTo =
         userId === $.model.toUser && members.length === 2 ? $.model.fromUser : $.model.toUser;
-      return $.evolve({ fromUser: userId, toUser: nextTo, fromSelectOpen: false });
+      return $.evolve({ fromUser: userId, toUser: nextTo });
     },
-    RequestedOpenTo: ($) => $.evolve({ toSelectOpen: true }),
-    RequestedCloseTo: ($) => $.evolve({ toSelectOpen: false }),
     SelectedTo: ($, { userId }) => {
       const members = $.props.group.members;
       const nextFrom =
         userId === $.model.fromUser && members.length === 2 ? $.model.toUser : $.model.fromUser;
-      return $.evolve({ toUser: userId, fromUser: nextFrom, toSelectOpen: false });
+      return $.evolve({ toUser: userId, fromUser: nextFrom });
     },
     ChangedAmount: ($, { value }) => $.evolve({ amount: value }),
     BlurredAmount: ($) => $.evolve({ amountTouched: true }),

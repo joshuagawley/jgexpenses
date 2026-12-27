@@ -6,8 +6,6 @@ import { BankTransaction, GroupSnapshot } from "#/state/ledgerSelectors.ts";
 import { DialogFooter, FormSurface, ModalDialog, SelectField } from "#/ui/index.ts";
 
 const SplitBankMessage = UiSchema.TaggedEnum({
-  RequestedOpenGroup: {},
-  RequestedCloseGroup: {},
   ChangedGroup: { groupId: Schema.String },
   Submitted: {},
   Cancelled: {},
@@ -27,19 +25,15 @@ export const SplitBankDialog = Html.component({
   }),
   model: Schema.Struct({
     targetGroupId: Schema.String,
-    groupSelectOpen: Schema.Boolean,
   }),
   message: SplitBankMessage,
   events: SplitBankEvents,
 }).make({
   init: ($) => ({
     targetGroupId: $.props.defaultGroupId || $.props.groups[0]?.groupId || "",
-    groupSelectOpen: false,
   }),
   update: {
-    RequestedOpenGroup: ($) => $.evolve({ groupSelectOpen: true }),
-    RequestedCloseGroup: ($) => $.evolve({ groupSelectOpen: false }),
-    ChangedGroup: ($, { groupId }) => $.evolve({ targetGroupId: groupId, groupSelectOpen: false }),
+    ChangedGroup: ($, { groupId }) => $.evolve({ targetGroupId: groupId }),
     Cancelled: ($) => $.emit(SplitBankEvents.Cancelled()),
     Submitted: ($) => {
       const groupId = $.model.targetGroupId || $.props.groups[0]?.groupId;
@@ -60,14 +54,11 @@ export const SplitBankDialog = Html.component({
               key: "group",
               label: "Group",
               name: "groupId",
-              open: model.groupSelectOpen,
               value: model.targetGroupId,
               items: h.props.groups.map((grp) => ({
                 value: grp.groupId,
                 label: grp.name,
               })),
-              onRequestedOpen: SplitBankMessage.RequestedOpenGroup(),
-              onRequestedClose: SplitBankMessage.RequestedCloseGroup(),
               onPicked: (groupId) => SplitBankMessage.ChangedGroup({ groupId }),
             }),
             DialogFooter(h, {

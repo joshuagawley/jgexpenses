@@ -84,11 +84,7 @@ const AddExpenseMessage = UiSchema.TaggedEnum({
   ChangedEndDate: { value: Schema.String },
   ChangedAmount: { value: Schema.NullOr(Schema.Number) },
   BlurredAmount: {},
-  RequestedOpenCurrency: {},
-  RequestedCloseCurrency: {},
   SelectedCurrency: { value: Schema.String },
-  RequestedOpenPayer: {},
-  RequestedClosePayer: {},
   SelectedPayer: { value: Schema.String },
   SelectedSplitMode: { mode: SplitMode },
   ToggledEqualMember: { userId: Schema.String, checked: Schema.Boolean },
@@ -122,8 +118,7 @@ const AddExpenseModel = Schema.Struct({
   amount: Schema.NullOr(Schema.Number),
   amountTouched: Schema.Boolean,
   submitted: Schema.Boolean,
-  currencySelectOpen: Schema.Boolean,
-  payerSelectOpen: Schema.Boolean,
+
   splitMode: SplitMode,
   /** Null until someone is ticked or unticked: everyone, with whoever joins meanwhile. */
   equalMemberIds: Schema.NullOr(Schema.Array(Schema.String)),
@@ -399,8 +394,7 @@ const initialModel = (props: AddExpenseProps): AddExpenseModel => {
     amount,
     amountTouched: false,
     submitted: false,
-    currencySelectOpen: false,
-    payerSelectOpen: false,
+
     splitMode: inferred?.mode ?? "equal",
     equalMemberIds: inferred?.mode === "equal" ? inferred.selectedUserIds : everyone,
     exactAmounts,
@@ -521,12 +515,9 @@ export const AddExpenseDialog = Html.component({
     ChangedEndDate: ($, { value }) => $.evolve({ endDate: value }),
     ChangedAmount: ($, { value }) => $.evolve({ amount: value, splitError: null }),
     BlurredAmount: ($) => $.evolve({ amountTouched: true }),
-    RequestedOpenCurrency: ($) => $.evolve({ currencySelectOpen: true }),
-    RequestedCloseCurrency: ($) => $.evolve({ currencySelectOpen: false }),
     SelectedCurrency: ($, { value }) => {
       const next = $.evolve({
         form: ExpenseForm.change($.model.form, "currency", value),
-        currencySelectOpen: false,
         splitError: null,
       });
       const to = $.props.group.baseCurrency;
@@ -535,12 +526,9 @@ export const AddExpenseDialog = Html.component({
         ? next
         : next.emit(AddExpenseEvents.RequestedDayRate({ from: value, to, date }));
     },
-    RequestedOpenPayer: ($) => $.evolve({ payerSelectOpen: true }),
-    RequestedClosePayer: ($) => $.evolve({ payerSelectOpen: false }),
     SelectedPayer: ($, { value }) =>
       $.evolve({
         form: ExpenseForm.change($.model.form, "payerId", value),
-        payerSelectOpen: false,
       }),
     SelectedSplitMode: ($, { mode }) => $.evolve({ splitMode: mode, splitError: null }),
     ToggledEqualMember: ($, { userId, checked }) => {
@@ -733,12 +721,9 @@ export const AddExpenseDialog = Html.component({
                     key: "currency",
                     label: "Currency",
                     name: "currency",
-                    open: model.currencySelectOpen,
                     value: currency,
                     items: currencyOptions,
                     triggerClassName: `${SELECT_TRIGGER_CLS} px-2.5`,
-                    onRequestedOpen: AddExpenseMessage.RequestedOpenCurrency(),
-                    onRequestedClose: AddExpenseMessage.RequestedCloseCurrency(),
                     onPicked: (value) => AddExpenseMessage.SelectedCurrency({ value }),
                   }),
                 ),
@@ -757,14 +742,11 @@ export const AddExpenseDialog = Html.component({
                   key: "payer",
                   label: "Paid by",
                   name: "payerId",
-                  open: model.payerSelectOpen,
                   value: model.form.values.payerId,
                   items: people.map((m) => ({
                     value: m.userId,
                     label: m.name,
                   })),
-                  onRequestedOpen: AddExpenseMessage.RequestedOpenPayer(),
-                  onRequestedClose: AddExpenseMessage.RequestedClosePayer(),
                   onPicked: (value) => AddExpenseMessage.SelectedPayer({ value }),
                 }),
                 FormMessage(h, payerError),

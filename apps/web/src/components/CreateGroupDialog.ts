@@ -33,8 +33,6 @@ const GroupForm = Validation.make(
 const CreateGroupMessage = UiSchema.TaggedEnum({
   ChangedName: { value: Schema.String },
   BlurredName: {},
-  RequestedOpenCurrency: {},
-  RequestedCloseCurrency: {},
   SelectedCurrency: { value: Schema.Literals(["GBP", "EUR", "USD"]) },
   Submitted: {},
   Cancelled: {},
@@ -60,7 +58,6 @@ export const CreateGroupDialog = Html.component({
   }),
   model: Schema.Struct({
     form: GroupForm.State,
-    currencySelectOpen: Schema.Boolean,
     confirmingDiscard: Schema.Boolean,
   }),
   message: CreateGroupMessage,
@@ -71,19 +68,15 @@ export const CreateGroupDialog = Html.component({
       name: "",
       baseCurrency: "GBP",
     }),
-    currencySelectOpen: false,
     confirmingDiscard: false,
   }),
   update: {
     ChangedName: ($, { value }) =>
       $.evolve({ form: GroupForm.change($.model.form, "name", value) }),
     BlurredName: ($) => $.evolve({ form: GroupForm.blur($.model.form, "name") }),
-    RequestedOpenCurrency: ($) => ($.props.busy ? $ : $.evolve({ currencySelectOpen: true })),
-    RequestedCloseCurrency: ($) => $.evolve({ currencySelectOpen: false }),
     SelectedCurrency: ($, { value }) =>
       $.evolve({
         form: GroupForm.change($.model.form, "baseCurrency", value),
-        currencySelectOpen: false,
       }),
     Cancelled: ($) => {
       if ($.props.busy) return $;
@@ -149,12 +142,9 @@ export const CreateGroupDialog = Html.component({
                   key: "baseCurrency",
                   label: "Base currency",
                   name: "baseCurrency",
-                  open: model.currencySelectOpen,
                   value: model.form.values.baseCurrency,
                   items: BASE_CURRENCY_OPTIONS,
                   disabled: busy,
-                  onRequestedOpen: CreateGroupMessage.RequestedOpenCurrency(),
-                  onRequestedClose: CreateGroupMessage.RequestedCloseCurrency(),
                   onPicked: (value) =>
                     CreateGroupMessage.SelectedCurrency({
                       value: parseBaseCurrency(value),

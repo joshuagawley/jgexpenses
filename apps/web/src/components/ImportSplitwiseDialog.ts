@@ -16,8 +16,6 @@ import {
 
 const ImportSplitwiseMessage = UiSchema.TaggedEnum({
   PickedFile: { file: Schema.instanceOf(File) },
-  RequestedOpenMember: { index: Schema.Number },
-  RequestedCloseMember: {},
   PickedMember: { index: Schema.Number, userId: Schema.String },
   Submitted: {},
   Cancelled: {},
@@ -128,7 +126,6 @@ const renderMapping = (
   group: GroupSnapshot,
   preview: SplitwisePreview,
   memberIds: readonly string[],
-  openIndex: number | null,
 ) => {
   const items = group.members.map((m) => ({
     value: m.userId,
@@ -154,11 +151,8 @@ const renderMapping = (
           key: `member-${index}`,
           label: balanceLabel(name, preview.net_minor[index] ?? 0, group.baseCurrency),
           name: `member-${index}`,
-          open: openIndex === index,
           value: memberIds[index] ?? "",
           items,
-          onRequestedOpen: ImportSplitwiseMessage.RequestedOpenMember({ index }),
-          onRequestedClose: ImportSplitwiseMessage.RequestedCloseMember(),
           onPicked: (userId) => ImportSplitwiseMessage.PickedMember({ index, userId }),
         }),
       ),
@@ -180,24 +174,19 @@ export const ImportSplitwiseDialog = Html.component({
   }),
   model: Schema.Struct({
     memberIds: Schema.Array(Schema.String),
-    openIndex: Schema.NullOr(Schema.Number),
   }),
   message: ImportSplitwiseMessage,
   events: ImportSplitwiseEvents,
 }).make({
   init: ({ props }) => ({
     memberIds: props.preview ? suggestMemberIds(props.preview.members, props.group.members) : [],
-    openIndex: null,
   }),
   update: {
     PickedFile: ($, { file }) =>
       $.emit(ImportSplitwiseEvents.RequestedPreview({ groupId: $.props.group.groupId, file })),
-    RequestedOpenMember: ($, { index }) => $.evolve({ openIndex: index }),
-    RequestedCloseMember: ($) => $.evolve({ openIndex: null }),
     PickedMember: ($, { index, userId }) =>
       $.evolve({
         memberIds: $.model.memberIds.map((id, i) => (i === index ? userId : id)),
-        openIndex: null,
       }),
     Submitted: ($) =>
       canSubmit($.props.preview, $.model.memberIds, $.props.busy)
@@ -225,8 +214,7 @@ export const ImportSplitwiseDialog = Html.component({
               children: [
                 Alert(h, { tone: "danger", message: error }),
                 renderFilePicker(h, loading, preview !== null),
-                preview !== null &&
-                  renderMapping(h, group, preview, model.memberIds, model.openIndex),
+                preview !== null && renderMapping(h, group, preview, model.memberIds),
               ],
             }),
             DialogFooter(h, {
