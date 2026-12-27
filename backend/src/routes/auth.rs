@@ -2,6 +2,7 @@ use axum::{Json, extract::State, http::StatusCode};
 use chrono::{DateTime, Utc};
 use jgexpenses_domain::GroupEvent;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::{
     auth::AuthenticatedUser,
@@ -184,6 +185,11 @@ pub async fn delete_me(
     State(state): State<AppState>,
     user: AuthenticatedUser,
 ) -> Result<StatusCode, ApiError> {
+    let groups = state.store.list_groups(user.user_id).await?;
+    let group_ids: Vec<Uuid> = groups.iter().map(|g| g.group_id).collect();
+    state
+        .fetch_due_rates_for_groups(&group_ids, Utc::now())
+        .await?;
     state.store.delete_account(user.user_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

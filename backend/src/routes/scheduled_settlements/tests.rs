@@ -16,6 +16,7 @@ use super::{
     RunScheduledSettlementsResponse, UpdateScheduledSettlementResponse,
 };
 use crate::{
+    error::ApiError,
     routes::{
         build_router,
         test_support::{json, send, send_json},
@@ -280,6 +281,39 @@ async fn removing_member_auto_pauses_schedule_and_blocks_resume(pool: PgPool) {
         )
         .await;
     assert!(resume_err.is_err());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_due_settlement_counts_before_someone_leaves(pool: PgPool) {
+    let state = AppState::for_seeded_tests(pool).await;
+    let joshua = Uuid::parse_str(dev_seed::USER_JOSHUA).unwrap();
+    let megan = Uuid::parse_str(dev_seed::USER_MEGAN).unwrap();
+    let group_id = Uuid::now_v7();
+    let store = &state.store;
+    store
+        .create_group(group_id, "Flat".into(), Currency::GBP, joshua, vec![megan])
+        .await
+        .unwrap();
+    let now = Utc::now();
+    let input = CreateScheduledSettlementInput {
+        from_user: megan,
+        to_user: joshua,
+        base_amount_minor: 1500,
+        note: None,
+        frequency: RecurrenceFrequency::Monthly,
+        start_date: now.date_naive(),
+        end_date: None,
+    };
+    // Created yesterday for today, and not recorded since.
+    let yesterday = now - chrono::Days::new(1);
+    let (_, recorded) = store
+        .create_scheduled_settlement(group_id, joshua, input, yesterday)
+        .await
+        .unwrap();
+    assert_eq!(recorded, 0);
+
+    let removed = store.remove_member(group_id, joshua, megan).await;
+    assert!(matches!(removed, Err(ApiError::Conflict(_))));
 }
 
 #[sqlx::test(migrations = "./migrations")]

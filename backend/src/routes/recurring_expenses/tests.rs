@@ -401,6 +401,29 @@ async fn schedules_that_could_not_be_split_are_refused(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn nobody_leaves_before_their_share_of_a_due_expense_appears(pool: PgPool) {
+    let flat = Flat::new(pool).await;
+    let store = &flat.state.store;
+    let mut rent = flat.rent(Currency::EUR, TODAY);
+    rent.start_date = Utc::now().date_naive() - Days::new(1);
+    flat.create(rent, TODAY).await.unwrap();
+    let refusal = async || {
+        let removed = store.remove_member(flat.group, flat.joshua, flat.megan);
+        let refusal = removed.await.unwrap_err();
+        assert!(matches!(refusal, ApiError::Conflict(_)));
+        refusal.to_string()
+    };
+
+    // Without a rate her share is unknown, so it cannot be ignored either.
+    assert!(refusal().await.contains("waiting for an exchange rate"));
+    let recent = (Utc::now().date_naive() - Days::new(5)).to_string();
+    flat.store_rate(&recent, Decimal::ONE).await;
+    assert!(refusal().await.contains("unsettled balance"));
+    let deletion = store.delete_account(flat.megan).await;
+    assert!(matches!(deletion, Err(ApiError::Conflict(_))));
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn someone_leaving_pauses_only_the_schedules_that_involve_them(pool: PgPool) {
     let flat = Flat::new(pool).await;
     let tomorrow = Utc::now().date_naive() + Days::new(1);

@@ -6,6 +6,7 @@ use sqlx::{Row, postgres::PgRow, types::Json};
 use uuid::Uuid;
 
 use crate::{
+    due_items::record_due_before_leaving,
     error::ApiError,
     group_log::GroupLog,
     store::{BankInboxItem, GroupSummary, MemberSummary},
@@ -372,6 +373,7 @@ impl PgLedgerStore {
 
         for (group_id, name) in groups {
             let mut log = GroupLog::lock(tx, group_id).await?;
+            record_due_before_leaving(tx, &mut log, user_id, Utc::now()).await?;
             let state = log.state(tx).await?;
             if state.net_balances().get(&user_id).is_some_and(|&b| b != 0) {
                 return Err(ApiError::Conflict(format!(

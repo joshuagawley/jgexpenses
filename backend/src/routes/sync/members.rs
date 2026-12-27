@@ -2,6 +2,7 @@ use axum::{
     Json,
     extract::{Path, State},
 };
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -81,6 +82,13 @@ pub async fn remove_group_member(
     user: AuthenticatedUser,
     Path((group_id, target_user_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<RemoveMemberResponse>, ApiError> {
+    state
+        .store
+        .verify_group_member(group_id, user.user_id)
+        .await?;
+    state
+        .fetch_due_rates_for_groups(&[group_id], Utc::now())
+        .await?;
     let group = state
         .store
         .remove_member(group_id, user.user_id, target_user_id)

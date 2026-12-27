@@ -33,6 +33,34 @@ pub(crate) async fn record_due_in_tx(
     })
 }
 
+/// Records what is due before `user_id` leaves, so that their balance includes it. Refuses if
+/// an expense of theirs still waits for an exchange rate, as it would be lost once they go.
+pub(crate) async fn record_due_before_leaving(
+    tx: &mut Transaction<'_, Postgres>,
+    log: &mut GroupLog,
+    user_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), ApiError> {
+    record_due_in_tx(tx, log, now).await?;
+    let waiting: Option<String> = sqlx::query_scalar(
+        "SELECT description FROM recurring_expenses
+         WHERE group_id = $1 AND status = 'active' AND next_run_date <= $2
+           AND (paid_by = $3 OR $3 = ANY(participants))
+         LIMIT 1",
+    )
+    .bind(log.group_id())
+    .bind(now.date_naive())
+    .bind(user_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    waiting.map_or(Ok(()), |description| {
+        Err(ApiError::Conflict(format!(
+            "\"{description}\" is due but waiting for an exchange rate. \
+             Try again later, or pause it first."
+        )))
+    })
+}
+
 impl PgLedgerStore {
     /// Records what is due in one group. An expense without a stored exchange rate stays due.
     pub async fn record_due_for_group(

@@ -1,10 +1,12 @@
 use std::collections::HashMap;
 
+use chrono::Utc;
 use jgexpenses_domain::Currency;
 use sqlx::Row;
 use uuid::Uuid;
 
 use crate::{
+    due_items::record_due_before_leaving,
     error::ApiError,
     group_log::{GroupLog, parse_db_currency},
     store::{GroupSummary, MemberSummary},
@@ -269,6 +271,7 @@ impl PgLedgerStore {
             return Err(ApiError::NotFound("member not found in this group".into()));
         }
 
+        record_due_before_leaving(&mut tx, &mut log, target_user_id, Utc::now()).await?;
         let state = log.state(&mut tx).await?;
         let target_balance = state
             .net_balances()
