@@ -280,7 +280,6 @@ struct EntryDetailSheet: View {
             }
         }
         .presentationDetents([.medium, .large], selection: $detent)
-        .failureAlert()
     }
 
     @ViewBuilder

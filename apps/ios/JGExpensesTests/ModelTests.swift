@@ -142,7 +142,7 @@ struct CoreTests {
     }
 }
 
-private final class FailingApp: MobileAppProtocol {
+final class FailingApp: MobileAppProtocol {
     let kind: String
     init(kind: String) { self.kind = kind }
 

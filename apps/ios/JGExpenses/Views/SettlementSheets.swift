@@ -138,6 +138,5 @@ struct FormSheet<Content: View>: View {
                     }
                 }
         }
-        .failureAlert()
     }
 }

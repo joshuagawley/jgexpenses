@@ -67,7 +67,6 @@ struct ExpenseSheet: View {
                 if let rate, !Task.isCancelled { form.dayRate = rate }
             }
         }
-        .failureAlert()
     }
 
     private var title: String {

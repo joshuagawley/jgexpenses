@@ -10,8 +10,6 @@ final class AppModel {
     private(set) var isOffline = false
     /// A failure to show the user, cleared when they dismiss it.
     var failure: Failure?
-    /// The views able to show a failure, topmost last. Only that one does.
-    var alertHosts: [UUID] = []
     /// Something just done, shown for a few seconds without getting in the way.
     private(set) var banner: Banner?
 

@@ -79,7 +79,6 @@ struct SchedulesSheet: View {
                 Button("Delete schedule", role: .destructive) { run { await delete(item) } }
             }
         }
-        .failureAlert()
         .banner()
     }
 

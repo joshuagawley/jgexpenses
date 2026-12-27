@@ -44,9 +44,6 @@ private struct MainTabs: View {
 }
 
 extension View {
-    /// Shows the model's failure. A sheet covers the root's alert, so sheets need their own.
-    func failureAlert() -> some View { modifier(FailureAlert()) }
-
     /// Shows the model's banner at the bottom. A sheet covers the tabs' banner, so one that stays
     /// open after something worked needs its own.
     func banner() -> some View { modifier(BannerHost()) }
@@ -284,23 +281,5 @@ struct LoadFailedRows: View {
         Text(failure == .offline ? "\(what) cannot be loaded offline." : "\(what) could not be loaded.")
             .foregroundStyle(Theme.textSecondary)
         ActionButton("Try again") { Task { await retry() } }
-    }
-}
-
-private struct FailureAlert: ViewModifier {
-    @Environment(AppModel.self) private var model
-    @State private var id = UUID()
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear { model.alertHosts.append(id) }
-            .onDisappear { model.alertHosts.removeAll { $0 == id } }
-            .alert(
-                model.failure?.title ?? "",
-                isPresented: Binding(
-                    get: { model.alertHosts.last == id && model.failure != nil },
-                    set: { if !$0 { model.failure = nil } }),
-                actions: { Button("OK") {} },
-                message: { Text(model.failure?.message ?? "") })
     }
 }

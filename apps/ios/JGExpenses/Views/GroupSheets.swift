@@ -113,7 +113,6 @@ struct InviteSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { DoneButton() }
         }
-        .failureAlert()
         .banner()
     }
 
@@ -201,7 +200,6 @@ struct ManageGroupSheet: View {
             .toolbar { DoneButton() }
             .task { await loadInvites() }
         }
-        .failureAlert()
         .banner()
     }
 
