@@ -12,6 +12,7 @@ import {
 import { CommandFailedFields, queryErrorMessage } from "#/components/dialogHelpers.ts";
 import { balancePresentation } from "#/design/GroupBalanceCard.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
+import { DATE_LOCALE } from "#/i18n/locale.ts";
 import { GroupInvitesQuery } from "#/queries/ledgerQueries.ts";
 import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
 import {
@@ -92,7 +93,7 @@ export const GroupSettingsEvents = UiSchema.TaggedEnum({
 
 type GroupSettingsMsg = typeof GroupSettingsMessage.Type;
 
-const EXPIRY_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+const EXPIRY_FORMATTER = new Intl.DateTimeFormat(DATE_LOCALE, {
   day: "numeric",
   month: "short",
 });

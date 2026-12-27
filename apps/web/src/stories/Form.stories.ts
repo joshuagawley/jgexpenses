@@ -162,7 +162,6 @@ const NumberFieldsShowcase = Html.component({
             name: "num-empty",
             value: model.emptyVal,
             placeholder: "0.00",
-            min: 0,
             step: 0.01,
             onChange: (value) => NumMsg.ChangedEmpty({ value }),
           }),
@@ -171,9 +170,8 @@ const NumberFieldsShowcase = Html.component({
             label: "2-decimal currency (GBP)",
             name: "num-gbp",
             value: model.gbpVal,
-            min: 0,
             step: 0.01,
-            format: { minimumFractionDigits: 2, maximumFractionDigits: 2 },
+            fractionDigits: 2,
             onChange: (value) => NumMsg.ChangedGbp({ value }),
           }),
           NumberInputField(h, {
@@ -181,9 +179,8 @@ const NumberFieldsShowcase = Html.component({
             label: "0-decimal currency (JPY)",
             name: "num-jpy",
             value: model.jpyVal,
-            min: 0,
             step: 1,
-            format: { maximumFractionDigits: 0 },
+            fractionDigits: 0,
             onChange: (value) => NumMsg.ChangedJpy({ value }),
           }),
           NumberInputField(h, {
@@ -601,7 +598,7 @@ const CompleteFormShowcase = Html.component({
               name: "amount",
               value: model.amount,
               step: 0.01,
-              format: { minimumFractionDigits: 2, maximumFractionDigits: 2 },
+              fractionDigits: 2,
               onChange: (value) => FormMsg.ChangedAmount({ value }),
             }),
             CheckboxField(h, {

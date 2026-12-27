@@ -25,9 +25,12 @@ import {
   ScheduledSettlementsQuery,
 } from "#/queries/ledgerQueries.ts";
 import {
+  AMOUNT_LIMIT_MESSAGE,
+  exampleAmount,
   fromMinorUnits,
   isSupportedAmount,
   MAX_EXPENSE_AMOUNT,
+  positiveAmountMessage,
   toMinorUnits,
 } from "#/state/amountInput.ts";
 import { OnlineAtom, SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
@@ -88,11 +91,8 @@ const ScheduleForm = Validation.make(
       isEmpty: (v) => v === null,
       required: "Enter an amount.",
       rules: [
-        [(v) => v !== null && Number.isFinite(v) && v > 0, "Enter a positive amount (e.g. 20.00)."],
-        [
-          (v, values) => isSupportedAmount(v, values.currency),
-          "Enter an amount up to 1,000,000,000.",
-        ],
+        [(v) => v !== null && Number.isFinite(v) && v > 0, positiveAmountMessage(20)],
+        [(v, values) => isSupportedAmount(v, values.currency), AMOUNT_LIMIT_MESSAGE],
       ],
     },
     startDate: {
@@ -580,11 +580,10 @@ const renderScheduleForm = (
           value: values.amount,
           error: amountError,
           disabled: opts.disabled,
-          placeholder: exp === 0 ? "2000" : "20.00",
-          min: 0,
+          placeholder: exp === 0 ? "2000" : exampleAmount(20),
           max: MAX_EXPENSE_AMOUNT,
           step,
-          format: { minimumFractionDigits: 0, maximumFractionDigits: exp },
+          fractionDigits: exp,
           allowOutOfRange: true,
           onChange: (value) => ScheduledMessage.ChangedAmount({ value }),
           onCommit: () => ScheduledMessage.BlurredAmount(),

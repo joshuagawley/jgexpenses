@@ -1,4 +1,5 @@
 import type { Html } from "@effect/ui/html";
+import { DATE_LOCALE, NUMBER_LOCALE } from "#/i18n/locale.ts";
 import { ledgerCoreReady } from "#/state/ledgerCore.ts";
 import { currency_exponent } from "#/wasm/jgexpenses_core_wasm.js";
 
@@ -17,7 +18,6 @@ interface CurrencyFormatEntry {
   readonly formatter: Intl.NumberFormat | null;
   readonly fractionDigits: number;
   readonly scale: number;
-  readonly symbol: string;
 }
 
 const currencyFormatCache = new Map<string, CurrencyFormatEntry>();
@@ -26,53 +26,65 @@ const currencyFormatCache = new Map<string, CurrencyFormatEntry>();
  * `Intl` rounds some ISO 4217 currencies (e.g. HUF) to whole units, but ledger amounts
  * are stored in the Rust core's minor units, so its digit count wins once it has loaded.
  */
-const getCurrencyFormat = (currency: string): CurrencyFormatEntry => {
-  const cached = currencyFormatCache.get(currency);
+const getCurrencyFormat = (currency: string, locale = NUMBER_LOCALE): CurrencyFormatEntry => {
+  const cacheKey = `${locale}:${currency}`;
+  const cached = currencyFormatCache.get(cacheKey);
   if (cached !== undefined) return cached;
 
   let entry: CurrencyFormatEntry;
   try {
     const ledgerDigits = ledgerCoreReady() ? currency_exponent(currency) : undefined;
-    const formatter = new Intl.NumberFormat("en-GB", {
+    const formatter = new Intl.NumberFormat(locale, {
       style: "currency",
       currency,
       minimumFractionDigits: ledgerDigits,
       maximumFractionDigits: ledgerDigits,
     });
     const fractionDigits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
-    const symbolPart = formatter.formatToParts(0).find((p) => p.type === "currency");
     entry = {
       formatter,
       fractionDigits,
       scale: 10 ** fractionDigits,
-      symbol: symbolPart?.value ?? currency,
     };
   } catch {
     entry = {
       formatter: null,
       fractionDigits: 2,
       scale: 100,
-      symbol: currency,
     };
   }
-  if (ledgerCoreReady()) currencyFormatCache.set(currency, entry);
+  if (ledgerCoreReady()) currencyFormatCache.set(cacheKey, entry);
   return entry;
 };
 
-const MONTH_SHORT_FMT = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
-const MONTH_YEAR_FMT = new Intl.DateTimeFormat("en-GB", {
-  month: "long",
-  year: "numeric",
-  timeZone: "UTC",
-});
+const dateFormats = (locale: string) => {
+  const format = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
+  return {
+    monthShort: format({ month: "short" }),
+    dayMonth: format({ day: "2-digit", month: "short" }),
+    monthYear: format({ month: "long", year: "numeric" }),
+  };
+};
+
+const REGION_DATE_FORMATS = dateFormats(DATE_LOCALE);
 
 export const currencyExponent = (currency: string): number =>
   getCurrencyFormat(currency).fractionDigits;
 
-export const currencySymbol = (currency: string): string => getCurrencyFormat(currency).symbol;
+/** What one unit of another currency is worth, with every decimal place of `rate`. */
+export const formatRate = (rate: string, currency: string, locale = NUMBER_LOCALE): string => {
+  const digits = rate.split(".")[1]?.length ?? 0;
+  return new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(Number(rate));
+};
 
-export const formatMinor = (minor: number, currency = "GBP"): string => {
-  const entry = getCurrencyFormat(currency);
+export const formatMinor = (minor: number, currency = "GBP", locale = NUMBER_LOCALE): string => {
+  const entry = getCurrencyFormat(currency, locale);
   const absMajor = Math.abs(minor) / entry.scale;
   return entry.formatter
     ? entry.formatter.format(absMajor)
@@ -80,20 +92,25 @@ export const formatMinor = (minor: number, currency = "GBP"): string => {
 };
 
 export interface DateParts {
+  /** "04" and "Sept", for showing one above the other. Side by side, use `dayMonth`. */
   readonly day: string;
   readonly monthShort: string;
+  /** E.g. "04 Sept", in the region's order. */
+  readonly dayMonth: string;
   readonly monthYear: string;
 }
 
-export const formatDateParts = (isoDate: string): DateParts => {
+export const formatDateParts = (isoDate: string, locale?: string): DateParts => {
   const d = new Date(isoDate);
   if (Number.isNaN(d.getTime())) {
-    return { day: "--", monthShort: "---", monthYear: "Unknown" };
+    return { day: "--", monthShort: "---", dayMonth: "Unknown", monthYear: "Unknown" };
   }
+  const formats = locale === undefined ? REGION_DATE_FORMATS : dateFormats(locale);
   return {
     day: String(d.getUTCDate()).padStart(2, "0"),
-    monthShort: MONTH_SHORT_FMT.format(d),
-    monthYear: MONTH_YEAR_FMT.format(d),
+    monthShort: formats.monthShort.format(d),
+    dayMonth: formats.dayMonth.format(d),
+    monthYear: formats.monthYear.format(d),
   };
 };
 

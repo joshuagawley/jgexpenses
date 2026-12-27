@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { currencySymbol } from "#/design/MoneyText.ts";
+import { formatRate } from "#/design/MoneyText.ts";
 import { AuthState, UserProfile } from "#/state/session.ts";
 
 export const BreakdownLine = Schema.Struct({
@@ -275,7 +275,7 @@ const compareIsoDesc = (
 export const fxRateLabel = (entry: LedgerEntry): string | null =>
   entry.fxRateValue === undefined
     ? null
-    : `1 ${entry.currency} = ${currencySymbol(entry.baseCurrency)}${entry.fxRateValue}`;
+    : `1 ${entry.currency} = ${formatRate(entry.fxRateValue, entry.baseCurrency)}`;
 
 export const emptyWorkspace: WorkspaceSnapshot = {
   currentUserId: "",

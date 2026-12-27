@@ -14,9 +14,12 @@ import { formatMinor } from "#/design/MoneyText.ts";
 import { messages } from "#/i18n/index.ts";
 import { DayRateQuery } from "#/queries/ledgerQueries.ts";
 import {
+  AMOUNT_LIMIT_MESSAGE,
+  exampleAmount,
   fromMinorUnits,
   isSupportedAmount,
   MAX_EXPENSE_AMOUNT,
+  positiveAmountMessage,
   toMinorUnits,
 } from "#/state/amountInput.ts";
 import { OnlineAtom, SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
@@ -87,11 +90,8 @@ const ExpenseForm = Validation.make(
       isEmpty: (v) => v === null,
       required: "Enter an amount.",
       rules: [
-        [(v) => v !== null && Number.isFinite(v) && v > 0, "Enter a positive amount (e.g. 16.40)."],
-        [
-          (v, values) => isSupportedAmount(v, values.currency),
-          "Enter an amount up to 1,000,000,000.",
-        ],
+        [(v) => v !== null && Number.isFinite(v) && v > 0, positiveAmountMessage()],
+        [(v, values) => isSupportedAmount(v, values.currency), AMOUNT_LIMIT_MESSAGE],
       ],
     },
     repeat: {
@@ -220,11 +220,10 @@ const renderExactRow = (
       name: `exact-${member.userId}`,
       hideLabel: true,
       value,
-      placeholder: "0.00",
-      min: 0,
+      placeholder: exampleAmount(0),
       max: MAX_EXPENSE_AMOUNT,
       step: baseStep,
-      format: { minimumFractionDigits: 0, maximumFractionDigits: baseExp },
+      fractionDigits: baseExp,
       onChange: (next) =>
         AddExpenseMessage.ChangedExactAmount({ userId: member.userId, value: next }),
     }),
@@ -253,10 +252,9 @@ const renderWeightedRow = (
       name: opts.name,
       hideLabel: true,
       value: opts.value,
-      min: 0,
       max: opts.max,
       step: opts.step,
-      format: { minimumFractionDigits: 0, maximumFractionDigits: opts.maxFractionDigits },
+      fractionDigits: opts.maxFractionDigits,
       onChange: opts.onChange,
     }),
     Text(h, {
@@ -800,11 +798,10 @@ export const AddExpenseDialog = Html.component({
                     name: "amount",
                     value: amount,
                     error: amountError,
-                    placeholder: origExp === 0 ? "1200" : "16.40",
-                    min: 0,
+                    placeholder: origExp === 0 ? "1200" : exampleAmount(16.4),
                     max: MAX_EXPENSE_AMOUNT,
                     step: origStep,
-                    format: { minimumFractionDigits: 0, maximumFractionDigits: origExp },
+                    fractionDigits: origExp,
                     allowOutOfRange: true,
                     onChange: (value) => AddExpenseMessage.ChangedAmount({ value }),
                     onCommit: () => AddExpenseMessage.BlurredAmount(),

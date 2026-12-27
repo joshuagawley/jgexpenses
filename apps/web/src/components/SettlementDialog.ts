@@ -132,10 +132,9 @@ export const SettlementDialog = Html.component({
                     error: isSkipped(amount)
                       ? null
                       : validateAmount(amount, currency, model.submitted),
-                    min: 0,
                     max: MAX_EXPENSE_AMOUNT,
                     step: 1 / 10 ** exponent,
-                    format: { minimumFractionDigits: 0, maximumFractionDigits: exponent },
+                    fractionDigits: exponent,
                     allowOutOfRange: true,
                     onChange: (value) => SettlementMessage.ChangedAmount({ id: line.id, value }),
                   });

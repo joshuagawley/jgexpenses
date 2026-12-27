@@ -11,6 +11,7 @@ import {
 import { CommandFailedFields, queryErrorMessage } from "#/components/dialogHelpers.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
 import { ReceiptPreviewQuery } from "#/queries/ledgerQueries.ts";
+import { exampleAmount } from "#/state/amountInput.ts";
 import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
 import {
   findEntry,
@@ -350,10 +351,9 @@ const renderAdjustmentsGrid = (
       label: `Tax (${opts.currency})`,
       name: "receipt-tax",
       value: opts.taxAmount,
-      placeholder: "0.00",
-      min: 0,
+      placeholder: exampleAmount(0),
       step: opts.step,
-      format: { minimumFractionDigits: 0, maximumFractionDigits: opts.exp },
+      fractionDigits: opts.exp,
       onChange: (value) => ReceiptAssignerMessage.ChangedTax({ value }),
     }),
     NumberInputField(h, {
@@ -361,10 +361,9 @@ const renderAdjustmentsGrid = (
       label: `Tip (${opts.currency})`,
       name: "receipt-tip",
       value: opts.tipAmount,
-      placeholder: "0.00",
-      min: 0,
+      placeholder: exampleAmount(0),
       step: opts.step,
-      format: { minimumFractionDigits: 0, maximumFractionDigits: opts.exp },
+      fractionDigits: opts.exp,
       onChange: (value) => ReceiptAssignerMessage.ChangedTip({ value }),
     }),
     NumberInputField(h, {
@@ -372,10 +371,9 @@ const renderAdjustmentsGrid = (
       label: `Discount (${opts.currency})`,
       name: "receipt-discount",
       value: opts.discountAmount,
-      placeholder: "0.00",
-      min: 0,
+      placeholder: exampleAmount(0),
       step: opts.step,
-      format: { minimumFractionDigits: 0, maximumFractionDigits: opts.exp },
+      fractionDigits: opts.exp,
       onChange: (value) => ReceiptAssignerMessage.ChangedDiscount({ value }),
     }),
   );
@@ -681,10 +679,9 @@ export const ReceiptItemAssigner = Html.component({
           name: "new-item-price",
           hideLabel: true,
           value: model.newItemAmount,
-          placeholder: "0.00",
-          min: 0,
+          placeholder: exampleAmount(0),
           step,
-          format: { minimumFractionDigits: 0, maximumFractionDigits: exp },
+          fractionDigits: exp,
           onChange: (value) => ReceiptAssignerMessage.ChangedNewItemAmount({ value }),
         }),
         Button(h, {

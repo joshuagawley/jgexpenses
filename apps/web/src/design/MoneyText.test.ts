@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currencySymbol, formatMinor } from "#/design/MoneyText.ts";
+import { formatDateParts, formatMinor, formatRate } from "#/design/MoneyText.ts";
 
 describe("formatMinor", () => {
   it("formats 2-decimal currencies (GBP, EUR) using 10^2 scaling", () => {
@@ -23,12 +23,23 @@ describe("formatMinor", () => {
     }).format(1.234);
     expect(formatMinor(1234, "BHD")).toBe(expected);
   });
+
+  it("writes money as the region does", () => {
+    expect(formatMinor(123_450, "EUR", "en-US")).toBe("€1,234.50");
+    expect(formatMinor(123_450, "EUR", "de-DE")).toBe("1.234,50\u00a0€");
+  });
 });
 
-describe("currencySymbol", () => {
-  it("resolves currency symbols for GBP, EUR, and USD", () => {
-    expect(currencySymbol("GBP")).toBe("£");
-    expect(currencySymbol("EUR")).toBe("€");
-    expect(currencySymbol("USD")).toContain("$");
+describe("formatRate", () => {
+  it("keeps every decimal place of the rate", () => {
+    expect(formatRate("0.7912", "GBP")).toBe("£0.7912");
+    expect(formatRate("0.7912", "GBP", "de-DE")).toBe("0,7912\u00a0£");
+  });
+});
+
+describe("formatDateParts", () => {
+  it("orders the day and month as the region does", () => {
+    expect(formatDateParts("2026-10-04").dayMonth).toBe("04 Oct");
+    expect(formatDateParts("2026-10-04", "en-US").dayMonth).toBe("Oct 04");
   });
 });

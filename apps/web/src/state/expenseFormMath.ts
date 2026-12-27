@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
+import { formatAmount } from "#/i18n/amountText.ts";
 import {
   fromMinorUnits,
   isSupportedAmount,
@@ -123,8 +124,7 @@ export const convertExpense = (
 export const rateNote = ({ dayRate, unchanged }: Conversion): string => {
   if (unchanged) return "";
   if (dayRate === undefined) return " · estimated rate";
-  const { day, monthShort } = formatDateParts(dayRate.rateDate);
-  return ` · ECB rate for ${day} ${monthShort}`;
+  return ` · ECB rate for ${formatDateParts(dayRate.rateDate).dayMonth}`;
 };
 
 export interface ExpensePerson {
@@ -265,7 +265,8 @@ const buildPercentSplit = (args: BuildSplitArgs): SplitBuildResult => {
         )
       : [];
   if (sumBps !== 10000 || weights.length === 0) {
-    const diffPct = (Math.abs(10000 - sumBps) / 100).toFixed(2).replace(/\.00$/, "");
+    const diff = Math.abs(10000 - sumBps) / 100;
+    const diffPct = formatAmount(diff, 2, Number.isInteger(diff) ? 0 : 2);
     const msg = sumBps < 10000 ? `${diffPct}% left to reach 100%.` : `${diffPct}% over 100%.`;
     return { ok: false, error: msg, preview };
   }

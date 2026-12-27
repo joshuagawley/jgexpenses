@@ -63,7 +63,7 @@ export const ExpenseDetailCard = <M, R = never>(
 ) => {
   const { entry } = props;
   const fxRate = fxRateLabel(entry);
-  const { day, monthShort } = formatDateParts(entry.isoDate);
+  const { dayMonth } = formatDateParts(entry.isoDate);
   const paidDisplay =
     entry.currency !== entry.baseCurrency
       ? `${formatMinor(entry.amountMinor, entry.currency)} (${formatMinor(entry.baseAmountMinor, entry.baseCurrency)})`
@@ -92,7 +92,7 @@ export const ExpenseDetailCard = <M, R = never>(
             tone: "secondary",
             tabular: true,
             className: "shrink-0",
-            children: `${day} ${monthShort}`,
+            children: dayMonth,
           }),
         ],
       }),

@@ -8,13 +8,13 @@ import {
   type FileDropRejectReason,
   Form,
   fieldValidationProps,
-  NumberField,
   OTPField,
   Select,
   Switch,
   ToggleGroup,
 } from "@effect/ui-kit";
 import { type ByteSize, Redacted, Schema } from "effect";
+import { formatAmount, parseAmount } from "#/i18n/amountText.ts";
 import { Button } from "#/ui/Button.ts";
 import {
   FOCUS_RING_CLS,
@@ -236,18 +236,135 @@ export const CopyableInput = <M>(h: Html.H<M>, props: CopyableInputProps<M>) =>
       h.p.class("text-small text-text-secondary").children(props.description),
   );
 
-export interface NumberInputFieldProps<M> {
+const NumberInputMessage = UiSchema.TaggedEnum({
+  Typed: { text: Schema.String },
+  Stepped: { up: Schema.Boolean },
+  Blurred: {},
+});
+
+const NumberInputEvents = UiSchema.TaggedEnum({
+  Updated: { value: Schema.NullOr(Schema.Number) },
+  Committed: { value: Schema.NullOr(Schema.Number) },
+});
+
+const DEFAULT_FRACTION_DIGITS = 3;
+
+interface NumberRules {
+  readonly fractionDigits?: number | undefined;
+  readonly max?: number | undefined;
+  readonly allowOutOfRange?: boolean | undefined;
+}
+
+const readNumber = (text: string, rules: NumberRules): number | null => {
+  const value = parseAmount(text, rules.fractionDigits ?? DEFAULT_FRACTION_DIGITS);
+  return value === null || rules.allowOutOfRange || rules.max === undefined
+    ? value
+    : Math.min(value, rules.max);
+};
+
+/**
+ * A positive number typed as text. The kit's `NumberField` drops the thousands separator, so
+ * it reads "16,40" as 1640 where commas group thousands; `parseAmount` does not.
+ */
+const NumberInputFieldInner = Html.component({
+  name: "NumberInputField",
+  props: Schema.Struct({
+    label: Schema.String,
+    name: Schema.String,
+    value: Schema.NullOr(Schema.Number),
+    error: Schema.optional(Schema.NullOr(Schema.String)),
+    placeholder: Schema.optional(Schema.String),
+    max: Schema.optional(Schema.Number),
+    step: Schema.optional(Schema.Number),
+    fractionDigits: Schema.optional(Schema.Number),
+    allowOutOfRange: Schema.optional(Schema.Boolean),
+    disabled: Schema.optional(Schema.Boolean),
+    hideLabel: Schema.optional(Schema.Boolean),
+    inputClassName: Schema.optional(Schema.String),
+  }),
+  /** What was typed, while it still says something the formatted value would not. */
+  model: Schema.Struct({ text: Schema.NullOr(Schema.String) }),
+  message: NumberInputMessage,
+  events: NumberInputEvents,
+  restore: false,
+}).make({
+  init: () => ({ text: null }),
+  update: {
+    Typed: ($, { text }) =>
+      $.evolve({ text }).emit(NumberInputEvents.Updated({ value: readNumber(text, $.props) })),
+    Stepped: ($, { up }) => {
+      const { fractionDigits = DEFAULT_FRACTION_DIGITS, max, step = 1, value } = $.props;
+      const next = Math.max(0, (value ?? 0) + (up ? step : -step));
+      const rounded = Number(Math.min(next, max ?? next).toFixed(fractionDigits));
+      return $.evolve({ text: null }).emit(NumberInputEvents.Updated({ value: rounded }));
+    },
+    Blurred: ($) => {
+      const { text } = $.model;
+      // Text that is not a number stays, so that it can be corrected.
+      const unread = text !== null && text.trim() !== "" && readNumber(text, $.props) === null;
+      return $.evolve({ text: unread ? text : null }).emit(
+        NumberInputEvents.Committed({ value: $.props.value }),
+      );
+    },
+  },
+  view: (h, model) => {
+    const { props } = h;
+    const digits = props.fractionDigits ?? DEFAULT_FRACTION_DIGITS;
+    const isCurrent = model.text !== null && readNumber(model.text, props) === props.value;
+    const formatted = props.value === null ? "" : formatAmount(props.value, digits);
+    const attrs: Record<string, string> = {
+      type: "text",
+      name: props.name,
+      autocomplete: "off",
+      inputmode: digits === 0 ? "numeric" : "decimal",
+    };
+    if (props.placeholder !== undefined) attrs.placeholder = props.placeholder;
+    return Field(h, {
+      key: props.name,
+      props: {
+        invalid: props.error ? true : undefined,
+        filled: props.value !== null,
+        disabled: props.disabled,
+      },
+      view: (field) =>
+        field.root(h.div.class("space-y-1")).children(
+          field
+            .label(h.label.class(props.hideLabel ? "sr-only" : `block ${LABEL_TEXT_CLS}`))
+            .children(props.label),
+          field
+            .control(h.input)
+            .attrs(attrs)
+            .class(
+              INPUT_BASE_CLS,
+              "tabular-nums",
+              props.inputClassName ?? "",
+              props.error ? "border-sync-error" : "border-surface-input-border",
+            )
+            .value(isCurrent ? (model.text ?? "") : formatted)
+            .on("input", ({ value }) => NumberInputMessage.Typed({ text: value }))
+            .on("blur", NumberInputMessage.Blurred())
+            .on(
+              "keydown",
+              ({ key }) =>
+                key === "ArrowUp" || key === "ArrowDown"
+                  ? NumberInputMessage.Stepped({ up: key === "ArrowUp" })
+                  : undefined,
+              { preventDefault: true },
+            ),
+          field.error(h.span.class(FIELD_ERROR_CLS))?.children(props.error ?? false),
+        ),
+    });
+  },
+});
+
+export interface NumberInputFieldProps<M> extends NumberRules {
   readonly key: string;
   readonly label: string;
   readonly name: string;
   readonly value: number | null;
   readonly error?: string | null | undefined;
   readonly placeholder?: string | undefined;
-  readonly min?: number | undefined;
-  readonly max?: number | undefined;
   readonly step?: number | undefined;
-  readonly format?: Intl.NumberFormatOptions | undefined;
-  readonly allowOutOfRange?: boolean | undefined;
   readonly disabled?: boolean | undefined;
   readonly hideLabel?: boolean | undefined;
   readonly inputClassName?: string | undefined;
@@ -255,53 +372,17 @@ export interface NumberInputFieldProps<M> {
   readonly onCommit?: ((value: number | null) => M) | undefined;
 }
 
-export const NumberInputField = <M>(h: Html.H<M>, props: NumberInputFieldProps<M>) =>
-  Field(h, {
-    key: props.key,
-    props: {
-      invalid: props.error ? true : undefined,
-      filled: props.value !== null,
-      disabled: props.disabled,
+export const NumberInputField = <M>(
+  h: Html.H<M>,
+  { key, onChange, onCommit, ...props }: NumberInputFieldProps<M>,
+) =>
+  NumberInputFieldInner(h, {
+    key,
+    props,
+    onEmit: {
+      Updated: ({ value }) => onChange(value),
+      Committed: ({ value }) => onCommit?.(value),
     },
-    view: (field) =>
-      NumberField(h, {
-        props: {
-          value: props.value,
-          min: props.min,
-          max: props.max,
-          step: props.step,
-          name: props.name,
-          format: props.format,
-          allowOutOfRange: props.allowOutOfRange,
-          disabled: field.disabled,
-        },
-        onEmit: {
-          Updated: ({ value }) => props.onChange(value),
-          Committed: ({ value }) => (props.onCommit ? props.onCommit(value) : undefined),
-        },
-        view: (numberField) => {
-          let inputEl = field
-            .control(h.input)
-            .class(
-              INPUT_BASE_CLS,
-              "tabular-nums",
-              props.inputClassName ?? "",
-              props.error ? "border-sync-error" : "border-surface-input-border",
-            );
-          if (props.placeholder !== undefined) {
-            inputEl = inputEl.attr("placeholder", props.placeholder);
-          }
-          return numberField
-            .root(field.root(h.div.class("space-y-1")))
-            .children(
-              field
-                .label(h.label.class(props.hideLabel ? "sr-only" : `block ${LABEL_TEXT_CLS}`))
-                .children(props.label),
-              numberField.input(inputEl),
-              field.error(h.span.class(FIELD_ERROR_CLS))?.children(props.error ?? false),
-            );
-        },
-      }),
   });
 
 export interface SelectOption {

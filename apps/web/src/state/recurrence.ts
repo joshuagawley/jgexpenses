@@ -1,4 +1,5 @@
 import { messages } from "#/i18n/index.ts";
+import { DATE_LOCALE } from "#/i18n/locale.ts";
 import type { RecurrenceFrequency, ScheduledSettlementStatus } from "#/state/ledgerSelectors.ts";
 
 export const FREQUENCY_OPTIONS = [
@@ -7,14 +8,14 @@ export const FREQUENCY_OPTIONS = [
   { value: "monthly", label: messages.recurrence.frequency.monthly },
 ] as const;
 
-const DATE_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+const DATE_FORMATTER = new Intl.DateTimeFormat(DATE_LOCALE, {
   day: "numeric",
   month: "short",
   year: "numeric",
   timeZone: "UTC",
 });
 
-const WEEKDAY_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+const WEEKDAY_FORMATTER = new Intl.DateTimeFormat(DATE_LOCALE, {
   weekday: "long",
   timeZone: "UTC",
 });

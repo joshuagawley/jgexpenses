@@ -5,7 +5,7 @@ import { pwaServiceWorkerPlugin } from "#/pwa/vitePwaPlugin.ts";
 
 export default defineConfig({
   plugins: [tailwindcss(), startupPreloadPlugin(), pwaServiceWorkerPlugin()],
-  test: { setupFiles: ["vitest.setup.ts"] },
+  test: { setupFiles: ["vitest.region.ts", "vitest.setup.ts"] },
   server: {
     port: 5173,
     proxy: {
