@@ -97,6 +97,11 @@ struct FetchedGroups {
     version: u64,
 }
 
+/// Whether a sync failed because the group was deleted or this user is no longer in it.
+fn lost_group(error: &AppError) -> bool {
+    error.kind == ErrorKind::ApiRejected && matches!(error.status, Some(403 | 404))
+}
+
 fn unknown_group(group_id: &str) -> AppError {
     AppError::local(format!("Unknown group {group_id}"))
 }
@@ -289,6 +294,18 @@ impl AppCore {
         self.save_groups().await;
         self.remove(&StorageKeys::new(&self.user_id()).group(group_id))
             .await;
+    }
+
+    /// Hides a group the server no longer offers this user, as a refresh would. What was saved of
+    /// it stays, in case it comes back.
+    async fn unlist_group(&self, group_id: &str) {
+        {
+            let mut state = self.state();
+            state.groups_version += 1;
+            state.groups.retain(|g| g.group_id != group_id);
+            state.snapshots.remove(group_id);
+        }
+        self.save_groups().await;
     }
 
     // --- Loading ---
@@ -699,7 +716,16 @@ impl AppCore {
         };
         let syncs: Vec<_> = to_sync
             .iter()
-            .map(|id| self.sync_group(id, false))
+            .map(|id| async move {
+                match self.sync_group(id, false).await {
+                    Err(e) if lost_group(&e) => {
+                        self.platform.warn(&format!("Lost group {id}: {e}"));
+                        self.unlist_group(id).await;
+                        Ok(())
+                    }
+                    result => result,
+                }
+            })
             .collect();
         stream::iter(syncs)
             .buffer_unordered(CONCURRENT_GROUPS)

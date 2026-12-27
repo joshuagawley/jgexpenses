@@ -538,6 +538,42 @@ fn an_expired_session_is_reported_as_such() {
     );
 }
 
+/// Another member can delete a group, or remove this user from it, after the list was fetched.
+#[test]
+fn a_group_lost_during_a_sync_does_not_stop_the_others() {
+    const LOST: &str = "0193b8a0-0000-7000-8000-0000000000bb";
+    for (status, code) in [(404, "not_found"), (403, "forbidden")] {
+        let device = Device::new();
+        let app = device.open();
+        let groups = || {
+            let mut lost = group(0);
+            lost["group_id"] = json!(LOST);
+            json!({"groups": [lost, group(1)]})
+        };
+        device.serve(move |r| (r.path == "/v1/groups").then(|| (200, groups())));
+        run(&app, dinner());
+        let mut lunch = dinner();
+        lunch["groupId"] = json!(LOST);
+        run(&app, lunch);
+
+        device.serve(move |r| match r.path.as_str() {
+            "/v1/groups" => Some((200, groups())),
+            p if p.ends_with(&format!("{LOST}/sync")) => {
+                Some((status, json!({"code": code, "error": "gone"})))
+            }
+            p if p.ends_with("/sync") => Some((
+                200,
+                page(1, false, json!([remote_expense(1, 1, "Remote brunch")])),
+            )),
+            _ => None,
+        });
+        let synced = run(&app, json!({"op": "syncAllGroups"}));
+        assert_eq!(synced["groups"].as_array().unwrap().len(), 1, "{status}");
+        assert_eq!(synced["groups"][0]["groupId"], GROUP);
+        assert_eq!(synced["groups"][0]["lastSeq"], 1);
+    }
+}
+
 /// A platform that switches account while a sync is on the wire.
 #[test]
 fn a_sync_that_outlives_its_account_changes_nothing() {
