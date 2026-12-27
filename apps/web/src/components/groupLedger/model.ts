@@ -11,6 +11,7 @@ import { formatMinor } from "#/design/MoneyText.ts";
 import { AppNavigation, AppRoute } from "#/routes.ts";
 import { LedgerFilter, NO_FILTER } from "#/state/ledgerFilter.ts";
 import {
+  BankTransaction,
   type FailedSyncItem,
   findGroup,
   type GroupSnapshot,
@@ -99,7 +100,8 @@ export const OpenDialog = UiSchema.TaggedEnum({
   Invite: { groupId: Schema.String },
   ManageGroup: { groupId: Schema.String },
   SplitBank: { bankId: Schema.String },
-  SplitBankExpense: { bankId: Schema.String, groupId: Schema.String },
+  /** Holds the row itself, which can leave the inbox while the form is open. */
+  SplitBankExpense: { transaction: BankTransaction, groupId: Schema.String },
   SettleUp: { groupId: Schema.String, withUserId: Schema.NullOr(Schema.String) },
   Scheduled: { groupId: Schema.String },
   /** Adds or changes a repeating expense, then goes back to `Scheduled`. */

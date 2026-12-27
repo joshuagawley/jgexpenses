@@ -575,17 +575,22 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       if (only === undefined || others.length > 0) {
         return $.evolve({ dialog: OpenDialog.SplitBank({ bankId }), error: null });
       }
+      const transaction = $.model.workspace.bankInbox.find((row) => row.id === bankId);
+      if (transaction === undefined) return $;
       return $.evolve({
-        dialog: OpenDialog.SplitBankExpense({ bankId, groupId: only.groupId }),
+        dialog: OpenDialog.SplitBankExpense({ transaction, groupId: only.groupId }),
         error: null,
       });
     },
-    PickedSplitBankGroup: ($, { bankId, groupId }) =>
-      $.evolve({
-        dialog: OpenDialog.SplitBankExpense({ bankId, groupId }),
+    PickedSplitBankGroup: ($, { bankId, groupId }) => {
+      const transaction = $.model.workspace.bankInbox.find((row) => row.id === bankId);
+      if (transaction === undefined) return $.evolve({ dialog: null });
+      return $.evolve({
+        dialog: OpenDialog.SplitBankExpense({ transaction, groupId }),
         lastUsedGroupId: groupId,
         error: null,
-      }),
+      });
+    },
     ClickedDismissBank: ($, { bankId }) =>
       $.evolve({ error: null }).run(
         DismissBankTx.make({ bankId }).pipe(

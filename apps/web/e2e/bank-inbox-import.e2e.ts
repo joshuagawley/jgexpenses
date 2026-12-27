@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { createGroup, pickFile, sync, uniqueGroupName } from "#e2e/support.ts";
+import { createGroup, holdReplies, pickFile, sync, uniqueGroupName } from "#e2e/support.ts";
 
 const openInbox = async (page: Page) => {
   await page.getByRole("link", { name: "Bank inbox" }).click();
@@ -92,4 +92,81 @@ test("rejects a bank transaction that another device has already split", async (
   await sync(otherDevice);
   await expect(otherDevice.getByText(/already been split or dismissed/)).toBeVisible();
   await expect(otherDevice.getByRole("button", { name: merchant })).toHaveCount(1);
+});
+
+/** Imports one row and opens its expense form. */
+const openSplitForm = async (page: Page) => {
+  const group = uniqueGroupName();
+  const merchant = `Boots ${group}`;
+  await createGroup(page, group);
+  await openInbox(page);
+  await pickFile(
+    page,
+    page.getByRole("button", { name: "Import bank statement" }),
+    monzoExport(merchant),
+  );
+  await inboxRow(page, merchant).getByRole("button", { name: "Split" }).click();
+  const dialog = page.getByRole("dialog", { name: "Split transaction" });
+  await dialog.getByRole("combobox", { name: "Group" }).click();
+  await page.getByRole("option", { name: group, exact: true }).click();
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByLabel("Date")).toHaveValue("2026-12-18");
+  return { group, merchant, dialog };
+};
+
+const refresh = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+test("keeps the split form open when its row leaves the inbox", async ({ page }) => {
+  const { dialog } = await openSplitForm(page);
+  await dialog.getByRole("textbox", { name: "Description" }).fill("Shampoo");
+
+  await page.route("**/v1/bank-inbox", (route) => route.fulfill({ json: { transactions: [] } }));
+  await refresh(page);
+  await expect(page.getByRole("link", { name: /^Bank inbox \d/, includeHidden: true })).toHaveCount(
+    0,
+  );
+
+  await expect(dialog.getByRole("textbox", { name: "Description" })).toHaveValue("Shampoo");
+});
+
+test("opens the group after a split even when a refresh lands during the save", async ({
+  page,
+}) => {
+  // Stretches the moment between recording the expense and reporting it saved.
+  await page.addInitScript(() => {
+    const slow = { armed: false, waiting: false, release: (): void => undefined };
+    Object.assign(window, { slow });
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      const request = put.call(this, value, key);
+      if (!slow.armed || !`${key} ${JSON.stringify(value)}`.includes(":bank-inbox")) return request;
+      slow.armed = false;
+      // The save is reported when its transaction completes.
+      const { transaction } = this;
+      Object.defineProperty(transaction, "oncomplete", {
+        set: (done: (event: Event) => void) => {
+          transaction.addEventListener("complete", (event) => {
+            slow.waiting = true;
+            slow.release = () => done.call(transaction, event);
+          });
+        },
+      });
+      return request;
+    };
+  });
+  const { group, dialog } = await openSplitForm(page);
+
+  const release = await holdReplies(page, "GET", "**/v1/groups");
+  const inbox = page.waitForResponse("**/v1/bank-inbox");
+  await refresh(page);
+  await inbox;
+  await page.waitForTimeout(300);
+  await page.evaluate(() => Object.assign(Reflect.get(window, "slow"), { armed: true }));
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await page.waitForFunction(() => Reflect.get(window, "slow").waiting);
+  release();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => Reflect.get(window, "slow").release());
+
+  await expect(page.getByRole("heading", { level: 1, name: group })).toBeVisible();
 });

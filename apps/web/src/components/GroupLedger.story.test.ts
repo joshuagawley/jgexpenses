@@ -216,7 +216,7 @@ describe("GroupLedger", () => {
           s.send(GroupLedgerMessage.ClickedSplitBank({ bankId: "bank-1" }));
           expect(s.model.dialog).toEqual({
             _tag: "SplitBankExpense",
-            bankId: "bank-1",
+            transaction: initial.bankInbox[0],
             groupId: GROUP_TWINS,
           });
 

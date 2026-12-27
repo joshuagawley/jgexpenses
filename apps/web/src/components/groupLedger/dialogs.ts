@@ -70,11 +70,10 @@ const renderRecurringExpenseDialog = (
 const renderSplitBankExpense = (
   h: Html.H<GroupLedgerMsg>,
   workspace: WorkspaceSnapshot,
-  { bankId, groupId }: { readonly bankId: string; readonly groupId: string },
+  { transaction, groupId }: { readonly transaction: BankTransaction; readonly groupId: string },
 ) => {
-  const item = workspace.bankInbox.find((b) => b.id === bankId);
   const group = workspace.groups.find((g) => g.groupId === groupId);
-  return item && group ? renderNewExpenseDialog(h, workspace, group, item) : false;
+  return group ? renderNewExpenseDialog(h, workspace, group, transaction) : false;
 };
 
 const renderEditEntry = (
