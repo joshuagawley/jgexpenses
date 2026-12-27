@@ -115,29 +115,27 @@ fun InboxScreen(model: AppModel, workspace: Workspace) {
                 }
             }
         }
-        item(key = "inbox-card") {
-            LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
-                if (workspace.bankInbox.isEmpty()) {
+        if (workspace.bankInbox.isEmpty()) {
+            item(key = "empty") {
+                LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
                     Text(
                         "Unsplit bank transactions will appear here.",
                         Modifier.padding(DesignTokens.spacingMd),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                } else {
-                    workspace.bankInbox.forEachIndexed { index, item ->
-                        BankRow(
-                            item,
-                            workspace.groups,
-                            onDismiss = { scope.launch { model.dismiss(item) } },
-                            onSplit = {
-                                splittingId = item.id
-                                splitGroupId = it.groupId
-                            },
-                        )
-                        if (index < workspace.bankInbox.lastIndex) HairlineDivider()
-                    }
                 }
             }
+        }
+        cardItems(workspace.bankInbox, key = { "bank-${it.id}" }) { item ->
+            BankRow(
+                item,
+                workspace.groups,
+                onDismiss = { scope.launch { model.dismiss(item) } },
+                onSplit = {
+                    splittingId = item.id
+                    splitGroupId = it.groupId
+                },
+            )
         }
     }
 

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,7 +35,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -112,6 +119,48 @@ fun LedgerCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
     ) {
         Column(content = content)
     }
+}
+
+/** One [LedgerCard] around all of [items], made of a list item for each, so only rows on screen are composed. */
+fun <T> LazyListScope.cardItems(items: List<T>, key: (T) -> Any, row: @Composable (T) -> Unit) {
+    itemsIndexed(items, { _, item -> key(item) }) { index, item ->
+        val isFirst = index == 0
+        val isLast = index == items.lastIndex
+        val top = if (isFirst) DesignTokens.radiusLg else 0.dp
+        val bottom = if (isLast) DesignTokens.radiusLg else 0.dp
+        val shape = RoundedCornerShape(top, top, bottom, bottom)
+        val colors = LocalLedgerColors.current
+        Surface(
+            Modifier
+                .padding(horizontal = DesignTokens.spacingMd)
+                .fillMaxWidth()
+                .clip(shape)
+                .cardBorder(colors.surfaceBorder, isFirst, isLast),
+            shape = shape,
+            color = colors.surfaceCard,
+        ) {
+            Column {
+                row(item)
+                if (!isLast) HairlineDivider()
+            }
+        }
+    }
+}
+
+/** The part of a card's border beside one of its rows. The rest falls outside the row, and is clipped. */
+private fun Modifier.cardBorder(color: Color, isFirst: Boolean, isLast: Boolean) = drawWithContent {
+    drawContent()
+    val width = 1.dp.toPx()
+    val radius = DesignTokens.radiusLg.toPx()
+    val top = if (isFirst) width / 2 else -2 * radius
+    val bottom = if (isLast) size.height - width / 2 else size.height + 2 * radius
+    drawRoundRect(
+        color,
+        topLeft = Offset(width / 2, top),
+        size = Size(size.width - width, bottom - top),
+        cornerRadius = CornerRadius(radius - width / 2),
+        style = Stroke(width),
+    )
 }
 
 @Composable
@@ -243,13 +292,8 @@ fun LazyListScope.ledger(
     }
     shown.groupBy { LedgerDate.of(it.isoDate).monthYear }.forEach { (month, inMonth) ->
         item(key = "header-$month") { SectionHeader(month) }
-        item(key = "month-$month") {
-            LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
-                inMonth.forEachIndexed { index, entry ->
-                    ExpenseRow(entry, showsGroup) { onOpen(entry) }
-                    if (index < inMonth.lastIndex) HairlineDivider()
-                }
-            }
+        cardItems(inMonth, key = { "entry-${it.id}" }) { entry ->
+            ExpenseRow(entry, showsGroup) { onOpen(entry) }
         }
     }
 }
