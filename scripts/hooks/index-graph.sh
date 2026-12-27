@@ -5,10 +5,10 @@ export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:/opt/homebrew/bin:/u
 
 # Update the local codebase-memory-mcp knowledge graph.
 # Usage: index-graph.sh [--full] [--require]
-#   --full     Run a full rebuild (default: fast incremental update)
+#   --full     Run a full rebuild (default: moderate incremental update with semantic edges)
 #   --require  Exit non-zero when codebase-memory-mcp is not installed
 
-MODE="fast"
+MODE="moderate"
 REQUIRE=false
 
 for arg in "$@"; do

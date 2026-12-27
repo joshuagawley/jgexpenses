@@ -20,8 +20,13 @@
 
 ## Codebase Knowledge Graph (`codebase-memory` MCP)
 
-- Use `codebase-memory` tools (`get_architecture`, `search_graph`, `trace_path`, `query_graph`, `detect_changes`, `get_file_outline`, `search_code`) before broad grep or multi-file reads—especially for cross-file call chains, architecture discovery, or impact checks.
-- The binary is pinned in `mise.toml` (`github:DeusData/codebase-memory-mcp`), runs with `auto_index=true` and `auto_watch=true`, and stores its index in the user cache outside the repo. Run `moon run root:graph-rebuild` if the graph feels stale or after large refactors.
+- **Use first for:** cross-layer features (`domain` → `app-core` → `backend` → `web`/`ios`/`android`), unfamiliar areas (`get_architecture`, `get_file_outline`, `manage_adr`), call-chain exploration (`trace_path`), and diff impact checks (`detect_changes`).
+- **Skip for:** single-file edits, exact LSP references / trait implementations / diagnostics / safe renames (use **Serena**), macro/AST patterns such as `#[utoipa::path(...)]` (use **`ast-grep`**), and literal strings, JSON wire tags, or config keys (use **`rg`**).
+- **Boundary conventions:**
+  - Cross-FFI `Operation` calls flow through JSON (`execute_json`): keep 1:1 operation names across `core/app-core/src/operation.rs`, `apps/ios/JGExpenses/Model/Operation.swift`, `apps/android/app/src/main/java/com/jgexpenses/model/Operation.kt`, and `apps/web/src/commands/` so `search_graph` bridges all four layers; check `manage_adr` for the full boundary map.
+  - Backend `/v1/*` routes use `utoipa_axum` (`#[utoipa::path]` + `routes!()`): `apps/web/openapi.json` `operationId` matches the Rust handler function name in `backend/src/routes/`, so `search_graph(name_pattern: "^<operationId>$")` or `ast-grep` resolves route → handler directly.
+  - Call resolution combines Hybrid LSP with best-effort heuristic AST analysis (`unresolved_calls` is normal for stdlib/trait methods); verify exact call sites with Serena LSP before destructive refactors.
+- The binary is pinned in `mise.toml` (`github:DeusData/codebase-memory-mcp`), runs with `auto_index=true` and `auto_watch=true`, and stores its index in the user cache outside the repo. `moon run root:graph-index` runs a `moderate` incremental refresh (preserving semantic edges) and `moon run root:graph-rebuild` forces a full rebuild.
 
 ## Structural AST Search (`ast-grep` MCP)
 
