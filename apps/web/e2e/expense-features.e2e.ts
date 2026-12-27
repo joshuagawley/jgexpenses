@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createGroup, sync, uniqueGroupName } from "#e2e/support.ts";
+import { createGroup, pickFile, sync, uniqueGroupName } from "#e2e/support.ts";
 
 test("supports custom exact splits, editing, deleting, and itemized receipt splitting", async ({
   page,
@@ -36,8 +36,7 @@ test("supports custom exact splits, editing, deleting, and itemized receipt spli
   await syncFromBalances();
 
   // Upload a text receipt and apply an itemized split
-  const fileInput = rail.locator('input[type="file"]');
-  await fileInput.setInputFiles({
+  await pickFile(page, rail.getByRole("button", { name: "Upload receipt" }), {
     name: "tesco.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("Tesco\nMilk £4.00\nBread £6.00\nTotal £10.00\n"),

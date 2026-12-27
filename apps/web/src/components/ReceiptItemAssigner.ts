@@ -1,6 +1,6 @@
 import { UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
-import { Schema } from "effect";
+import { ByteSize, Schema } from "effect";
 import { formatMinor } from "#/design/MoneyText.ts";
 import {
   GroupSnapshot,
@@ -89,7 +89,8 @@ const renderUploadControl = (h: Html.H<ReceiptAssignerMsg>, label: string, uploa
   FilePicker(h, {
     ariaLabel: label,
     label: uploading ? "Uploading…" : label,
-    accept: "image/jpeg,image/png,image/webp,text/plain,.txt",
+    accept: ["image/jpeg", "image/png", "image/webp", "text/plain", ".txt"],
+    maxSize: ByteSize.mebibytes(8),
     busy: uploading,
     onPick: (file) => ReceiptAssignerMessage.PickedFile({ file }),
   });

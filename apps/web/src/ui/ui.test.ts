@@ -1,8 +1,8 @@
 import { UiSchema } from "@effect/ui";
 import { Html, HtmlServer } from "@effect/ui/html";
-import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay, TestFiles } from "@effect/ui/html/testing";
 import { Locator, TestHost } from "@effect/ui/testing";
-import { Effect, Redacted, Schema } from "effect";
+import { ByteSize, Effect, Layer, Redacted, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   Alert,
@@ -17,6 +17,7 @@ import {
   CopyableInput,
   Divider,
   EmptyState,
+  FilePicker,
   FormSurface,
   Heading,
   IconButton,
@@ -386,6 +387,102 @@ describe("ui/Form & ui/Overlay", () => {
         yield* play.expect(HtmlLocator.role("alertdialog")).toExist();
         yield* play.click(HtmlLocator.role("button", { name: "Proceed" }));
         expect(play.root.emitted).toEqual([Events.Confirmed()]);
+      }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+    );
+  });
+
+  it("supports FilePicker via FileDrop picker, drag-and-drop, and rejection rules", async () => {
+    const Msg = UiSchema.TaggedEnum({
+      Picked: { name: Schema.String },
+      Rejected: { reason: Schema.String },
+    });
+    const Events = Msg;
+
+    const PickerHost = Html.component({
+      name: "PickerHost",
+      model: Schema.Null,
+      message: Msg,
+      events: Events,
+    }).make({
+      init: () => null,
+      update: ($, msg) => $.emit(msg),
+      view: (h) =>
+        FilePicker(h, {
+          ariaLabel: "Upload statement",
+          label: "Choose CSV",
+          accept: [".csv", "text/csv"],
+          maxSize: ByteSize.bytes(10),
+          onPick: (file) => Msg.Picked({ name: file.name }),
+          onReject: (reason) => Msg.Rejected({ reason }),
+        }),
+    });
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(PickerHost, {});
+        const trigger = HtmlLocator.role("button", { name: "Upload statement" });
+
+        yield* play.click(trigger);
+        yield* TestFiles.choose([new File(["a,b"], "ok.csv", { type: "text/csv" })]);
+        yield* play.expect(trigger).toExist();
+
+        yield* play.drop(trigger, {
+          files: [new File(["hello"], "notes.pdf", { type: "application/pdf" })],
+        });
+        yield* play.drop(trigger, {
+          files: [new File(["01234567890"], "big.csv", { type: "text/csv" })],
+        });
+
+        expect(play.root.emitted).toEqual([
+          Events.Picked({ name: "ok.csv" }),
+          Events.Rejected({ reason: "invalid-type" }),
+          Events.Rejected({ reason: "file-too-large" }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(Layer.merge(TestHost.layer(), TestFiles.layer))),
+    );
+  });
+
+  it("keeps SegmentedControl pressed value on re-click and supports ToggleGroup arrow navigation", async () => {
+    const Msg = UiSchema.TaggedEnum({
+      Selected: { value: Schema.Literals(["a", "b", "c"]) },
+    });
+    const SegmentHost = Html.component({
+      name: "SegmentHost",
+      model: Schema.Struct({ value: Schema.Literals(["a", "b", "c"]) }),
+      message: Msg,
+    }).make({
+      init: () => ({ value: "a" as const }),
+      update: { Selected: ($, { value }) => $.evolve({ value }) },
+      view: (h, model) =>
+        SegmentedControl(h, {
+          ariaLabel: "Frequency",
+          options: [
+            { value: "a", label: "Weekly" },
+            { value: "b", label: "Fortnightly" },
+            { value: "c", label: "Monthly" },
+          ],
+          value: model.value,
+          onSelect: (value) => Msg.Selected({ value }),
+        }),
+    });
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(SegmentHost, {});
+        const weekly = HtmlLocator.role("button", { name: "Weekly" });
+        const fortnightly = HtmlLocator.role("button", { name: "Fortnightly" });
+        const monthly = HtmlLocator.role("button", { name: "Monthly" });
+
+        yield* play.expect(weekly).toHaveAttribute("aria-pressed", "true");
+        // Re-clicking the active option keeps it selected.
+        yield* play.click(weekly);
+        yield* play.expect(weekly).toHaveAttribute("aria-pressed", "true");
+
+        yield* play.keydown(weekly, "ArrowRight");
+        yield* play.expect(fortnightly).toBeFocused();
+        yield* play.keydown(fortnightly, "ArrowLeft");
+        yield* play.keydown(weekly, "ArrowLeft");
+        yield* play.expect(monthly).toBeFocused();
       }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
     );
   });

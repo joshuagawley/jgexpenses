@@ -1,4 +1,5 @@
 import type { Html } from "@effect/ui/html";
+import { ByteSize } from "effect";
 import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
 import type { BankTransaction } from "#/state/ledgerSelectors.ts";
 import { Badge, Button, EmptyState, FilePicker, Inline, Text } from "#/ui/index.ts";
@@ -47,7 +48,8 @@ const renderImportHeader = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => {
       FilePicker(h, {
         ariaLabel: "Import bank statement",
         label: props.importing ? "Importing…" : "Import statement",
-        accept: ".csv,.ofx,.qfx,text/csv,application/x-ofx,text/plain",
+        accept: [".csv", ".ofx", ".qfx", "text/csv", "application/x-ofx", "text/plain"],
+        maxSize: ByteSize.mebibytes(5),
         busy: props.importing,
         onPick: props.onImportFile,
       }),

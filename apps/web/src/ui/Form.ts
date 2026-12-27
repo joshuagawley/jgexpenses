@@ -4,14 +4,17 @@ import {
   Checkbox,
   type Dialog,
   Field,
+  FileDrop,
+  type FileDropRejectReason,
   Form,
   fieldValidationProps,
   NumberField,
   OTPField,
   Select,
   Switch,
+  ToggleGroup,
 } from "@effect/ui-kit";
-import { Redacted, Schema } from "effect";
+import { type ByteSize, Redacted, Schema } from "effect";
 import { Button } from "#/ui/Button.ts";
 import {
   FOCUS_RING_CLS,
@@ -143,38 +146,51 @@ export const TextField = <M, R = never>(
 };
 
 export interface FilePickerProps<M> {
+  readonly key?: string | undefined;
   /** Names the picker for screen readers. */
   readonly ariaLabel: string;
   readonly label: string;
-  readonly accept: string;
+  readonly accept: readonly string[];
+  readonly maxSize?: ByteSize.ByteSize | undefined;
   readonly busy?: boolean | undefined;
   readonly onPick: (file: File) => M;
+  readonly onReject?: ((reason: FileDropRejectReason) => M) | undefined;
   readonly className?: string | undefined;
 }
 
-/** A file input drawn as a secondary button. The input takes the focus, so the ring follows it. */
+/** A secondary-button file drop zone and picker backed by `@effect/ui-kit` `FileDrop`. */
 export const FilePicker = <M>(h: Html.H<M>, props: FilePickerProps<M>) =>
-  h.label
-    .class(
-      "inline-flex min-h-[36px] w-fit shrink-0 cursor-pointer items-center justify-center rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-1.5 text-small font-semibold text-text-primary transition-colors hover:bg-surface-canvas has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus-ring",
-      TOUCH_TARGET_CLS,
-      props.busy ? "pointer-events-none opacity-50" : "",
-      props.className ?? "",
-    )
-    .children(
-      h.input
-        .attr("type", "file")
-        .attr("accept", props.accept)
-        .attr("aria-label", props.ariaLabel)
-        .disabled(props.busy === true)
-        .class("sr-only")
-        .value("")
-        .on("change", ({ files }) => {
-          const file = files[0];
-          return file ? props.onPick(file) : undefined;
-        }),
-      h.span.children(props.label),
-    );
+  FileDrop(h, {
+    key: props.key ?? props.ariaLabel,
+    props: {
+      accept: [...props.accept],
+      multiple: false,
+      maxSize: props.maxSize,
+      disabled: props.busy,
+    },
+    onEmit: {
+      Picked: ({ files }) => {
+        const file = files[0];
+        return file ? props.onPick(file) : undefined;
+      },
+      Rejected: ({ reason }) => (props.onReject ? props.onReject(reason) : undefined),
+    },
+    view: (fileDrop) =>
+      fileDrop
+        .root(
+          fileDrop.trigger(
+            h.button
+              .attr("aria-label", props.ariaLabel)
+              .class(
+                "inline-flex min-h-[36px] w-fit shrink-0 cursor-pointer items-center justify-center rounded-md border border-action-secondary-border bg-action-secondary-bg px-3 py-1.5 text-small font-semibold text-text-primary transition-colors hover:bg-surface-canvas data-[drag-over]:border-action-primary data-[drag-over]:bg-surface-subtle disabled:pointer-events-none disabled:opacity-50",
+                FOCUS_RING_CLS,
+                TOUCH_TARGET_CLS,
+                props.className ?? "",
+              ),
+          ),
+        )
+        .children(props.label),
+  });
 
 /**
  * A validation message that belongs to no single field. The live region is always there, so screen
@@ -514,6 +530,7 @@ export interface SegmentedOption<V extends string> {
 }
 
 export interface SegmentedControlProps<M, V extends string> {
+  readonly key?: string | undefined;
   readonly ariaLabel: string;
   readonly options: readonly SegmentedOption<V>[];
   readonly value: V;
@@ -525,31 +542,47 @@ export const SegmentedControl = <M, V extends string>(
   h: Html.H<M>,
   props: SegmentedControlProps<M, V>,
 ) =>
-  h.div
-    .attr("role", "group")
-    .attr("aria-label", props.ariaLabel)
-    .class(
-      "inline-flex max-w-full flex-wrap rounded-md bg-surface-subtle p-1",
-      props.className ?? "",
-    )
-    .children(
-      ...props.options.map((option) => {
-        const active = props.value === option.value;
-        return h.button
-          .attr("type", "button")
-          .attr("aria-pressed", active ? "true" : "false")
-          .class(
-            "min-h-[36px] rounded-sm px-3 py-1.5 text-small font-semibold transition-colors",
-            FOCUS_RING_CLS,
-            TOUCH_TARGET_CLS,
-            active
-              ? "bg-surface-card text-text-primary shadow-xs"
-              : "text-text-secondary hover:text-text-primary",
-          )
-          .on("click", props.onSelect(option.value))
-          .children(option.label);
-      }),
-    );
+  ToggleGroup(h, {
+    key: props.key ?? props.ariaLabel,
+    props: {
+      value: [props.value],
+      items: props.options.map((option) => ({ value: option.value })),
+      orientation: "horizontal",
+      loopFocus: true,
+    },
+    onEmit: ({ value }) => {
+      const next = value[0];
+      return next !== undefined ? props.onSelect(next as V) : undefined;
+    },
+    view: (toggleGroup) =>
+      toggleGroup
+        .root(
+          h.div
+            .attr("aria-label", props.ariaLabel)
+            .class(
+              "inline-flex max-w-full flex-wrap rounded-md bg-surface-subtle p-1",
+              props.className ?? "",
+            ),
+        )
+        .children(
+          ...props.options.map((option) => {
+            const active = props.value === option.value;
+            return toggleGroup
+              .item({
+                element: h.button.class(
+                  "min-h-[36px] rounded-sm px-3 py-1.5 text-small font-semibold transition-colors",
+                  FOCUS_RING_CLS,
+                  TOUCH_TARGET_CLS,
+                  active
+                    ? "bg-surface-card text-text-primary shadow-xs"
+                    : "text-text-secondary hover:text-text-primary",
+                ),
+                value: option.value,
+              })
+              .children(option.label);
+          }),
+        ),
+  });
 
 export interface CheckboxFieldProps<M> {
   readonly key?: string | undefined;

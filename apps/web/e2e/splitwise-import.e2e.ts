@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { balances, groupWithTwoMembers, sync } from "#e2e/support.ts";
+import { balances, groupWithTwoMembers, pickFile, sync } from "#e2e/support.ts";
 
 const splitwiseExport = {
   name: "twins_2026-12-21_export.csv",
@@ -22,7 +22,7 @@ const openImport = async (page: Page) => {
   await page.getByRole("button", { name: "Manage" }).click();
   await page.getByRole("button", { name: "Import from Splitwise" }).click();
   const dialog = page.getByRole("dialog", { name: "Import from Splitwise" });
-  await dialog.getByLabel("Splitwise export").setInputFiles(splitwiseExport);
+  await pickFile(page, dialog.getByRole("button", { name: "Splitwise export" }), splitwiseExport);
   return dialog;
 };
 

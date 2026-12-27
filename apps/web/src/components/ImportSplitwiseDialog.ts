@@ -1,6 +1,6 @@
 import { UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
-import { Schema } from "effect";
+import { ByteSize, Schema } from "effect";
 import { formatMinor } from "#/design/MoneyText.ts";
 import { GroupSnapshot, type MemberBalance, SplitwisePreview } from "#/state/ledgerSelectors.ts";
 import {
@@ -116,7 +116,8 @@ const renderFilePicker = (h: Html.H<ImportSplitwiseMsg>, loading: boolean, hasPr
   FilePicker(h, {
     ariaLabel: "Splitwise export",
     label: filePickerLabel(loading, hasPreview),
-    accept: ".csv,text/csv",
+    accept: [".csv", "text/csv"],
+    maxSize: ByteSize.mebibytes(5),
     busy: loading,
     onPick: (file) => ImportSplitwiseMessage.PickedFile({ file }),
   });

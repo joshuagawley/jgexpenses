@@ -1,4 +1,14 @@
-import { type Browser, expect, type Page } from "@playwright/test";
+import { type Browser, expect, type FileChooser, type Locator, type Page } from "@playwright/test";
+
+/** Selects a file through a `FileDrop` button trigger (which opens a detached file chooser). */
+export const pickFile = async (
+  page: Page,
+  trigger: Locator,
+  file: Parameters<FileChooser["setFiles"]>[0],
+) => {
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), trigger.click()]);
+  await chooser.setFiles(file);
+};
 
 /** Seeded dev personas (backend `seed_dev_fixtures_if_empty`). */
 export const Persona = {

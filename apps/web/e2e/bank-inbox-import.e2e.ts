@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { createGroup, sync, uniqueGroupName } from "#e2e/support.ts";
+import { createGroup, pickFile, sync, uniqueGroupName } from "#e2e/support.ts";
 
 const openInbox = async (page: Page) => {
   await page.getByRole("link", { name: "Bank inbox" }).click();
@@ -48,13 +48,13 @@ test("imports a CSV bank statement into the private inbox, deduplicates re-impor
   await createGroup(page, group);
   await openInbox(page);
 
-  const fileInput = page.getByLabel("Import bank statement");
-  await fileInput.setInputFiles(monzoExport(merchant));
+  const importButton = page.getByRole("button", { name: "Import bank statement" });
+  await pickFile(page, importButton, monzoExport(merchant));
   await expect(inboxRow(page, merchant)).toContainText("£24.50");
   await expect(page.getByText(/1 imported from Monzo/)).toBeVisible();
 
   // Re-importing the exact same CSV deduplicates instead of creating a duplicate inbox item.
-  await fileInput.setInputFiles(monzoExport(merchant));
+  await pickFile(page, importButton, monzoExport(merchant));
   await expect(page.getByText(/0 imported from Monzo · 1 already in inbox/)).toBeVisible();
 
   await splitInto(page, merchant, group);
@@ -73,7 +73,11 @@ test("rejects a bank transaction that another device has already split", async (
   const merchant = `Ocado ${group}`;
   await createGroup(page, group);
   await openInbox(page);
-  await page.getByLabel("Import bank statement").setInputFiles(monzoExport(merchant));
+  await pickFile(
+    page,
+    page.getByRole("button", { name: "Import bank statement" }),
+    monzoExport(merchant),
+  );
   await expect(inboxRow(page, merchant)).toBeVisible();
 
   const otherDevice = await (await browser.newContext()).newPage();
