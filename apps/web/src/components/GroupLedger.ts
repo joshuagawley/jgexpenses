@@ -6,6 +6,7 @@ import { AsyncResult } from "effect/reactivity";
 import {
   AddMemberByEmail,
   AutoSyncGroups,
+  DeleteGroup,
   DeleteOfflineExpense,
   DeleteOfflineSettlement,
   DismissBankTx,
@@ -18,6 +19,8 @@ import {
   LoadWorkspace,
   RecordSettlement,
   RefreshWorkspace,
+  RemoveGroupMember,
+  RenameGroup,
   RestoreBankTx,
   SendEmailOtp,
   ShowToast,
@@ -401,20 +404,57 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       $.evolve({ dialog: OpenDialog.Invite({ groupId }), error: null }),
     OpenedGroupSettingsModal: ($, { groupId }) =>
       $.evolve({ dialog: OpenDialog.ManageGroup({ groupId }), error: null }),
-    GroupLeftOrDeleted: ($, { nextGroupId }) =>
-      clearErrorToast(
+    SubmittedRenameGroup: ($, args) =>
+      $.evolve({ error: null }).run(matchWorkspace(RenameGroup.make(args))),
+    SubmittedRemoveMember: ($, args) =>
+      $.evolve({ error: null }).run(
+        RemoveGroupMember.make(args).pipe(
+          Command.match({
+            onSuccess: ({ workspace, removedSelf, groupDeleted }) =>
+              removedSelf || groupDeleted
+                ? GroupLedgerMessage.LeftOrDeletedGroup({ workspace, groupId: args.groupId })
+                : GroupLedgerMessage.SucceededWorkspace({ workspace }),
+            onFailure: toFailureMsg,
+          }),
+        ),
+      ),
+    SubmittedDeleteGroup: ($, args) =>
+      $.evolve({ error: null }).run(
+        DeleteGroup.make(args).pipe(
+          Command.match({
+            onSuccess: (workspace) =>
+              GroupLedgerMessage.LeftOrDeletedGroup({ workspace, groupId: args.groupId }),
+            onFailure: toFailureMsg,
+          }),
+        ),
+      ),
+    LeftOrDeletedGroup: ($, { workspace, groupId }) => {
+      const { dialog, lastUsedGroupId, route } = $.model;
+      const onScreen =
+        (dialog?._tag === "ManageGroup" && dialog.groupId === groupId) ||
+        (route._tag === "Group" && route.params.groupId === groupId) ||
+        (route._tag === "Home" && lastUsedGroupId === groupId);
+      if (!onScreen) {
+        return clearErrorToast(
+          $,
+          $.evolve(loadedWorkspace($.model, workspace)).run(WorkspaceAtom.set(workspace)),
+        );
+      }
+      const nextGroupId = workspace.groups[0]?.groupId ?? "";
+      return clearErrorToast(
         $,
         $.evolve({
-          lastUsedGroupId: nextGroupId,
+          ...groupTransition(workspace, nextGroupId),
           dialog: null,
           selectedEntryId: null,
-          error: null,
         }).run(
+          WorkspaceAtom.set(workspace),
           nextGroupId
             ? pushGroupCommand(nextGroupId)
             : AppNavigation.All.push().pipe(Command.asNoop),
         ),
-      ),
+      );
+    },
     OpenedImportSplitwiseModal: ($, { groupId }) =>
       $.evolve({ dialog: OpenDialog.ImportSplitwise({ groupId }), error: null }),
     ImportedSplitwiseSucceeded: ($, { groupId }) =>

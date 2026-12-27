@@ -1,8 +1,11 @@
 import type { Html } from "@effect/ui/html";
 import {
   AddMemberByEmail,
+  DeleteGroup,
   GroupLedgerMessage,
   type GroupLedgerMsg,
+  RemoveGroupMember,
+  RenameGroup,
 } from "#/commands/WorkspaceCommands.ts";
 import { AddExpenseDialog } from "#/components/AddExpenseDialog.ts";
 import { CreateGroupDialog } from "#/components/CreateGroupDialog.ts";
@@ -205,10 +208,23 @@ export const renderDialog = (
         group !== undefined &&
         GroupSettingsDialog(h, {
           key: `${group.groupId}:${group.name}`,
-          props: { groupId: group.groupId, initialName: group.name },
+          props: {
+            groupId: group.groupId,
+            initialName: group.name,
+            saving:
+              h.isRunning(RenameGroup) ||
+              h.isRunning(RemoveGroupMember) ||
+              h.isRunning(DeleteGroup),
+            saveError: model.error,
+          },
           onEmit: {
             RequestedImportSplitwise: GroupLedgerMessage.OpenedImportSplitwiseModal,
-            GroupLeftOrDeleted: GroupLedgerMessage.GroupLeftOrDeleted,
+            RequestedRename: ({ name }) =>
+              GroupLedgerMessage.SubmittedRenameGroup({ groupId: group.groupId, name }),
+            RequestedRemoveMember: ({ userId }) =>
+              GroupLedgerMessage.SubmittedRemoveMember({ groupId: group.groupId, userId }),
+            RequestedDeleteGroup: () =>
+              GroupLedgerMessage.SubmittedDeleteGroup({ groupId: group.groupId }),
             Closed: () => closed,
           },
         })

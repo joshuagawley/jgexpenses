@@ -11,7 +11,8 @@ export { ThemePreference };
 /**
  * Slimmed root message set for `GroupLedger`.
  * Secondary dialogs and views own their own ExpenseSync commands and queries and write
- * updated workspaces directly to `WorkspaceAtom`.
+ * updated workspaces directly to `WorkspaceAtom`. A command ends with the component that issued
+ * it, so saves from a dialog that can close before they finish are issued here instead.
  */
 export const GroupLedgerMessage = UiSchema.TaggedEnum({
   // Shell & environment
@@ -42,7 +43,10 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   CreatedGroupSucceeded: { groupId: Schema.String },
   OpenedInviteModal: Inputs.group,
   OpenedGroupSettingsModal: Inputs.group,
-  GroupLeftOrDeleted: { nextGroupId: Schema.String },
+  SubmittedRenameGroup: Inputs.renameGroup,
+  SubmittedRemoveMember: Inputs.removeMember,
+  SubmittedDeleteGroup: Inputs.group,
+  LeftOrDeletedGroup: { workspace: WorkspaceSnapshot, ...Inputs.group },
   OpenedImportSplitwiseModal: Inputs.group,
   ImportedSplitwiseSucceeded: { groupId: Schema.String },
   RequestedSettleGroup: { groupId: Schema.String, withUserId: Schema.NullOr(Schema.String) },

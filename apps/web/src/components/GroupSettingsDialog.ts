@@ -2,25 +2,14 @@ import { Command, UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import {
-  DeleteGroup,
-  RemoveGroupMember,
-  RenameGroup,
-  RevokeGroupInvite,
-  toastError,
-} from "#/commands/WorkspaceCommands.ts";
+import { RevokeGroupInvite, toastError } from "#/commands/WorkspaceCommands.ts";
 import { CommandFailedFields, queryErrorMessage } from "#/components/dialogHelpers.ts";
 import { balancePresentation } from "#/design/GroupBalanceCard.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
 import { DATE_LOCALE } from "#/i18n/locale.ts";
 import { GroupInvitesQuery } from "#/queries/ledgerQueries.ts";
 import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
-import {
-  type GroupInviteInfo,
-  type GroupSnapshot,
-  type MemberBalance,
-  WorkspaceSnapshot,
-} from "#/state/ledgerSelectors.ts";
+import type { GroupInviteInfo, GroupSnapshot, MemberBalance } from "#/state/ledgerSelectors.ts";
 import {
   Alert,
   Avatar,
@@ -74,20 +63,16 @@ const GroupSettingsMessage = UiSchema.TaggedEnum({
   ClickedRevokeInvite: { code: Schema.String },
   ClickedImportSplitwise: {},
   ClickedClose: {},
-  UpdatedWorkspace: { workspace: WorkspaceSnapshot },
-  RemovedMember: {
-    workspace: WorkspaceSnapshot,
-    removedSelf: Schema.Boolean,
-    groupDeleted: Schema.Boolean,
-  },
   RevokedInvite: {},
-  DeletedGroup: { workspace: WorkspaceSnapshot },
   Failed: CommandFailedFields,
 });
 
 export const GroupSettingsEvents = UiSchema.TaggedEnum({
   RequestedImportSplitwise: { groupId: Schema.String },
-  GroupLeftOrDeleted: { nextGroupId: Schema.String },
+  /** The parent makes these changes, as a save issued here would end with the dialog. */
+  RequestedRename: { name: Schema.String },
+  RequestedRemoveMember: { userId: Schema.String },
+  RequestedDeleteGroup: {},
   Closed: {},
 });
 
@@ -485,6 +470,8 @@ export const GroupSettingsDialog = Html.component({
   props: Schema.Struct({
     groupId: Schema.String,
     initialName: Schema.String,
+    saving: Schema.Boolean,
+    saveError: Schema.NullOr(Schema.String),
   }),
   model: Schema.Struct({
     form: RenameForm.State,
@@ -524,13 +511,8 @@ export const GroupSettingsDialog = Html.component({
       if (nextName === group.name) {
         return $.evolve({ form: submitted });
       }
-      return $.evolve({ form: submitted, error: null }).run(
-        RenameGroup.make({ groupId: group.groupId, name: nextName }).pipe(
-          Command.match({
-            onSuccess: (workspace) => GroupSettingsMessage.UpdatedWorkspace({ workspace }),
-            onFailure: (error) => GroupSettingsMessage.Failed({ error }),
-          }),
-        ),
+      return $.evolve({ form: submitted, error: null }).emit(
+        GroupSettingsEvents.RequestedRename({ name: nextName }),
       );
     },
     RequestedConfirmRemove: ($, { userId, name, isMe }) =>
@@ -543,23 +525,10 @@ export const GroupSettingsDialog = Html.component({
     ConfirmedAction: ($) => {
       const action = $.model.confirmAction;
       if (!action) return $;
-      if (action._tag === "RemoveMember") {
-        return $.evolve({ confirmAction: null, error: null }).run(
-          RemoveGroupMember.make({ groupId: $.props.groupId, userId: action.userId }).pipe(
-            Command.match({
-              onSuccess: (res) => GroupSettingsMessage.RemovedMember(res),
-              onFailure: (error) => GroupSettingsMessage.Failed({ error }),
-            }),
-          ),
-        );
-      }
-      return $.evolve({ confirmAction: null, error: null }).run(
-        DeleteGroup.make({ groupId: $.props.groupId }).pipe(
-          Command.match({
-            onSuccess: (workspace) => GroupSettingsMessage.DeletedGroup({ workspace }),
-            onFailure: (error) => GroupSettingsMessage.Failed({ error }),
-          }),
-        ),
+      return $.evolve({ confirmAction: null, error: null }).emit(
+        action._tag === "RemoveMember"
+          ? GroupSettingsEvents.RequestedRemoveMember({ userId: action.userId })
+          : GroupSettingsEvents.RequestedDeleteGroup(),
       );
     },
     ClickedCopyInvite: ($, { code }) => {
@@ -580,28 +549,7 @@ export const GroupSettingsDialog = Html.component({
     ClickedImportSplitwise: ($) =>
       $.emit(GroupSettingsEvents.RequestedImportSplitwise({ groupId: $.props.groupId })),
     ClickedClose: ($) => $.emit(GroupSettingsEvents.Closed()),
-    UpdatedWorkspace: ($, { workspace }) =>
-      $.evolve({ error: null }).run(WorkspaceAtom.set(workspace)),
-    RemovedMember: ($, { workspace, removedSelf, groupDeleted }) => {
-      const next = $.evolve({ error: null }).run(WorkspaceAtom.set(workspace));
-      if (removedSelf || groupDeleted) {
-        return next.emit(
-          GroupSettingsEvents.GroupLeftOrDeleted({
-            nextGroupId: workspace.groups[0]?.groupId ?? "",
-          }),
-        );
-      }
-      return next;
-    },
     RevokedInvite: ($) => $.evolve({ error: null }),
-    DeletedGroup: ($, { workspace }) =>
-      $.evolve({ error: null })
-        .run(WorkspaceAtom.set(workspace))
-        .emit(
-          GroupSettingsEvents.GroupLeftOrDeleted({
-            nextGroupId: workspace.groups[0]?.groupId ?? "",
-          }),
-        ),
     Failed: ($, { error }) =>
       error._tag === "Unauthenticated"
         ? $.evolve({ error: null }).run(SessionErrorAtom.set(error.message))
@@ -610,15 +558,11 @@ export const GroupSettingsDialog = Html.component({
   view: (h, model) => {
     const group = h.reads.workspace.groups.find((g) => g.groupId === h.props.groupId);
     if (!group) return h.span.attr("hidden", "");
-    const busy =
-      h.isRunning(RenameGroup) ||
-      h.isRunning(RemoveGroupMember) ||
-      h.isRunning(RevokeGroupInvite) ||
-      h.isRunning(DeleteGroup);
+    const busy = h.isRunning(RevokeGroupInvite) || h.props.saving;
     const loadingInvites = AsyncResult.isInitial(h.queries.invites);
     const invites = AsyncResult.isSuccess(h.queries.invites) ? h.queries.invites.value : [];
     const invitesError = queryErrorMessage(h.queries.invites);
-    const error = model.error ?? invitesError;
+    const error = model.error ?? h.props.saveError ?? invitesError;
     const validated = RenameForm.validate(model.form);
     const nameField = validated.fields.name;
     const nameError = nameField._tag === "Invalid" ? nameField.errors[0] : null;

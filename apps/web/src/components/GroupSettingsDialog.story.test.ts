@@ -3,13 +3,7 @@ import { TestHost } from "@effect/ui/testing";
 import { Toaster } from "@effect/ui-kit";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
-import {
-  DeleteGroup,
-  RemoveGroupMember,
-  RenameGroup,
-  RevokeGroupInvite,
-  ShowToast,
-} from "#/commands/WorkspaceCommands.ts";
+import { RevokeGroupInvite, ShowToast } from "#/commands/WorkspaceCommands.ts";
 import { GroupSettingsDialog, GroupSettingsEvents } from "#/components/GroupSettingsDialog.ts";
 import { GroupInvitesQuery } from "#/queries/ledgerQueries.ts";
 import { makeAtomRegistryLayer } from "#/state/appAtoms.ts";
@@ -107,25 +101,9 @@ const makeLayer = (group: GroupSnapshot, calls: Array<readonly [string, unknown]
   const workspace = makeWorkspace([group]);
   return Layer.mergeAll(
     GroupInvitesQuery.toLayer(() => Effect.succeed([SAMPLE_INVITE])),
-    RenameGroup.toLayer((args) => {
-      calls.push(["rename", args]);
-      return Effect.succeed(makeWorkspace([{ ...group, name: args.name }]));
-    }),
-    RemoveGroupMember.toLayer((args) => {
-      calls.push(["remove", args]);
-      return Effect.succeed({
-        workspace: makeWorkspace([{ ...group, members: group.members.slice(0, 1) }]),
-        removedSelf: false,
-        groupDeleted: false,
-      });
-    }),
     RevokeGroupInvite.toLayer((args) => {
       calls.push(["revoke", args]);
       return Effect.succeed(null);
-    }),
-    DeleteGroup.toLayer((args) => {
-      calls.push(["delete", args]);
-      return Effect.succeed(makeWorkspace([]));
     }),
     ShowToast.layer,
   ).pipe(
@@ -143,6 +121,8 @@ describe("GroupSettingsDialog", () => {
         const play = yield* HtmlPlay.make(GroupSettingsDialog, {
           groupId: group.groupId,
           initialName: group.name,
+          saving: false,
+          saveError: null,
         });
 
         yield* play
@@ -158,7 +138,7 @@ describe("GroupSettingsDialog", () => {
     );
   });
 
-  it("runs rename, inline-confirmed member removal, invite revocation, and group deletion when settled", async () => {
+  it("asks for rename, inline-confirmed member removal and group deletion, and revokes invites, when settled", async () => {
     const settledGroup = makeGroup(true);
     const calls: Array<readonly [string, unknown]> = [];
 
@@ -167,6 +147,8 @@ describe("GroupSettingsDialog", () => {
         const play = yield* HtmlPlay.make(GroupSettingsDialog, {
           groupId: settledGroup.groupId,
           initialName: settledGroup.name,
+          saving: false,
+          saveError: null,
         });
 
         yield* play.type(HtmlLocator.role("textbox", { name: "Group name" }), "Twins Updated");
@@ -180,14 +162,11 @@ describe("GroupSettingsDialog", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Delete group" }));
         yield* play.click(HtmlLocator.role("button", { name: "Confirm delete" }));
 
-        expect(calls).toEqual([
-          ["rename", { groupId: GROUP_TWINS, name: "Twins Updated" }],
-          ["remove", { groupId: GROUP_TWINS, userId: OTHER_USER }],
-          ["revoke", { groupId: GROUP_TWINS, code: "jg-abc123" }],
-          ["delete", { groupId: GROUP_TWINS }],
-        ]);
+        expect(calls).toEqual([["revoke", { groupId: GROUP_TWINS, code: "jg-abc123" }]]);
         expect(play.root.emitted).toEqual([
-          GroupSettingsEvents.GroupLeftOrDeleted({ nextGroupId: "" }),
+          GroupSettingsEvents.RequestedRename({ name: "Twins Updated" }),
+          GroupSettingsEvents.RequestedRemoveMember({ userId: OTHER_USER }),
+          GroupSettingsEvents.RequestedDeleteGroup(),
         ]);
       }).pipe(Effect.scoped, Effect.provide(makeLayer(settledGroup, calls))),
     );

@@ -101,3 +101,18 @@ export const groupWithTwoMembers = async (page: Page, browser: Browser) => {
   await expect(balances(page)).toContainText(Persona.megan);
   return { group, megan };
 };
+
+/** Holds back the server's replies to matching requests until the returned function is called. */
+export const holdReplies = async (page: Page, method: string, url: string) => {
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(url, async (route) => {
+    if (route.request().method() !== method) return route.fallback();
+    const response = await route.fetch();
+    await released;
+    await route.fulfill({ response });
+  });
+  return release;
+};
