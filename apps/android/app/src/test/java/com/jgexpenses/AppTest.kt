@@ -52,6 +52,7 @@ class AppTest {
     @Test
     fun readsTheDayWithoutMovingItBetweenTimeZones() {
         assertEquals(LedgerDate("14", "Dec", "December 2026"), LedgerDate.of("2026-12-14T23:59:59Z"))
+        assertEquals("04 Sep 2026", LedgerDate.of("2026-09-04").short)
         assertEquals("Unknown", LedgerDate.of("nonsense").monthYear)
     }
 

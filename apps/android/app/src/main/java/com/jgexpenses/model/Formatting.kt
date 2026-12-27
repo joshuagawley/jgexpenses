@@ -2,6 +2,9 @@ package com.jgexpenses.model
 
 import java.math.BigDecimal
 import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.Currency
 import java.util.Locale
 import uniffi.jgexpenses_core_uniffi.MobileCoreException
@@ -54,16 +57,18 @@ data class LedgerDate(val day: String, val month: String, val monthYear: String)
     val short get() = "$day $month ${monthYear.takeLast(4)}"
 
     companion object {
-        private val MONTHS = listOf(
-            "January", "February", "March", "April", "May", "June", "July", "August", "September",
-            "October", "November", "December",
-        )
+        private val UNKNOWN = LedgerDate("--", "---", "Unknown")
 
-        fun of(isoDate: String): LedgerDate {
-            val parts = isoDate.take(10).split("-")
-            val month = parts.getOrNull(1)?.toIntOrNull()?.let { MONTHS.getOrNull(it - 1) }
-            if (parts.size != 3 || month == null) return LedgerDate("--", "---", "Unknown")
-            return LedgerDate(parts[2], month.take(3), "$month ${parts[0]}")
+        // Not Locale.UK, which shortens September to "Sept".
+        private val DAY = DateTimeFormatter.ofPattern("dd", Locale.ENGLISH)
+        private val MONTH = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
+        private val MONTH_YEAR = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
+
+        fun of(isoDate: String): LedgerDate = try {
+            val date = LocalDate.parse(isoDate.take(10))
+            LedgerDate(date.format(DAY), date.format(MONTH), date.format(MONTH_YEAR))
+        } catch (_: DateTimeParseException) {
+            UNKNOWN
         }
     }
 }
