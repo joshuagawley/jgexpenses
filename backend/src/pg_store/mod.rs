@@ -8,6 +8,7 @@ mod seed;
 mod sync;
 mod users;
 
+use jgexpenses_domain::Problem;
 use std::{
     collections::HashMap,
     sync::{Arc, RwLock},
@@ -82,7 +83,7 @@ impl PgLedgerStore {
                 .fetch_optional(&mut **tx)
                 .await?;
         match existing {
-            Some((Some(_),)) => Err(ApiError::Unauthorized("account has been deleted".into())),
+            Some((Some(_),)) => Err(ApiError::Unauthorized(Problem::AccountDeleted.into())),
             Some((None,)) => Ok(()),
             None => Self::ensure_user_exists(tx, user_id).await,
         }

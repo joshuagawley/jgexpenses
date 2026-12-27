@@ -184,6 +184,7 @@ fn rejected_commands_move_to_failed_without_blocking_subsequent_syncs() {
                 CommandResult::Rejected {
                     event_id: bad_ev_id,
                     reason: format!("user {outsider} is not a member of this group"),
+                    problem: None,
                 },
                 CommandResult::Accepted {
                     event_id: good_ev_id,
@@ -953,6 +954,7 @@ fn apply_sync_response_handles_empty_outbox_and_dedups_rejected_commands() {
     engine.failed.push(FailedCommand {
         event: bad_ev.clone(),
         reason: "already failed".into(),
+        problem: None,
     });
     engine
         .apply_sync_response(SyncResponse {
@@ -963,6 +965,7 @@ fn apply_sync_response_handles_empty_outbox_and_dedups_rejected_commands() {
             results: vec![CommandResult::Rejected {
                 event_id: bad_ev.event_id,
                 reason: "duplicate rejection".into(),
+                problem: None,
             }],
             has_more: false,
         })
@@ -1113,6 +1116,7 @@ fn bank_link_travels_beside_the_split_until_the_server_answers() {
     let rejected = CommandResult::Rejected {
         event_id,
         reason: "already split".into(),
+        problem: None,
     };
     engine.apply_sync_response(respond(vec![rejected])).unwrap();
     assert_eq!(engine.pending_bank_tx_ids().count(), 0);

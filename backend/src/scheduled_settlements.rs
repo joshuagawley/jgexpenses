@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 
 use chrono::{DateTime, NaiveDate, Utc};
-use jgexpenses_domain::{EventKind, GroupEvent, RecurrenceFrequency, ScheduledSettlementStatus};
+use jgexpenses_domain::{
+    EventKind, GroupEvent, Problem, RecurrenceFrequency, ScheduledSettlementStatus,
+};
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
 
@@ -16,7 +18,7 @@ use crate::{
 
 const SCHEDULED_EVENT_NS: Uuid = Uuid::from_u128(0x7c91_0d10_4a58_47c5_9c2e_8f2a_1100_0001);
 const SCHEDULED_ITEM_NS: Uuid = Uuid::from_u128(0x7c91_0d10_4a58_47c5_9c2e_8f2a_1100_0002);
-const MAX_NOTE_CHARS: usize = 120;
+const MAX_NOTE_CHARS: u32 = 120;
 
 type Tx<'c> = Transaction<'c, Postgres>;
 
@@ -73,10 +75,13 @@ fn normalize_note(note: Option<String>) -> Result<Option<String>, ApiError> {
     if trimmed.is_empty() {
         return Ok(None);
     }
-    if trimmed.chars().count() > MAX_NOTE_CHARS {
-        return Err(ApiError::BadRequest(format!(
-            "note must be {MAX_NOTE_CHARS} characters or fewer"
-        )));
+    if trimmed.chars().count() > MAX_NOTE_CHARS as usize {
+        return Err(ApiError::BadRequest(
+            Problem::NoteTooLong {
+                max: MAX_NOTE_CHARS,
+            }
+            .into(),
+        ));
     }
     Ok(Some(trimmed.to_owned()))
 }
@@ -97,14 +102,10 @@ fn validate_transfer(
     base_amount_minor: i64,
 ) -> Result<(), ApiError> {
     if base_amount_minor <= 0 {
-        return Err(ApiError::BadRequest(
-            "scheduled settlement amount must be positive".into(),
-        ));
+        return Err(ApiError::BadRequest(Problem::InvalidAmount.into()));
     }
     if from_user == to_user {
-        return Err(ApiError::BadRequest(
-            "payer and recipient must be different group members".into(),
-        ));
+        return Err(ApiError::BadRequest(Problem::SamePayerAndRecipient.into()));
     }
     Ok(())
 }
@@ -168,9 +169,7 @@ async fn fetch_schedule_in_tx(
         .bind(group_id)
         .fetch_optional(&mut **tx)
         .await?
-        .ok_or_else(|| {
-            ApiError::NotFound(format!("scheduled settlement {schedule_id} not found"))
-        })?;
+        .ok_or_else(|| ApiError::NotFound(Problem::ScheduleNotFound.into()))?;
     scheduled_from_row(&row)
 }
 
@@ -210,9 +209,7 @@ fn require_schedule_participants_active(
     to_user: Uuid,
 ) -> Result<(), ApiError> {
     if !members.contains(&from_user) || !members.contains(&to_user) {
-        return Err(ApiError::BadRequest(
-            "payer and recipient must both be active members of this group".into(),
-        ));
+        return Err(ApiError::BadRequest(Problem::PersonNotInGroup.into()));
     }
     Ok(())
 }
@@ -351,7 +348,7 @@ impl PgLedgerStore {
         let mut log = GroupLog::lock(&mut tx, group_id).await?;
         let members = fetch_member_ids(&mut tx, group_id).await?;
         if !members.contains(&actor_id) {
-            return Err(ApiError::Forbidden("not a member of this group".into()));
+            return Err(ApiError::Forbidden(Problem::NotAMember.into()));
         }
         require_schedule_participants_active(&members, input.from_user, input.to_user)?;
 
@@ -400,7 +397,7 @@ impl PgLedgerStore {
         let mut log = GroupLog::lock(&mut tx, group_id).await?;
         let members = fetch_member_ids(&mut tx, group_id).await?;
         if !members.contains(&actor_id) {
-            return Err(ApiError::Forbidden("not a member of this group".into()));
+            return Err(ApiError::Forbidden(Problem::NotAMember.into()));
         }
 
         let existing = fetch_schedule_in_tx(&mut tx, group_id, schedule_id, true).await?;
@@ -460,9 +457,7 @@ impl PgLedgerStore {
             .execute(self.pool())
             .await?;
         if res.rows_affected() == 0 {
-            return Err(ApiError::NotFound(format!(
-                "scheduled settlement {schedule_id} not found"
-            )));
+            return Err(ApiError::NotFound(Problem::ScheduleNotFound.into()));
         }
         Ok(())
     }

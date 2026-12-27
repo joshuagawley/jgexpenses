@@ -1,3 +1,4 @@
+use jgexpenses_domain::Problem;
 use std::borrow::Cow;
 
 use axum::extract::FromRequestParts;
@@ -70,7 +71,7 @@ async fn authenticate_dev(
             });
         }
         UserLookup::Deleted => {
-            return Err(ApiError::Unauthorized("account has been deleted".into()));
+            return Err(ApiError::Unauthorized(Problem::AccountDeleted.into()));
         }
         UserLookup::NotFound => {}
     }

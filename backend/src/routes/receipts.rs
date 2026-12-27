@@ -6,7 +6,7 @@ use axum::{
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use chrono::{DateTime, Utc};
-use jgexpenses_domain::LineItem;
+use jgexpenses_domain::{LineItem, Problem};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -18,7 +18,8 @@ use crate::{
     state::AppState,
 };
 
-pub const MAX_RECEIPT_BYTES: usize = 8 * 1024 * 1024;
+const MAX_RECEIPT_MB: u32 = 8;
+pub const MAX_RECEIPT_BYTES: usize = MAX_RECEIPT_MB as usize * 1024 * 1024;
 pub const MAX_RECEIPT_BODY_BYTES: usize = 12 * 1024 * 1024;
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -55,9 +56,7 @@ fn extension_for_content_type(
     RECEIPT_TYPES
         .into_iter()
         .find(|(_, known)| *known == content_type)
-        .ok_or_else(|| {
-            ApiError::BadRequest(format!("unsupported receipt content_type: {content_type}"))
-        })
+        .ok_or_else(|| ApiError::BadRequest(Problem::UnsupportedReceipt.into()))
 }
 
 fn content_type_for_key(object_key: &str) -> &'static str {
@@ -119,13 +118,19 @@ fn decode_receipt_payload(
         .map_err(|_| ApiError::BadRequest("invalid base64 receipt payload".into()))?;
     if bytes.is_empty() {
         return Err(ApiError::BadRequest(
-            "receipt payload must not be empty".into(),
+            Problem::ReceiptSize {
+                max_mb: MAX_RECEIPT_MB,
+            }
+            .into(),
         ));
     }
     if bytes.len() > MAX_RECEIPT_BYTES {
-        return Err(ApiError::BadRequest(format!(
-            "receipt exceeds {MAX_RECEIPT_BYTES} byte limit"
-        )));
+        return Err(ApiError::BadRequest(
+            Problem::ReceiptSize {
+                max_mb: MAX_RECEIPT_MB,
+            }
+            .into(),
+        ));
     }
     Ok((ext, canonical_ct, Bytes::from(bytes)))
 }

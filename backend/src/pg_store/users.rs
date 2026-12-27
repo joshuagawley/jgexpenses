@@ -1,7 +1,7 @@
 use std::{borrow::Cow, collections::HashMap, time::Instant};
 
 use chrono::{DateTime, Utc};
-use jgexpenses_domain::{EventKind, GroupEvent};
+use jgexpenses_domain::{EventKind, GroupEvent, Problem};
 use sqlx::{Row, postgres::PgRow, types::Json};
 use uuid::Uuid;
 
@@ -135,7 +135,7 @@ impl PgLedgerStore {
     ) -> Result<(UserAccount, bool), ApiError> {
         let deleted_at: Option<DateTime<Utc>> = existing.try_get("deleted_at")?;
         if deleted_at.is_some() {
-            return Err(ApiError::Unauthorized("account has been deleted".into()));
+            return Err(ApiError::Unauthorized(Problem::AccountDeleted.into()));
         }
         let id: Uuid = existing.try_get("id")?;
         let existing_name: String = existing.try_get("display_name")?;
@@ -300,7 +300,7 @@ impl PgLedgerStore {
         let profile = match self.lookup_user_by_id(user_id).await? {
             UserLookup::Active(member) => member,
             UserLookup::Deleted => {
-                return Err(ApiError::Unauthorized("account has been deleted".into()));
+                return Err(ApiError::Unauthorized(Problem::AccountDeleted.into()));
             }
             UserLookup::NotFound => fallback_profile,
         };
@@ -376,9 +376,9 @@ impl PgLedgerStore {
             record_due_before_leaving(tx, &mut log, user_id, Utc::now()).await?;
             let state = log.state(tx).await?;
             if state.net_balances().get(&user_id).is_some_and(|&b| b != 0) {
-                return Err(ApiError::Conflict(format!(
-                    "Settle your balance in \"{name}\" before deleting your account."
-                )));
+                return Err(ApiError::Conflict(
+                    Problem::AccountNotSettled { group: name }.into(),
+                ));
             }
             log.remove_member(tx, user_id, user_id).await?;
         }

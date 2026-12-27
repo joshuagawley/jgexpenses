@@ -1,7 +1,9 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 
-use jgexpenses_domain::{Currency, DomainError, Expense, FxRate, FxTable, GroupEvent, GroupState};
+use jgexpenses_domain::{
+    Currency, DomainError, Expense, FxRate, FxTable, GroupEvent, GroupState, Problem,
+};
 pub use jgexpenses_domain::{SplitSpec, SyncRequest, SyncRequestRef, SyncResponse, WeightedShare};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -25,6 +27,13 @@ pub use splitwise::{
 pub struct FailedCommand {
     pub event: GroupEvent,
     pub reason: String,
+    /// Missing from rejections saved by older versions.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "Problem::deserialize_known"
+    )]
+    pub problem: Option<Problem>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -43,6 +52,20 @@ pub enum SyncError {
 
     #[error(transparent)]
     Splitwise(#[from] SplitwiseError),
+}
+
+impl SyncError {
+    /// What to tell the user, unless this can only come from a bug.
+    #[must_use]
+    pub fn problem(&self) -> Option<Problem> {
+        match self {
+            Self::Domain(e) => e.problem(),
+            Self::Splitwise(e) => Some(e.problem()),
+            Self::ExpenseNotFound(_) | Self::SettlementNotFound(_) | Self::GroupMismatch { .. } => {
+                None
+            }
+        }
+    }
 }
 
 /// Sans-I/O offline sync engine for a single group.

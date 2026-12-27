@@ -8,7 +8,9 @@ use std::str::FromStr;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use jgexpenses_domain::csv::{UnterminatedQuote, parse_rfc4180};
-use jgexpenses_domain::{Currency, Decimal, GroupState, Money, SplitShare, parse_currency};
+use jgexpenses_domain::{
+    Currency, Decimal, GroupState, Money, Problem, SplitShare, parse_currency,
+};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -56,6 +58,49 @@ pub enum RowProblem {
     Payment,
     #[error("a share is larger than the cost")]
     Share,
+}
+
+impl SplitwiseError {
+    /// What to tell the user.
+    #[must_use]
+    pub fn problem(&self) -> Problem {
+        match self {
+            Self::Csv(_) => Problem::UnreadableCsv,
+            Self::NotSplitwise => Problem::NotSplitwise,
+            Self::TotalMismatch => Problem::SplitwiseTotals,
+            Self::BadMemberMapping => Problem::SplitwiseMembers,
+            Self::ForeignCurrency {
+                row,
+                currency,
+                base,
+            } => Problem::SplitwiseRowCurrency {
+                row: row.clone(),
+                base: base.clone(),
+                currency: currency.clone(),
+            },
+            Self::Row { row, problem } => {
+                let row = row.clone();
+                let count = |n: &usize| u32::try_from(*n).unwrap_or(u32::MAX);
+                match problem {
+                    RowProblem::ColumnCount { expected, found } => Problem::SplitwiseRowColumns {
+                        row,
+                        expected: count(expected),
+                        found: count(found),
+                    },
+                    RowProblem::Date(value)
+                    | RowProblem::Amount(value)
+                    | RowProblem::Currency(value) => Problem::SplitwiseRowValue {
+                        row,
+                        value: value.clone(),
+                    },
+                    RowProblem::Unbalanced => Problem::SplitwiseRowUnbalanced { row },
+                    RowProblem::SeveralPayers => Problem::SplitwiseRowPayers { row },
+                    RowProblem::Payment => Problem::SplitwiseRowPayment { row },
+                    RowProblem::Share => Problem::SplitwiseRowShare { row },
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

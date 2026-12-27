@@ -157,7 +157,7 @@ impl OidcVerifier {
         }
 
         let data = decode::<OidcClaims>(token, &decoding_key, &validation)
-            .map_err(|e| ApiError::Unauthorized(format!("JWT verification failed: {e}")))?;
+            .map_err(|e| ApiError::Unauthorized(format!("JWT verification failed: {e}").into()))?;
 
         Ok(data.claims)
     }
@@ -204,12 +204,12 @@ impl OidcVerifier {
             .get(&jwks_uri)
             .send()
             .await
-            .map_err(|e| ApiError::Unauthorized(format!("JWKS fetch failed: {e}")))?
+            .map_err(|e| ApiError::Unauthorized(format!("JWKS fetch failed: {e}").into()))?
             .error_for_status()
-            .map_err(|e| ApiError::Unauthorized(format!("JWKS endpoint error: {e}")))?
+            .map_err(|e| ApiError::Unauthorized(format!("JWKS endpoint error: {e}").into()))?
             .json()
             .await
-            .map_err(|e| ApiError::Unauthorized(format!("invalid JWKS payload: {e}")))?;
+            .map_err(|e| ApiError::Unauthorized(format!("invalid JWKS payload: {e}").into()))?;
 
         let entry = Arc::new(CachedJwks::from_jwks(jwks, jwks_uri));
         let mut guard = self.cache.write().await;
@@ -234,12 +234,14 @@ impl OidcVerifier {
             .get(&discovery_url)
             .send()
             .await
-            .map_err(|e| ApiError::Unauthorized(format!("OIDC discovery failed: {e}")))?
+            .map_err(|e| ApiError::Unauthorized(format!("OIDC discovery failed: {e}").into()))?
             .error_for_status()
-            .map_err(|e| ApiError::Unauthorized(format!("OIDC discovery error: {e}")))?
+            .map_err(|e| ApiError::Unauthorized(format!("OIDC discovery error: {e}").into()))?
             .json()
             .await
-            .map_err(|e| ApiError::Unauthorized(format!("invalid OIDC discovery payload: {e}")))?;
+            .map_err(|e| {
+                ApiError::Unauthorized(format!("invalid OIDC discovery payload: {e}").into())
+            })?;
 
         Ok(doc.jwks_uri)
     }

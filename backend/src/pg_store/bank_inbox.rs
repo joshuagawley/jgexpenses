@@ -1,3 +1,4 @@
+use jgexpenses_domain::Problem;
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -8,11 +9,9 @@ use crate::{
 
 use super::PgLedgerStore;
 
-fn require_affected(rows: u64, tx_id: Uuid) -> Result<(), ApiError> {
+fn require_affected(rows: u64) -> Result<(), ApiError> {
     if rows == 0 {
-        return Err(ApiError::NotFound(format!(
-            "bank transaction {tx_id} not found"
-        )));
+        return Err(ApiError::NotFound(Problem::BankTransactionNotFound.into()));
     }
     Ok(())
 }
@@ -117,7 +116,7 @@ impl PgLedgerStore {
         .execute(&self.pool)
         .await?;
 
-        require_affected(res.rows_affected(), tx_id)
+        require_affected(res.rows_affected())
     }
 
     pub async fn dismiss_bank_transaction(
@@ -135,6 +134,6 @@ impl PgLedgerStore {
         .execute(&self.pool)
         .await?;
 
-        require_affected(res.rows_affected(), tx_id)
+        require_affected(res.rows_affected())
     }
 }

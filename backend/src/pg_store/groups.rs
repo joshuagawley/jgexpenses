@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::Utc;
-use jgexpenses_domain::Currency;
+use jgexpenses_domain::{Currency, Problem};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -129,7 +129,7 @@ impl PgLedgerStore {
                 .bind(group_id)
                 .fetch_optional(&self.pool)
                 .await?
-                .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
+                .ok_or_else(|| ApiError::NotFound(Problem::GroupNotFound.into()))?;
 
         let base_raw: String = row.try_get("base_currency")?;
         let base_currency = parse_db_currency(&base_raw, "invalid currency in db")?;
@@ -213,11 +213,8 @@ impl PgLedgerStore {
         .fetch_optional(&mut *tx)
         .await?;
 
-        let (target_user_id,) = user_row.ok_or_else(|| {
-            ApiError::NotFound(
-                "No user found with that email — share an invite link instead.".into(),
-            )
-        })?;
+        let (target_user_id,) =
+            user_row.ok_or_else(|| ApiError::NotFound(Problem::NoAccountWithEmail.into()))?;
 
         log.add_member(&mut tx, actor_id, target_user_id, "member")
             .await?;
@@ -257,9 +254,7 @@ impl PgLedgerStore {
 
         let state = log.state(&mut tx).await?;
         if state.net_balances().values().any(|&bal| bal != 0) {
-            return Err(ApiError::Conflict(
-                "All group balances must be settled before deleting this group.".into(),
-            ));
+            return Err(ApiError::Conflict(Problem::GroupNotSettled.into()));
         }
 
         sqlx::query("DELETE FROM groups WHERE id = $1")
@@ -282,7 +277,7 @@ impl PgLedgerStore {
         let mut log = GroupLog::lock(&mut tx, group_id).await?;
         log.require_member(&mut tx, actor_id).await?;
         if !log.is_member(&mut tx, target_user_id).await? {
-            return Err(ApiError::NotFound("member not found in this group".into()));
+            return Err(ApiError::NotFound(Problem::MemberNotFound.into()));
         }
 
         record_due_before_leaving(&mut tx, &mut log, target_user_id, Utc::now()).await?;
@@ -293,9 +288,7 @@ impl PgLedgerStore {
             .copied()
             .unwrap_or(0);
         if target_balance != 0 {
-            return Err(ApiError::Conflict(
-                "Cannot remove a member with an unsettled balance. Settle up first.".into(),
-            ));
+            return Err(ApiError::Conflict(Problem::MemberNotSettled.into()));
         }
 
         let group_remains = log.remove_member(&mut tx, actor_id, target_user_id).await?;
@@ -317,11 +310,11 @@ impl PgLedgerStore {
         .bind(user_id)
         .fetch_optional(&self.pool)
         .await?
-        .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
+        .ok_or_else(|| ApiError::NotFound(Problem::GroupNotFound.into()))?;
 
         let is_member: bool = row.try_get("is_member")?;
         if !is_member {
-            return Err(ApiError::Forbidden("not a member of this group".into()));
+            return Err(ApiError::Forbidden(Problem::NotAMember.into()));
         }
         Ok(())
     }

@@ -1,6 +1,6 @@
 use axum::{Json, extract::State, http::StatusCode};
 use chrono::{DateTime, Utc};
-use jgexpenses_domain::GroupEvent;
+use jgexpenses_domain::{GroupEvent, Problem};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -117,13 +117,11 @@ pub async fn update_me(
 ) -> Result<Json<UserProfileResponse>, ApiError> {
     let display_name = req.display_name.trim().to_string();
     if display_name.is_empty() {
-        return Err(ApiError::BadRequest(
-            "display name must not be empty".into(),
-        ));
+        return Err(ApiError::BadRequest(Problem::DisplayNameEmpty.into()));
     }
     if display_name.chars().count() > 80 {
         return Err(ApiError::BadRequest(
-            "display name must be 80 characters or fewer".into(),
+            Problem::DisplayNameTooLong { max: 80 }.into(),
         ));
     }
     let updated = state

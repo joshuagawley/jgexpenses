@@ -87,7 +87,7 @@ pub async fn refresh_fx_rates(
 }
 
 fn path_currency(raw: &str) -> Result<Currency, ApiError> {
-    parse_currency(raw).map_err(|e| ApiError::BadRequest(e.to_string()))
+    parse_currency(raw).map_err(|e| ApiError::BadRequest((&e).into()))
 }
 
 #[utoipa::path(
@@ -118,7 +118,7 @@ pub async fn get_fx_rate(
         .rate_on(from, to, date)
         .await?
         .map(Json)
-        .ok_or_else(|| ApiError::NotFound(format!("no {from} to {to} rate for {date}")))
+        .ok_or_else(|| ApiError::NotFound(format!("no {from} to {to} rate for {date}").into()))
 }
 
 #[cfg(test)]

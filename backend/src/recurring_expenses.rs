@@ -4,8 +4,8 @@ use std::collections::{BTreeSet, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use jgexpenses_domain::{
-    Currency, DomainError, EventKind, FxSource, FxTable, GroupEvent, Money, RecurrenceFrequency,
-    ScheduledSettlementStatus, SplitSpec,
+    Currency, DomainError, EventKind, FxSource, FxTable, GroupEvent, Money, Problem,
+    RecurrenceFrequency, ScheduledSettlementStatus, SplitSpec,
 };
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow, types::Json};
 use uuid::Uuid;
@@ -79,15 +79,11 @@ impl Terms {
         }
         let amount = self.original_amount;
         if amount.amount_minor <= 0 {
-            return Err(ApiError::BadRequest(
-                "recurring expense amount must be positive".into(),
-            ));
+            return Err(ApiError::BadRequest(Problem::InvalidAmount.into()));
         }
         if amount.currency != base_currency && matches!(self.split, SplitSpec::Exact { .. }) {
             return Err(ApiError::BadRequest(
-                "exact amounts need the group's own currency, as the exchange rate changes \
-                 each time; split by shares instead"
-                    .into(),
+                Problem::ExactSplitNeedsGroupCurrency.into(),
             ));
         }
         let split = without_empty_shares(self.split);
@@ -113,15 +109,13 @@ impl Terms {
         if everyone_is_member(self.paid_by, &self.split, members) {
             Ok(())
         } else {
-            Err(ApiError::BadRequest(
-                "the payer and everyone in the split must be active members of this group".into(),
-            ))
+            Err(ApiError::BadRequest(Problem::PersonNotInGroup.into()))
         }
     }
 }
 
 fn bad_request(err: &DomainError) -> ApiError {
-    ApiError::BadRequest(err.to_string())
+    ApiError::BadRequest(err.into())
 }
 
 /// Drops people who owe nothing, so that their leaving does not pause the schedule.
@@ -181,8 +175,8 @@ const fn timing_of(expense: &RecurringExpense) -> Timing {
     }
 }
 
-fn not_found(id: Uuid) -> ApiError {
-    ApiError::NotFound(format!("recurring expense {id} not found"))
+fn not_found() -> ApiError {
+    ApiError::NotFound(Problem::ScheduleNotFound.into())
 }
 
 /// The expense for `due_date`, or `None` while its exchange rate is unknown.
@@ -356,7 +350,7 @@ impl PgLedgerStore {
             .bind(group_id)
             .fetch_optional(self.pool())
             .await?
-            .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
+            .ok_or_else(|| ApiError::NotFound(Problem::GroupNotFound.into()))?;
         parse_db_currency(&raw, "invalid currency in db")
     }
 
@@ -386,7 +380,7 @@ impl PgLedgerStore {
             .bind(group_id)
             .fetch_optional(self.pool())
             .await?
-            .ok_or_else(|| not_found(id))?;
+            .ok_or_else(not_found)?;
         from_row(&row)
     }
 
@@ -490,7 +484,7 @@ impl PgLedgerStore {
             .bind(group_id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or_else(|| not_found(id))?;
+            .ok_or_else(not_found)?;
         let existing = from_row(&row)?;
 
         let timing = timing_of(&existing).changed(
@@ -548,7 +542,7 @@ impl PgLedgerStore {
             .await?
             .rows_affected();
         if deleted == 0 {
-            return Err(not_found(id));
+            return Err(not_found());
         }
         Ok(())
     }

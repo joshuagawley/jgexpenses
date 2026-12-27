@@ -216,7 +216,7 @@ async fn sync_group_rejects_invalid_domain_events(pool: PgPool) {
     for (cmd, result) in invalid_commands.iter().zip(resp.results.iter()) {
         assert!(matches!(
             result,
-            CommandResult::Rejected { event_id, reason } if *event_id == cmd.event_id && !reason.is_empty()
+            CommandResult::Rejected { event_id, reason, .. } if *event_id == cmd.event_id && !reason.is_empty()
         ));
     }
 }
@@ -338,7 +338,7 @@ async fn sync_group_accepts_valid_commands_even_when_batch_contains_invalid_comm
     assert_eq!(cross_resp.new_seq, 2);
     assert!(matches!(
         &cross_resp.results[0],
-        CommandResult::Rejected { event_id, reason }
+        CommandResult::Rejected { event_id, reason, .. }
             if *event_id == valid_event.event_id && reason.contains("another group")
     ));
 }

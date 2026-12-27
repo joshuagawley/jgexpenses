@@ -4,17 +4,17 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use jgexpenses_domain::{
-    CommandResult, Currency, EventKind, GroupEvent, GroupState, parse_currency,
+    CommandResult, Currency, EventKind, GroupEvent, GroupState, Problem, parse_currency,
 };
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow, types::Json};
 use uuid::Uuid;
 
-use crate::error::ApiError;
+use crate::error::{ApiError, Reason};
 
 type Tx<'c> = Transaction<'c, Postgres>;
 
 pub(crate) fn parse_db_currency(raw: &str, context: &str) -> Result<Currency, ApiError> {
-    parse_currency(raw.trim()).map_err(|e| ApiError::Internal(format!("{context}: {e}")))
+    parse_currency(raw.trim()).map_err(|e| ApiError::Internal(format!("{context}: {e}").into()))
 }
 
 /// Reads a `seq, event_id, actor_id, payload, created_at` row.
@@ -47,7 +47,7 @@ impl GroupLog {
                 .bind(group_id)
                 .fetch_optional(&mut **tx)
                 .await?
-                .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
+                .ok_or_else(|| ApiError::NotFound(Problem::GroupNotFound.into()))?;
         let base_raw: String = row.try_get("base_currency")?;
         Ok(Self {
             group_id,
@@ -83,7 +83,7 @@ impl GroupLog {
         if self.is_member(tx, user_id).await? {
             Ok(())
         } else {
-            Err(ApiError::Forbidden("not a member of this group".into()))
+            Err(ApiError::Forbidden(Problem::NotAMember.into()))
         }
     }
 
@@ -239,7 +239,7 @@ impl GroupLog {
                 .into_iter()
                 .collect();
         if !members.contains(&actor_id) {
-            return Err(ApiError::Forbidden("not a member of this group".into()));
+            return Err(ApiError::Forbidden(Problem::NotAMember.into()));
         }
 
         let mut known = Self::known_events(tx, &commands).await?;
@@ -261,7 +261,7 @@ impl GroupLog {
                 (&verdict, bank_links.get(&event_id), &cmd.kind)
                 && !spend_bank_transaction(tx, actor_id, bank_tx_id, *expense_id).await?
             {
-                verdict = Err("This bank transaction has already been split or dismissed.".into());
+                verdict = Err(Problem::BankTransactionUsed.into());
             }
             match verdict {
                 Ok(Some(seq)) => results.push(CommandResult::Accepted { event_id, seq }),
@@ -274,7 +274,14 @@ impl GroupLog {
                     accepted.push(cmd);
                     results.push(CommandResult::Accepted { event_id, seq });
                 }
-                Err(reason) => results.push(CommandResult::Rejected { event_id, reason }),
+                Err(why) => {
+                    let (reason, problem) = why.into_parts();
+                    results.push(CommandResult::Rejected {
+                        event_id,
+                        reason,
+                        problem,
+                    });
+                }
             }
         }
         self.insert(tx, &accepted).await?;
@@ -290,7 +297,7 @@ impl GroupLog {
         members: &HashSet<Uuid>,
         known: &HashMap<Uuid, (Uuid, i64)>,
         state: Option<&GroupState>,
-    ) -> Result<Option<i64>, String> {
+    ) -> Result<Option<i64>, Reason> {
         if cmd.group_id != self.group_id {
             return Err("event group_id mismatch".into());
         }
@@ -300,7 +307,7 @@ impl GroupLog {
             None => {}
         }
         cmd.validate(actor_id, self.base_currency, members)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| Reason::from(&e))?;
 
         if let Some(state) = state
             && rewrites_balances(&cmd.kind)
@@ -314,11 +321,7 @@ impl GroupLog {
                     && before.get(&user_id).copied().unwrap_or(0) != balance
             });
             if reopens {
-                return Err(
-                    "This would change the balance of someone who has left the group. \
-                     Add them back first."
-                        .into(),
-                );
+                return Err(Problem::FormerMemberBalance.into());
             }
         }
         Ok(None)

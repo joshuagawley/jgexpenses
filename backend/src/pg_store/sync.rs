@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use chrono::{NaiveDate, Utc};
 use jgexpenses_domain::{
     CommandResult, Currency, DEFAULT_SYNC_PAGE_LIMIT, Decimal, FxRate, GroupEvent,
-    MAX_SYNC_PAGE_LIMIT, SyncRequest, SyncResponse,
+    MAX_SYNC_PAGE_LIMIT, Problem, SyncRequest, SyncResponse,
 };
 use sqlx::Row;
 use uuid::Uuid;
@@ -74,11 +74,11 @@ impl PgLedgerStore {
         .bind(actor_id)
         .fetch_optional(&self.pool)
         .await?
-        .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
+        .ok_or_else(|| ApiError::NotFound(Problem::GroupNotFound.into()))?;
 
         let is_member: bool = group_row.try_get("is_member")?;
         if !is_member {
-            return Err(ApiError::Forbidden("not a member of this group".into()));
+            return Err(ApiError::Forbidden(Problem::NotAMember.into()));
         }
 
         let base_raw: String = group_row.try_get("base_currency")?;

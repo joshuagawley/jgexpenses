@@ -247,9 +247,9 @@ fn strip_json_fence(raw: &str) -> &str {
 pub(crate) fn decode_llm_receipt_json(raw_json: &str) -> Result<ParsedReceipt, ApiError> {
     let cleaned = strip_json_fence(raw_json);
     let parsed: LlmParsedPayload = serde_json::from_str(cleaned)
-        .map_err(|e| ApiError::Internal(format!("invalid receipt parser JSON: {e}")))?;
+        .map_err(|e| ApiError::Internal(format!("invalid receipt parser JSON: {e}").into()))?;
     let currency = parse_currency(&parsed.currency)
-        .map_err(|e| ApiError::Internal(format!("unsupported currency from parser: {e}")))?;
+        .map_err(|e| ApiError::Internal(format!("unsupported currency from parser: {e}").into()))?;
     let items = parsed
         .items
         .into_iter()
@@ -311,22 +311,22 @@ async fn parse_with_llm(
         .json(&body)
         .send()
         .await
-        .map_err(|e| ApiError::Internal(format!("receipt parser request failed: {e}")))?;
+        .map_err(|e| ApiError::Internal(format!("receipt parser request failed: {e}").into()))?;
 
     if !resp.status().is_success() {
         let status = resp.status();
         let body_text = resp.text().await.unwrap_or_default();
         let snippet: String = body_text.chars().take(300).collect();
         tracing::warn!(%status, body = %snippet, "receipt parser returned non-success status");
-        return Err(ApiError::Internal(format!(
-            "receipt parser returned HTTP {status}"
-        )));
+        return Err(ApiError::Internal(
+            format!("receipt parser returned HTTP {status}").into(),
+        ));
     }
 
     let chat: LlmChatResponse = resp
         .json()
         .await
-        .map_err(|e| ApiError::Internal(format!("decode receipt parser response: {e}")))?;
+        .map_err(|e| ApiError::Internal(format!("decode receipt parser response: {e}").into()))?;
     let content = chat
         .choices
         .into_iter()

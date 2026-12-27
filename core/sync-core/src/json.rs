@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use jgexpenses_domain::{
-    DebtTransfer, DomainError, EventKind, Expense, FxRate, FxSource, LineItem, Money,
+    DebtTransfer, DomainError, EventKind, Expense, FxRate, FxSource, LineItem, Money, Problem,
     ReceiptDetails, ReceiptSplitInput, Settlement, parse_currency, simplify_debts, split_receipt,
     split_weighted_iter,
 };
@@ -51,6 +51,19 @@ pub fn event_summary(kind: &EventKind) -> &str {
         EventKind::ReceiptParsed { .. } => "Receipt scan",
         EventKind::MemberJoined { .. } => "Member joined",
         EventKind::MemberLeft { .. } => "Member left",
+    }
+}
+
+impl JsonApiError {
+    /// What to tell the user, unless this can only come from a bug.
+    #[must_use]
+    pub fn problem(&self) -> Option<Problem> {
+        match self {
+            Self::Domain(e) => e.problem(),
+            Self::Sync(e) => e.problem(),
+            Self::Splitwise(e) => Some(e.problem()),
+            Self::Json(_) | Self::IncompleteAmount | Self::InvalidExchangeRate => None,
+        }
     }
 }
 

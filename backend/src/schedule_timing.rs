@@ -2,7 +2,7 @@
 
 use chrono::{Datelike, Duration, NaiveDate};
 use jgexpenses_domain::{
-    RecurrenceFrequency, ScheduledSettlementStatus as Status, due_occurrences,
+    Problem, RecurrenceFrequency, ScheduledSettlementStatus as Status, due_occurrences,
     first_occurrence_on_or_after,
 };
 use sqlx::{Row, postgres::PgRow};
@@ -54,13 +54,14 @@ impl Timing {
         let status: String = row.try_get("status")?;
         Ok(Self {
             frequency: RecurrenceFrequency::parse_db(&frequency).map_err(|e| {
-                ApiError::Internal(format!("invalid schedule frequency in db: {e}"))
+                ApiError::Internal(format!("invalid schedule frequency in db: {e}").into())
             })?,
             start_date: row.try_get("start_date")?,
             end_date: row.try_get("end_date")?,
             next_run_date: row.try_get("next_run_date")?,
-            status: Status::parse_db(&status)
-                .map_err(|e| ApiError::Internal(format!("invalid schedule status in db: {e}")))?,
+            status: Status::parse_db(&status).map_err(|e| {
+                ApiError::Internal(format!("invalid schedule status in db: {e}").into())
+            })?,
         })
     }
 
@@ -95,9 +96,7 @@ impl Timing {
         }
         let next_run_date = first_occurrence_on_or_after(next.start_date, next.frequency, today)
             .filter(|date| next.end_date.is_none_or(|end| *date <= end))
-            .ok_or_else(|| {
-                ApiError::BadRequest("no future occurrences remain before the end date".into())
-            })?;
+            .ok_or_else(|| ApiError::BadRequest(Problem::NothingLeftToRepeat.into()))?;
         Ok(Self {
             next_run_date: Some(next_run_date),
             status: Status::Active,
@@ -130,18 +129,14 @@ impl Timing {
 
 fn check_start_age(start_date: NaiveDate, today: NaiveDate) -> Result<(), ApiError> {
     if start_date < today - Duration::days(MAX_PAST_START_DAYS) {
-        return Err(ApiError::BadRequest(
-            "start date cannot be more than 1 year in the past".into(),
-        ));
+        return Err(ApiError::BadRequest(Problem::StartDateTooEarly.into()));
     }
     Ok(())
 }
 
 fn check_order(start_date: NaiveDate, end_date: Option<NaiveDate>) -> Result<(), ApiError> {
     if end_date.is_some_and(|end| end < start_date) {
-        return Err(ApiError::BadRequest(
-            "end date must be on or after start date".into(),
-        ));
+        return Err(ApiError::BadRequest(Problem::EndDateBeforeStart.into()));
     }
     Ok(())
 }

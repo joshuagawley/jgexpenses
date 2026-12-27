@@ -1,4 +1,5 @@
 use chrono::{DateTime, Duration, Utc};
+use jgexpenses_domain::Problem;
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -92,7 +93,7 @@ impl PgLedgerStore {
             .await?;
 
         if res.rows_affected() == 0 {
-            return Err(ApiError::NotFound("Invite link not found.".into()));
+            return Err(ApiError::NotFound(Problem::InviteNotFound.into()));
         }
         Ok(())
     }
@@ -113,7 +114,7 @@ impl PgLedgerStore {
         .bind(code.trim())
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| ApiError::NotFound("Invite link not found.".into()))?;
+        .ok_or_else(|| ApiError::NotFound(Problem::InviteNotFound.into()))?;
 
         let group_id: Uuid = row.try_get("group_id")?;
         let expires_at: DateTime<Utc> = row.try_get("expires_at")?;
@@ -123,7 +124,7 @@ impl PgLedgerStore {
         let mut log = GroupLog::lock(&mut tx, group_id).await?;
 
         if expires_at < Utc::now() || max_uses.is_some_and(|m| use_count >= m) {
-            return Err(ApiError::BadRequest("Invite link has expired.".into()));
+            return Err(ApiError::BadRequest(Problem::InviteExpired.into()));
         }
 
         Self::ensure_user_exists(&mut tx, actor_id).await?;

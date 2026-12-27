@@ -3,32 +3,85 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use jgexpenses_domain::{DomainError, Problem};
 use serde::Serialize;
+
+/// Why a request failed, in English, and what a client should tell the user if they can help it.
+#[derive(Debug)]
+pub struct Reason {
+    text: String,
+    problem: Option<Problem>,
+}
+
+impl Reason {
+    pub fn into_parts(self) -> (String, Option<Problem>) {
+        (self.text, self.problem)
+    }
+}
+
+impl std::fmt::Display for Reason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl From<String> for Reason {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            problem: None,
+        }
+    }
+}
+
+impl From<&str> for Reason {
+    fn from(text: &str) -> Self {
+        text.to_owned().into()
+    }
+}
+
+impl From<Problem> for Reason {
+    fn from(problem: Problem) -> Self {
+        Self {
+            text: problem.to_string(),
+            problem: Some(problem),
+        }
+    }
+}
+
+impl From<&DomainError> for Reason {
+    fn from(e: &DomainError) -> Self {
+        Self {
+            text: e.to_string(),
+            problem: e.problem(),
+        }
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
     #[error("unauthorized: {0}")]
-    Unauthorized(String),
+    Unauthorized(Reason),
 
     #[error("forbidden: {0}")]
-    Forbidden(String),
+    Forbidden(Reason),
 
     #[error("not found: {0}")]
-    NotFound(String),
+    NotFound(Reason),
 
     #[error("bad request: {0}")]
-    BadRequest(String),
+    BadRequest(Reason),
 
     #[error("conflict: {0}")]
-    Conflict(String),
+    Conflict(Reason),
 
     #[error("internal error: {0}")]
-    Internal(String),
+    Internal(Reason),
 }
 
 impl From<sqlx::Error> for ApiError {
     fn from(err: sqlx::Error) -> Self {
-        Self::Internal(format!("database error: {err}"))
+        Self::Internal(format!("database error: {err}").into())
     }
 }
 
@@ -46,7 +99,11 @@ macro_rules! error_bodies {
             #[derive(Debug, Serialize, utoipa::ToSchema)]
             pub struct $body {
                 pub code: $code,
+                /// English, for logs and app versions that predate `problem`.
                 pub error: String,
+                /// What to tell the user, when there is more to say than that it failed.
+                #[serde(skip_serializing_if = "Option::is_none")]
+                pub problem: Option<Problem>,
             }
         )*
 
@@ -57,10 +114,11 @@ macro_rules! error_bodies {
                 }
             }
 
-            fn body(&self, error: String) -> Response {
+            fn body(self, error: String) -> Response {
                 match self {
-                    $(Self::$variant(_) => {
-                        Json($body { code: $code::$variant, error }).into_response()
+                    $(Self::$variant(reason) => {
+                        let problem = reason.problem;
+                        Json($body { code: $code::$variant, error, problem }).into_response()
                     })*
                 }
             }
@@ -131,5 +189,17 @@ mod tests {
             let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
             assert_eq!(body, serde_json::json!({ "code": code, "error": message }));
         }
+    }
+
+    #[tokio::test]
+    async fn a_failure_the_user_can_help_carries_its_problem() {
+        let resp =
+            ApiError::BadRequest(Problem::GroupNameTooLong { max: 80 }.into()).into_response();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            body["problem"],
+            serde_json::json!({ "code": "groupNameTooLong", "max": 80 })
+        );
     }
 }

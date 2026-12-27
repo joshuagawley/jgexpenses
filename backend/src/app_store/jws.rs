@@ -259,10 +259,10 @@ impl AppStoreVerifier {
     ) -> Result<VerifiedNotification, ApiError> {
         let payload_json = self
             .verify_jws_raw(signed_payload)
-            .map_err(|e| ApiError::Unauthorized(format!("invalid App Store JWS: {e}")))?;
+            .map_err(|e| ApiError::Unauthorized(format!("invalid App Store JWS: {e}").into()))?;
         let payload: ResponseBodyV2DecodedPayload = serde_json::from_value(payload_json.clone())
             .map_err(|e| {
-                ApiError::BadRequest(format!("invalid App Store notification payload: {e}"))
+                ApiError::BadRequest(format!("invalid App Store notification payload: {e}").into())
             })?;
 
         let (environment, bundle_id, app_apple_id) =
@@ -289,26 +289,35 @@ impl AppStoreVerifier {
         expected_env: AppStoreEnvironment,
     ) -> Result<(AppStoreEnvironment, String, Option<i64>), ApiError> {
         if !payload.version.starts_with('2') {
-            return Err(ApiError::BadRequest(format!(
-                "unsupported App Store notification version: {}",
-                payload.version
-            )));
+            return Err(ApiError::BadRequest(
+                format!(
+                    "unsupported App Store notification version: {}",
+                    payload.version
+                )
+                .into(),
+            ));
         }
         let meta = payload.metadata().ok_or_else(|| {
             ApiError::BadRequest("notification payload missing data/summary metadata".into())
         })?;
         if meta.environment != expected_env {
-            return Err(ApiError::BadRequest(format!(
-                "notification environment mismatch: expected {}, got {}",
-                expected_env.as_str(),
-                meta.environment.as_str()
-            )));
+            return Err(ApiError::BadRequest(
+                format!(
+                    "notification environment mismatch: expected {}, got {}",
+                    expected_env.as_str(),
+                    meta.environment.as_str()
+                )
+                .into(),
+            ));
         }
         if meta.bundle_id != self.bundle_id {
-            return Err(ApiError::BadRequest(format!(
-                "notification bundleId mismatch: expected {}, got {}",
-                self.bundle_id, meta.bundle_id
-            )));
+            return Err(ApiError::BadRequest(
+                format!(
+                    "notification bundleId mismatch: expected {}, got {}",
+                    self.bundle_id, meta.bundle_id
+                )
+                .into(),
+            ));
         }
         if expected_env == AppStoreEnvironment::Production
             && let Some(expected_id) = self.app_apple_id
@@ -344,11 +353,11 @@ impl AppStoreVerifier {
             return Ok((None, None));
         };
         let tx_json = self.verify_jws_raw(token).map_err(|e| {
-            ApiError::Unauthorized(format!("invalid signedTransactionInfo JWS: {e}"))
+            ApiError::Unauthorized(format!("invalid signedTransactionInfo JWS: {e}").into())
         })?;
         let tx: JwsTransactionDecodedPayload =
             serde_json::from_value(tx_json.clone()).map_err(|e| {
-                ApiError::BadRequest(format!("invalid signedTransactionInfo payload: {e}"))
+                ApiError::BadRequest(format!("invalid signedTransactionInfo payload: {e}").into())
             })?;
         if tx.bundle_id != self.bundle_id {
             return Err(ApiError::BadRequest("transaction bundleId mismatch".into()));
@@ -379,11 +388,13 @@ impl AppStoreVerifier {
         else {
             return Ok((None, None));
         };
-        let renewal_json = self
-            .verify_jws_raw(token)
-            .map_err(|e| ApiError::Unauthorized(format!("invalid signedRenewalInfo JWS: {e}")))?;
+        let renewal_json = self.verify_jws_raw(token).map_err(|e| {
+            ApiError::Unauthorized(format!("invalid signedRenewalInfo JWS: {e}").into())
+        })?;
         let renewal: JwsRenewalInfoDecodedPayload = serde_json::from_value(renewal_json.clone())
-            .map_err(|e| ApiError::BadRequest(format!("invalid signedRenewalInfo payload: {e}")))?;
+            .map_err(|e| {
+                ApiError::BadRequest(format!("invalid signedRenewalInfo payload: {e}").into())
+            })?;
         if let Some(env) = renewal.environment
             && env != expected_env
         {

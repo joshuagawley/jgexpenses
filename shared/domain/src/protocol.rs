@@ -4,7 +4,7 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{FxRate, GroupEvent};
+use crate::{FxRate, GroupEvent, Problem};
 
 pub const DEFAULT_SYNC_PAGE_LIMIT: u32 = 200;
 pub const MAX_SYNC_PAGE_LIMIT: u32 = 500;
@@ -61,8 +61,21 @@ pub struct SyncRequestRef<'a> {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum CommandResult {
-    Accepted { event_id: Uuid, seq: i64 },
-    Rejected { event_id: Uuid, reason: String },
+    Accepted {
+        event_id: Uuid,
+        seq: i64,
+    },
+    Rejected {
+        event_id: Uuid,
+        /// English, for logs and app versions that predate `problem`.
+        reason: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "Problem::deserialize_known"
+        )]
+        problem: Option<Problem>,
+    },
 }
 
 impl CommandResult {

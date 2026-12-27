@@ -5,7 +5,7 @@ use axum::{
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use jgexpenses_domain::{
-    Currency, Money, RecurrenceFrequency, ScheduledSettlementStatus, SplitSpec,
+    Currency, Money, Problem, RecurrenceFrequency, ScheduledSettlementStatus, SplitSpec,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -83,7 +83,13 @@ async fn require_rate(
         .rate_on(from, base, now.date_naive())
         .await?;
     rate.map(|_| ()).ok_or_else(|| {
-        ApiError::BadRequest(format!("no official exchange rate from {from} to {base}"))
+        ApiError::BadRequest(
+            Problem::NoExchangeRate {
+                from: from.code().to_owned(),
+                to: base.code().to_owned(),
+            }
+            .into(),
+        )
     })
 }
 

@@ -3,7 +3,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use jgexpenses_domain::Currency;
+use jgexpenses_domain::{Currency, Problem};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -81,7 +81,7 @@ pub async fn create_group(
 ) -> Result<(StatusCode, Json<CreateGroupResponse>), ApiError> {
     let name = req.name.trim().to_string();
     if name.is_empty() {
-        return Err(ApiError::BadRequest("group name must not be empty".into()));
+        return Err(ApiError::BadRequest(Problem::GroupNameEmpty.into()));
     }
     let group_id = Uuid::now_v7();
     let summary = state
@@ -134,11 +134,11 @@ pub async fn update_group(
 ) -> Result<Json<GroupSummary>, ApiError> {
     let name = req.name.trim().to_string();
     if name.is_empty() {
-        return Err(ApiError::BadRequest("group name must not be empty".into()));
+        return Err(ApiError::BadRequest(Problem::GroupNameEmpty.into()));
     }
     if name.chars().count() > 80 {
         return Err(ApiError::BadRequest(
-            "group name must be 80 characters or fewer".into(),
+            Problem::GroupNameTooLong { max: 80 }.into(),
         ));
     }
     let summary = state

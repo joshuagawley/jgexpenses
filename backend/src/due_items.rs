@@ -2,6 +2,7 @@
 
 use chrono::NaiveDate;
 use chrono::{DateTime, NaiveTime, Utc};
+use jgexpenses_domain::Problem;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -54,10 +55,9 @@ pub(crate) async fn record_due_before_leaving(
     .fetch_optional(&mut **tx)
     .await?;
     waiting.map_or(Ok(()), |description| {
-        Err(ApiError::Conflict(format!(
-            "\"{description}\" is due but waiting for an exchange rate. \
-             Try again later, or pause it first."
-        )))
+        Err(ApiError::Conflict(
+            Problem::DueExpenseNeedsRate { description }.into(),
+        ))
     })
 }
 

@@ -1,15 +1,16 @@
 use std::{collections::HashMap, str::FromStr};
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
-use jgexpenses_domain::{Currency, parse_currency};
+use jgexpenses_domain::{Currency, Problem, parse_currency};
 use rust_decimal::{Decimal, RoundingStrategy};
 use uuid::Uuid;
 
 use crate::error::ApiError;
 
-pub const MAX_STATEMENT_BYTES: usize = 5 * 1024 * 1024;
+const MAX_STATEMENT_MB: u32 = 5;
+pub const MAX_STATEMENT_BYTES: usize = MAX_STATEMENT_MB as usize * 1024 * 1024;
 pub const MAX_STATEMENT_BODY_BYTES: usize = 6 * 1024 * 1024;
-pub const MAX_STATEMENT_TRANSACTIONS: usize = 2_000;
+pub const MAX_STATEMENT_TRANSACTIONS: u32 = 2_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedBankTransaction {
@@ -66,14 +67,20 @@ pub fn parse_statement(
     bank_name_override: Option<&str>,
 ) -> Result<StatementParseResult, ApiError> {
     if content.len() > MAX_STATEMENT_BYTES {
-        return Err(ApiError::BadRequest(format!(
-            "statement exceeds {MAX_STATEMENT_BYTES} byte limit"
-        )));
+        return Err(ApiError::BadRequest(
+            Problem::StatementSize {
+                max_mb: MAX_STATEMENT_MB,
+            }
+            .into(),
+        ));
     }
     let trimmed = content.trim_start_matches('\u{feff}').trim();
     if trimmed.is_empty() {
         return Err(ApiError::BadRequest(
-            "statement file must not be empty".into(),
+            Problem::StatementSize {
+                max_mb: MAX_STATEMENT_MB,
+            }
+            .into(),
         ));
     }
 
@@ -336,7 +343,7 @@ fn resolve_csv_columns(headers: &[String], preset: CsvPreset) -> Result<CsvColum
             "started date",
         ],
     )
-    .ok_or_else(|| ApiError::BadRequest("CSV missing required date column".into()))?;
+    .ok_or_else(|| ApiError::BadRequest(Problem::StatementNoDate.into()))?;
 
     let merchant = match preset {
         CsvPreset::Monzo => find_col(headers, &["name", "description", "merchant"]),
@@ -358,7 +365,7 @@ fn resolve_csv_columns(headers: &[String], preset: CsvPreset) -> Result<CsvColum
             ],
         ),
     }
-    .ok_or_else(|| ApiError::BadRequest("CSV missing merchant/description column".into()))?;
+    .ok_or_else(|| ApiError::BadRequest(Problem::StatementNoMerchant.into()))?;
 
     let amount = find_col(
         headers,
@@ -376,9 +383,7 @@ fn resolve_csv_columns(headers: &[String], preset: CsvPreset) -> Result<CsvColum
         ],
     );
     if amount.is_none() && debit.is_none() {
-        return Err(ApiError::BadRequest(
-            "CSV missing amount or debit column".into(),
-        ));
+        return Err(ApiError::BadRequest(Problem::StatementNoAmount.into()));
     }
 
     Ok(CsvColumns {
@@ -516,10 +521,10 @@ fn parse_csv_statement(
     bank_name_override: Option<&str>,
 ) -> Result<StatementParseResult, ApiError> {
     let rows = jgexpenses_domain::csv::parse_rfc4180(content)
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(|_| ApiError::BadRequest(Problem::UnreadableCsv.into()))?;
     let header_row = rows
         .first()
-        .ok_or_else(|| ApiError::BadRequest("CSV statement has no header row".into()))?;
+        .ok_or_else(|| ApiError::BadRequest(Problem::StatementEmpty.into()))?;
     let headers: Vec<String> = header_row.iter().map(|h| norm_header(h)).collect();
     let preset = detect_csv_preset(&headers, filename, bank_name_override);
     let cols = resolve_csv_columns(&headers, preset)?;
@@ -532,10 +537,13 @@ fn parse_csv_statement(
 
     for row in rows.iter().skip(1) {
         if let Some(tx) = parse_csv_row(row, preset, &cols, &bank_name, &slug, &mut occurrences) {
-            if transactions.len() >= MAX_STATEMENT_TRANSACTIONS {
-                return Err(ApiError::BadRequest(format!(
-                    "statement exceeds {MAX_STATEMENT_TRANSACTIONS} transaction limit"
-                )));
+            if transactions.len() >= MAX_STATEMENT_TRANSACTIONS as usize {
+                return Err(ApiError::BadRequest(
+                    Problem::StatementTooLong {
+                        max: MAX_STATEMENT_TRANSACTIONS,
+                    }
+                    .into(),
+                ));
             }
             transactions.push(tx);
         } else {
@@ -544,9 +552,7 @@ fn parse_csv_statement(
     }
 
     if transactions.is_empty() && skipped_count == 0 {
-        return Err(ApiError::BadRequest(
-            "CSV statement contains no transaction rows".into(),
-        ));
+        return Err(ApiError::BadRequest(Problem::StatementEmpty.into()));
     }
 
     Ok(StatementParseResult {
@@ -617,10 +623,13 @@ fn parse_ofx_statement(
         if let Some(tx) =
             parse_ofx_block(block, default_currency, &bank_name, &slug, &mut occurrences)
         {
-            if transactions.len() >= MAX_STATEMENT_TRANSACTIONS {
-                return Err(ApiError::BadRequest(format!(
-                    "statement exceeds {MAX_STATEMENT_TRANSACTIONS} transaction limit"
-                )));
+            if transactions.len() >= MAX_STATEMENT_TRANSACTIONS as usize {
+                return Err(ApiError::BadRequest(
+                    Problem::StatementTooLong {
+                        max: MAX_STATEMENT_TRANSACTIONS,
+                    }
+                    .into(),
+                ));
             }
             transactions.push(tx);
         } else {
@@ -629,9 +638,7 @@ fn parse_ofx_statement(
     }
 
     if transactions.is_empty() && skipped_count == 0 {
-        return Err(ApiError::BadRequest(
-            "OFX statement contains no <STMTTRN> transactions".into(),
-        ));
+        return Err(ApiError::BadRequest(Problem::StatementEmpty.into()));
     }
 
     Ok(StatementParseResult {

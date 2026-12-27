@@ -1,3 +1,4 @@
+use jgexpenses_domain::Problem;
 use std::{path::Path, sync::Arc};
 
 use axum::body::Bytes;
@@ -75,8 +76,8 @@ fn object_path(key: &str) -> Result<ObjectPath, ApiError> {
 
 fn store_error(err: Error) -> ApiError {
     match err {
-        Error::NotFound { .. } => ApiError::NotFound("receipt object not found".into()),
-        err => ApiError::Internal(format!("receipt object store: {err}")),
+        Error::NotFound { .. } => ApiError::NotFound(Problem::ReceiptNotFound.into()),
+        err => ApiError::Internal(format!("receipt object store: {err}").into()),
     }
 }
 

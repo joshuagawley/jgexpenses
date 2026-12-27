@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use jgexpenses_domain::EventKind;
+use jgexpenses_domain::{EventKind, Problem};
 use sqlx::{Row, types::Json};
 use uuid::Uuid;
 
@@ -106,7 +106,7 @@ impl PgLedgerStore {
         .bind(Json(&parsed))
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| ApiError::NotFound(format!("receipt {receipt_id} not found")))?;
+        .ok_or_else(|| ApiError::NotFound(Problem::ReceiptNotFound.into()))?;
 
         let expense_id: Option<Uuid> = row.try_get("expense_id")?;
         if let Some(exp_id) = expense_id {
@@ -155,15 +155,15 @@ impl PgLedgerStore {
         .bind(receipt_id)
         .fetch_optional(&self.pool)
         .await?
-        .ok_or_else(|| ApiError::NotFound(format!("group {group_id} not found")))?;
+        .ok_or_else(|| ApiError::NotFound(Problem::GroupNotFound.into()))?;
 
         let is_member: bool = row.try_get("is_member")?;
         if !is_member {
-            return Err(ApiError::Forbidden("not a member of this group".into()));
+            return Err(ApiError::Forbidden(Problem::NotAMember.into()));
         }
 
         let id: Option<Uuid> = row.try_get("r_id")?;
-        let id = id.ok_or_else(|| ApiError::NotFound(format!("receipt {receipt_id} not found")))?;
+        let id = id.ok_or_else(|| ApiError::NotFound(Problem::ReceiptNotFound.into()))?;
         let parsed_payload: Option<Json<ParsedReceipt>> = row.try_get("r_parsed_payload")?;
 
         Ok(ReceiptRecord {

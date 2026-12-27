@@ -3,6 +3,7 @@ use axum::{
     extract::{Path, State},
 };
 use chrono::Utc;
+use jgexpenses_domain::Problem;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -51,7 +52,7 @@ pub async fn add_group_member(
 ) -> Result<Json<GroupSummary>, ApiError> {
     let email = req.email.trim();
     if email.is_empty() || !email.contains('@') {
-        return Err(ApiError::BadRequest("enter a valid email address".into()));
+        return Err(ApiError::BadRequest(Problem::InvalidEmail.into()));
     }
     let summary = state
         .store

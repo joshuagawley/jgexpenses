@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use jgexpenses_domain::{CommandResult, SyncRequest, SyncRequestRef, SyncResponse};
+use jgexpenses_domain::{CommandResult, Problem, SyncRequest, SyncRequestRef, SyncResponse};
 use uuid::Uuid;
 
 use crate::{FailedCommand, GroupSyncEngine, SyncError};
@@ -32,9 +32,9 @@ impl GroupSyncEngine {
     fn reconcile_outbox(
         &mut self,
         acked_ids: &HashSet<Uuid>,
-        mut rejected_reasons: HashMap<Uuid, String>,
+        mut rejections: HashMap<Uuid, (String, Option<Problem>)>,
     ) {
-        let mut failed_ids = (!rejected_reasons.is_empty()).then(|| {
+        let mut failed_ids = (!rejections.is_empty()).then(|| {
             self.failed
                 .iter()
                 .map(|fc| fc.event.event_id)
@@ -45,11 +45,15 @@ impl GroupSyncEngine {
             if acked_ids.contains(&cmd.event_id) {
                 continue;
             }
-            if let Some(reason) = rejected_reasons.remove(&cmd.event_id) {
+            if let Some((reason, problem)) = rejections.remove(&cmd.event_id) {
                 if let Some(seen_failed) = failed_ids.as_mut()
                     && seen_failed.insert(cmd.event_id)
                 {
-                    self.failed.push(FailedCommand { event: cmd, reason });
+                    self.failed.push(FailedCommand {
+                        event: cmd,
+                        reason,
+                        problem,
+                    });
                 }
                 continue;
             }
@@ -82,20 +86,24 @@ impl GroupSyncEngine {
                 self.committed.apply_owned(event);
             }
 
-            let mut rejected_reasons = HashMap::new();
+            let mut rejections = HashMap::new();
             for result in response.results {
                 match result {
                     CommandResult::Accepted { event_id, .. } => {
                         acked_ids.insert(event_id);
                     }
-                    CommandResult::Rejected { event_id, reason } => {
-                        rejected_reasons.insert(event_id, reason);
+                    CommandResult::Rejected {
+                        event_id,
+                        reason,
+                        problem,
+                    } => {
+                        rejections.insert(event_id, (reason, problem));
                     }
                 }
             }
 
             if !self.outbox.is_empty() {
-                self.reconcile_outbox(&acked_ids, rejected_reasons);
+                self.reconcile_outbox(&acked_ids, rejections);
             }
         }
 

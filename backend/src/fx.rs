@@ -65,17 +65,16 @@ impl FrankfurterFxProvider {
             .get(url)
             .send()
             .await
-            .map_err(|e| ApiError::Internal(format!("FX feed request failed: {e}")))?;
+            .map_err(|e| ApiError::Internal(format!("FX feed request failed: {e}").into()))?;
         if !resp.status().is_success() {
-            return Err(ApiError::Internal(format!(
-                "FX feed returned HTTP {}",
-                resp.status()
-            )));
+            return Err(ApiError::Internal(
+                format!("FX feed returned HTTP {}", resp.status()).into(),
+            ));
         }
         let body: FrankfurterResponse = resp
             .json()
             .await
-            .map_err(|e| ApiError::Internal(format!("decode FX feed payload: {e}")))?;
+            .map_err(|e| ApiError::Internal(format!("decode FX feed payload: {e}").into()))?;
 
         let mut out = BTreeMap::new();
         for (code, raw_num) in body.rates {
