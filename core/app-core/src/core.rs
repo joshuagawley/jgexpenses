@@ -313,10 +313,16 @@ impl AppCore {
 
     // --- Loading ---
 
-    async fn restore_engine(&self, keys: &StorageKeys, config: &GroupConfig) {
+    /// Reads a group's engine from this device, and whether what was saved could be read. `None` if
+    /// the group is already open or cannot be.
+    async fn restore_engine(
+        &self,
+        keys: &StorageKeys,
+        config: &GroupConfig,
+    ) -> Option<(GroupSyncEngine, bool)> {
         let id = &config.group_id;
         if self.state().engines.contains_key(id) {
-            return;
+            return None;
         }
         let (saved, readable) = match self.platform.storage_get(&keys.group(id)).await {
             Ok(None) => (None, true),
@@ -340,18 +346,11 @@ impl AppCore {
             }
         };
         // A new engine is empty, so the next sync reloads the whole group from the server.
-        let engine = match saved.map_or_else(|| new_engine(config), Ok) {
-            Ok(engine) => engine,
-            Err(e) => {
-                self.platform.warn(&format!("Cannot open group {id}: {e}"));
-                return;
-            }
-        };
-        let mut state = self.state();
-        state.engines.entry(id.clone()).or_insert(engine);
-        if !readable {
-            state.unreadable.insert(id.clone());
-        }
+        saved
+            .map_or_else(|| new_engine(config), Ok)
+            .inspect_err(|e| self.platform.warn(&format!("Cannot open group {id}: {e}")))
+            .ok()
+            .map(|engine| (engine, readable))
     }
 
     /// Opens the server's groups, or the saved ones without them. A list that a later change has
@@ -380,20 +379,30 @@ impl AppCore {
                 })
                 .collect(),
         };
+        let mut restored = Vec::new();
+        for config in &groups {
+            if let Some(engine) = self.restore_engine(&keys, config).await {
+                restored.push((config.group_id.clone(), engine));
+            }
+        }
         {
+            // Listed together with their engines, as other work can view the workspace at any time.
             let mut state = self.state();
             if fetched_at.is_some_and(|version| version != state.groups_version) {
                 return;
             }
+            for (id, (engine, readable)) in restored {
+                if !readable {
+                    state.unreadable.insert(id.clone());
+                }
+                state.engines.entry(id).or_insert(engine);
+            }
             state.groups_version += 1;
-            state.groups.clone_from(&groups);
+            state.groups = groups;
             state.snapshots.clear();
         }
         if fetched_at.is_some() {
             self.save_groups().await;
-        }
-        for config in &groups {
-            self.restore_engine(&keys, config).await;
         }
     }
 

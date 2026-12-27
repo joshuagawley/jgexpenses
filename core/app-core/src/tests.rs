@@ -1,6 +1,9 @@
 use std::collections::HashMap;
+use std::future::{Future as _, poll_fn};
+use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -30,6 +33,8 @@ struct Device {
     slept: Mutex<Vec<Duration>>,
     handler: Mutex<Option<Box<Handler>>>,
     unreadable_key: Mutex<Option<String>>,
+    /// Reading this key takes until it is cleared.
+    slow_key: Mutex<Option<String>>,
     token: Mutex<Option<String>>,
     otp: Mutex<Option<IdentityFailure>>,
     offline: AtomicBool,
@@ -187,6 +192,14 @@ impl Platform for Device {
         if lock(&self.unreadable_key).as_deref() == Some(key) {
             return Err("storage unavailable".to_owned());
         }
+        poll_fn(|_| {
+            if lock(&self.slow_key).as_deref() == Some(key) {
+                Poll::Pending
+            } else {
+                Poll::Ready(())
+            }
+        })
+        .await;
         Ok(self.get(key))
     }
     async fn storage_set(&self, key: &str, value: &str) -> Result<(), String> {
@@ -633,6 +646,34 @@ fn a_refresh_that_a_new_group_overtakes_keeps_the_group() {
 }
 
 // --- Validation and reporting ---
+
+#[test]
+fn an_expense_can_be_saved_while_a_refresh_opens_a_new_group() {
+    const NEW: &str = "0193b8a0-0000-7000-8000-0000000000bb";
+    let device = Device::new();
+    let app = device.open();
+    run(&app, json!({"op": "loadWorkspace"}));
+    device.serve(|r| {
+        let mut new = group(0);
+        new["group_id"] = json!(NEW);
+        (r.path == "/v1/groups").then(|| (200, json!({"groups": [group(0), new]})))
+    });
+    *lock(&device.slow_key) = Some(format!("jgexpenses:v4:{ME}:group:{NEW}"));
+
+    block_on(async {
+        let mut refresh = pin!(app.execute_json(r#"{"op": "refreshWorkspace"}"#));
+        let opening = poll_fn(|cx| Poll::Ready(refresh.as_mut().poll(cx).is_pending())).await;
+        assert!(opening);
+        let saved = app.execute_json(&dinner().to_string()).await.unwrap();
+        let saved: Value = serde_json::from_str(&saved).unwrap();
+        assert_eq!(saved["groups"][0]["entries"][0]["title"], "Dinner");
+
+        *lock(&device.slow_key) = None;
+        let refreshed: Value = serde_json::from_str(&refresh.await.unwrap()).unwrap();
+        assert_eq!(refreshed["groups"].as_array().unwrap().len(), 2);
+        assert_eq!(refreshed["totalPendingCount"], 1);
+    });
+}
 
 #[test]
 fn amounts_must_be_positive_whole_and_safe() {
