@@ -2,7 +2,7 @@
 
 use chrono::NaiveDate;
 use jgexpenses_domain::{
-    FxRate, Money, RecurrenceFrequency, ScheduledSettlementStatus, parse_currency,
+    FxRate, Money, Problem, RecurrenceFrequency, ScheduledSettlementStatus, parse_currency,
 };
 use jgexpenses_sync_core::SplitSpec;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -27,11 +27,7 @@ impl Amount {
     pub fn get(self) -> Result<i64, AppError> {
         self.0
             .filter(|minor| (1..=MAX_SAFE_INTEGER).contains(minor))
-            .ok_or_else(|| {
-                AppError::local(
-                    "Amount must be a positive whole number within the supported limit.",
-                )
-            })
+            .ok_or_else(|| AppError::local(Problem::InvalidAmount))
     }
 }
 
@@ -206,7 +202,7 @@ impl RecurringExpenseChanges {
         match (self.amount_minor, &self.currency) {
             (Some(amount), Some(currency)) => Ok(Some(money(amount, currency)?)),
             (None, None) => Ok(None),
-            _ => Err(AppError::local(
+            _ => Err(AppError::bug(
                 "The amount and its currency must change together.",
             )),
         }

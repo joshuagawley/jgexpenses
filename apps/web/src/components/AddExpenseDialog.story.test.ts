@@ -362,7 +362,7 @@ describe("AddExpenseDialog exchange rates", () => {
 
 describe("AddExpenseDialog for an expense shared with someone who has left", () => {
   const expenseWithFormerMember = (
-    payer: { readonly payerId: string; readonly payerName: string },
+    payer: { readonly payerId: string; readonly payerName: string; readonly payerIsMe: boolean },
     ...amounts: readonly [number, number]
   ) => ({
     id: "0193b8a0-0000-7000-8000-0000000000e1",
@@ -408,7 +408,11 @@ describe("AddExpenseDialog for an expense shared with someone who has left", () 
     await Effect.runPromise(
       Effect.gen(function* () {
         const play = yield* rename(
-          expenseWithFormerMember({ payerId: CURRENT_USER_ID, payerName: "You" }, 500, 500),
+          expenseWithFormerMember(
+            { payerId: CURRENT_USER_ID, payerName: "You", payerIsMe: true },
+            500,
+            500,
+          ),
         );
         expect(env.updated).toMatchObject([
           {
@@ -428,7 +432,11 @@ describe("AddExpenseDialog for an expense shared with someone who has left", () 
     await Effect.runPromise(
       Effect.gen(function* () {
         const play = yield* rename(
-          expenseWithFormerMember({ payerId: THIRD_USER, payerName: "Member" }, 300, 700),
+          expenseWithFormerMember(
+            { payerId: THIRD_USER, payerName: "Member", payerIsMe: false },
+            300,
+            700,
+          ),
         );
         yield* play.expect(HtmlLocator.role("combobox", { name: "Paid by" })).toHaveText("Member▾");
         expect(env.updated).toMatchObject([

@@ -88,7 +88,7 @@ impl AppCore {
                     summary,
                 })
             }
-            _ => Err(AppError::local("Not an import operation")),
+            _ => Err(AppError::bug("Not an import operation")),
         }
     }
 

@@ -5,15 +5,15 @@ use std::sync::Arc;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use jgexpenses_domain::{
-    DebtTransfer, Expense, FxSource, ReceiptDetails, Settlement, simplify_debts,
+    DebtTransfer, Expense, FxSource, Problem, ReceiptDetails, Settlement, simplify_debts,
 };
 use jgexpenses_sync_core::GroupSyncEngine;
-use jgexpenses_sync_core::json::event_summary;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api;
 use crate::auth::{AuthView, UserProfile};
+use crate::labels::Labels;
 
 /// A group member as saved on the device and shown to the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +157,7 @@ pub enum EntryKind {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)]
 pub struct LedgerEntry {
     pub id: String,
     pub group_id: String,
@@ -166,6 +167,7 @@ pub struct LedgerEntry {
     pub title: String,
     pub payer_id: String,
     pub payer_name: String,
+    pub payer_is_me: bool,
     /// Who a settlement went to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payee_id: Option<String>,
@@ -195,7 +197,8 @@ pub struct FailedSyncItem {
     pub group_id: String,
     pub group_name: String,
     pub summary: String,
-    pub reason: String,
+    /// Missing when a bug caused it, or when an older version saved it.
+    pub problem: Option<Problem>,
     pub iso_date: String,
 }
 
@@ -286,14 +289,6 @@ impl MemberProfile {
         };
         Self::new(self.user_id, name, self.email, self.is_me)
     }
-
-    fn short_name(&self) -> &str {
-        if self.is_me {
-            "You"
-        } else {
-            self.name.split(' ').next().unwrap_or(&self.name)
-        }
-    }
 }
 
 impl GroupConfig {
@@ -323,6 +318,7 @@ fn iso(at: DateTime<Utc>) -> String {
 }
 
 struct Projection<'a> {
+    labels: &'a Labels,
     config: &'a GroupConfig,
     me: &'a str,
     members: HashMap<&'a str, &'a MemberProfile>,
@@ -333,15 +329,18 @@ impl Projection<'_> {
     fn name(&self, id: &str) -> String {
         self.members
             .get(id)
-            .map_or("Member", |m| &m.name)
-            .to_owned()
+            .map_or(&self.labels.former_member, |m| {
+                if m.is_me { &self.labels.you } else { &m.name }
+            })
+            .clone()
     }
 
     fn short_name(&self, id: &str) -> String {
-        self.members
-            .get(id)
-            .map_or("Member", |m| m.short_name())
-            .to_owned()
+        let name = self.name(id);
+        match self.members.get(id) {
+            Some(m) if !m.is_me => name.split(' ').next().unwrap_or(&name).to_owned(),
+            _ => name,
+        }
     }
 
     fn breakdown(&self, member_id: &str, debts: &[DebtTransfer]) -> Vec<BreakdownLine> {
@@ -405,6 +404,7 @@ impl Projection<'_> {
             ),
             title: e.description.clone(),
             payer_name: self.short_name(&payer_id),
+            payer_is_me: payer_id == self.me,
             payer_id,
             payee_id: None,
             amount_minor: e.original_amount.amount_minor,
@@ -432,18 +432,24 @@ impl Projection<'_> {
     fn settlement(&self, id: Uuid, s: &Settlement) -> LedgerEntry {
         let (from, to) = (s.from.to_string(), s.to.to_string());
         let payer_name = self.short_name(&from);
-        let payee = if to == self.me {
-            "you".to_owned()
+        let template = if from == self.me {
+            &self.labels.you_paid
+        } else if to == self.me {
+            &self.labels.paid_you
         } else {
-            self.short_name(&to)
+            &self.labels.paid
         };
+        let title = template
+            .replace("{payee}", &self.short_name(&to))
+            .replace("{payer}", &payer_name);
         LedgerEntry {
             id: id.to_string(),
             group_id: self.config.group_id.clone(),
             group_name: self.config.name.clone(),
             kind: EntryKind::Settlement,
             iso_date: iso(s.created_at),
-            title: format!("{payer_name} paid {payee}"),
+            title,
+            payer_is_me: from == self.me,
             payer_id: from,
             payer_name,
             payee_id: Some(to),
@@ -467,7 +473,12 @@ impl Projection<'_> {
 }
 
 /// Builds the view of one group for the user `me`.
-pub fn project(config: &GroupConfig, engine: &GroupSyncEngine, me: &str) -> GroupSnapshot {
+pub fn project(
+    config: &GroupConfig,
+    engine: &GroupSyncEngine,
+    me: &str,
+    labels: &Labels,
+) -> GroupSnapshot {
     let state = engine.effective_state_cow();
     let net = state.net_balances();
     let debts = simplify_debts(&net);
@@ -477,6 +488,7 @@ pub fn project(config: &GroupConfig, engine: &GroupSyncEngine, me: &str) -> Grou
         id.and_then(|id| balances.get(&id)).copied().unwrap_or(0)
     };
     let view = Projection {
+        labels,
         config,
         me,
         members: config
@@ -514,7 +526,10 @@ pub fn project(config: &GroupConfig, engine: &GroupSyncEngine, me: &str) -> Grou
             .members
             .iter()
             .map(|m| MemberBalance {
-                profile: m.clone(),
+                profile: MemberProfile {
+                    name: view.name(&m.user_id),
+                    ..m.clone()
+                },
                 net_minor: balance_of(&net, Uuid::parse_str(&m.user_id).ok()),
                 breakdown: view.breakdown(&m.user_id, &debts),
             })
@@ -527,8 +542,8 @@ pub fn project(config: &GroupConfig, engine: &GroupSyncEngine, me: &str) -> Grou
                 event_id: failed.event.event_id,
                 group_id: config.group_id.clone(),
                 group_name: config.name.clone(),
-                summary: event_summary(&failed.event.kind).to_owned(),
-                reason: failed.reason.clone(),
+                summary: labels.change(&failed.event.kind).to_owned(),
+                problem: failed.problem.clone(),
                 iso_date: iso(failed.event.created_at),
             })
             .collect(),
@@ -614,7 +629,7 @@ mod tests {
             saved[key] = value.clone();
         }
         let engine: GroupSyncEngine = serde_json::from_value(saved).unwrap();
-        serde_json::to_value(project(&config(), &engine, ME)).unwrap()
+        serde_json::to_value(project(&config(), &engine, ME, &Labels::english())).unwrap()
     }
 
     fn event(kind: &Value) -> Value {
@@ -691,6 +706,7 @@ mod tests {
         let failed = json!({
             "event": event(&json!({"type": "expense_deleted", "expense_id": EXPENSE})),
             "reason": "user is not a member of this group",
+            "problem": {"code": "personNotInGroup"},
         });
         let group = view(
             &json!({}),
@@ -705,7 +721,7 @@ mod tests {
                 "groupId": GROUP,
                 "groupName": "Lisbon Trip",
                 "summary": "Expense deletion",
-                "reason": "user is not a member of this group",
+                "problem": {"code": "personNotInGroup"},
                 "isoDate": "2026-12-16T09:30:00Z",
             }])
         );

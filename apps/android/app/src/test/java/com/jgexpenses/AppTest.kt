@@ -2,8 +2,11 @@ package com.jgexpenses
 
 import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.AuthMode
+import com.jgexpenses.model.CoreJson
+import com.jgexpenses.model.FailedItem
 import com.jgexpenses.model.LedgerDate
 import com.jgexpenses.model.Money
+import com.jgexpenses.model.coreLabels
 import com.jgexpenses.platform.Cipher
 import com.jgexpenses.platform.DevicePlatform
 import com.jgexpenses.platform.DeviceStorage
@@ -142,17 +145,36 @@ class AppTest {
         assertEquals("JS", initialsOf("  Jane  Anne  Smith "))
     }
 
+    @Test
+    fun wordsWhatTheCoreReports() {
+        fun reason(problem: String) = CoreJson.decodeFromString<FailedItem>(
+            """{"eventId": "e", "groupId": "g", "groupName": "Trip", "summary": "Lunch", "problem": $problem}""",
+        ).reason(EnglishResources)
+
+        assertEquals("You are not a member of this group.", reason("""{"code": "notAMember"}"""))
+        assertEquals(
+            "There is no exchange rate from EUR to GBP.",
+            reason("""{"code": "noExchangeRate", "from": "EUR", "to": "GBP"}"""),
+        )
+        assertEquals(
+            "Receipt file must be between 1 byte and 8 MB.",
+            reason("""{"code": "receiptSize", "maxMb": 8}"""),
+        )
+        assertEquals("The server did not accept this change.", reason("null"))
+        assertEquals("The server did not accept this change.", reason("""{"code": "fromTheFuture"}"""))
+    }
+
     /** Runs the real Rust core through its Kotlin binding, against a port nothing listens on. */
     @Test
     fun aFirstLaunchOfflineAsksTheUserToSignIn() = runBlocking {
         val storage = DeviceStorage(folder.root, Reversed)
-        val model = AppModel(MobileApp(DevicePlatform("http://127.0.0.1:9", storage)))
+        val model = AppModel(MobileApp(DevicePlatform("http://127.0.0.1:9", storage), coreLabels(EnglishResources)))
 
         model.becameActive()
         assertEquals(AuthMode.Unauthenticated, model.state.value.workspace?.auth?.mode)
         assertNull(model.state.value.failure)
 
         assertFalse(model.sendCode("a@example.com"))
-        assertTrue(model.state.value.failure.orEmpty().contains("connection"))
+        assertTrue(model.state.value.failure?.invoke(EnglishResources).orEmpty().contains("connection"))
     }
 }

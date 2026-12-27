@@ -8,6 +8,7 @@ use uuid::Uuid;
 mod app;
 #[cfg(test)]
 mod tests;
+mod text;
 
 pub use app::{
     MobileApp, MobileAppError, MobileHttpRequest, MobileHttpResponse, MobileIdentityFailure,

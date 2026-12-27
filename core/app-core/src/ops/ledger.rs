@@ -1,7 +1,7 @@
 //! Changes to a group's ledger. These work offline and sync later.
 
 use chrono::Utc;
-use jgexpenses_domain::{LineItem, ReceiptSplitInput};
+use jgexpenses_domain::{LineItem, Problem, ReceiptSplitInput};
 use jgexpenses_sync_core::SplitSpec;
 use uuid::Uuid;
 
@@ -55,7 +55,7 @@ impl AppCore {
                 .await
             }
             Operation::ApplyReceiptSplit(split) => self.apply_receipt_split(split).await,
-            _ => Err(AppError::local("Not a ledger operation")),
+            _ => Err(AppError::bug("Not a ledger operation")),
         }
     }
 
@@ -85,7 +85,7 @@ impl AppCore {
             if let Some(row) = &bank_row
                 && !state.bank_inbox.iter().any(|b| b.id == *row)
             {
-                return Err(AppError::local("Bank transaction not found"));
+                return Err(AppError::local(Problem::BankTransactionNotFound));
             }
         }
         let split = match input.split {

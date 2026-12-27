@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use async_lock::Mutex as AsyncMutex;
 use futures_util::future::join;
 use futures_util::{StreamExt as _, TryStreamExt as _, stream};
-use jgexpenses_domain::{SyncResponse, parse_currency};
+use jgexpenses_domain::{Problem, SyncResponse, parse_currency};
 use jgexpenses_sync_core::GroupSyncEngine;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::api::{self, BankInbox, Groups};
 use crate::auth::{Auth, AuthMode};
 use crate::error::{AppError, ErrorKind};
+use crate::labels::Labels;
 use crate::platform::{HttpResponse, Platform};
 use crate::workspace::{
     BankTransaction, GroupConfig, GroupSnapshot, MemberProfile, Workspace, project,
@@ -103,13 +104,14 @@ fn lost_group(error: &AppError) -> bool {
 }
 
 fn unknown_group(group_id: &str) -> AppError {
-    AppError::local(format!("Unknown group {group_id}"))
+    AppError::bug(format!("Unknown group {group_id}"))
 }
 
 /// The application behind every client: one signed-in user's groups, kept usable offline.
 pub struct AppCore {
     pub(crate) platform: Arc<dyn Platform>,
     pub(crate) auth: Auth,
+    labels: Labels,
     state: Mutex<State>,
     /// Held while a group changes and is saved, so saves land in the order changes were made.
     changes: AsyncMutex<()>,
@@ -130,8 +132,9 @@ pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl AppCore {
     #[must_use]
-    pub fn new(platform: Arc<dyn Platform>) -> Self {
+    pub fn new(platform: Arc<dyn Platform>, labels: Labels) -> Self {
         Self {
+            labels,
             auth: Auth::new(Arc::clone(&platform)),
             platform,
             state: Mutex::default(),
@@ -613,10 +616,7 @@ impl AppCore {
         let advanced = {
             let mut state = self.state();
             if state.epoch != epoch {
-                return Err(AppError::new(
-                    ErrorKind::Network,
-                    "Sync stopped because the account changed.",
-                ));
+                return Err(AppError::new(ErrorKind::Network, Problem::AccountChanged));
             }
             let engine = state.engine(group_id)?;
             engine.apply_sync_response(response)?;
@@ -775,10 +775,11 @@ impl AppCore {
             let snapshot = if let Some(cached) = state.snapshots.get(id) {
                 Arc::clone(cached)
             } else {
-                let engine = state.engines.get(id).ok_or_else(|| {
-                    AppError::local(format!("Missing local state for group {id}"))
-                })?;
-                let built = Arc::new(project(config, engine, &user.user_id));
+                let engine = state
+                    .engines
+                    .get(id)
+                    .ok_or_else(|| AppError::bug(format!("Missing local state for group {id}")))?;
+                let built = Arc::new(project(config, engine, &user.user_id, &self.labels));
                 state.snapshots.insert(id.clone(), Arc::clone(&built));
                 built
             };

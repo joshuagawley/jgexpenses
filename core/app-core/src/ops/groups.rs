@@ -108,7 +108,7 @@ impl AppCore {
                     .await?;
                 self.forget_group(&group_id).await;
             }
-            _ => return Err(AppError::local("Not a group operation")),
+            _ => return Err(AppError::bug("Not a group operation")),
         }
         json(&self.workspace().await?)
     }
@@ -150,7 +150,7 @@ impl AppCore {
                 self.send("DELETE", &path, NO_BODY, 0).await?;
                 json(&())
             }
-            _ => Err(AppError::local("Not an invite operation")),
+            _ => Err(AppError::bug("Not an invite operation")),
         }
     }
 }

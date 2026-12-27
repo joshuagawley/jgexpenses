@@ -174,11 +174,11 @@ final class AppModel {
 
     private func report(_ error: any Error, during operation: Operation) async {
         let title = operation.failureTitle
-        guard case .Failed(let kind, let reason, _, _)? = error as? MobileAppError else {
-            failure = Failure(title: title, message: "Something went wrong. Please try again.")
+        guard case .Failed(let kind, let problem, _, _, _)? = error as? MobileAppError else {
+            failure = Failure(title: title, message: Problem.unexpected.text)
             return
         }
-        failure = Failure(title: title, message: reason)
+        failure = Failure(title: title, message: problem.text)
         if kind == "UnauthenticatedError", workspace?.auth.mode == .oidc {
             workspace = (try? await run(.signOut)) ?? workspace
         }
@@ -204,7 +204,7 @@ enum LoadFailure: Error { case offline, other }
 extension MobileAppError {
     var kind: String {
         switch self {
-        case .Failed(let kind, _, _, _): kind
+        case .Failed(let kind, _, _, _, _): kind
         }
     }
 }

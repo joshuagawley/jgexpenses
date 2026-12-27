@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::Utc;
+use jgexpenses_domain::Problem;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -164,26 +165,19 @@ fn jwt_expiry_ms(token: &str, now_ms: i64) -> i64 {
     exp().unwrap_or(now_ms + FALLBACK_TOKEN_LIFETIME_MS)
 }
 
-fn otp_error(failure: IdentityFailure, fallback: &str) -> AppError {
-    let message = match failure.code.as_deref() {
-        Some("TOO_MANY_ATTEMPTS") => "Too many attempts. Request a new code.".to_owned(),
-        Some("INVALID_OTP") => {
-            "That code is invalid or expired. Check your email or request a new one.".to_owned()
-        }
-        _ => failure
-            .message
-            .filter(|m| !m.is_empty())
-            .unwrap_or_else(|| fallback.to_owned()),
+fn otp_error(failure: IdentityFailure, refused: Problem) -> AppError {
+    let (kind, problem) = match failure.code.as_deref() {
+        _ if !failure.rejected => (ErrorKind::AuthRequest, Problem::Offline),
+        Some("TOO_MANY_ATTEMPTS") => (ErrorKind::OtpRejected, Problem::TooManyAttempts),
+        Some("INVALID_OTP") => (ErrorKind::OtpRejected, Problem::InvalidCode),
+        _ => (ErrorKind::OtpRejected, refused),
     };
-    let kind = if failure.rejected {
-        ErrorKind::OtpRejected
-    } else {
-        ErrorKind::AuthRequest
-    };
-    AppError {
-        code: failure.code,
-        ..AppError::new(kind, message)
+    let mut error = AppError::new(kind, problem);
+    if let Some(message) = failure.message.filter(|m| !m.is_empty()) {
+        error.message = message;
     }
+    error.code = failure.code;
+    error
 }
 
 struct AuthState {
@@ -477,16 +471,14 @@ impl Auth {
     }
 
     async fn neon_url(&self) -> Result<String, AppError> {
-        let config = self.ensure_config().await.ok_or_else(|| {
-            AppError::new(
-                ErrorKind::Network,
-                "Could not reach the server. Check your connection and try again.",
-            )
-        })?;
+        let config = self
+            .ensure_config()
+            .await
+            .ok_or_else(|| AppError::new(ErrorKind::Network, Problem::Offline))?;
         config.neon_auth_url.ok_or_else(|| {
             AppError::new(
                 ErrorKind::AuthNotConfigured,
-                "Email sign-in is not configured on this server.",
+                Problem::EmailSignInUnavailable,
             )
         })
     }
@@ -496,7 +488,7 @@ impl Auth {
         self.platform
             .identity_send_otp(&url, email.trim())
             .await
-            .map_err(|e| otp_error(e, "Could not send sign-in code."))
+            .map_err(|e| otp_error(e, Problem::CodeNotSent))
     }
 
     pub async fn verify_email_otp(&self, email: &str, otp: &str) -> Result<(), AppError> {
@@ -504,17 +496,12 @@ impl Auth {
         self.platform
             .identity_verify_otp(&url, email.trim(), otp.trim())
             .await
-            .map_err(|e| otp_error(e, "Invalid or expired code."))?;
+            .map_err(|e| otp_error(e, Problem::InvalidCode))?;
         let token = self
             .platform
             .identity_token(&url, true)
             .await
-            .ok_or_else(|| {
-                AppError::new(
-                    ErrorKind::TokenUnavailable,
-                    "Signed in, but could not retrieve an access token. Please try again.",
-                )
-            })?;
+            .ok_or_else(|| AppError::new(ErrorKind::TokenUnavailable, Problem::SignInIncomplete))?;
         let session = Session::from_jwt(token);
         self.write(SESSION_KEY, &session).await;
         self.state().credential = Credential::Oidc(session);

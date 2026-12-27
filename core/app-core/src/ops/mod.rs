@@ -31,7 +31,7 @@ impl AppCore {
     /// Runs an operation given as JSON tagged with `op`, and returns its result as JSON.
     pub async fn execute_json(&self, operation: &str) -> Result<String, AppError> {
         let operation = serde_json::from_str(operation)
-            .map_err(|e| AppError::local(format!("Invalid operation: {e}")))?;
+            .map_err(|e| AppError::bug(format!("Invalid operation: {e}")))?;
         self.execute(operation).await
     }
 

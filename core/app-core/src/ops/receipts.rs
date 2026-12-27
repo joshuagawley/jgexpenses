@@ -66,7 +66,7 @@ impl AppCore {
                     data_base64: image.data_base64,
                 });
             }
-            _ => return Err(AppError::local("Not a receipt operation")),
+            _ => return Err(AppError::bug("Not a receipt operation")),
         };
         self.sync_group(&group_id, false).await?;
         json(&self.workspace().await?)

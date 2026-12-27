@@ -506,7 +506,7 @@ describe("GroupLedger sync and resilience", () => {
               groupId: GROUP_TWINS,
               groupName: "Twins",
               summary: "Rejected lunch",
-              reason: "user is not a member of this group",
+              problem: { code: "notAMember" },
               isoDate: "2026-12-16T12:00:00Z",
             },
           ],
@@ -533,7 +533,7 @@ describe("GroupLedger sync and resilience", () => {
 
           s.expect(Locator.text("Could not sync 1 change")).toExist();
           s.expect(Locator.text("Rejected lunch")).toExist();
-          s.expect(Locator.text("user is not a member of this group")).toExist();
+          s.expect(Locator.text("You are not a member of this group.")).toExist();
 
           s.click(HtmlLocator.role("button", { name: "Dismiss" })).expectExact(DismissFailedSync);
           s.resolve(DismissFailedSync, base);

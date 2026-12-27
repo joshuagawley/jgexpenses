@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use jgexpenses_domain::Problem;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -111,11 +112,13 @@ pub struct ReceiptImage {
     pub data_base64: String,
 }
 
-/// Machine-readable failure sent with most 4xx responses.
+/// Sent with most failures.
 #[derive(Deserialize)]
 struct ErrorBody {
-    code: String,
+    /// English, for logs.
     error: String,
+    #[serde(default, deserialize_with = "Problem::deserialize_known")]
+    problem: Option<Problem>,
 }
 
 const MAX_BACKOFF_STEPS: u32 = 3;
@@ -127,27 +130,19 @@ const fn is_transient(status: u16) -> bool {
 /// Turns an error response into the failure the user should see.
 fn to_error(response: &HttpResponse) -> AppError {
     let status = response.status;
-    let detail = serde_json::from_str::<ErrorBody>(&response.body)
-        .ok()
-        .map(|b| {
-            if b.error.is_empty() {
-                format!("Request failed ({})", b.code)
-            } else {
-                b.error
-            }
-        });
-    let (kind, fallback) = match status {
-        401 => (
-            ErrorKind::Unauthenticated,
-            "Your session has expired. Please sign in again.".to_owned(),
-        ),
-        408 | 429 | 500.. => (
-            ErrorKind::Network,
-            format!("The server is unavailable ({status}). Try again shortly."),
-        ),
-        _ => (ErrorKind::ApiRejected, format!("Request failed ({status})")),
+    let body = serde_json::from_str::<ErrorBody>(&response.body).ok();
+    let (kind, general) = match status {
+        401 => (ErrorKind::Unauthenticated, Problem::SessionExpired),
+        408 | 429 | 500.. => (ErrorKind::Network, Problem::ServerUnavailable { status }),
+        _ => (ErrorKind::ApiRejected, Problem::RequestFailed { status }),
     };
-    AppError::new(kind, detail.unwrap_or(fallback)).with_status(status)
+    let (message, sent) = body.map_or_else(Default::default, |b| (b.error, b.problem));
+    let error = AppError::new(kind, sent.unwrap_or(general)).with_status(status);
+    if message.is_empty() {
+        error
+    } else {
+        error.with_message(message)
+    }
 }
 
 fn retry_after(response: &HttpResponse, now: DateTime<Utc>) -> Option<Duration> {
@@ -187,10 +182,7 @@ pub async fn send(
         }
         let response = result.map_err(|e| {
             platform.warn(&format!("{} {} failed: {e}", request.method, request.path));
-            AppError::new(
-                ErrorKind::Network,
-                "Network request failed. Check your connection and try again.",
-            )
+            AppError::new(ErrorKind::Network, Problem::Offline)
         })?;
         return if (200..300).contains(&response.status) {
             Ok(response)
@@ -216,7 +208,7 @@ pub fn request(
 
 pub fn decode<T: DeserializeOwned>(response: &HttpResponse) -> Result<T, AppError> {
     serde_json::from_str(&response.body)
-        .map_err(|e| AppError::local(format!("Invalid server response: {e}")))
+        .map_err(|e| AppError::bug(format!("Invalid server response: {e}")))
 }
 
 /// Escapes one path segment.

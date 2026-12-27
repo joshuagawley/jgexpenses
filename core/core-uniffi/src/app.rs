@@ -1,5 +1,8 @@
 //! The shared application (`jgexpenses-app-core`) for iOS and Android.
 
+// UniFFI errors cannot box their fields.
+#![allow(clippy::result_large_err)]
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,8 +10,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_timer::Delay;
 use jgexpenses_app_core::{
-    AppCore, AppError, HttpRequest, HttpResponse, IdentityFailure, Platform,
+    AppCore, AppError, HttpRequest, HttpResponse, IdentityFailure, Labels, Platform,
 };
+use jgexpenses_domain::Problem;
 
 /// `path` is relative to the server's origin, and `body` is JSON.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -184,6 +188,9 @@ pub enum MobileAppError {
     #[error("{reason}")]
     Failed {
         kind: String,
+        /// What to tell the user.
+        problem: Problem,
+        /// What went wrong, in English, for logs.
         reason: String,
         status: Option<u16>,
         code: Option<String>,
@@ -194,6 +201,7 @@ impl From<AppError> for MobileAppError {
     fn from(e: AppError) -> Self {
         Self::Failed {
             kind: e.kind.name().to_owned(),
+            problem: *e.problem,
             reason: e.message,
             status: e.status,
             code: e.code,
@@ -209,9 +217,9 @@ pub struct MobileApp {
 #[uniffi::export]
 impl MobileApp {
     #[uniffi::constructor]
-    pub fn new(platform: Arc<dyn MobilePlatform>) -> Self {
+    pub fn new(platform: Arc<dyn MobilePlatform>, labels: Labels) -> Self {
         Self {
-            core: AppCore::new(Arc::new(Device(platform))),
+            core: AppCore::new(Arc::new(Device(platform)), labels),
         }
     }
 
@@ -308,8 +316,26 @@ mod tests {
         }
     }
 
+    fn labels() -> Labels {
+        let text = str::to_owned;
+        Labels {
+            you: text("You"),
+            former_member: text("Member"),
+            you_paid: text("You paid {payee}"),
+            paid_you: text("{payer} paid you"),
+            paid: text("{payer} paid {payee}"),
+            expense_edit: text("Expense edit"),
+            expense_deletion: text("Expense deletion"),
+            settlement: text("Settlement"),
+            settlement_edit: text("Settlement edit"),
+            settlement_deletion: text("Settlement deletion"),
+            receipt_scan: text("Receipt scan"),
+            other_change: text("Other change"),
+        }
+    }
+
     fn execute(phone: Phone, operation: &Value) -> Result<String, MobileAppError> {
-        block_on(MobileApp::new(Arc::new(phone)).execute(operation.to_string()))
+        block_on(MobileApp::new(Arc::new(phone), labels()).execute(operation.to_string()))
     }
 
     #[test]

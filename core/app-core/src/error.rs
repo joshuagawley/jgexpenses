@@ -1,3 +1,4 @@
+use jgexpenses_domain::Problem;
 use serde::Serialize;
 
 /// Failure categories that clients branch on.
@@ -40,6 +41,9 @@ impl Serialize for ErrorKind {
 #[error("{message}")]
 pub struct AppError {
     pub kind: ErrorKind,
+    /// What to tell the user, who sees it in the app's language.
+    pub problem: Box<Problem>,
+    /// What went wrong, in English, for logs.
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<u16>,
@@ -48,17 +52,29 @@ pub struct AppError {
 }
 
 impl AppError {
-    pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+    pub fn new(kind: ErrorKind, problem: Problem) -> Self {
         Self {
             kind,
-            message: message.into(),
+            message: problem.to_string(),
+            problem: Box::new(problem),
             status: None,
             code: None,
         }
     }
 
-    pub fn local(message: impl Into<String>) -> Self {
-        Self::new(ErrorKind::LocalState, message)
+    /// A failure the user can do something about, found without asking the server.
+    pub fn local(problem: Problem) -> Self {
+        Self::new(ErrorKind::LocalState, problem)
+    }
+
+    /// A failure that only a bug can cause. The user is told that something went wrong.
+    pub fn bug(message: impl Into<String>) -> Self {
+        Self::local(Problem::Unexpected).with_message(message)
+    }
+
+    pub(crate) fn with_message(mut self, message: impl Into<String>) -> Self {
+        self.message = message.into();
+        self
     }
 
     pub(crate) fn with_status(mut self, status: u16) -> Self {
@@ -73,22 +89,38 @@ impl AppError {
     }
 }
 
-/// Failures inside the ledger engine and its JSON formats.
-macro_rules! local_from {
+/// Failures that only a bug can cause.
+macro_rules! bug_from {
     ($($source:ty),+ $(,)?) => {
         $(impl From<$source> for AppError {
             fn from(e: $source) -> Self {
-                Self::local(e.to_string())
+                Self::bug(e.to_string())
             }
         })+
     };
 }
 
-local_from!(
-    serde_json::Error,
-    uuid::Error,
+bug_from!(serde_json::Error, uuid::Error);
+
+/// Failures inside the ledger engine and its JSON formats.
+macro_rules! ledger_from {
+    ($($source:ty),+ $(,)?) => {
+        $(impl From<$source> for AppError {
+            fn from(e: $source) -> Self {
+                Self::local(e.problem().unwrap_or(Problem::Unexpected)).with_message(e.to_string())
+            }
+        })+
+    };
+}
+
+ledger_from!(
     jgexpenses_domain::DomainError,
     jgexpenses_sync_core::SyncError,
-    jgexpenses_sync_core::SplitwiseError,
     jgexpenses_sync_core::json::JsonApiError,
 );
+
+impl From<jgexpenses_sync_core::SplitwiseError> for AppError {
+    fn from(e: jgexpenses_sync_core::SplitwiseError) -> Self {
+        Self::local(e.problem()).with_message(e.to_string())
+    }
+}

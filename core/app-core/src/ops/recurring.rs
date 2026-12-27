@@ -187,7 +187,7 @@ impl AppCore {
                     recurring_expense_id,
                 })
             }
-            _ => Err(AppError::local("Not a recurring expense operation")),
+            _ => Err(AppError::bug("Not a recurring expense operation")),
         }
     }
 

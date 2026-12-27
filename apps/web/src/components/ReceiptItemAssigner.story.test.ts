@@ -35,6 +35,7 @@ const makeGroup = (
     title: "Tesco Express",
     payerId: CURRENT_USER_ID,
     payerName: "You",
+    payerIsMe: true,
     amountMinor: 1000,
     currency: "GBP",
     baseCurrency: "GBP",

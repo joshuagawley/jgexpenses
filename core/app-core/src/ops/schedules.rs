@@ -148,7 +148,7 @@ impl AppCore {
                     schedule_id,
                 })
             }
-            _ => Err(AppError::local("Not a schedule operation")),
+            _ => Err(AppError::bug("Not a schedule operation")),
         }
     }
 

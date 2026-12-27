@@ -37,6 +37,8 @@ import { ExpenseList } from "#/design/ExpenseRow.ts";
 import { GroupBalanceCard, OverallBalancesCard } from "#/design/GroupBalanceCard.ts";
 import { LedgerFilterBar, NoLedgerMatches } from "#/design/LedgerFilterBar.ts";
 import { ReceiptItemAssignerFeature, SettingsViewFeature } from "#/features/appFeatures.ts";
+import { messages } from "#/i18n/index.ts";
+import { problemText } from "#/i18n/problem.ts";
 import type { AppRoute } from "#/routes.ts";
 import { filterCurrencies, filterEntries, filterMembers } from "#/state/ledgerFilter.ts";
 import type { GroupSnapshot, WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
@@ -194,7 +196,11 @@ const renderFailedSyncBanner = (
                   h.div
                     .class("font-medium")
                     .children(showGroupName ? `${item.groupName}: ${item.summary}` : item.summary),
-                  h.div.class("text-small").children(item.reason),
+                  h.div
+                    .class("text-small")
+                    .children(
+                      item.problem ? problemText(item.problem) : messages.errors.changeRefused,
+                    ),
                 ),
               Button(h, {
                 variant: "secondary",

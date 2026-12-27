@@ -198,7 +198,7 @@ struct CoreTests {
         let platform = DevicePlatform(
             origin: "http://127.0.0.1:9", directory: directory,
             secrets: SecureStore(service: "com.jgexpenses.tests"))
-        let model = AppModel(app: MobileApp(platform: platform))
+        let model = AppModel(app: MobileApp(platform: platform, labels: .localized()))
 
         await model.becameActive()
         #expect(model.workspace?.auth.mode == .unauthenticated)
@@ -231,7 +231,8 @@ final class FailingApp: MobileAppProtocol {
     init(kind: String) { self.kind = kind }
 
     func execute(operation: String) async throws -> String {
-        throw MobileAppError.Failed(kind: kind, reason: "Reason", status: nil, code: nil)
+        throw MobileAppError.Failed(
+            kind: kind, problem: .notAMember, reason: "For logs", status: nil, code: nil)
     }
 }
 
@@ -239,7 +240,7 @@ final class FailingApp: MobileAppProtocol {
 struct FetchTests {
     @Test(arguments: [
         ("NetworkError", LoadFailure.offline, nil),
-        ("ApiError", .other, Failure(title: "Could not load the invite links", message: "Reason")),
+        ("ApiError", .other, Failure(title: "Could not load the invite links", message: "You are not a member of this group.")),
     ])
     func alertsUnlessOffline(kind: String, failure: LoadFailure, alert: Failure?) async {
         let model = AppModel(app: FailingApp(kind: kind))
@@ -247,6 +248,27 @@ struct FetchTests {
 
         #expect(throws: failure) { try result.get() }
         #expect(model.failure == alert)
+    }
+}
+
+struct ProblemTests {
+    private func reason(_ problem: String) throws -> String {
+        let json = #"{"eventId": "e", "groupId": "g", "groupName": "Trip", "summary": "Lunch", "problem": \#(problem)}"#
+        return try JSONDecoder().decode(FailedItem.self, from: Data(json.utf8)).reason
+    }
+
+    @Test func wordsWhatTheCoreReports() throws {
+        #expect(try reason(#"{"code": "notAMember"}"#) == "You are not a member of this group.")
+        #expect(
+            try reason(#"{"code": "noExchangeRate", "from": "EUR", "to": "GBP"}"#)
+                == "There is no exchange rate from EUR to GBP.")
+        #expect(
+            try reason(#"{"code": "receiptSize", "maxMb": 8}"#) == "Receipt file must be between 1 byte and 8 MB.")
+    }
+
+    @Test(arguments: ["null", #"{"code": "fromTheFuture"}"#])
+    func fallsBackForAnythingElse(problem: String) throws {
+        #expect(try reason(problem) == "The server did not accept this change.")
     }
 }
 

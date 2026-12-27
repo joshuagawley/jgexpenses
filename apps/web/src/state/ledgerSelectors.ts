@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { formatRate } from "#/design/MoneyText.ts";
+import { Problem } from "#/i18n/problem.ts";
 import { AuthState, UserProfile } from "#/state/session.ts";
 
 export const BreakdownLine = Schema.Struct({
@@ -150,6 +151,7 @@ export const LedgerEntry = Schema.Struct({
   title: Schema.String,
   payerId: Schema.String,
   payerName: Schema.String,
+  payerIsMe: Schema.Boolean,
   /** Who a settlement went to. */
   payeeId: Schema.optional(Schema.String),
   amountMinor: Schema.Number,
@@ -176,7 +178,8 @@ export const FailedSyncItem = Schema.Struct({
   groupId: Schema.String,
   groupName: Schema.String,
   summary: Schema.String,
-  reason: Schema.String,
+  /** Missing when a bug caused it, or when an older version saved it. */
+  problem: Schema.NullOr(Problem),
   isoDate: Schema.String,
 });
 export type FailedSyncItem = typeof FailedSyncItem.Type;

@@ -6,12 +6,15 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::Utc;
 use futures_executor::block_on;
+use jgexpenses_domain::Problem;
 use serde_json::{Value, json};
 
 use crate::auth::{CONFIG_KEY, DEV_DEFAULT_USER_ID as ME, DEV_USER_KEY, PROFILE_KEY, SESSION_KEY};
 use crate::core::lock;
 use crate::workspace::GroupConfig;
-use crate::{AppCore, AppError, ErrorKind, HttpRequest, HttpResponse, IdentityFailure, Platform};
+use crate::{
+    AppCore, AppError, ErrorKind, HttpRequest, HttpResponse, IdentityFailure, Labels, Platform,
+};
 
 const BOB: &str = "00000000-0000-0000-0000-0000000000b0";
 const GROUP: &str = "0193b8a0-0000-7000-8000-0000000000aa";
@@ -161,7 +164,7 @@ impl Device {
     }
 
     fn open(self: &Arc<Self>) -> AppCore {
-        AppCore::new(Arc::clone(self) as Arc<dyn Platform>)
+        AppCore::new(Arc::clone(self) as Arc<dyn Platform>, Labels::english())
     }
 }
 
@@ -402,7 +405,7 @@ fn a_split_bank_row_stays_out_of_the_inbox_until_it_syncs() {
     assert_eq!(reopened["bankInbox"], json!([]));
 
     let again = try_run(&app, split).unwrap_err();
-    assert_eq!(again.message, "Bank transaction not found");
+    assert_eq!(*again.problem, Problem::BankTransactionNotFound);
 }
 
 #[test]
@@ -513,7 +516,11 @@ fn sync_retries_transient_failures_but_not_rejections() {
         r.path.ends_with("/sync").then(|| {
             (
                 400,
-                json!({"code": "bad_request", "error": "bad request: invalid splits"}),
+                json!({
+                    "code": "bad_request",
+                    "error": "bad request: invalid splits",
+                    "problem": {"code": "splitMismatch"},
+                }),
             )
         })
     });
@@ -521,6 +528,7 @@ fn sync_retries_transient_failures_but_not_rejections() {
     assert_eq!(rejected.kind, ErrorKind::ApiRejected);
     assert_eq!(rejected.status, Some(400));
     assert_eq!(rejected.message, "bad request: invalid splits");
+    assert_eq!(*rejected.problem, Problem::SplitMismatch);
     assert_eq!(device.sent("POST", "/sync").len(), 5);
 }
 
@@ -532,10 +540,7 @@ fn an_expired_session_is_reported_as_such() {
     device.serve(|r| (r.path == "/v1/groups").then_some((401, Value::Null)));
     let error = try_run(&app, json!({"op": "refreshWorkspace"})).unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unauthenticated);
-    assert_eq!(
-        error.message,
-        "Your session has expired. Please sign in again."
-    );
+    assert_eq!(*error.problem, Problem::SessionExpired);
 }
 
 /// Another member can delete a group, or remove this user from it, after the list was fetched.
@@ -590,7 +595,7 @@ fn a_sync_that_outlives_its_account_changes_nothing() {
         })
     });
     let error = try_run(&app, json!({"op": "syncAllGroups"})).unwrap_err();
-    assert_eq!(error.message, "Sync stopped because the account changed.");
+    assert_eq!(*error.problem, Problem::AccountChanged);
     assert_eq!(device.get(&group_key()), saved);
 }
 
@@ -642,10 +647,7 @@ fn amounts_must_be_positive_whole_and_safe() {
         expense["amountMinor"] = invalid.clone();
         let error = try_run(&app, expense).unwrap_err();
         assert_eq!(error.kind, ErrorKind::LocalState);
-        assert!(
-            error.message.starts_with("Amount must be"),
-            "{invalid}: {error}"
-        );
+        assert_eq!(*error.problem, Problem::InvalidAmount, "{invalid}");
     }
 }
 
@@ -656,21 +658,21 @@ fn bugs_are_reported_once_and_expected_failures_never() {
     let report = |op: &str, error: AppError| {
         block_on(app.report_error(&json!({"op": op}).to_string(), &error));
     };
-    let broken = AppError::local("snapshot decode failed");
+    let broken = AppError::bug("snapshot decode failed");
     report("syncAllGroups", broken.clone());
     report("syncAllGroups", broken.clone());
     report("loadDayRate", broken);
     report(
         "syncAllGroups",
-        AppError::new(ErrorKind::Network, "offline"),
+        AppError::new(ErrorKind::Network, Problem::Offline),
     );
     report(
         "loadWorkspace",
-        AppError::new(ErrorKind::Unauthenticated, "expired"),
+        AppError::new(ErrorKind::Unauthenticated, Problem::SessionExpired),
     );
     report(
         "createGroup",
-        AppError::new(ErrorKind::ApiRejected, "bad").with_status(400),
+        AppError::new(ErrorKind::ApiRejected, Problem::InviteExpired).with_status(400),
     );
     assert_eq!(
         device.sent("POST", "/v1/client-errors"),
@@ -684,7 +686,7 @@ fn bugs_are_reported_once_and_expected_failures_never() {
             json!({
                 "operation": "createGroup",
                 "kind": "ApiRejectedError",
-                "message": "bad",
+                "message": "Invite link has expired.",
                 "status": 400,
             }),
         ]
@@ -1061,10 +1063,7 @@ fn email_sign_in_explains_what_went_wrong() {
     serve_auth(&device, auth_config(None, false, &[]));
     let error = try_run(&device.open(), send.clone()).unwrap_err();
     assert_eq!(error.kind, ErrorKind::AuthNotConfigured);
-    assert_eq!(
-        error.message,
-        "Email sign-in is not configured on this server."
-    );
+    assert_eq!(*error.problem, Problem::EmailSignInUnavailable);
 
     serve_auth(
         &device,
@@ -1080,7 +1079,7 @@ fn email_sign_in_explains_what_went_wrong() {
     });
     let rejected = try_run(&app, verify.clone()).unwrap_err();
     assert_eq!(rejected.kind, ErrorKind::OtpRejected);
-    assert!(rejected.message.starts_with("That code is invalid"));
+    assert_eq!(*rejected.problem, Problem::InvalidCode);
 
     *lock(&device.otp) = None;
     let missing = try_run(&app, verify.clone()).unwrap_err();

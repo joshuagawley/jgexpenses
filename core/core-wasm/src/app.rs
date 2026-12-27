@@ -150,7 +150,7 @@ impl Platform for Browser {
     }
 }
 
-/// Errors cross as JSON: `{kind, message, status?, code?}`.
+/// Errors cross as JSON: `{kind, problem, message, status?, code?}`.
 fn to_js(error: &AppError) -> JsValue {
     JsValue::from_str(&serde_json::to_string(error).unwrap_or_else(|e| e.to_string()))
 }
@@ -162,14 +162,16 @@ pub struct WasmApp {
 
 #[wasm_bindgen]
 impl WasmApp {
+    /// `labels` is the JSON of `jgexpenses_app_core::Labels`.
     #[wasm_bindgen(constructor)]
-    #[must_use]
     // Browser handles are not `Send`, and WASM has one thread, so the `Arc` is never shared.
     #[allow(clippy::arc_with_non_send_sync)]
-    pub fn new(host: AppHost) -> Self {
-        Self {
-            core: Arc::new(AppCore::new(Arc::new(Browser(host)))),
-        }
+    pub fn new(host: AppHost, labels: &str) -> Result<Self, JsValue> {
+        let labels =
+            serde_json::from_str(labels).map_err(|e| to_js(&AppError::bug(e.to_string())))?;
+        Ok(Self {
+            core: Arc::new(AppCore::new(Arc::new(Browser(host)), labels)),
+        })
     }
 
     /// Runs an operation given as JSON tagged with `op`. Resolves to the result as JSON.
@@ -193,7 +195,7 @@ impl WasmApp {
 #[wasm_bindgen]
 pub fn check_upload(kind: &str, name: &str, mime_type: &str, size: usize) -> Result<(), JsValue> {
     let kind: UploadKind =
-        serde_json::from_value(kind.into()).map_err(|e| to_js(&AppError::local(e.to_string())))?;
+        serde_json::from_value(kind.into()).map_err(|e| to_js(&AppError::bug(e.to_string())))?;
     jgexpenses_app_core::check_upload(kind, name, mime_type, size)
         .map(drop)
         .map_err(|e| to_js(&e))

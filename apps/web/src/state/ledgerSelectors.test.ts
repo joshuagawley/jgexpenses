@@ -10,6 +10,7 @@ const entry: LedgerEntry = {
   title: "Airport Coffee",
   payerId: "u-1",
   payerName: "You",
+  payerIsMe: true,
   amountMinor: 1000,
   currency: "USD",
   baseCurrency: "EUR",

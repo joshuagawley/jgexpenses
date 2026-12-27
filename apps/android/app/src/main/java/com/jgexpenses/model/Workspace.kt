@@ -1,9 +1,11 @@
 package com.jgexpenses.model
 
+import android.content.res.Resources
 import androidx.annotation.StringRes
 import com.jgexpenses.R
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import uniffi.jgexpenses_core_uniffi.Problem
 
 // What the core returns; see `core/app-core/src/workspace.rs`. Only fields the app shows are listed.
 
@@ -173,8 +175,12 @@ data class FailedItem(
     val groupId: String,
     val groupName: String,
     val summary: String,
-    val reason: String,
-)
+    /** Missing when a bug caused it, or when an older version saved it. */
+    @Serializable(ProblemSerializer::class) val problem: Problem? = null,
+) {
+    fun reason(resources: Resources): String =
+        problem?.text(resources) ?: resources.getString(R.string.problem_change_refused)
+}
 
 @Serializable
 data class Receipt(

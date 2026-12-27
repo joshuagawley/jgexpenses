@@ -1,10 +1,11 @@
+use jgexpenses_domain::Problem;
 use serde::Deserialize;
 
 use crate::error::AppError;
 
 const MIB: usize = 1024 * 1024;
-const MAX_TEXT_BYTES: usize = 5 * MIB;
-const MAX_RECEIPT_BYTES: usize = 8 * MIB;
+const MAX_TEXT_MB: u32 = 5;
+const MAX_RECEIPT_MB: u32 = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,30 +44,33 @@ pub fn check_upload(
     mime_type: &str,
     size: usize,
 ) -> Result<&'static str, AppError> {
-    let (content_type, max, message) = match kind {
+    let (content_type, max_mb, wrong_size) = match kind {
         UploadKind::Receipt => (
-            receipt_type(name, mime_type).ok_or_else(|| {
-                AppError::local(
-                    "Unsupported receipt format. Choose a JPEG, PNG, WebP, or text file.",
-                )
-            })?,
-            MAX_RECEIPT_BYTES,
-            "Receipt file must be between 1 byte and 8 MB.",
+            receipt_type(name, mime_type)
+                .ok_or_else(|| AppError::local(Problem::UnsupportedReceipt))?,
+            MAX_RECEIPT_MB,
+            Problem::ReceiptSize {
+                max_mb: MAX_RECEIPT_MB,
+            },
         ),
         UploadKind::Statement => (
             "text/plain",
-            MAX_TEXT_BYTES,
-            "Bank statement must be between 1 byte and 5 MB.",
+            MAX_TEXT_MB,
+            Problem::StatementSize {
+                max_mb: MAX_TEXT_MB,
+            },
         ),
         UploadKind::Splitwise => (
             "text/plain",
-            MAX_TEXT_BYTES,
-            "Splitwise export must be between 1 byte and 5 MB.",
+            MAX_TEXT_MB,
+            Problem::SplitwiseSize {
+                max_mb: MAX_TEXT_MB,
+            },
         ),
     };
-    if (1..=max).contains(&size) {
+    if (1..=max_mb as usize * MIB).contains(&size) {
         Ok(content_type)
     } else {
-        Err(AppError::local(message))
+        Err(AppError::local(wrong_size))
     }
 }

@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -317,7 +318,7 @@ private fun LazyListScope.troubles(model: AppModel, groups: List<Group>, unreada
             failed.forEachIndexed { index, item ->
                 val scope = rememberCoroutineScope()
                 ListItem(
-                    supportingContent = { Text(item.reason, color = MaterialTheme.colorScheme.error) },
+                    supportingContent = { Text(item.reason(LocalResources.current), color = MaterialTheme.colorScheme.error) },
                     trailingContent = {
                         TextButton({
                             scope.launch {

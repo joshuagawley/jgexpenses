@@ -1,5 +1,6 @@
 import { HtmlFiles } from "@effect/ui/html";
 import { Context, Duration, Effect, Exit, Layer, Schema } from "effect";
+import { messages } from "#/i18n/index.ts";
 import { makeAppHost } from "#/services/appHost.ts";
 import { type ExpenseSyncError, fromAppError, localError } from "#/services/expenseSync/errors.ts";
 import type { InputOf } from "#/services/expenseSync/inputs.ts";
@@ -51,8 +52,10 @@ const makeExpenseSync = Effect.gen(function* () {
   const host = yield* makeAppHost;
   const app = yield* Effect.cachedWithTTL(
     loadLedgerCore().pipe(
-      Effect.map(() => new WasmApp(host)),
-      Effect.mapError((e) => localError(`WASM init failed: ${String(e)}`)),
+      Effect.map(() => new WasmApp(host, JSON.stringify(messages.labels))),
+      Effect.mapError((e) =>
+        localError(`WASM init failed: ${String(e)}`, messages.errors.appNotLoaded),
+      ),
     ),
     (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
   );
@@ -73,6 +76,11 @@ const makeExpenseSync = Effect.gen(function* () {
         Schema.decodeUnknownEffect(Schema.fromJsonString(result))(json).pipe(
           Effect.mapError((err) => localError(`Invalid local result: ${err.message}`)),
         ),
+      ),
+      Effect.tapError(({ reason }) =>
+        reason._tag === "OperationError" && reason.kind === "LocalStateError"
+          ? Effect.logWarning(`${op}: ${reason.detail}`)
+          : Effect.void,
       ),
       Effect.withSpan(`ExpenseSync.${op}`),
     );
@@ -99,7 +107,12 @@ const makeExpenseSync = Effect.gen(function* () {
       ),
       Effect.andThen(
         read(file).pipe(
-          Effect.mapError((e) => localError(`Failed to read ${kind} file: ${String(e.cause)}`)),
+          Effect.mapError((e) =>
+            localError(
+              `Failed to read ${kind} file: ${String(e.cause)}`,
+              messages.errors.unreadableFile,
+            ),
+          ),
         ),
       ),
     );

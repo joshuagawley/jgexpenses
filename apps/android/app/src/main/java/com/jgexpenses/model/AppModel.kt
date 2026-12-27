@@ -1,5 +1,6 @@
 package com.jgexpenses.model
 
+import android.content.res.Resources
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -16,12 +17,15 @@ import kotlinx.serialization.serializer
 import uniffi.jgexpenses_core_uniffi.MobileAppException
 import uniffi.jgexpenses_core_uniffi.MobileAppInterface
 
+/** Text that is worded when it is shown, in the language of the screen that shows it. */
+typealias Message = (Resources) -> String
+
 data class AppState(
     val workspace: Workspace? = null,
     val isSyncing: Boolean = false,
     val isOffline: Boolean = false,
     /** A failure to show the user, cleared when they dismiss it. */
-    val failure: String? = null,
+    val failure: Message? = null,
     /** Something just done, shown for a few seconds without getting in the way. */
     val banner: Banner? = null,
 ) {
@@ -132,7 +136,7 @@ class AppModel(private val app: MobileAppInterface) : ViewModel() {
 
     fun show(workspace: Workspace) = mutableState.update { it.copy(workspace = workspace) }
 
-    fun fail(message: String) = mutableState.update { it.copy(failure = message) }
+    fun fail(message: String) = mutableState.update { it.copy(failure = { message }) }
 
     /** Says that something worked, without asking for an answer. */
     fun announce(message: String) = mutableState.update { it.copy(banner = Banner(message)) }
@@ -148,7 +152,7 @@ class AppModel(private val app: MobileAppInterface) : ViewModel() {
     }
 
     private suspend fun report(e: MobileAppException.Failed) {
-        mutableState.update { it.copy(failure = e.reason) }
+        mutableState.update { it.copy(failure = e.problem::text) }
         val expired = e.kind == "UnauthenticatedError"
         if (expired && state.value.workspace?.auth?.mode == AuthMode.Oidc) {
             try {

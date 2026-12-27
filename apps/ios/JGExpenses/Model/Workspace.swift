@@ -138,8 +138,12 @@ struct FailedItem: Decodable, Equatable, Identifiable {
     var groupId: String
     var groupName: String
     var summary: String
-    var reason: String
+    /// Missing when a bug caused it, or when an older version saved it.
+    var problem: CodedProblem?
     var id: String { eventId }
+    var reason: String {
+        problem?.known?.text ?? String(localized: "The server did not accept this change.")
+    }
 }
 
 struct Receipt: Codable, Equatable {

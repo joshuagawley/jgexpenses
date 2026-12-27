@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,7 +97,7 @@ fun App(model: AppModel) {
             onDismissRequest = model::dismissFailure,
             confirmButton = { TextButton(model::dismissFailure) { Text("OK") } },
             title = { Text("Something needs your attention") },
-            text = { Text(message) },
+            text = { Text(message(LocalResources.current)) },
         )
     }
 }
