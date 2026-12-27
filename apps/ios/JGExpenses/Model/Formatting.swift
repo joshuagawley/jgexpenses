@@ -144,7 +144,10 @@ extension Date {
 }
 
 /// E.g. "1 expense" or "2 expenses".
-func countOf(_ count: Int, _ noun: String) -> String { "\(count) \(noun)\(count == 1 ? "" : "s")" }
+enum Count {
+    static func expenses(_ count: Int) -> String { String(localized: "\(count) expenses") }
+    static func payments(_ count: Int) -> String { String(localized: "\(count) payments") }
+}
 
 struct MonthSection: Equatable, Identifiable {
     let title: String
@@ -171,12 +174,13 @@ extension LedgerEntry {
         if kind == .settlement {
             if let note { parts.append(note) }
         } else {
-            let paid = Money.format(amountMinor, currency)
-            let converted =
-                currency == baseCurrency ? "" : " (\(Money.format(baseAmountMinor, baseCurrency)))"
-            parts.append("\(payerName) paid \(paid)\(converted)")
-            if fxIsEstimate { parts.append("Est. rate") }
-            if recurringExpenseId != nil { parts.append("Repeats") }
+            var paid = Money.format(amountMinor, currency)
+            if currency != baseCurrency { paid += " (\(Money.format(baseAmountMinor, baseCurrency)))" }
+            parts.append(
+                payerIsMe
+                    ? String(localized: "You paid \(paid)") : String(localized: "\(payerName) paid \(paid)"))
+            if fxIsEstimate { parts.append(String(localized: "Est. rate")) }
+            if recurringExpenseId != nil { parts.append(String(localized: "Repeats")) }
         }
         return parts.joined(separator: " · ")
     }

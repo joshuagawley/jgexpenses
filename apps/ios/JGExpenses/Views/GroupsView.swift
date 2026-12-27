@@ -208,7 +208,7 @@ private struct GroupBalancesSheet: View {
                             Avatar(name: member.fullName)
                             VStack(alignment: .leading, spacing: DesignTokens.spacingXs) {
                                 AdaptiveRow {
-                                    Text(member.isMe ? "\(member.fullName) (You)" : member.fullName)
+                                    Text(member.markedName)
                                         .fontWeight(.semibold)
                                 } trailing: {
                                     NetBalance(
@@ -246,12 +246,12 @@ extension BreakdownLine {
         let amount = Money.format(amountMinor, currency)
         if isMe {
             return direction == .credit
-                ? "You are owed \(amount) by \(otherName)"
-                : "You owe \(amount) to \(otherName)"
+                ? String(localized: "You are owed \(amount) by \(otherName)")
+                : String(localized: "You owe \(amount) to \(otherName)")
         }
         return direction == .credit
-            ? "Is owed \(amount) by \(otherName)"
-            : "Owes \(amount) to \(otherName)"
+            ? String(localized: "Is owed \(amount) by \(otherName)")
+            : String(localized: "Owes \(amount) to \(otherName)")
     }
 }
 
@@ -382,7 +382,9 @@ struct AllExpensesView: View {
                 Text(debt.line.otherName)
                 let amount = Money.format(debt.line.amountMinor, debt.group.baseCurrency)
                 Text(
-                    "\(debt.line.direction == .debt ? "You owe" : "Owes you") \(amount) · \(debt.group.name)"
+                    debt.line.direction == .debt
+                        ? "You owe \(amount) · \(debt.group.name)"
+                        : "Owes you \(amount) · \(debt.group.name)"
                 )
                 .font(.footnote).monospacedDigit()
                 .foregroundStyle(Theme.money(debt.line.direction))
@@ -396,7 +398,7 @@ struct AllExpensesView: View {
     }
 
     private func total(
-        _ label: String, _ minor: Int64, _ currency: String, _ impact: Impact
+        _ label: LocalizedStringResource, _ minor: Int64, _ currency: String, _ impact: Impact
     ) -> some View {
         AdaptiveRow {
             Text(label)

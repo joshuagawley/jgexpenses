@@ -7,8 +7,8 @@ struct SchedulesSheet: View {
         case settlement(Schedule?)
         var id: String {
             switch self {
-            case .expense(let expense): expense?.id ?? "new expense"
-            case .settlement(let schedule): schedule?.id ?? "new settlement"
+            case .expense(let expense): expense?.id ?? "new-expense"
+            case .settlement(let schedule): schedule?.id ?? "new-settlement"
             }
         }
     }
@@ -48,7 +48,9 @@ struct SchedulesSheet: View {
                     expenseSection(expenses)
                     settlementSection(settlements)
                 } else if let loadFailure {
-                    LoadFailedRows(what: "Schedules", failure: loadFailure, retry: load)
+                    LoadFailedRows(
+                        offline: "Schedules cannot be loaded offline.",
+                        failed: "Schedules could not be loaded.", failure: loadFailure, retry: load)
                 } else {
                     ProgressView()
                 }
@@ -107,7 +109,7 @@ struct SchedulesSheet: View {
                     },
                     delete: { deleting = .expense(expense) })
             }
-            ActionButton(String(localized: "Add expense")) { editing = .expense(nil) }
+            ActionButton("Add expense") { editing = .expense(nil) }
         } header: {
             Text("Expenses").textCase(nil)
         }
@@ -143,7 +145,7 @@ struct SchedulesSheet: View {
                     delete: { deleting = .settlement(schedule) })
             }
             if canSettle {
-                ActionButton(String(localized: "Add settlement")) { editing = .settlement(nil) }
+                ActionButton("Add settlement") { editing = .settlement(nil) }
             }
         } header: {
             Text("Settlements").textCase(nil)
@@ -235,11 +237,11 @@ private struct ScheduleRow: View {
             AdaptiveRow {
                 AdaptiveFields(spacing: DesignTokens.spacingMd) {
                     if let edit {
-                        ActionButton(String(localized: "Edit"), minHeight: 44, action: edit)
+                        ActionButton("Edit", minHeight: 44, action: edit)
                     }
                     if status != .completed {
                         ActionButton(
-                            status == .active ? String(localized: "Pause") : String(localized: "Resume"),
+                            status == .active ? "Pause" : "Resume",
                             minHeight: 44
                         ) {
                             setStatus(status == .active ? .paused : .active)
@@ -248,7 +250,7 @@ private struct ScheduleRow: View {
                 }
             } trailing: {
                 ActionButton(
-                    String(localized: "Delete"), role: .destructive, minHeight: 44, action: delete)
+                    "Delete", role: .destructive, minHeight: 44, action: delete)
             }
             .buttonStyle(.borderless)
         }
@@ -297,7 +299,7 @@ private struct ScheduleForm: View {
         if from == to { return "Payer and recipient must be different people." }
         if hasEnd, end < start { return "End date must be on or after the start date." }
         if trimmedNote.count > Self.maxNoteLength {
-            return "Note must be \(Self.maxNoteLength) characters or fewer."
+            return String(localized: "Note must be \(Self.maxNoteLength) characters or fewer.")
         }
         return nil
     }
@@ -349,10 +351,12 @@ private struct ScheduleForm: View {
 
     /// In a group of two, choosing one person for both sides swaps them.
     private func memberPicker(
-        _ label: String, _ selection: Binding<String>, other: Binding<String>
+        _ label: LocalizedStringResource, _ selection: Binding<String>, other: Binding<String>
     ) -> some View {
-        Picker(label, selection: selection) {
+        Picker(selection: selection) {
             ForEach(group.members) { Text($0.name).tag($0.userId) }
+        } label: {
+            Text(label)
         }
         .onChange(of: selection.wrappedValue) { old, new in
             if new == other.wrappedValue, group.members.count == 2 { other.wrappedValue = old }

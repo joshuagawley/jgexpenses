@@ -7,7 +7,7 @@ struct ReceiptSection: View {
     let entry: LedgerEntry
     let group: Group
     @Environment(AppModel.self) private var model
-    @State private var busy: String?
+    @State private var busy: LocalizedStringResource?
     @State private var picksPhoto = false
     @State private var photo: PhotosPickerItem?
     @State private var picksFile = false
@@ -52,13 +52,15 @@ struct ReceiptSection: View {
         .disabled(busy != nil)
     }
 
-    private func addMenu(_ title: String) -> some View {
-        Menu(title) {
+    private func addMenu(_ title: LocalizedStringResource) -> some View {
+        Menu {
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button("Take photo", systemImage: "camera") { usesCamera = true }
             }
             Button("Choose photo", systemImage: "photo") { picksPhoto = true }
             Button("Choose file", systemImage: "folder") { picksFile = true }
+        } label: {
+            Text(title)
         }
         .foregroundStyle(Theme.link)
         .photosPicker(isPresented: $picksPhoto, selection: $photo, matching: .images)
@@ -68,7 +70,8 @@ struct ReceiptSection: View {
             run("Uploading…") {
                 guard let data = try? await picked.loadTransferable(type: Data.self) else {
                     model.failure = Failure(
-                        title: "Could not upload the receipt", message: "That photo could not be read.")
+                        title: String(localized: "Could not upload the receipt"),
+                        message: String(localized: "That photo could not be read."))
                     return
                 }
                 await upload(.receipt(photo: data))
@@ -98,8 +101,9 @@ struct ReceiptSection: View {
     private func upload(_ file: UploadFile?) async {
         guard let file else {
             model.failure = Failure(
-                title: "Could not upload the receipt",
-                message: "Unsupported format. Choose a JPEG, PNG, WebP, or text file.")
+                title: String(localized: "Could not upload the receipt"),
+                message: String(
+                    localized: "Unsupported format. Choose a JPEG, PNG, WebP, or text file."))
             return
         }
         // The server can only attach a receipt to an expense it has seen.
@@ -107,7 +111,7 @@ struct ReceiptSection: View {
         await model.perform(.uploadReceipt(entry, file: file))
     }
 
-    private func run(_ label: String, _ work: @escaping () async -> Void) {
+    private func run(_ label: LocalizedStringResource, _ work: @escaping () async -> Void) {
         busy = label
         Task {
             await work()
@@ -140,7 +144,8 @@ extension AppModel {
             return try Data(contentsOf: url)
         } catch {
             failure = Failure(
-                title: "Could not open the file", message: "It may have moved or be damaged.")
+                title: String(localized: "Could not open the file"),
+                message: String(localized: "It may have moved or be damaged."))
             return nil
         }
     }
@@ -196,7 +201,7 @@ private struct ReceiptImageView: View {
                             .monospaced().padding().frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else if let image = UIImage(data: data) {
-                    ZoomableImage(image: image, label: "Uploaded receipt").ignoresSafeArea()
+                    ZoomableImage(image: image, label: String(localized: "Uploaded receipt")).ignoresSafeArea()
                 }
             } else if failed {
                 ContentUnavailableView("The receipt could not be loaded", systemImage: "doc")

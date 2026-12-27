@@ -21,7 +21,7 @@ struct NetBalance: View {
         .foregroundStyle(isMe || impact == .settled ? Theme.money(impact) : Theme.textPrimary)
     }
 
-    private func label(_ impact: Impact) -> String {
+    private func label(_ impact: Impact) -> LocalizedStringResource {
         switch impact {
         case .credit: isMe ? "You are owed" : "Is owed"
         case .debt: isMe ? "You owe" : "Owes"
@@ -35,7 +35,7 @@ struct UnsyncedNote: View {
 
     var body: some View {
         if count > 0 {
-            Text("Includes \(count) unsynced \(count == 1 ? "expense" : "expenses")")
+            Text("Includes \(count) unsynced expenses")
                 .font(.footnote)
                 .foregroundStyle(Theme.pending)
         }
@@ -112,11 +112,10 @@ struct SyncStatusPill: View {
         return (Theme.syncSynced, Theme.syncSyncedBg, Theme.syncSyncedBorder)
     }
 
-    private var label: String {
+    private var label: LocalizedStringResource {
         if model.isSyncing { return "Syncing…" }
-        let unsynced = "\(pending) unsynced"
-        if model.isOffline { return pending > 0 ? "Offline · \(unsynced)" : "Offline" }
-        if pending > 0 { return unsynced }
+        if model.isOffline { return pending > 0 ? "Offline · \(pending) unsynced" : "Offline" }
+        if pending > 0 { return "\(pending) unsynced" }
         return failed > 0 ? "\(failed) could not sync" : "Synced"
     }
 }
@@ -132,7 +131,7 @@ struct SyncStatusItem: ToolbarContent {
 /// A section title with the sync status opposite, for screens whose bar has no room for both a name
 /// and a status.
 struct SyncedHeader: View {
-    let title: String
+    let title: LocalizedStringResource
 
     var body: some View {
         AdaptiveRow {
@@ -292,8 +291,8 @@ struct AdaptiveFields<Content: View>: View {
 
 extension LedgerEntry {
     var shareLabel: String {
-        if kind == .settlement { return "Settled" }
-        return impactType == .credit ? "You lent" : "You borrowed"
+        if kind == .settlement { return String(localized: "Settled") }
+        return impactType == .credit ? String(localized: "You lent") : String(localized: "You borrowed")
     }
 
     var shareAmount: String {
@@ -358,10 +357,10 @@ struct EntryDetailSheet: View {
                     }
                     if let rate = entry.rateLabel { LabeledContent("Exchange rate", value: rate) }
                     if entry.scheduledSettlementId != nil {
-                        LabeledContent("Schedule", value: "Scheduled settlement")
+                        LabeledContent("Schedule", value: String(localized: "Scheduled settlement"))
                     }
                     if entry.recurringExpenseId != nil {
-                        LabeledContent("Schedule", value: "Repeating expense")
+                        LabeledContent("Schedule", value: String(localized: "Repeating expense"))
                     }
                     if let note = entry.note { LabeledContent("Note", value: note) }
                 }

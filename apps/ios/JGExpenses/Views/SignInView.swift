@@ -86,7 +86,7 @@ struct SignInView: View {
         }
     }
 
-    private var buttonTitle: String {
+    private var buttonTitle: LocalizedStringResource {
         if codeSent { return isBusy ? "Signing in…" : "Verify and sign in" }
         return isBusy ? "Sending code…" : "Send sign-in code"
     }
@@ -141,7 +141,7 @@ struct CompleteProfileView: View {
 }
 
 struct PrimaryButton: View {
-    let title: String
+    let title: LocalizedStringResource
     let isBusy: Bool
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
@@ -163,12 +163,12 @@ struct PrimaryButton: View {
 private struct TextButton: View {
     enum Variant { case link, ghost }
 
-    let title: String
+    let title: LocalizedStringResource
     let variant: Variant
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
-    init(_ title: String, variant: Variant, action: @escaping () -> Void) {
+    init(_ title: LocalizedStringResource, variant: Variant, action: @escaping () -> Void) {
         self.title = title
         self.variant = variant
         self.action = action

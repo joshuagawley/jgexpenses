@@ -18,13 +18,18 @@ extension Group {
     var unsyncedWarning: String? {
         guard pendingCount > 0 else { return nil }
         let seen = Money.format(yourSyncedNetMinor, baseCurrency)
-        let changes = pendingCount == 1 ? "change syncs" : "changes sync"
-        return "Other members may see \(seen) until \(pendingCount) unsynced \(changes)."
+        return String(
+            localized: "Other members may see \(seen) until \(pendingCount) unsynced changes sync.")
     }
 
     func name(of userId: String) -> String {
-        members.first { $0.userId == userId }?.name ?? "Former member"
+        members.first { $0.userId == userId }?.name ?? String(localized: "Former member")
     }
+}
+
+extension Member {
+    /// The full name, marked when it is yours.
+    var markedName: String { isMe ? String(localized: "\(fullName) (You)") : fullName }
 }
 
 enum InviteLink {

@@ -131,7 +131,7 @@ final class AppModel {
         guard await perform(.dismissBankTransaction(bankId: item.id)) else { return }
         show(
             Banner(
-                message: "\(item.merchant) marked as not shared",
+                message: String(localized: "\(item.merchant) marked as not shared"),
                 undo: .restoreBankTransaction(bankId: item.id)))
     }
 

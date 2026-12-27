@@ -291,7 +291,7 @@ private func expense(
 ) -> LedgerEntry {
     LedgerEntry(
         id: "e", groupId: "g", groupName: "Trip", kind: .expense, isoDate: "2026-12-04T00:00:00Z",
-        title: "Lunch", payerId: me, payerName: "You", payeeId: nil, amountMinor: amount, currency: currency,
+        title: "Lunch", payerId: me, payerName: "You", payerIsMe: true, payeeId: nil, amountMinor: amount, currency: currency,
         baseCurrency: "GBP", baseAmountMinor: base, fxRateValue: currency == "GBP" ? nil : "0.80",
         fxIsEstimate: false, impactType: .credit, impactMinor: 0, unsynced: false,
         concurrentEditFlagged: false,
@@ -635,5 +635,55 @@ struct GroupTests {
         }
         #expect(Money.parseOrZero("", exponent: 2) == 0)
         #expect(Money.parseOrZero("x", exponent: 2) == nil)
+    }
+}
+
+struct TextTests {
+    private static let app = URL(filePath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: "JGExpenses")
+
+    /// `text` with a mark for each value in it, as Swift and the catalogue write those differently.
+    private func pattern(_ text: String) -> String {
+        text.replacing(/\\\((?:[^()]|\([^()]*\))*\)/, with: "\u{0}")
+            .replacing(/%(?:\d\$)?(?:@|lld|u)/, with: "\u{0}")
+            .replacing("%%", with: "%")
+    }
+
+    /// A string that never becomes a localised type is not extracted, and would stay in English.
+    @Test func allTextIsInTheCatalogue() throws {
+        struct Catalogue: Decodable {
+            struct Entry: Decodable {}
+            let strings: [String: Entry]
+        }
+        let data = try Data(contentsOf: Self.app.appending(path: "Localizable.xcstrings"))
+        let known = Set(try JSONDecoder().decode(Catalogue.self, from: data).strings.keys.map(pattern))
+
+        var checked = 0
+        for folder in ["Model", "Views"] {
+            let files = try FileManager.default.contentsOfDirectory(
+                at: Self.app.appending(path: folder), includingPropertiesForKeys: nil)
+            for file in files where file.pathExtension == "swift" {
+                let code = try String(contentsOf: file, encoding: .utf8)
+                    .replacing(/(?m)^\s*\/\/.*$/, with: "")
+                for match in code.matches(of: /"((?:[^"\\\n]|\\\((?:[^()]|\([^()]*\))*\)|\\[^(])*)"/) {
+                    let text = pattern(String(match.1))
+                    guard text.contains(/^\p{Lu}\p{Ll}|\p{L} \p{L}/) && !text.hasSuffix("Error")
+                    else { continue }
+                    checked += 1
+                    #expect(known.contains(text), "\(file.lastPathComponent) has untranslatable text: \(match.1)")
+                }
+            }
+        }
+        #expect(checked > 300)
+    }
+
+    @Test func countsAgreeWithTheirWords() {
+        #expect(Count.expenses(1) == "1 expense")
+        #expect(Count.payments(2) == "2 payments")
+        let preview = SplitwisePreview(
+            members: [], netMinor: [500], expenses: 1, settlements: 2, noEffect: 0, alreadyRecorded: 1)
+        #expect(
+            preview.summary == ["Adds 1 expense and 2 payments.", "1 row already here will be skipped."])
+        #expect(preview.balance(0, "GBP") == "Is owed £5.00")
     }
 }

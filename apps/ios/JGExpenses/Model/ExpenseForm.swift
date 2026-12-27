@@ -3,7 +3,7 @@ import Foundation
 enum SplitMode: String, CaseIterable, Identifiable {
     case equal, exact, shares, percent
     var id: Self { self }
-    var label: String {
+    var label: LocalizedStringResource {
         switch self {
         case .equal: "Equal"
         case .exact: "Exact"
@@ -223,14 +223,16 @@ struct ExpenseForm: Equatable {
         guard let baseMinor else {
             // The server looks up what a repeating expense needs.
             if repeats != nil { return nil }
-            return "No saved exchange rate for \(currency) → \(group.baseCurrency)."
+            return String(localized: "No saved exchange rate for \(currency) → \(group.baseCurrency).")
         }
-        var note = "≈ \(Money.format(baseMinor, group.baseCurrency)) in group currency"
+        let amount = Money.format(baseMinor, group.baseCurrency)
+        var parts = [String(localized: "≈ \(amount) in group currency")]
         if !keepsTotal {
-            let date = fittingDayRate.map { LedgerDate($0.rateDate) }
-            note += date.map { " · ECB rate for \($0.dayMonth)" } ?? " · estimated rate"
+            let day = fittingDayRate.map { LedgerDate($0.rateDate).dayMonth }
+            parts.append(
+                day.map { String(localized: "ECB rate for \($0)") } ?? String(localized: "estimated rate"))
         }
-        return note
+        return parts.joined(separator: " · ")
     }
 
     // MARK: Split
@@ -246,7 +248,10 @@ struct ExpenseForm: Equatable {
     var split: Split {
         if repeats != nil, mode == .exact, currency != group.baseCurrency {
             return Split(
-                problem: "Exact amounts would stop adding up as the exchange rate changes. Split by shares or % instead."
+                problem: String(
+                    localized:
+                        "Exact amounts would stop adding up as the exchange rate changes. Split by shares or % instead."
+                )
             )
         }
         switch mode {
@@ -260,7 +265,7 @@ struct ExpenseForm: Equatable {
     private var equalSplit: Split {
         let participants = people.map(\.id).filter(included.contains)
         guard !participants.isEmpty else {
-            return Split(problem: "Select at least one person to split with.")
+            return Split(problem: String(localized: "Select at least one person to split with."))
         }
         let weights = participants.map { Weight(userId: $0, weight: 1) }
         return Split(spec: .equal(participants), amounts: amounts(weights))
@@ -268,14 +273,17 @@ struct ExpenseForm: Equatable {
 
     private var exactSplit: Split {
         guard let entered = numbers(exact, exponent: baseExponent) else {
-            return Split(problem: "Exact shares must be zero or positive.")
+            return Split(problem: String(localized: "Exact shares must be zero or positive."))
         }
         let amounts = Dictionary(uniqueKeysWithValues: entered.map { ($0.userId, $0.weight) })
-        guard !entered.isEmpty else { return Split(problem: "Enter at least one share.") }
+        guard !entered.isEmpty else { return Split(problem: String(localized: "Enter at least one share.")) }
         let left = (baseMinor ?? 0) - amounts.values.reduce(0, +)
         if baseMinor != nil, left != 0 {
             let difference = Money.format(left, group.baseCurrency)
-            let problem = left > 0 ? "\(difference) left to assign." : "\(difference) over total."
+            let problem = 
+                left > 0
+                ? String(localized: "\(difference) left to assign.")
+                : String(localized: "\(difference) over total.")
             return Split(problem: problem, amounts: amounts)
         }
         let shares = entered.map { ExactShare(userId: $0.userId, amountMinor: $0.weight) }
@@ -284,9 +292,9 @@ struct ExpenseForm: Equatable {
 
     private var sharesSplit: Split {
         guard let weights = numbers(shares, exponent: 0), weights.allSatisfy({ $0.weight <= Self.maxShares })
-        else { return Split(problem: "Shares must be whole numbers from 0 to \(Self.maxShares).") }
+        else { return Split(problem: String(localized: "Shares must be whole numbers from 0 to \(Self.maxShares).")) }
         guard !weights.isEmpty else {
-            return Split(problem: "Give at least one person 1 or more shares.")
+            return Split(problem: String(localized: "Give at least one person 1 or more shares."))
         }
         return Split(spec: .weighted(weights), amounts: amounts(weights))
     }
@@ -294,13 +302,15 @@ struct ExpenseForm: Equatable {
     /// Weights are hundredths of a percent.
     private var percentSplit: Split {
         guard let weights = numbers(percents, exponent: 2) else {
-            return Split(problem: "Percentages must be zero or positive, with at most 2 decimals.")
+            return Split(problem: String(localized: "Percentages must be zero or positive, with at most 2 decimals."))
         }
         let left = 10000 - weights.reduce(0) { $0 + $1.weight }
         guard left == 0 else {
             let difference = Self.percentText(abs(left))
             return Split(
-                problem: left > 0 ? "\(difference)% left to reach 100%." : "\(difference)% over 100%.",
+                problem: left > 0
+                    ? String(localized: "\(difference)% left to reach 100%.")
+                    : String(localized: "\(difference)% over 100%."),
                 amounts: amounts(weights))
         }
         return Split(spec: .weighted(weights), amounts: amounts(weights))
@@ -351,7 +361,8 @@ struct ExpenseForm: Equatable {
     }
 
     var endProblem: String? {
-        repeats != nil && hasEnd && end < day ? "End date must be on or after the start date." : nil
+        repeats != nil && hasEnd && end < day 
+            ? String(localized: "End date must be on or after the start date.") : nil
     }
 
     /// What to save for an expense that repeats, or nil while something is missing or wrong.

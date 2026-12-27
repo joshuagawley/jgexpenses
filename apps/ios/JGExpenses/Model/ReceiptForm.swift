@@ -65,10 +65,10 @@ struct ReceiptForm {
         guard let taxMinor = Money.parseOrZero(tax, exponent: exponent),
             let tipMinor = Money.parseOrZero(tip, exponent: exponent),
             let discountMinor = Money.parseOrZero(discount, exponent: exponent)
-        else { return problem("Tax, tip, and discount must be zero or positive.") }
-        if items.isEmpty { return problem("Add at least one receipt item.") }
+        else { return problem(String(localized: "Tax, tip, and discount must be zero or positive.")) }
+        if items.isEmpty { return problem(String(localized: "Add at least one receipt item.")) }
         if let item = items.first(where: \.assignedTo.isEmpty) {
-            return problem("Assign “\(item.name)” to at least one person.")
+            return problem(String(localized: "Assign “\(item.name)” to at least one person."))
         }
         let split = ReceiptSplit(
             groupId: entry.groupId, expenseId: entry.id,
@@ -79,11 +79,11 @@ struct ReceiptForm {
             },
             taxMinor: taxMinor, tipMinor: tipMinor, discountMinor: discountMinor)
         guard let shares = Self.preview(split, paidBy: entry.payerId) else {
-            return problem("Discount exceeds items plus tax and tip.")
+            return problem(String(localized: "Discount exceeds items plus tax and tip."))
         }
         let total = shares.values.reduce(0, +)
         guard let inBase = baseShares(total, shares) else {
-            return problem("No exchange rate for \(entry.currency) → \(entry.baseCurrency).")
+            return problem(String(localized: "No exchange rate for \(entry.currency) → \(entry.baseCurrency)."))
         }
         return .success(Result(totalMinor: total, shares: inBase, split: split))
     }

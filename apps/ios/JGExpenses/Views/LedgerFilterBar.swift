@@ -52,8 +52,8 @@ private struct LedgerFilterSheet: View {
                     }
                 }
                 Section {
-                    day("From", $filter.from)
-                    day("To", $filter.to)
+                    day("From", date: "From date", $filter.from)
+                    day("To", date: "To date", $filter.to)
                 }
                 if filter.isActive {
                     Section { ActionButton("Clear filters") { filter = LedgerFilter() } }
@@ -69,18 +69,25 @@ private struct LedgerFilterSheet: View {
     }
 
     @ViewBuilder
-    private func day(_ label: String, _ day: Binding<String?>) -> some View {
+    private func day(
+        _ label: LocalizedStringResource, date dateLabel: LocalizedStringResource,
+        _ day: Binding<String?>
+    ) -> some View {
         Toggle(
-            label,
             isOn: Binding(
                 get: { day.wrappedValue != nil },
-                set: { day.wrappedValue = $0 ? Date.now.isoDay : nil }))
+                set: { day.wrappedValue = $0 ? Date.now.isoDay : nil })
+        ) {
+            Text(label)
+        }
         if let chosen = day.wrappedValue {
             DatePicker(
-                "\(label) date",
                 selection: Binding(
                     get: { Date(isoDay: chosen) }, set: { day.wrappedValue = $0.isoDay }),
-                displayedComponents: .date)
+                displayedComponents: .date
+            ) {
+                Text(dateLabel)
+            }
         }
     }
 }

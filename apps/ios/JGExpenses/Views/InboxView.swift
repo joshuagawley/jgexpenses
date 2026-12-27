@@ -158,9 +158,9 @@ struct InboxView: View {
 
 extension StatementImported {
     var summary: String {
-        var parts = ["\(importedCount) imported from \(bankName)"]
-        if duplicateCount > 0 { parts.append("\(duplicateCount) already in inbox") }
-        if skippedCount > 0 { parts.append("\(skippedCount) credits/transfers skipped") }
+        var parts = [String(localized: "\(importedCount) imported from \(bankName)")]
+        if duplicateCount > 0 { parts.append(String(localized: "\(duplicateCount) already in inbox")) }
+        if skippedCount > 0 { parts.append(String(localized: "\(skippedCount) credits/transfers skipped")) }
         return parts.joined(separator: " · ")
     }
 }

@@ -1,8 +1,181 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "“%@” is due but waiting for an exchange rate. Try again later, or pause it first." : {
+
+    },
+    "{payer} paid {payee}" : {
+      "comment" : "Keep {payer} and {payee}, which stand for names."
+    },
+    "{payer} paid you" : {
+      "comment" : "Keep {payer}, which stands for a name."
+    },
+    "%" : {
+      "shouldTranslate" : false
+    },
+    "%@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%@ (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ (%2$@)"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%@ (You)" : {
+      "comment" : "Your own name in a list of members."
+    },
+    "%@ %%" : {
+      "comment" : "Labels a percentage field with a person's name."
+    },
+    "%@ is now in %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ is now in %2$@."
+          }
+        }
+      }
+    },
+    "%@ left to assign." : {
+      "comment" : "The argument is an amount."
+    },
+    "%@ marked as not shared" : {
+      "comment" : "The argument is a shop's name."
+    },
+    "%@ over total." : {
+      "comment" : "The argument is an amount."
+    },
+    "%@ paid %@" : {
+      "comment" : "A person's name, then an amount.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ paid %2$@"
+          }
+        }
+      }
+    },
     "%@ pays" : {
       "comment" : "Who pays a repeating expense. The argument is a person's name."
+    },
+    "%@ pays you (%@)" : {
+      "comment" : "Labels an amount field: a person's name, then a currency code.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ pays you (%2$@)"
+          }
+        }
+      }
+    },
+    "%@ shares" : {
+      "comment" : "Labels a number field with a person's name."
+    },
+    "%@: a payment must be from one person to one other." : {
+      "comment" : "The first argument is the row's date and description."
+    },
+    "%@: a share is larger than the cost." : {
+      "comment" : "The first argument is the row's date and description."
+    },
+    "%@: could not read “%@”." : {
+      "comment" : "The first argument is the row's date and description.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: could not read “%2$@”."
+          }
+        }
+      }
+    },
+    "%@: expected %u columns, found %u." : {
+      "comment" : "The first argument is the row's date and description.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: expected %2$u columns, found %3$u."
+          }
+        }
+      }
+    },
+    "%@: member amounts do not add up to zero." : {
+      "comment" : "The first argument is the row's date and description."
+    },
+    "%@: more than one person paid, which this app cannot record." : {
+      "comment" : "The first argument is the row's date and description."
+    },
+    "%@: only %@ rows can be imported into this group, not %@." : {
+      "comment" : "The first argument is the row's date and description.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: only %2$@ rows can be imported into this group, not %3$@."
+          }
+        }
+      }
+    },
+    "%@%% left to reach 100%%." : {
+
+    },
+    "%@%% over 100%%." : {
+
+    },
+    "%lld active" : {
+      "comment" : "How many schedules are active."
+    },
+    "%lld already here" : {
+      "comment" : "Follows “Imported … from Splitwise · ”."
+    },
+    "%lld already in inbox" : {
+
+    },
+    "%lld could not sync" : {
+
+    },
+    "%lld credits/transfers skipped" : {
+
+    },
+    "%lld expenses" : {
+      "comment" : "Goes into “Adds … and ….” and “Imported … and … from Splitwise”.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld expense"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld expenses"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld expenses recorded" : {
       "comment" : "Follows “Repeating expense saved · ”.",
@@ -27,42 +200,1039 @@
         }
       }
     },
-    "Active" : {},
-    "Add another member to this group before scheduling a settlement." : {},
-    "Add expense" : {},
-    "Add repeating expense" : {},
-    "Add settlement" : {},
-    "Completed" : {},
-    "Delete" : {},
-    "Delete schedule" : {},
-    "Edit" : {},
-    "Edit repeating expense" : {},
-    "End date" : {},
+    "%lld imported from %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld imported from %2$@"
+          }
+        }
+      }
+    },
+    "%lld on" : {
+      "comment" : "How many filters are on."
+    },
+    "%lld payments" : {
+      "comment" : "Goes into “Adds … and ….” and “Imported … and … from Splitwise”.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld payment"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld payments"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld rows already here will be skipped." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld row already here will be skipped."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld rows already here will be skipped."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld rows with no effect on balances will be skipped." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld row with no effect on balances will be skipped."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld rows with no effect on balances will be skipped."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld unsynced" : {
+
+    },
+    "%lld uses · Expires %@" : {
+      "comment" : "How often an invite link was used, and a date.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld use · Expires %@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld uses · Expires %@"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "• Unsynced" : {
+
+    },
+    "≈ %@ in group currency" : {
+      "comment" : "The argument is an amount."
+    },
+    "Account" : {
+
+    },
+    "Active" : {
+
+    },
+    "Active invite links" : {
+
+    },
+    "Activity" : {
+
+    },
+    "Add" : {
+
+    },
+    "Add another member to this group before scheduling a settlement." : {
+
+    },
+    "Add at least one receipt item." : {
+
+    },
+    "Add by email" : {
+
+    },
+    "Add expense" : {
+
+    },
+    "Add group" : {
+
+    },
+    "Add item" : {
+
+    },
+    "Add repeating expense" : {
+
+    },
+    "Add settlement" : {
+
+    },
+    "Adds %@ and %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Adds %1$@ and %2$@."
+          }
+        }
+      }
+    },
+    "All currencies" : {
+
+    },
+    "All expenses" : {
+
+    },
+    "All group balances must be settled before deleting this group." : {
+
+    },
+    "All members" : {
+
+    },
+    "All settled up" : {
+
+    },
+    "All settled up across all groups." : {
+
+    },
+    "All types" : {
+
+    },
+    "Amount" : {
+
+    },
+    "Amount must be a positive whole number within the supported limit." : {
+
+    },
+    "Anyone signed in with this link can join the group for 7 days." : {
+
+    },
+    "Apply" : {
+
+    },
+    "Assign “%@” to at least one person." : {
+
+    },
+    "Assign each item, then apply to update the expense shares." : {
+
+    },
+    "Bank inbox" : {
+
+    },
+    "Bank statement must be between 1 byte and %u MB." : {
+
+    },
+    "Base currency" : {
+
+    },
+    "Bring in the expenses and payments from a Splitwise group export. Rows already in this group are skipped." : {
+
+    },
+    "Cancel" : {
+
+    },
+    "Cannot remove a member with an unsettled balance. Settle up first." : {
+
+    },
+    "Choose" : {
+
+    },
+    "Choose a different file" : {
+
+    },
+    "Choose a different group member for each Splitwise name." : {
+
+    },
+    "Choose a group" : {
+
+    },
+    "Choose at least one person to split between." : {
+
+    },
+    "Choose CSV file" : {
+
+    },
+    "Choose file" : {
+
+    },
+    "Choose photo" : {
+
+    },
+    "Choose the name other members see when splitting expenses." : {
+
+    },
+    "Choose who each person in Splitwise is in this group." : {
+
+    },
+    "Choose…" : {
+
+    },
+    "Clear filters" : {
+
+    },
+    "Close" : {
+
+    },
+    "Completed" : {
+
+    },
+    "Continue" : {
+
+    },
+    "Converted" : {
+
+    },
+    "Converted (est. rate)" : {
+
+    },
+    "Could not add the member" : {
+
+    },
+    "Could not apply the split" : {
+
+    },
+    "Could not create an invite link" : {
+
+    },
+    "Could not create the group" : {
+
+    },
+    "Could not delete the expense" : {
+
+    },
+    "Could not delete the group" : {
+
+    },
+    "Could not delete the payment" : {
+
+    },
+    "Could not delete the repeating expense" : {
+
+    },
+    "Could not delete the schedule" : {
+
+    },
+    "Could not delete your account" : {
+
+    },
+    "Could not dismiss the change" : {
+
+    },
+    "Could not dismiss the transaction" : {
+
+    },
+    "Could not export your data" : {
+
+    },
+    "Could not import from Splitwise" : {
+
+    },
+    "Could not import the statement" : {
+
+    },
+    "Could not join the group" : {
+
+    },
+    "Could not load the exchange rate" : {
+
+    },
+    "Could not load the invite links" : {
+
+    },
+    "Could not load the receipt" : {
+
+    },
+    "Could not load the repeating expenses" : {
+
+    },
+    "Could not load the scheduled settlements" : {
+
+    },
+    "Could not open the file" : {
+
+    },
+    "Could not open your saved expenses" : {
+
+    },
+    "Could not pause the repeating expense" : {
+
+    },
+    "Could not pause the schedule" : {
+
+    },
+    "Could not read the export" : {
+
+    },
+    "Could not read the receipt" : {
+
+    },
+    "Could not record the payment" : {
+
+    },
+    "Could not refresh" : {
+
+    },
+    "Could not remove the member" : {
+
+    },
+    "Could not rename the group" : {
+
+    },
+    "Could not restore the transaction" : {
+
+    },
+    "Could not resume the repeating expense" : {
+
+    },
+    "Could not resume the schedule" : {
+
+    },
+    "Could not revoke the invite link" : {
+
+    },
+    "Could not save the expense" : {
+
+    },
+    "Could not save the export" : {
+
+    },
+    "Could not save the payment" : {
+
+    },
+    "Could not save the repeating expense" : {
+
+    },
+    "Could not save the schedule" : {
+
+    },
+    "Could not save your name" : {
+
+    },
+    "Could not send sign-in code." : {
+
+    },
+    "Could not send the code" : {
+
+    },
+    "Could not sign in" : {
+
+    },
+    "Could not sign out" : {
+
+    },
+    "Could not switch persona" : {
+
+    },
+    "Could not sync" : {
+
+    },
+    "Could not upload the receipt" : {
+
+    },
+    "Create" : {
+
+    },
+    "Create one to start tracking expenses, or join with an invite." : {
+
+    },
+    "Currency" : {
+
+    },
+    "Date" : {
+
+    },
+    "Delete" : {
+
+    },
+    "Delete “%@” for everyone in %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete “%1$@” for everyone in %2$@?"
+          }
+        }
+      }
+    },
+    "Delete “%@” permanently for all members?" : {
+
+    },
+    "Delete account" : {
+
+    },
+    "Delete group" : {
+
+    },
+    "Delete my account" : {
+
+    },
+    "Delete schedule" : {
+
+    },
+    "Delete your account?" : {
+
+    },
+    "Description" : {
+
+    },
+    "Description or merchant" : {
+
+    },
+    "Dev persona" : {
+
+    },
+    "Discard" : {
+
+    },
+    "Discard what you have entered?" : {
+
+    },
+    "Discount (%@)" : {
+
+    },
+    "Discount exceeds items plus tax and tip." : {
+
+    },
+    "Dismiss" : {
+
+    },
+    "Dismiss “%@”?" : {
+
+    },
+    "Display name" : {
+
+    },
+    "Display name must be %u characters or fewer." : {
+
+    },
+    "Display name must not be empty." : {
+
+    },
+    "Done" : {
+
+    },
+    "ECB rate for %@" : {
+      "comment" : "A European Central Bank exchange rate. The argument is a date."
+    },
+    "Edit" : {
+
+    },
+    "Edit expense" : {
+
+    },
+    "Edit payment" : {
+
+    },
+    "Edit repeating expense" : {
+
+    },
+    "Edit schedule" : {
+
+    },
+    "Email" : {
+
+    },
+    "Email address" : {
+
+    },
+    "Email sign-in is not configured on this server." : {
+
+    },
+    "End date" : {
+
+    },
+    "End date must be on or after the start date." : {
+
+    },
     "Ended %@" : {
       "comment" : "The argument is a date, e.g. 1 Jan 2027."
     },
-    "Ends" : {},
+    "Ends" : {
+
+    },
     "Ends %@" : {
       "comment" : "The argument is a date, e.g. 1 Jan 2027."
     },
-    "Every 2 weeks" : {},
-    "Every month" : {},
-    "Every week" : {},
-    "Expenses" : {},
-    "Expenses already recorded stay as they are." : {},
-    "Fortnightly" : {},
-    "Monthly" : {},
-    "Never" : {},
+    "Enter a description." : {
+
+    },
+    "Enter a positive amount (e.g. %@), up to %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Enter a positive amount (e.g. %1$@), up to %2$@."
+          }
+        }
+      }
+    },
+    "Enter a valid email address." : {
+
+    },
+    "Enter at least one share." : {
+
+    },
+    "Enter items by hand" : {
+
+    },
+    "Enter the 6-digit code sent to %@." : {
+
+    },
+    "Equal" : {
+      "comment" : "Splitting equally."
+    },
+    "Est. rate" : {
+      "comment" : "Marks an estimated exchange rate."
+    },
+    "estimated rate" : {
+
+    },
+    "EUR (€)" : {
+      "shouldTranslate" : false
+    },
+    "Every 2 weeks" : {
+
+    },
+    "Every month" : {
+
+    },
+    "Every week" : {
+
+    },
+    "Everyone" : {
+
+    },
+    "Everyone involved must be a member of this group." : {
+
+    },
+    "Everything in this export is already in the group." : {
+
+    },
+    "Exact" : {
+      "comment" : "Splitting by exact amounts."
+    },
+    "Exact amounts need the group's own currency, as the exchange rate changes each time. Split by shares instead." : {
+
+    },
+    "Exact amounts would stop adding up as the exchange rate changes. Split by shares or % instead." : {
+
+    },
+    "Exact shares must be zero or positive." : {
+
+    },
+    "Exchange rate" : {
+
+    },
+    "Expense deletion" : {
+
+    },
+    "Expense edit" : {
+
+    },
+    "Expenses" : {
+
+    },
+    "Expenses already recorded stay as they are." : {
+
+    },
+    "Export data" : {
+
+    },
+    "Filters" : {
+
+    },
+    "Fixed amount (%@)" : {
+
+    },
+    "Former member" : {
+
+    },
+    "Fortnightly" : {
+
+    },
+    "Frequency" : {
+
+    },
+    "From" : {
+      "comment" : "The first day to show, or who pays."
+    },
+    "From date" : {
+
+    },
+    "GBP (£)" : {
+      "shouldTranslate" : false
+    },
+    "Generate invite link" : {
+
+    },
+    "Give at least one person 1 or more shares." : {
+
+    },
+    "Group" : {
+
+    },
+    "Group balances" : {
+
+    },
+    "Group balances (%lld)" : {
+
+    },
+    "Group name" : {
+
+    },
+    "Group name must be %u characters or fewer." : {
+
+    },
+    "Group name must not be empty." : {
+
+    },
+    "Group options" : {
+
+    },
+    "Groups" : {
+
+    },
+    "Import" : {
+
+    },
+    "Import a statement from Monzo, Starling, Barclays, HSBC, Lloyds, Amex or Revolut, or an OFX/QFX file. It stays private until you split it." : {
+
+    },
+    "Import from Splitwise" : {
+
+    },
+    "Import statement" : {
+
+    },
+    "Imported %@ and %@ from Splitwise" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Imported %1$@ and %2$@ from Splitwise"
+          }
+        }
+      }
+    },
+    "Importing…" : {
+
+    },
+    "In Splitwise, export the group as a spreadsheet, then choose the CSV file here." : {
+
+    },
+    "Inbox" : {
+
+    },
+    "Includes %lld unsynced expenses" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Includes %lld unsynced expense"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Includes %lld unsynced expenses"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Invite" : {
+
+    },
+    "Invite link has expired." : {
+
+    },
+    "Invite link not found." : {
+
+    },
+    "Invite link or code" : {
+
+    },
+    "Invite links cannot be loaded offline." : {
+
+    },
+    "Invite links could not be loaded." : {
+
+    },
+    "Invite to %@" : {
+
+    },
+    "Is owed" : {
+      "comment" : "Under a member's name, with the amount below."
+    },
+    "Is owed %@" : {
+      "comment" : "Under a member's name."
+    },
+    "Is owed %@ by %@" : {
+      "comment" : "Under a member's name. An amount, then another person's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Is owed %1$@ by %2$@"
+          }
+        }
+      }
+    },
+    "It may have moved or be damaged." : {
+
+    },
+    "Item name" : {
+
+    },
+    "Item price" : {
+
+    },
+    "Items total" : {
+
+    },
+    "JGExpenses" : {
+      "shouldTranslate" : false
+    },
+    "Join" : {
+
+    },
+    "Join group" : {
+
+    },
+    "Join with invite" : {
+
+    },
+    "Keep editing" : {
+
+    },
+    "Leave" : {
+
+    },
+    "Leave “%@”? Since you are the last member, this group will also be deleted." : {
+
+    },
+    "Leave “%@”? You can only rejoin with a new invite." : {
+
+    },
+    "Leave group" : {
+
+    },
+    "Lisbon trip, Flat 4B…" : {
+
+    },
+    "Loading…" : {
+
+    },
+    "Manage %@" : {
+
+    },
+    "Manage group" : {
+
+    },
+    "Member" : {
+
+    },
+    "Members (%lld)" : {
+
+    },
+    "Merchant" : {
+
+    },
+    "Monthly" : {
+
+    },
+    "Network request failed. Check your connection and try again." : {
+
+    },
+    "Never" : {
+
+    },
+    "New group" : {
+
+    },
+    "New schedule" : {
+
+    },
     "Next %@" : {
       "comment" : "When a schedule next records something. The argument is a date."
     },
     "next on %@" : {
       "comment" : "Follows “Repeating expense saved · ”. The argument is a date."
     },
-    "No scheduled settlements yet. Add a fixed payment that one of you makes regularly." : {},
-    "Nothing repeats yet. Add rent, bills or anything else you share regularly." : {},
-    "Pause" : {},
-    "Paused" : {},
+    "No active invite links." : {
+
+    },
+    "No exchange rate for %@ → %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No exchange rate for %1$@ → %2$@."
+          }
+        }
+      }
+    },
+    "No expenses yet. Add one offline to get started." : {
+
+    },
+    "No groups yet" : {
+
+    },
+    "No saved exchange rate for %@ → %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No saved exchange rate for %1$@ → %2$@."
+          }
+        }
+      }
+    },
+    "No scheduled settlements yet. Add a fixed payment that one of you makes regularly." : {
+
+    },
+    "No user found with that email — share an invite link instead." : {
+
+    },
+    "None" : {
+      "comment" : "No filters are on."
+    },
+    "Not shared" : {
+
+    },
+    "Not shared: %@" : {
+
+    },
+    "Note" : {
+
+    },
+    "Note (optional)" : {
+
+    },
+    "Note must be %lld characters or fewer." : {
+
+    },
+    "Note must be %u characters or fewer." : {
+
+    },
+    "Nothing in this ledger matches your search and filters." : {
+
+    },
+    "Nothing is left to repeat before the end date." : {
+
+    },
+    "Nothing repeats yet. Add rent, bills or anything else you share regularly." : {
+
+    },
+    "Offline" : {
+
+    },
+    "Offline · %lld unsynced" : {
+
+    },
+    "OK" : {
+
+    },
+    "Only members who are settled up can leave or be removed." : {
+
+    },
+    "Other change" : {
+
+    },
+    "Other members may see %@ until %lld unsynced changes sync." : {
+      "comment" : "The first argument is an amount.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Other members may see %@ until %lld unsynced change syncs."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Other members may see %@ until %lld unsynced changes sync."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Overall balances" : {
+
+    },
+    "Owes" : {
+      "comment" : "Under a member's name, with the amount below."
+    },
+    "Owes %@" : {
+      "comment" : "Under a member's name."
+    },
+    "Owes %@ to %@" : {
+      "comment" : "Under a member's name. An amount, then another person's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Owes %1$@ to %2$@"
+          }
+        }
+      }
+    },
+    "Owes you %@ · %@" : {
+      "comment" : "An amount, then a group's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Owes you %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "Paid by" : {
+
+    },
+    "Paste the invite someone sent you." : {
+
+    },
+    "Pause" : {
+
+    },
+    "Paused" : {
+
+    },
+    "Payer and recipient must be different people." : {
+
+    },
+    "Percentages must be zero or positive, with at most 2 decimals." : {
+
+    },
+    "Permanently delete this group, its expenses, and its invite links." : {
+
+    },
+    "Permanently delete your account and private bank data. Shared expenses stay in their groups, with your name removed." : {
+
+    },
+    "Private to you until split" : {
+
+    },
+    "Read receipt again" : {
+
+    },
+    "Reading receipt…" : {
+
+    },
+    "Receipt" : {
+
+    },
+    "Receipt file must be between 1 byte and %u MB." : {
+
+    },
+    "Receipt saved. Add its items to split them." : {
+
+    },
+    "Receipt scan" : {
+
+    },
+    "Record" : {
+
+    },
+    "Record all" : {
+
+    },
     "Records %@ from %@ to %@ every 2 weeks starting %@, regardless of current balance." : {
       "comment" : "The arguments are an amount, the payer, the recipient and a date."
     },
@@ -72,18 +1242,82 @@
     "Records %@ from %@ to %@ every week starting %@, regardless of current balance." : {
       "comment" : "The arguments are an amount, the payer, the recipient and a date."
     },
-    "Repeat" : {},
-    "Repeating expense saved" : {},
+    "Remove" : {
+
+    },
+    "Remove %@ from “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove %1$@ from “%2$@”?"
+          }
+        }
+      }
+    },
+    "Remove item" : {
+
+    },
+    "Remove member" : {
+
+    },
+    "Repeat" : {
+
+    },
+    "Repeating expense" : {
+
+    },
+    "Repeating expense saved" : {
+
+    },
+    "Repeats" : {
+      "comment" : "Marks an expense that repeats."
+    },
     "Repeats every %@." : {
       "comment" : "The argument is a weekday, e.g. Friday."
     },
     "Repeats every second %@." : {
       "comment" : "Every two weeks. The argument is a weekday, e.g. Friday."
     },
-    "Repeats on day %lld of each month, or the last day of shorter months." : {},
-    "Repeats on day %lld of each month." : {},
-    "Resume" : {},
-    "Scheduled" : {},
+    "Repeats on day %lld of each month, or the last day of shorter months." : {
+
+    },
+    "Repeats on day %lld of each month." : {
+
+    },
+    "Replace receipt" : {
+
+    },
+    "Request failed (%u)" : {
+
+    },
+    "Resend code" : {
+
+    },
+    "Resume" : {
+
+    },
+    "Revoke" : {
+
+    },
+    "Save" : {
+
+    },
+    "Save your profile, shared group ledgers, and bank inbox as JSON." : {
+
+    },
+    "Saving…" : {
+
+    },
+    "Schedule" : {
+
+    },
+    "Scheduled" : {
+
+    },
+    "Scheduled settlement" : {
+
+    },
     "Scheduled settlement saved · %lld payments recorded" : {
       "localizations" : {
         "en" : {
@@ -106,7 +1340,122 @@
         }
       }
     },
-    "Settlements" : {},
+    "Schedules cannot be loaded offline." : {
+
+    },
+    "Schedules could not be loaded." : {
+
+    },
+    "Select at least one person to split with." : {
+
+    },
+    "Send sign-in code" : {
+
+    },
+    "Sending code…" : {
+
+    },
+    "Set up" : {
+
+    },
+    "Set your display name" : {
+
+    },
+    "Settings" : {
+
+    },
+    "Settle" : {
+      "comment" : "A button beside a debt."
+    },
+    "Settle all group balances and sync pending changes before deleting this group." : {
+
+    },
+    "Settle all group balances and sync pending changes before deleting your account." : {
+
+    },
+    "Settle up" : {
+
+    },
+    "Settle with %@ in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Settle with %1$@ in %2$@"
+          }
+        }
+      }
+    },
+    "Settle your balance in “%@” before deleting your account." : {
+
+    },
+    "Settled" : {
+      "comment" : "Labels a payment's amount."
+    },
+    "Settled up" : {
+
+    },
+    "Settled up in Splitwise" : {
+
+    },
+    "Settlement" : {
+
+    },
+    "Settlement deletion" : {
+
+    },
+    "Settlement edit" : {
+
+    },
+    "Settlements" : {
+
+    },
+    "Share invite %@" : {
+
+    },
+    "Share invite link" : {
+
+    },
+    "shares" : {
+      "comment" : "Follows a number field."
+    },
+    "Shares" : {
+      "comment" : "Splitting by shares, and the title over each person's share."
+    },
+    "Shares must be whole numbers from 0 to %lld." : {
+
+    },
+    "Showing %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Showing %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Sign out" : {
+
+    },
+    "Sign out of JGExpenses?" : {
+
+    },
+    "Signed in, but could not retrieve an access token. Please try again." : {
+
+    },
+    "Signing in…" : {
+
+    },
+    "Something went wrong. Please try again." : {
+
+    },
+    "Split" : {
+      "comment" : "A button, and the title over how an expense is divided."
+    },
+    "Split “%@” with which group?" : {
+
+    },
     "Split between %lld people" : {
       "localizations" : {
         "en" : {
@@ -129,19 +1478,360 @@
         }
       }
     },
-    "Stop future payments from this schedule? Past settlements stay in the ledger." : {},
-    "Stop repeating this expense? Past expenses stay in the ledger." : {},
-    "Waiting for an exchange rate" : {},
-    "waiting for an exchange rate" : {
-      "comment" : "Follows “Repeating expense saved · ”."
+    "Split by item" : {
+
+    },
+    "Split mode" : {
+
+    },
+    "Split transaction" : {
+
+    },
+    "Split: %@" : {
+
+    },
+    "Splitwise export must be between 1 byte and %u MB." : {
+
+    },
+    "Start date" : {
+
+    },
+    "Start date cannot be more than 1 year in the past." : {
+
+    },
+    "Status" : {
+
+    },
+    "Stop future payments from this schedule? Past settlements stay in the ledger." : {
+
+    },
+    "Stop repeating this expense? Past expenses stay in the ledger." : {
+
+    },
+    "Sync" : {
+
+    },
+    "Sync pending changes before removing anyone." : {
+
+    },
+    "Sync stopped because the account changed." : {
+
+    },
+    "Synced" : {
+
+    },
+    "Syncing…" : {
+
+    },
+    "Syncs now" : {
+
+    },
+    "Take photo" : {
+
+    },
+    "Tax (%@)" : {
+
+    },
+    "Tax, tip, and discount must be zero or positive." : {
+
+    },
+    "That code is invalid or expired. Check your email or request a new one." : {
+
+    },
+    "That person is no longer in this group." : {
+
+    },
+    "That photo could not be read." : {
+
+    },
+    "The copy of %@ saved on this device could not be read, so it is being reloaded from the server. Changes you had not synced may be missing." : {
+
+    },
+    "The export has %lld people but this group has %lld. Invite everyone first, then import." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The export has %1$lld people but this group has %2$lld. Invite everyone first, then import."
+          }
+        }
+      }
+    },
+    "The receipt could not be loaded" : {
+
+    },
+    "The rows add up to different balances from the export's “Total balance” row." : {
+
+    },
+    "The server did not accept this change." : {
+
+    },
+    "The server is unavailable (%u). Try again shortly." : {
+
+    },
+    "The split does not add up to the total." : {
+
+    },
+    "There is no exchange rate from %@ to %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "There is no exchange rate from %1$@ to %2$@."
+          }
+        }
+      }
+    },
+    "This account has been deleted." : {
+
+    },
+    "This bank transaction has already been split or dismissed." : {
+
+    },
+    "This bank transaction is no longer in your inbox." : {
+
+    },
+    "This change was not saved to the group and will be removed from this device." : {
+
+    },
+    "This expense was edited in two places at once, and the edits were combined. Check the shares." : {
+
+    },
+    "This file is not a readable CSV." : {
+
+    },
+    "This group is no longer available" : {
+
+    },
+    "This group no longer exists." : {
+
+    },
+    "This is not a Splitwise group export." : {
+
+    },
+    "This receipt no longer exists." : {
+
+    },
+    "This schedule no longer exists." : {
+
+    },
+    "This statement has more than %u transactions." : {
+
+    },
+    "This statement has no amount or debit column." : {
+
+    },
+    "This statement has no date column." : {
+
+    },
+    "This statement has no merchant or description column." : {
+
+    },
+    "This statement has no transactions." : {
+
+    },
+    "This would change the balance of someone who has left the group. Add them back first." : {
+
+    },
+    "Tip (%@)" : {
+
+    },
+    "To" : {
+      "comment" : "The last day to show, or who is paid."
+    },
+    "To date" : {
+
+    },
+    "Too many attempts. Request a new code." : {
+
+    },
+    "Total" : {
+
+    },
+    "Try again" : {
+
+    },
+    "Try saving it somewhere else." : {
+
+    },
+    "Type" : {
+
+    },
+    "Undo" : {
+
     },
     "Unknown" : {
       "comment" : "Shown in place of a date that cannot be read"
     },
-    "Weekly" : {},
-    "You are offline. Reconnect to save a repeating expense, or choose Never to add it once." : {},
-    "You are offline. Reconnect to save a repeating expense." : {},
-    "You pay" : {}
+    "Unsplit bank transactions will appear here." : {
+
+    },
+    "Unsupported format. Choose a JPEG, PNG, WebP, or text file." : {
+
+    },
+    "Unsupported receipt format. Choose a JPEG, PNG, WebP, or text file." : {
+
+    },
+    "Updates expense total from %@ to %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Updates expense total from %1$@ to %2$@."
+          }
+        }
+      }
+    },
+    "Upload receipt" : {
+
+    },
+    "Uploaded receipt" : {
+
+    },
+    "Uploading…" : {
+
+    },
+    "USD ($)" : {
+      "shouldTranslate" : false
+    },
+    "Use a different email" : {
+
+    },
+    "Verification code" : {
+
+    },
+    "Verify and sign in" : {
+
+    },
+    "View all" : {
+
+    },
+    "View receipt" : {
+
+    },
+    "waiting for an exchange rate" : {
+      "comment" : "Follows “Repeating expense saved · ”."
+    },
+    "Waiting for an exchange rate" : {
+
+    },
+    "We will email you a code to sign in with." : {
+
+    },
+    "Weekly" : {
+
+    },
+    "You" : {
+
+    },
+    "You are not a member of this group." : {
+
+    },
+    "You are offline. Reconnect to save a repeating expense, or choose Never to add it once." : {
+
+    },
+    "You are offline. Reconnect to save a repeating expense." : {
+
+    },
+    "You are owed" : {
+      "comment" : "The amount is below or beside it."
+    },
+    "You are owed %@ by %@" : {
+      "comment" : "An amount, then a person's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You are owed %1$@ by %2$@"
+          }
+        }
+      }
+    },
+    "You borrowed" : {
+      "comment" : "Your part of an expense, with the amount below."
+    },
+    "You have %lld unsynced changes. They stay on this device and sync when you sign in again." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "You have %lld unsynced change. It stays on this device and syncs when you sign in again."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "You have %lld unsynced changes. They stay on this device and sync when you sign in again."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "You lent" : {
+      "comment" : "Your part of an expense, with the amount below."
+    },
+    "You owe" : {
+      "comment" : "The amount is below or beside it."
+    },
+    "You owe %@ · %@" : {
+      "comment" : "An amount, then a group's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You owe %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "You owe %@ to %@" : {
+      "comment" : "An amount, then a person's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You owe %1$@ to %2$@"
+          }
+        }
+      }
+    },
+    "You paid {payee}" : {
+      "comment" : "Keep {payee}, which stands for a name."
+    },
+    "You paid %@" : {
+      "comment" : "The argument is an amount."
+    },
+    "You pay" : {
+
+    },
+    "You pay %@ (%@)" : {
+      "comment" : "Labels an amount field: a person's name, then a currency code.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You pay %1$@ (%2$@)"
+          }
+        }
+      }
+    },
+    "Your balance" : {
+
+    },
+    "Your display name is shown to other members in your shared groups." : {
+
+    },
+    "Your profile and private bank inbox will be permanently deleted. Historical expenses you participated in will remain in shared groups under “Deleted user”." : {
+
+    },
+    "Your session has expired. Please sign in again." : {
+
+    }
   },
   "version" : "1.0"
 }

@@ -72,8 +72,9 @@ struct ExpenseSheet: View {
     private var title: String {
         if form.recurring != nil { return String(localized: "Edit repeating expense") }
         if alwaysRepeats { return String(localized: "Add repeating expense") }
-        if form.entry != nil { return "Edit expense" }
-        return form.bank == nil ? "Add expense" : "Split transaction"
+        if form.entry != nil { return String(localized: "Edit expense") }
+        return form.bank == nil
+            ? String(localized: "Add expense") : String(localized: "Split transaction")
     }
 
     private var details: some View {
@@ -164,11 +165,12 @@ struct ExpenseSheet: View {
                         text: $form.exact[text: person.id], exponent: form.baseExponent)
                 case .shares:
                     WeightField(
-                        name: person.name, share: share, unit: "shares", exponent: 0,
+                        name: person.name, share: share, label: "\(person.name) shares", unit: "shares",
+                        exponent: 0,
                         text: $form.shares[text: person.id])
                 case .percent:
                     WeightField(
-                        name: person.name, share: share, unit: "%", exponent: 2,
+                        name: person.name, share: share, label: "\(person.name) %", unit: "%", exponent: 2,
                         text: $form.percents[text: person.id])
                 }
             }
@@ -212,7 +214,8 @@ private struct ShareLabel: View {
 private struct WeightField: View {
     let name: String
     let share: String?
-    let unit: String
+    let label: LocalizedStringResource
+    let unit: LocalizedStringResource
     let exponent: Int
     @Binding var text: String
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -221,7 +224,7 @@ private struct WeightField: View {
         AdaptiveFields {
             ShareLabel(name: name, share: share).frame(maxWidth: .infinity, alignment: .leading)
             HStack {
-                TextField("\(name) \(unit)", text: $text, prompt: Text(verbatim: "0"))
+                TextField(text: $text, prompt: Text(verbatim: "0")) { Text(label) }
                     .keyboardType(exponent == 0 ? .numberPad : .decimalPad)
                     .multilineTextAlignment(.trailing)
                     .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 80)
@@ -232,7 +235,7 @@ private struct WeightField: View {
 }
 
 struct AmountField: View {
-    let label: String
+    let label: LocalizedStringResource
     @Binding var text: String
     let exponent: Int
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -240,14 +243,13 @@ struct AmountField: View {
     var body: some View {
         AdaptiveFields {
             Text(label).layoutPriority(1).accessibilityHidden(true)
-            TextField(
-                label, text: $text,
-                prompt: Text(verbatim: Money.input(0, exponent: exponent))
-            )
+            TextField(text: $text, prompt: Text(verbatim: Money.input(0, exponent: exponent))) {
+                Text(label)
+            }
             .keyboardType(exponent == 0 ? .numberPad : .decimalPad)
             .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
             .frame(minWidth: 90)
-            .accessibilityLabel(label)
+            .accessibilityLabel(Text(label))
             .monospacedDigit()
         }
     }

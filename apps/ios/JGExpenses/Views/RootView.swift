@@ -85,11 +85,11 @@ extension Binding<Bool> {
 
 /// A bar's main action, set apart from Cancel and the rest.
 struct ProminentButton: View {
-    let title: String
+    let title: LocalizedStringResource
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
-    init(_ title: String, action: @escaping () -> Void) {
+    init(_ title: LocalizedStringResource, action: @escaping () -> Void) {
         self.title = title
         self.action = action
     }
@@ -211,7 +211,7 @@ private struct BannerView: View {
 
 /// A button within a row or list, coloured apart from the text around it.
 struct ActionButton: View {
-    let title: String
+    let title: Text
     let role: ButtonRole?
     /// For buttons that share a row, which would otherwise be only as tall as their text.
     let minHeight: CGFloat?
@@ -219,19 +219,27 @@ struct ActionButton: View {
     @Environment(\.isEnabled) private var isEnabled
 
     init(
-        _ title: String, role: ButtonRole? = nil, minHeight: CGFloat? = nil,
+        _ title: LocalizedStringResource, role: ButtonRole? = nil, minHeight: CGFloat? = nil,
         action: @escaping () -> Void
     ) {
-        self.title = title
+        self.title = Text(title)
         self.role = role
         self.minHeight = minHeight
+        self.action = action
+    }
+
+    /// For a title that is a name, which has no translation.
+    init(verbatim title: String, action: @escaping () -> Void) {
+        self.title = Text(verbatim: title)
+        role = nil
+        minHeight = nil
         self.action = action
     }
 
     var body: some View {
         let color = role == .destructive ? Theme.error : Theme.link
         Button(role: role, action: action) {
-            Text(title).frame(minHeight: minHeight).contentShape(.rect)
+            title.frame(minHeight: minHeight).contentShape(.rect)
         }
         .foregroundStyle(isEnabled ? AnyShapeStyle(color) : AnyShapeStyle(.tertiary))
     }
@@ -239,7 +247,7 @@ struct ActionButton: View {
 
 /// What a row opens and where that stands now, with a chevron to show that it can be tapped.
 struct DisclosureRow<Label: View>: View {
-    let value: String
+    let value: LocalizedStringResource
     let action: () -> Void
     @ViewBuilder let label: Label
 
@@ -282,12 +290,13 @@ struct GroupMenu<Label: View>: View {
 
 /// Rows that stand in for a list that could not be loaded, so that it is not taken for an empty one.
 struct LoadFailedRows: View {
-    let what: String
+    let offline: LocalizedStringResource
+    let failed: LocalizedStringResource
     let failure: LoadFailure
     let retry: () async -> Void
 
     var body: some View {
-        Text(failure == .offline ? "\(what) cannot be loaded offline." : "\(what) could not be loaded.")
+        Text(failure == .offline ? offline : failed)
             .foregroundStyle(Theme.textSecondary)
         ActionButton("Try again") { Task { await retry() } }
     }

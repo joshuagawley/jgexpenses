@@ -90,8 +90,16 @@ tasks:
         -derivedDataPath DerivedData \
         -parallel-testing-enabled NO \
         COMPILER_INDEX_STORE_ENABLE=NO
+      ./strings.sh --check
     options:
       cache: false
+
+  strings:
+    description: 'Update the text catalogue from the last ios:test build'
+    command: './strings.sh'
+    options:
+      cache: false
+      runInCI: false
 
   build-release:
     description: 'Build the Release configuration for iOS without code signing (needs ios:build-core first)'

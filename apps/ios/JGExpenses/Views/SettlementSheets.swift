@@ -44,11 +44,10 @@ struct SettleUpSheet: View {
         } content: {
             Section {
                 ForEach(lines) { line in
-                    let label =
-                        line.direction == .debt
-                        ? "You pay \(line.otherName)" : "\(line.otherName) pays you"
                     AmountField(
-                        label: "\(label) (\(group.baseCurrency))",
+                        label: line.direction == .debt
+                            ? "You pay \(line.otherName) (\(group.baseCurrency))"
+                            : "\(line.otherName) pays you (\(group.baseCurrency))",
                         text: $amounts[text: line.otherUserId], exponent: exponent)
                 }
             } header: {
@@ -94,8 +93,8 @@ struct EditPaymentSheet: View {
 
 /// A form in a sheet that closes once `submit` says it worked.
 struct FormSheet<Content: View>: View {
-    let title: String
-    let action: String
+    let title: LocalizedStringResource
+    let action: LocalizedStringResource
     /// What is in the fields, to tell whether closing the form would lose anything.
     let values: [String]
     let canSubmit: Bool
@@ -106,7 +105,8 @@ struct FormSheet<Content: View>: View {
     @State private var isBusy = false
 
     init(
-        title: String, action: String, values: [String], canSubmit: Bool,
+        title: LocalizedStringResource, action: LocalizedStringResource, values: [String],
+        canSubmit: Bool,
         submit: @escaping () async -> Bool, @ViewBuilder content: () -> Content
     ) {
         self.title = title
@@ -122,7 +122,7 @@ struct FormSheet<Content: View>: View {
         NavigationStack {
             CardForm { content }
                 .ledgerBackground()
-                .navigationTitle(title)
+                .navigationTitle(Text(title))
                 .navigationBarTitleDisplayMode(.inline)
                 .cancellable(isEdited: values != opened, isBusy: isBusy)
                 .toolbar {

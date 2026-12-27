@@ -43,7 +43,7 @@ private final class FailurePresenter {
         let alert = UIAlertController(title: nil, message: nil, preferredStyle: .alert)
         fill(alert, with: failure)
         alert.addAction(
-            UIAlertAction(title: "OK", style: .default) { [weak self, weak model] _ in
+            UIAlertAction(title: String(localized: "OK"), style: .default) { [weak self, weak model] _ in
                 guard let self, let model else { return }
                 let next = model.failure == shown ? nil : model.failure
                 close()

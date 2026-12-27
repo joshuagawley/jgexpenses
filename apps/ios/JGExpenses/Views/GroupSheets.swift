@@ -98,7 +98,7 @@ struct InviteSheet: View {
                                 .addMemberByEmail(groupId: group.id, email: address))
                             if added {
                                 email = ""
-                                model.announce("\(address) is now in \(group.name).")
+                                model.announce(String(localized: "\(address) is now in \(group.name)."))
                             }
                         }
                     }
@@ -200,7 +200,7 @@ struct ManageGroupSheet: View {
             ForEach(group.members) { member in
                 AdaptiveRow {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(member.isMe ? "\(member.fullName) (You)" : member.fullName)
+                        Text(member.markedName)
                         NetBalance(
                             netMinor: member.netMinor, currency: group.baseCurrency, isMe: member.isMe,
                             alignment: .leading)
@@ -236,10 +236,12 @@ struct ManageGroupSheet: View {
     }
 
     private func removalQuestion(_ member: Member) -> String {
-        if !member.isMe { return "Remove \(member.fullName) from “\(group.name)”?" }
+        if !member.isMe { return String(localized: "Remove \(member.fullName) from “\(group.name)”?") }
         return group.members.count == 1
-            ? "Leave “\(group.name)”? Since you are the last member, this group will also be deleted."
-            : "Leave “\(group.name)”? You can only rejoin with a new invite."
+            ? String(
+                localized:
+                    "Leave “\(group.name)”? Since you are the last member, this group will also be deleted.")
+            : String(localized: "Leave “\(group.name)”? You can only rejoin with a new invite.")
     }
 
     private func loadInvites() async {
@@ -257,8 +259,7 @@ struct ManageGroupSheet: View {
                     AdaptiveRow {
                         VStack(alignment: .leading, spacing: 2) {
                             InviteLinkRow(code: invite.code)
-                            let uses = countOf(invite.useCount, "use")
-                            Text("\(uses) · Expires \(LedgerDate(invite.expiresAt).short)")
+                            Text("\(invite.useCount) uses · Expires \(LedgerDate(invite.expiresAt).short)")
                                 .font(.footnote).foregroundStyle(Theme.textSecondary)
                         }
                     } trailing: {
@@ -276,7 +277,10 @@ struct ManageGroupSheet: View {
                     Text("No active invite links.").foregroundStyle(Theme.textSecondary)
                 }
             } else if let invitesFailure {
-                LoadFailedRows(what: "Invite links", failure: invitesFailure, retry: loadInvites)
+                LoadFailedRows(
+                    offline: "Invite links cannot be loaded offline.",
+                    failed: "Invite links could not be loaded.", failure: invitesFailure,
+                    retry: loadInvites)
             } else {
                 ProgressView()
             }
@@ -377,11 +381,16 @@ private struct ImportSplitwiseView: View {
                     let result: SplitwiseImported? = await model.update(
                         .importSplitwise(groupId: group.id, csv: csv, memberIds: chosen))
                     guard let summary = result?.summary else { return }
-                    let imported =
-                        "Imported \(countOf(summary.expenses, "expense")) and \(countOf(summary.settlements, "payment")) from Splitwise"
-                    model.announce(
-                        summary.alreadyRecorded > 0
-                            ? "\(imported) · \(summary.alreadyRecorded) already here" : imported)
+                    let (expenses, payments) = (
+                        Count.expenses(summary.expenses), Count.payments(summary.settlements)
+                    )
+                    var parts = [
+                        String(localized: "Imported \(expenses) and \(payments) from Splitwise")
+                    ]
+                    if summary.alreadyRecorded > 0 {
+                        parts.append(String(localized: "\(summary.alreadyRecorded) already here"))
+                    }
+                    model.announce(parts.joined(separator: " · "))
                     self.preview = nil
                     Task { await model.sync() }
                 }
@@ -394,21 +403,23 @@ private struct ImportSplitwiseView: View {
 extension SplitwisePreview {
     func balance(_ index: Int, _ currency: String) -> String {
         let net = netMinor.indices.contains(index) ? netMinor[index] : 0
-        if net == 0 { return "Settled up in Splitwise" }
-        return "\(net > 0 ? "Is owed" : "Owes") \(Money.format(net, currency))"
+        if net == 0 { return String(localized: "Settled up in Splitwise") }
+        let amount = Money.format(net, currency)
+        return net > 0 ? String(localized: "Is owed \(amount)") : String(localized: "Owes \(amount)")
     }
 
     var summary: [String] {
         var lines = [
             expenses + settlements == 0
-                ? "Everything in this export is already in the group."
-                : "Adds \(countOf(expenses, "expense")) and \(countOf(settlements, "payment"))."
+                ? String(localized: "Everything in this export is already in the group.")
+                : String(localized: "Adds \(Count.expenses(expenses)) and \(Count.payments(settlements)).")
         ]
         if alreadyRecorded > 0 {
-            lines.append("\(countOf(alreadyRecorded, "row")) already here will be skipped.")
+            lines.append(String(localized: "\(alreadyRecorded) rows already here will be skipped."))
         }
         if noEffect > 0 {
-            lines.append("\(countOf(noEffect, "row")) with no effect on balances will be skipped.")
+            lines.append(
+                String(localized: "\(noEffect) rows with no effect on balances will be skipped."))
         }
         return lines
     }

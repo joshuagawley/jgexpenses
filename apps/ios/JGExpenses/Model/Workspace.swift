@@ -104,6 +104,7 @@ struct LedgerEntry: Codable, Equatable, Identifiable {
     var title: String
     var payerId: String
     var payerName: String
+    var payerIsMe: Bool
     /// Who a settlement went to.
     var payeeId: String?
     var amountMinor: Int64

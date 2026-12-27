@@ -5,17 +5,19 @@ struct Operation: Encodable {
     private enum Key: CodingKey { case op }
 
     private let name: String
-    private let purpose: String
+    private let failure: LocalizedStringResource
     private let fields: any Encodable
 
-    /// `purpose` completes "Could not …", for when the operation fails.
-    private init(_ name: String, to purpose: String, _ fields: any Encodable = [String: String]()) {
+    /// `failure` says that the operation did not work.
+    private init(
+        _ name: String, failure: LocalizedStringResource, _ fields: any Encodable = [String: String]()
+    ) {
         self.name = name
-        self.purpose = purpose
+        self.failure = failure
         self.fields = fields
     }
 
-    var failureTitle: String { "Could not \(purpose)" }
+    var failureTitle: String { String(localized: failure) }
 
     func encode(to encoder: any Encoder) throws {
         var json = encoder.container(keyedBy: Key.self)
@@ -25,168 +27,169 @@ struct Operation: Encodable {
 
     // MARK: Workspace and account
 
-    static var loadWorkspace: Self { Self("loadWorkspace", to: "open your saved expenses") }
-    static var syncAllGroups: Self { Self("syncAllGroups", to: "sync") }
-    static var refreshWorkspace: Self { Self("refreshWorkspace", to: "refresh") }
-    static var signOut: Self { Self("signOut", to: "sign out") }
-    static var exportAccountData: Self { Self("exportAccountData", to: "export your data") }
-    static var deleteAccount: Self { Self("deleteAccount", to: "delete your account") }
+    static var loadWorkspace: Self { Self("loadWorkspace", failure: "Could not open your saved expenses") }
+    static var syncAllGroups: Self { Self("syncAllGroups", failure: "Could not sync") }
+    static var refreshWorkspace: Self { Self("refreshWorkspace", failure: "Could not refresh") }
+    static var signOut: Self { Self("signOut", failure: "Could not sign out") }
+    static var exportAccountData: Self { Self("exportAccountData", failure: "Could not export your data") }
+    static var deleteAccount: Self { Self("deleteAccount", failure: "Could not delete your account") }
 
     static func dismissFailedSync(groupId: String, eventId: String) -> Self {
-        Self("dismissFailedSync", to: "dismiss the change", ["groupId": groupId, "eventId": eventId])
+        Self("dismissFailedSync", failure: "Could not dismiss the change", ["groupId": groupId, "eventId": eventId])
     }
     static func switchDevUser(userId: String) -> Self {
-        Self("switchDevUser", to: "switch persona", ["userId": userId])
+        Self("switchDevUser", failure: "Could not switch persona", ["userId": userId])
     }
     static func sendEmailOtp(email: String) -> Self {
-        Self("sendEmailOtp", to: "send the code", ["email": email])
+        Self("sendEmailOtp", failure: "Could not send the code", ["email": email])
     }
     static func verifyEmailOtp(email: String, otp: String) -> Self {
-        Self("verifyEmailOtp", to: "sign in", ["email": email, "otp": otp])
+        Self("verifyEmailOtp", failure: "Could not sign in", ["email": email, "otp": otp])
     }
     static func updateDisplayName(_ name: String) -> Self {
-        Self("updateDisplayName", to: "save your name", ["displayName": name])
+        Self("updateDisplayName", failure: "Could not save your name", ["displayName": name])
     }
 
     // MARK: Ledger
 
     static func saveExpense(_ expense: ExpenseInput) -> Self {
         Self(
-            expense.expenseId == nil ? "recordExpense" : "updateExpense", to: "save the expense", expense)
+            expense.expenseId == nil ? "recordExpense" : "updateExpense", failure: "Could not save the expense", expense)
     }
     static func recordSettlement(groupId: String, payments: [Payment]) -> Self {
         struct Fields: Encodable { let groupId: String, payments: [Payment] }
         return Self(
-            "recordSettlement", to: "record the payment", Fields(groupId: groupId, payments: payments))
+            "recordSettlement", failure: "Could not record the payment", Fields(groupId: groupId, payments: payments))
     }
     static func updateSettlement(_ entry: LedgerEntry, amountMinor: Int64) -> Self {
         struct Fields: Encodable { let groupId: String, settlementId: String, amountMinor: Int64 }
         return Self(
-            "updateSettlement", to: "save the payment",
+            "updateSettlement", failure: "Could not save the payment",
             Fields(groupId: entry.groupId, settlementId: entry.id, amountMinor: amountMinor))
     }
     static func deleteEntry(_ entry: LedgerEntry) -> Self {
         entry.kind == .expense
             ? Self(
-                "deleteExpense", to: "delete the expense", ["groupId": entry.groupId, "expenseId": entry.id])
+                "deleteExpense", failure: "Could not delete the expense", ["groupId": entry.groupId, "expenseId": entry.id])
             : Self(
-                "deleteSettlement", to: "delete the payment", ["groupId": entry.groupId, "settlementId": entry.id])
+                "deleteSettlement", failure: "Could not delete the payment", ["groupId": entry.groupId, "settlementId": entry.id])
     }
     static func loadDayRate(from: String, to: String, date: String) -> Self {
-        Self("loadDayRate", to: "load the exchange rate", ["from": from, "to": to, "date": date])
+        Self("loadDayRate", failure: "Could not load the exchange rate", ["from": from, "to": to, "date": date])
     }
 
     // MARK: Receipts
 
     static func uploadReceipt(_ entry: LedgerEntry, file: UploadFile) -> Self {
         Self(
-            "uploadReceipt", to: "upload the receipt",
+            "uploadReceipt", failure: "Could not upload the receipt",
             [
                 "groupId": entry.groupId, "expenseId": entry.id, "fileName": file.name,
                 "mimeType": file.mimeType, "dataBase64": file.data.base64EncodedString(),
             ])
     }
     static func reparseReceipt(groupId: String, receiptId: String) -> Self {
-        Self("reparseReceipt", to: "read the receipt", ["groupId": groupId, "receiptId": receiptId])
+        Self("reparseReceipt", failure: "Could not read the receipt", ["groupId": groupId, "receiptId": receiptId])
     }
     static func loadReceiptImage(groupId: String, receiptId: String) -> Self {
-        Self("loadReceiptImage", to: "load the receipt", ["groupId": groupId, "receiptId": receiptId])
+        Self("loadReceiptImage", failure: "Could not load the receipt", ["groupId": groupId, "receiptId": receiptId])
     }
     static func applyReceiptSplit(_ split: ReceiptSplit) -> Self {
-        Self("applyReceiptSplit", to: "apply the split", split)
+        Self("applyReceiptSplit", failure: "Could not apply the split", split)
     }
 
     // MARK: Bank inbox and imports
 
     static func dismissBankTransaction(bankId: String) -> Self {
-        Self("dismissBankTransaction", to: "dismiss the transaction", ["bankId": bankId])
+        Self("dismissBankTransaction", failure: "Could not dismiss the transaction", ["bankId": bankId])
     }
     static func restoreBankTransaction(bankId: String) -> Self {
-        Self("restoreBankTransaction", to: "restore the transaction", ["bankId": bankId])
+        Self("restoreBankTransaction", failure: "Could not restore the transaction", ["bankId": bankId])
     }
     static func importBankStatement(fileName: String, content: String) -> Self {
-        Self("importBankStatement", to: "import the statement", ["fileName": fileName, "content": content])
+        Self("importBankStatement", failure: "Could not import the statement", ["fileName": fileName, "content": content])
     }
     static func previewSplitwise(groupId: String, csv: String) -> Self {
-        Self("previewSplitwise", to: "read the export", ["groupId": groupId, "csv": csv])
+        Self("previewSplitwise", failure: "Could not read the export", ["groupId": groupId, "csv": csv])
     }
     static func importSplitwise(groupId: String, csv: String, memberIds: [String]) -> Self {
         struct Fields: Encodable { let groupId: String, csv: String, memberIds: [String] }
         return Self(
-            "importSplitwise", to: "import from Splitwise", Fields(groupId: groupId, csv: csv, memberIds: memberIds))
+            "importSplitwise", failure: "Could not import from Splitwise", Fields(groupId: groupId, csv: csv, memberIds: memberIds))
     }
 
     // MARK: Groups
 
     static func createGroup(name: String, baseCurrency: String) -> Self {
-        Self("createGroup", to: "create the group", ["name": name, "baseCurrency": baseCurrency])
+        Self("createGroup", failure: "Could not create the group", ["name": name, "baseCurrency": baseCurrency])
     }
     static func renameGroup(groupId: String, name: String) -> Self {
-        Self("renameGroup", to: "rename the group", ["groupId": groupId, "name": name])
+        Self("renameGroup", failure: "Could not rename the group", ["groupId": groupId, "name": name])
     }
     static func deleteGroup(groupId: String) -> Self {
-        Self("deleteGroup", to: "delete the group", ["groupId": groupId])
+        Self("deleteGroup", failure: "Could not delete the group", ["groupId": groupId])
     }
     static func removeMember(groupId: String, userId: String) -> Self {
-        Self("removeMember", to: "remove the member", ["groupId": groupId, "userId": userId])
+        Self("removeMember", failure: "Could not remove the member", ["groupId": groupId, "userId": userId])
     }
     static func listInvites(groupId: String) -> Self {
-        Self("listInvites", to: "load the invite links", ["groupId": groupId])
+        Self("listInvites", failure: "Could not load the invite links", ["groupId": groupId])
     }
     static func createInvite(groupId: String) -> Self {
-        Self("createInvite", to: "create an invite link", ["groupId": groupId])
+        Self("createInvite", failure: "Could not create an invite link", ["groupId": groupId])
     }
     static func revokeInvite(groupId: String, code: String) -> Self {
-        Self("revokeInvite", to: "revoke the invite link", ["groupId": groupId, "code": code])
+        Self("revokeInvite", failure: "Could not revoke the invite link", ["groupId": groupId, "code": code])
     }
     static func addMemberByEmail(groupId: String, email: String) -> Self {
-        Self("addMemberByEmail", to: "add the member", ["groupId": groupId, "email": email])
+        Self("addMemberByEmail", failure: "Could not add the member", ["groupId": groupId, "email": email])
     }
     static func joinByInvite(code: String) -> Self {
-        Self("joinByInvite", to: "join the group", ["code": code])
+        Self("joinByInvite", failure: "Could not join the group", ["code": code])
     }
 
     // MARK: Scheduled settlements
 
     static func listScheduledSettlements(groupId: String) -> Self {
-        Self("listScheduledSettlements", to: "load the scheduled settlements", ["groupId": groupId])
+        Self("listScheduledSettlements", failure: "Could not load the scheduled settlements", ["groupId": groupId])
     }
     static func saveSchedule(_ schedule: ScheduleInput) -> Self {
         Self(
             schedule.scheduleId == nil ? "createScheduledSettlement" : "updateScheduledSettlement",
-            to: "save the schedule", schedule)
+            failure: "Could not save the schedule", schedule)
     }
     static func setScheduleStatus(_ schedule: Schedule, _ status: Schedule.Status) -> Self {
         Self(
             "updateScheduledSettlement",
-            to: status == .paused ? "pause the schedule" : "resume the schedule",
+            failure: status == .paused ? "Could not pause the schedule" : "Could not resume the schedule",
             ["groupId": schedule.groupId, "scheduleId": schedule.id, "status": status.rawValue])
     }
     static func deleteSchedule(_ schedule: Schedule) -> Self {
         Self(
-            "deleteScheduledSettlement", to: "delete the schedule",
+            "deleteScheduledSettlement", failure: "Could not delete the schedule",
             ["groupId": schedule.groupId, "scheduleId": schedule.id])
     }
 
     // MARK: Repeating expenses
 
     static func listRecurringExpenses(groupId: String) -> Self {
-        Self("listRecurringExpenses", to: "load the repeating expenses", ["groupId": groupId])
+        Self("listRecurringExpenses", failure: "Could not load the repeating expenses", ["groupId": groupId])
     }
     static func saveRecurringExpense(_ expense: RecurringExpenseInput) -> Self {
         Self(
             expense.recurringExpenseId == nil ? "createRecurringExpense" : "updateRecurringExpense",
-            to: "save the repeating expense", expense)
+            failure: "Could not save the repeating expense", expense)
     }
     static func setRecurringStatus(_ expense: RecurringExpense, _ status: Schedule.Status) -> Self {
         Self(
             "updateRecurringExpense",
-            to: status == .paused ? "pause the repeating expense" : "resume the repeating expense",
+            failure: status == .paused
+                ? "Could not pause the repeating expense" : "Could not resume the repeating expense",
             ["groupId": expense.groupId, "recurringExpenseId": expense.id, "status": status.rawValue])
     }
     static func deleteRecurringExpense(_ expense: RecurringExpense) -> Self {
         Self(
-            "deleteRecurringExpense", to: "delete the repeating expense",
+            "deleteRecurringExpense", failure: "Could not delete the repeating expense",
             ["groupId": expense.groupId, "recurringExpenseId": expense.id])
     }
 }

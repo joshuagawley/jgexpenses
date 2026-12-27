@@ -39,7 +39,7 @@ struct SettingsView: View {
     private func devPersonas(_ workspace: Workspace) -> some View {
         Section {
             ForEach(workspace.auth.devUsers) { user in
-                ActionButton(user.displayName) {
+                ActionButton(verbatim: user.displayName) {
                     Task { await model.perform(.switchDevUser(userId: user.userId)) }
                 }
                 .disabled(user.userId == workspace.currentUser.userId)
@@ -75,7 +75,8 @@ struct SettingsView: View {
             ) { result in
                 if case .failure = result {
                     model.failure = Failure(
-                        title: "Could not save the export", message: "Try saving it somewhere else.")
+                        title: String(localized: "Could not save the export"),
+                        message: String(localized: "Try saving it somewhere else."))
                 }
             }
         } footer: {
@@ -108,8 +109,11 @@ struct SettingsView: View {
 
     private func signOutQuestion(_ pending: Int) -> String {
         pending == 0
-            ? "Sign out of JGExpenses?"
-            : "You have \(pending) unsynced changes. They stay on this device and sync when you sign in again."
+            ? String(localized: "Sign out of JGExpenses?")
+            : String(
+                localized:
+                    "You have \(pending) unsynced changes. They stay on this device and sync when you sign in again."
+            )
     }
 }
 
