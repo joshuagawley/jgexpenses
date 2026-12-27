@@ -22,7 +22,7 @@ export interface BadgeProps<C> {
 const badgeSizeClass = (size: NonNullable<BadgeProps<unknown>["size"]>): string => {
   switch (size) {
     case "xs":
-      return "px-1.5 text-[0.625rem]";
+      return "min-w-[1.125rem] px-1.5 text-[0.6875rem] leading-tight";
     case "sm":
       return "px-2 py-0.5 text-small";
     case "md":
@@ -33,7 +33,7 @@ const badgeSizeClass = (size: NonNullable<BadgeProps<unknown>["size"]>): string 
 export const Badge = <M, R = never>(h: Html.H<M>, props: BadgeProps<UiChildren<M, R>>) =>
   h.span
     .class(
-      "inline-flex items-center rounded-pill border font-semibold",
+      "inline-flex items-center justify-center rounded-pill border font-semibold",
       toneSurfaceClass(props.tone ?? "neutral"),
       badgeSizeClass(props.size ?? "sm"),
       props.tabular ? "tabular-nums" : "",

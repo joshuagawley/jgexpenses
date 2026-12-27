@@ -440,8 +440,8 @@ const TogglesShowcase = Html.component({
                 SegmentedControl(h, {
                   ariaLabel: "Theme",
                   options: [
-                    { value: "light", label: "City Ledger" },
-                    { value: "dark", label: "Obsidian" },
+                    { value: "light", label: "Ledger Paper" },
+                    { value: "dark", label: "Midnight Ledger" },
                   ],
                   value: model.themePref,
                   onSelect: (value) => ToggleMsg.SelectedTheme({ value }),

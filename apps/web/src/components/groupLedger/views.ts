@@ -450,7 +450,7 @@ export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedg
         ? { "aria-hidden": undefined, inert: undefined }
         : { "aria-hidden": "true", inert: "" }),
     })
-    .class("min-h-screen bg-surface-canvas pb-20 lg:pb-0")
+    .class("min-h-screen bg-surface-canvas pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0")
     .children(
       Button(h, {
         variant: "primary",

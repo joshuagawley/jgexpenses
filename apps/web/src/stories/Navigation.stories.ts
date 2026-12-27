@@ -165,13 +165,13 @@ const TabShowcase = Html.component({
           },
           {
             href: "#all",
-            label: "All expenses",
+            label: "Activity",
             active: model.tab === "all",
             icon: ListIcon(h, 18),
           },
           {
             href: "#inbox",
-            label: "Bank inbox",
+            label: "Inbox",
             active: model.tab === "inbox",
             icon: InboxTrayIcon(h, 18),
             badge: Badge(h, {

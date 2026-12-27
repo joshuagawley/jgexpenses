@@ -2,6 +2,7 @@ import type { Html } from "@effect/ui/html";
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import {
   ChevronLeftIcon,
+  ChevronRightIcon,
   GroupsIcon,
   InboxTrayIcon,
   ListIcon,
@@ -84,7 +85,7 @@ export const Colors: Story = {
               h,
               SURFACE_SWATCHES.map((s) => renderSwatchCard(h, s)),
             ),
-            "Toggle Light (City Ledger) and Dark (Obsidian Precision) in the toolbar.",
+            "Toggle Light (Ledger Paper) and Dark (Midnight Ledger) in the toolbar.",
           ),
           storySection(
             h,
@@ -318,6 +319,7 @@ export const Icons: Story = {
             { name: "GroupsIcon", render: (sz: number) => GroupsIcon(h, sz) },
             { name: "SettingsIcon", render: (sz: number) => SettingsIcon(h, sz) },
             { name: "ChevronLeftIcon", render: (sz: number) => ChevronLeftIcon(h, sz) },
+            { name: "ChevronRightIcon", render: (sz: number) => ChevronRightIcon(h, sz) },
           ].map((icon) =>
             Card(h, {
               padding: "sm",

@@ -17,7 +17,8 @@ const modalWidthClass = (size: ModalSize): string => {
   }
 };
 
-export const DIALOG_BACKDROP_CLS = "fixed inset-0 bg-surface-popover/45 backdrop-blur-[2px]";
+export const DIALOG_BACKDROP_CLS =
+  "fixed inset-0 bg-surface-popover/45 backdrop-blur-[2px] frosted-backdrop";
 export const DIALOG_VIEWPORT_CLS = "fixed inset-0 grid place-items-center p-4";
 /** The popup scrolls itself, so a dialog taller than the window never runs out of reach. */
 export const DIALOG_POPUP_CLS =
@@ -247,17 +248,20 @@ export const BottomSheet = <M, R = never>(
       dialog
         .portal(h.div)
         ?.children(
-          dialog.backdrop(h.div.class("fixed inset-0 bg-surface-popover/40")),
+          dialog.backdrop(h.div.class("fixed inset-0 bg-surface-popover/40 frosted-backdrop")),
           dialog
             .viewport(h.div.class("fixed inset-0 flex items-end"))
             .children(
               dialog
                 .popup(
                   h.div.class(
-                    "max-h-[85dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl bg-surface-card px-4 pt-2 pb-8 text-text-primary",
+                    "max-h-[85dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl border-t border-surface-border bg-surface-card px-4 pt-2.5 pb-[calc(2rem+env(safe-area-inset-bottom))] text-text-primary",
                   ),
                 )
                 .children(
+                  h.div
+                    .attr("aria-hidden", "true")
+                    .class("mx-auto mb-1 h-1 w-9 rounded-pill bg-surface-border"),
                   h.div
                     .class("mb-1 flex justify-end")
                     .children(

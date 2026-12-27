@@ -27,8 +27,8 @@ const preview: Preview = {
         title: "Theme",
         icon: "circlehollow",
         items: [
-          { value: THEME_LIGHT, title: "City Ledger (Light)", icon: "sun" },
-          { value: THEME_DARK, title: "Obsidian Precision (Dark)", icon: "moon" },
+          { value: THEME_LIGHT, title: "Ledger Paper (Light)", icon: "sun" },
+          { value: THEME_DARK, title: "Midnight Ledger (Dark)", icon: "moon" },
         ],
         dynamicTitle: true,
       },

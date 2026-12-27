@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { balancePresentation, computeOverallBalances } from "#/design/GroupBalanceCard.ts";
+import {
+  balancePresentation,
+  computeOverallBalances,
+  ledgerEdgeRuleClass,
+} from "#/design/GroupBalanceCard.ts";
 import {
   type BreakdownLine,
   type GroupSnapshot,
@@ -130,5 +134,13 @@ describe("balancePresentation", () => {
       "primary",
       "secondary",
     ]);
+  });
+});
+
+describe("ledgerEdgeRuleClass", () => {
+  it("maps positive, negative, and settled balances to semantic leading edge rules", () => {
+    expect(ledgerEdgeRuleClass(100)).toBe("border-l-4 border-l-money-credit");
+    expect(ledgerEdgeRuleClass(-100)).toBe("border-l-4 border-l-money-debt");
+    expect(ledgerEdgeRuleClass(0)).toBe("border-l-4 border-l-surface-border");
   });
 });

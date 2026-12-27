@@ -102,32 +102,30 @@ export const TabBar = <M>(h: Html.H<M>, props: TabBarProps<M>) =>
           h.nav
             .attr("aria-label", props.ariaLabel)
             .class(
-              "fixed right-0 bottom-0 left-0 z-20 h-16 border-t border-surface-border bg-surface-card lg:hidden",
+              "fixed right-0 bottom-0 left-0 z-20 border-t border-surface-border bg-surface-card pb-[env(safe-area-inset-bottom)] lg:hidden",
               props.className ?? "",
             ),
         )
         .children(
-          navigationLinks
-            .list(h.ul.class("grid h-full", tabGridClass(props.items.length)))
-            .children(
-              props.items.map((item) =>
-                navigationLinks.item(h.li.class("flex")).children(
-                  navigationLinks
-                    .link({
-                      element: h.a
-                        .attr("href", item.href)
-                        .class(
-                          "flex w-full flex-col items-center justify-center gap-1 text-small",
-                          item.badge !== undefined ? "relative" : "",
-                          item.active
-                            ? "font-semibold text-text-link"
-                            : "font-medium text-text-secondary",
-                        ),
-                      active: item.active,
-                    })
-                    .children(item.icon, h.span.children(item.label), item.badge ?? false),
-                ),
+          navigationLinks.list(h.ul.class("grid h-16", tabGridClass(props.items.length))).children(
+            props.items.map((item) =>
+              navigationLinks.item(h.li.class("flex")).children(
+                navigationLinks
+                  .link({
+                    element: h.a
+                      .attr("href", item.href)
+                      .class(
+                        "flex w-full flex-col items-center justify-center gap-1 text-small",
+                        item.badge !== undefined ? "relative" : "",
+                        item.active
+                          ? "font-semibold text-text-link"
+                          : "font-medium text-text-secondary",
+                      ),
+                    active: item.active,
+                  })
+                  .children(item.icon, h.span.children(item.label), item.badge ?? false),
               ),
             ),
+          ),
         ),
   });

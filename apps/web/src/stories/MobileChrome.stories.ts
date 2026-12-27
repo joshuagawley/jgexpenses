@@ -136,7 +136,7 @@ export const MobileTabBarStates: Story = {
                   variant: "small",
                   tone: "secondary",
                   children:
-                    "Shows the 4-tab bottom bar (Groups, All expenses, Bank inbox with count badge, Settings) in mobile viewport.",
+                    "Shows the 4-tab bottom bar (Groups, Activity, Inbox with count badge, Settings) in mobile viewport.",
                 }),
               ],
             }),

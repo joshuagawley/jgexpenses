@@ -14,3 +14,18 @@ html {
 [data-theme="dark"] {
   color-scheme: dark;
 }
+
+@media (prefers-reduced-transparency: reduce) {
+  .frosted-surface {
+    background-color: var(--color-surface-card);
+    border-color: var(--color-surface-border);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .frosted-backdrop {
+    background-color: var(--color-surface-canvas);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

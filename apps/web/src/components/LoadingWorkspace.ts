@@ -244,13 +244,13 @@ export const LoadingFrostOverlay = <M>(h: Html.H<M>, props: LoadingFrostOverlayP
     .class(
       "fixed inset-0 z-40 grid place-items-center px-4 transition-[opacity,background-color,backdrop-filter,visibility] duration-500 ease-out motion-reduce:transition-none",
       active
-        ? "visible bg-surface-canvas/55 opacity-100 backdrop-blur-sm"
+        ? "visible bg-surface-canvas/55 opacity-100 backdrop-blur-sm frosted-backdrop"
         : "pointer-events-none invisible bg-surface-canvas/0 opacity-0 backdrop-blur-[0px]",
     )
     .children(
       h.div
         .class(
-          "w-full max-w-[340px] space-y-3 rounded-lg border border-surface-border/80 bg-surface-card/85 p-6 shadow-lg backdrop-blur-md transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none",
+          "frosted-surface w-full max-w-[340px] space-y-3 rounded-lg border border-surface-border/80 bg-surface-card/85 p-6 shadow-lg backdrop-blur-md transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none",
           active ? "scale-100 opacity-100" : "scale-95 opacity-0",
         )
         .children(

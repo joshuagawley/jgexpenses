@@ -51,3 +51,6 @@ export const SettingsIcon = <M>(h: Html.H<M>, size = 16, className = "") =>
 
 export const ChevronLeftIcon = <M>(h: Html.H<M>, size = 16, className = "") =>
   svgBase(h, size, className).children(h.polyline.attrs({ points: "15 18 9 12 15 6" }));
+
+export const ChevronRightIcon = <M>(h: Html.H<M>, size = 16, className = "") =>
+  svgBase(h, size, className).children(h.polyline.attrs({ points: "9 18 15 12 9 6" }));

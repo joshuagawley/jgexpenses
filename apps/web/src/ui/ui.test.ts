@@ -8,6 +8,7 @@ import {
   Alert,
   Avatar,
   Badge,
+  BottomSheet,
   Button,
   Card,
   CardHeader,
@@ -444,5 +445,44 @@ describe("ui/Navigation", () => {
         yield* play.expect(Locator.text("2")).toExist();
       }).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
     );
+  });
+
+  it("applies minimum 11px xs Badge sizing, TabBar safe-area padding, and BottomSheet grabber bar", async () => {
+    const Msg = UiSchema.TaggedEnum({ Closed: {} });
+    const ChromeHost = Html.component({
+      name: "ChromeHost",
+      model: Schema.Null,
+      message: Msg,
+    }).make({
+      init: () => null,
+      update: ($) => $.model,
+      view: (h) =>
+        Stack(h, {
+          children: [
+            Badge(h, { tone: "info", size: "xs", tabular: true, children: "9" }),
+            TabBar(h, {
+              key: "safe-tabs",
+              ariaLabel: "Mobile navigation",
+              items: [{ href: "#/groups", label: "Groups", active: true, icon: "•" }],
+            }),
+            BottomSheet(h, {
+              title: "Group balances",
+              onClose: Msg.Closed(),
+              children: Text(h, { children: "Sheet body" }),
+            }),
+          ],
+        }),
+    });
+
+    const { html } = await Effect.runPromise(HtmlServer.renderToHtml(ChromeHost, {}));
+    expect(html).toContain("text-[0.6875rem]");
+    expect(html).toContain("min-w-[1.125rem]");
+    expect(html).toContain("leading-tight");
+    expect(html).toContain("justify-center");
+    expect(html).toContain("pb-[env(safe-area-inset-bottom)]");
+    expect(html).toContain("grid h-16");
+    expect(html).toContain("frosted-backdrop");
+    expect(html).toContain("mx-auto mb-1 h-1 w-9 rounded-pill bg-surface-border");
+    expect(html).toContain('aria-hidden="true"');
   });
 });

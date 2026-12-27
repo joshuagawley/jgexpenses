@@ -1,7 +1,7 @@
 import type { Html } from "@effect/ui/html";
 import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
 import type { BankTransaction } from "#/state/ledgerSelectors.ts";
-import { Button, EmptyState, FilePicker, Inline, Text } from "#/ui/index.ts";
+import { Badge, Button, EmptyState, FilePicker, Inline, Text } from "#/ui/index.ts";
 
 export interface BankInboxListProps<M> {
   readonly transactions: readonly BankTransaction[];
@@ -19,18 +19,29 @@ const renderImportHeader = <M>(h: Html.H<M>, props: BankInboxListProps<M>) => {
     )
     .children(
       h.div.class("min-w-0").children(
-        Text(h, {
-          as: "div",
-          variant: "small",
-          weight: "semibold",
-          children: "Import a bank statement",
+        Inline(h, {
+          gap: "sm",
+          wrap: true,
+          className: "mb-1",
+          children: [
+            Text(h, {
+              as: "span",
+              variant: "small",
+              weight: "semibold",
+              children: "Import a bank statement",
+            }),
+            Badge(h, {
+              tone: "info",
+              size: "sm",
+              children: "Private to you until split",
+            }),
+          ],
         }),
         Text(h, {
           as: "div",
           variant: "small",
           tone: "secondary",
-          children:
-            "Monzo, Starling, Barclays, HSBC, Lloyds, Amex, Revolut, or an OFX/QFX file. It stays private until you split it.",
+          children: "Monzo, Starling, Barclays, HSBC, Lloyds, Amex, Revolut, or an OFX/QFX file.",
         }),
       ),
       FilePicker(h, {

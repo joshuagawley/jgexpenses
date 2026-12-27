@@ -1,6 +1,7 @@
 import { UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
+import { ChevronRightIcon } from "#/design/Icons.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
 import type { BreakdownLine, GroupSnapshot } from "#/state/ledgerSelectors.ts";
 import { activeScheduleCount, debtsToSettle, MemberBalance } from "#/state/ledgerSelectors.ts";
@@ -39,6 +40,13 @@ const outstanding = (tone: "credit" | "debt" | "primary", label: string): Balanc
  * Only your own balances are coloured: what another member owes is no debt of yours, and may even
  * be owed to you.
  */
+/** 4px leading Ledger Edge Rule (`design/DESIGN.md` §4): emerald credit, rose debt, neutral settled. */
+export const ledgerEdgeRuleClass = (minor: number): string => {
+  if (minor > 0) return "border-l-4 border-l-money-credit";
+  if (minor < 0) return "border-l-4 border-l-money-debt";
+  return "border-l-4 border-l-surface-border";
+};
+
 export const balancePresentation = (
   minor: number,
   subject: "you" | "member",
@@ -256,6 +264,7 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
 
   return Card(h, {
     padding: "lg",
+    className: ledgerEdgeRuleClass(group.yourNetMinor),
     children: [
       Inline(h, {
         justify: "between",
@@ -319,12 +328,9 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
                     tabular: true,
                     children: `${activeCount} active`,
                   })
-                : Text(h, {
-                    as: "span",
-                    variant: "small",
-                    tone: "secondary",
-                    children: "Set up ›",
-                  }),
+                : h.span
+                    .class("inline-flex items-center gap-0.5 text-small text-text-secondary")
+                    .children(h.span.children("Set up"), ChevronRightIcon(h, 14)),
             ),
           });
         })(),

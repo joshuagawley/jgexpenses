@@ -11,10 +11,12 @@ import {
   computeOverallBalances,
   formatTotals,
   GroupBalanceCard,
+  ledgerEdgeRuleClass,
   OverallBalancesCard,
 } from "#/design/GroupBalanceCard.ts";
 import {
   ChevronLeftIcon,
+  ChevronRightIcon,
   GroupsIcon,
   InboxTrayIcon,
   ListIcon,
@@ -183,19 +185,21 @@ export const MobileTopBar = (h: Html.H<GroupLedgerMsg>, props: MobileTopBarProps
   const inGroupDetail =
     props.route._tag === "Home" || props.route._tag === "Group" || props.route._tag === "NotFound";
 
+  if (!inGroupDetail && !showLedgerActions) return false;
+
   return h.header
     .class(
-      "sticky top-0 z-20 flex min-h-[52px] items-center justify-between bg-surface-canvas px-4 pt-2 lg:hidden",
+      "sticky top-0 z-20 flex min-h-[52px] items-center bg-surface-canvas px-4 pt-2 lg:hidden",
+      inGroupDetail ? "justify-between" : "justify-end",
     )
     .children(
-      inGroupDetail
-        ? h.a
-            .attr("href", AppRoute.Groups.href())
-            .class(
-              "inline-flex min-h-[44px] min-w-[44px] items-center gap-1 pr-2 text-body font-medium text-text-link",
-            )
-            .children(ChevronLeftIcon(h, 16), h.span.children("Groups"))
-        : Text(h, { weight: "bold", className: "tracking-tight", children: "JGExpenses" }),
+      inGroupDetail &&
+        h.a
+          .attr("href", AppRoute.Groups.href())
+          .class(
+            "inline-flex min-h-[44px] min-w-[44px] items-center gap-1 pr-2 text-body font-medium text-text-link",
+          )
+          .children(ChevronLeftIcon(h, 16), h.span.children("Groups")),
       Inline(h, {
         children: [
           showLedgerActions &&
@@ -248,13 +252,13 @@ export const MobileTabBar = (h: Html.H<GroupLedgerMsg>, props: MobileTabBarProps
       },
       {
         href: AppRoute.All.href(),
-        label: "All expenses",
+        label: "Activity",
         active: props.route._tag === "All",
         icon: ListIcon(h, 18),
       },
       {
         href: AppRoute.Inbox.href(),
-        label: "Bank inbox",
+        label: "Inbox",
         active: props.route._tag === "Inbox",
         icon: InboxTrayIcon(h, 18),
         badge:
@@ -284,7 +288,7 @@ export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSn
   return Card(h, {
     padding: "none",
     overflowHidden: true,
-    className: "lg:hidden",
+    className: `lg:hidden ${ledgerEdgeRuleClass(group.yourNetMinor)}`,
     children: [
       Inline(h, {
         justify: "between",
@@ -325,7 +329,12 @@ export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSn
           "flex min-h-[44px] w-full items-center justify-between border-t border-surface-hairline px-4 text-small font-semibold text-text-link hover:bg-surface-canvas",
         )
         .on("click", GroupLedgerMessage.ToggledMobileBalancesSheet({ open: true }))
-        .children(h.span.children("Group balances"), h.span.children("View all ›")),
+        .children(
+          h.span.children("Group balances"),
+          h.span
+            .class("inline-flex items-center gap-0.5")
+            .children(h.span.children("View all"), ChevronRightIcon(h, 14)),
+        ),
       h.button
         .attr("type", "button")
         .class(
@@ -335,11 +344,12 @@ export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSn
         .children(
           h.span.children("Scheduled"),
           h.span
-            .class("tabular-nums text-text-link")
+            .class("inline-flex items-center gap-0.5 tabular-nums text-text-link")
             .children(
-              activeScheduleCount(group) > 0
-                ? `${activeScheduleCount(group)} active ›`
-                : "Set up ›",
+              h.span.children(
+                activeScheduleCount(group) > 0 ? `${activeScheduleCount(group)} active` : "Set up",
+              ),
+              ChevronRightIcon(h, 14),
             ),
         ),
     ],
@@ -383,7 +393,12 @@ export const MobileOverallSummaryCard = (
           "flex min-h-[44px] w-full items-center justify-between border-t border-surface-hairline px-4 text-small font-semibold text-text-link hover:bg-surface-canvas",
         )
         .on("click", GroupLedgerMessage.ToggledMobileBalancesSheet({ open: true }))
-        .children(h.span.children("Balances by person"), h.span.children("View all ›")),
+        .children(
+          h.span.children("Balances by person"),
+          h.span
+            .class("inline-flex items-center gap-0.5")
+            .children(h.span.children("View all"), ChevronRightIcon(h, 14)),
+        ),
     ],
   });
 };

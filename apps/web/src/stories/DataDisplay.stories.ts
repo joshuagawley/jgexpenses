@@ -193,7 +193,7 @@ const SettingsRowsShowcase = Html.component({
       children: [
         SettingRow(h, {
           title: "Appearance",
-          description: "Choose City Ledger, Obsidian Precision, or follow system.",
+          description: "Choose Ledger Paper, Midnight Ledger, or follow system.",
           control: SegmentedControl(h, {
             ariaLabel: "Theme",
             options: [
