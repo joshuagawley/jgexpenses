@@ -19,7 +19,7 @@ struct InboxView: View {
     var body: some View {
         let items = model.workspace?.bankInbox ?? []
         NavigationStack {
-            List {
+            CardList {
                 Section {
                     HStack(spacing: DesignTokens.spacingSm) {
                         Image(systemName: "lock.fill")
@@ -35,14 +35,14 @@ struct InboxView: View {
                     .padding(.vertical, DesignTokens.spacingSmMd)
                     .background(
                         Theme.bankPrivateBg,
-                        in: RoundedRectangle(cornerRadius: DesignTokens.radiusLg)
+                        in: RoundedRectangle(cornerRadius: Theme.sectionRadius)
                     )
                     .overlay {
-                        RoundedRectangle(cornerRadius: DesignTokens.radiusLg)
+                        RoundedRectangle(cornerRadius: Theme.sectionRadius)
                             .strokeBorder(Theme.bankPrivateBorder, lineWidth: 1)
                     }
                     .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
+                    .cardFill(.plain)
                     .accessibilityElement(children: .combine)
                 }
                 Section {
@@ -72,8 +72,6 @@ struct InboxView: View {
                         "Import a statement from Monzo, Starling, Barclays, HSBC, Lloyds, Amex or Revolut, or an OFX/QFX file. It stays private until you split it."
                     )
                 }
-                .listRowBackground(Theme.card)
-                .listRowSeparatorTint(Theme.hairline)
             }
             .ledgerBackground()
             .refreshable { await model.sync() }

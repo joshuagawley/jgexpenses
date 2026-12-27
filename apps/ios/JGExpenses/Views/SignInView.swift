@@ -167,7 +167,7 @@ struct PrimaryButton: View {
         .tint(Theme.action)
         .disabled(isBusy)
         .listRowInsets(EdgeInsets())
-        .listRowBackground(Color.clear)
+        .cardFill(.plain)
     }
 }
 
@@ -203,6 +203,6 @@ private struct TextButton: View {
 extension View {
     /// Lays a form row directly on the canvas, without the card behind it.
     fileprivate func plainActionRow() -> some View {
-        listRowBackground(Color.clear).listRowSeparator(.hidden)
+        cardFill(.plain).listRowSeparator(.hidden)
     }
 }

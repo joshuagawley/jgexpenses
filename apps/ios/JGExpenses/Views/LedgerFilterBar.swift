@@ -25,7 +25,6 @@ struct LedgerFilterBar: View {
                 .frame(minHeight: 44)
             }
         }
-        .listRowBackground(Theme.card)
     }
 }
 

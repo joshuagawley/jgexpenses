@@ -10,19 +10,21 @@ struct GroupsView: View {
         let groups = model.workspace?.groups ?? []
         NavigationSplitView {
             List(selection: $openId) {
-                ForEach(groups) { group in
-                    NavigationLink(value: group.id) {
-                        AdaptiveRow {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(group.name).fontWeight(.semibold)
-                                UnsyncedNote(count: group.pendingCount)
+                CardSections {
+                    ForEach(groups) { group in
+                        NavigationLink(value: group.id) {
+                            AdaptiveRow {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(group.name).fontWeight(.semibold)
+                                    UnsyncedNote(count: group.pendingCount)
+                                }
+                            } trailing: {
+                                NetBalance(netMinor: group.yourNetMinor, currency: group.baseCurrency)
                             }
-                        } trailing: {
-                            NetBalance(netMinor: group.yourNetMinor, currency: group.baseCurrency)
+                            .frame(minHeight: 44)
                         }
-                        .frame(minHeight: 44)
+                        .cardFill(group.id == openId ? .selected : .card)
                     }
-                    .listRowBackground(RowBackground(isSelected: group.id == openId))
                 }
             }
             .listStyle(.insetGrouped)
@@ -76,21 +78,6 @@ struct GroupsView: View {
     }
 }
 
-/// Marks the open group with an edge bar too, as its tint alone is too pale to tell.
-private struct RowBackground: View {
-    let isSelected: Bool
-
-    var body: some View {
-        ZStack(alignment: .leading) {
-            Theme.card
-            if isSelected {
-                Theme.selection
-                Theme.link.frame(width: 4)
-            }
-        }
-    }
-}
-
 private enum GroupSheet: Identifiable {
     case add, balances, settleUp, schedules, invite, manage
     var id: Self { self }
@@ -110,7 +97,7 @@ struct GroupView: View {
 
     var body: some View {
         if let group = model.group(groupId) {
-            List {
+            CardList {
                 // While searching, the results come first.
                 if !filter.hasText {
                     balances(group)
@@ -204,19 +191,7 @@ struct GroupView: View {
         } header: {
             SyncedHeader(title: "Your balance")
         }
-        .listRowBackground(LedgerEdgeBackground(color: Theme.edgeRule(impact)))
-        .listRowSeparatorTint(Theme.hairline)
-    }
-}
-
-private struct LedgerEdgeBackground: View {
-    let color: Color
-
-    var body: some View {
-        ZStack(alignment: .leading) {
-            Theme.card
-            color.frame(width: 4)
-        }
+        .cardFill(.edge(Theme.edgeRule(impact)))
     }
 }
 
@@ -255,7 +230,6 @@ private struct GroupBalancesSheet: View {
                 } footer: {
                     if group.pendingCount > 0 { UnsyncedNote(count: group.pendingCount) }
                 }
-                .listRowSeparatorTint(Theme.hairline)
             }
             .ledgerBackground()
             .navigationTitle("Group balances")
@@ -299,7 +273,6 @@ private struct Troubles: View {
                 )
                 .foregroundStyle(Theme.pending)
             }
-            .listRowBackground(Theme.card)
         }
         if !failed.isEmpty { failures(failed) }
     }
@@ -318,7 +291,6 @@ private struct Troubles: View {
         } header: {
             Text("Could not sync").textCase(nil)
         }
-        .listRowBackground(Theme.card)
         .confirmationDialog(
             "Dismiss “\(dismissing?.summary ?? "")”?",
             isPresented: Binding(get: { dismissing != nil }, set: { if !$0 { dismissing = nil } }),
@@ -353,7 +325,7 @@ struct AllExpensesView: View {
     var body: some View {
         let entries = model.workspace?.entries ?? []
         NavigationStack {
-            List {
+            CardList {
                 if let workspace = model.workspace {
                     // While searching, the results come first.
                     if !filter.hasText {
@@ -398,7 +370,6 @@ struct AllExpensesView: View {
         } header: {
             SyncedHeader(title: "Overall balances")
         }
-        .listRowBackground(Theme.card)
     }
 
     private func debts(_ workspace: Workspace) -> [Debt] {

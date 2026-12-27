@@ -171,8 +171,6 @@ struct LedgerSections: View {
             } header: {
                 Text(section.title).textCase(nil)
             }
-            .listRowBackground(Theme.card)
-            .listRowSeparatorTint(Theme.hairline)
         }
         if shown.isEmpty {
             Section {
@@ -183,7 +181,6 @@ struct LedgerSections: View {
                 )
                 .foregroundStyle(Theme.textSecondary)
             }
-            .listRowBackground(Theme.card)
         }
     }
 }

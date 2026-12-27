@@ -30,11 +30,13 @@ enum Theme {
     static let textTertiary = adaptive(Light.textTertiary, Dark.textTertiary)
     /// Text on a filled action button.
     static let textInverse = adaptive(Light.textInverse, Dark.textInverse)
-    static let bankPrivateAccent = adaptive(Light.bankPrivateAccent, Dark.bankPrivateAccent)
+    static let bankPrivateAccent = adaptive(
+        Light.bankPrivateAccent, Dark.bankPrivateAccent,
+        more: LightMore.bankPrivateAccent, DarkMore.bankPrivateAccent)
     static let bankPrivateBg = adaptive(Light.bankPrivateBg, Dark.bankPrivateBg)
     static let bankPrivateBorder = adaptive(Light.bankPrivateBorder, Dark.bankPrivateBorder)
     static let syncSynced = adaptive(
-        Light.syncSynced, Dark.syncSynced, more: LightMore.moneyCredit, DarkMore.moneyCredit)
+        Light.syncSynced, Dark.syncSynced, more: LightMore.syncSynced, DarkMore.syncSynced)
     static let syncSyncedBg = adaptive(Light.syncSyncedBg, Dark.syncSyncedBg)
     static let syncSyncedBorder = adaptive(Light.syncSyncedBorder, Dark.syncSyncedBorder)
     static let pending = adaptive(
