@@ -31,20 +31,20 @@ ABS_PATH="$ROOT/$REL_PATH"
 
 # Only enforce inside Serena-indexed workspace folders (.serena/project.yml).
 case "$REL_PATH" in
-  shared/domain/*|core/*|backend/*|apps/web/*) ;;
+  shared/domain/*|core/*|backend/*|apps/web/*|apps/ios/*|apps/android/*|infra/terraform/*|design/*|scripts/*) ;;
   *) exit 0 ;;
 esac
 
 # Exclude build, vendor, and generated directories.
 case "$REL_PATH" in
-  */node_modules/*|apps/web/dist/*|apps/web/src/wasm/*|apps/web/playwright-report/*|apps/web/test-results/*|apps/web/storybook-static/*|*/target/*)
+  */node_modules/*|apps/web/dist/*|apps/web/src/wasm/*|apps/web/playwright-report/*|apps/web/test-results/*|apps/web/storybook-static/*|*/target/*|apps/ios/Core/*|apps/ios/.build/*|apps/ios/DerivedData/*|apps/android/build/*|apps/android/app/build/*|apps/android/app/core/*|apps/android/.gradle/*|infra/terraform/**/.terraform/*)
     exit 0
     ;;
 esac
 
 # Only enforce on indexed source code extensions.
 case "$REL_PATH" in
-  *.rs|*.ts|*.tsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs) ;;
+  *.rs|*.ts|*.tsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs|*.swift|*.kt|*.kts|*.tf|*.sh|*.css|*.scss) ;;
   *) exit 0 ;;
 esac
 

@@ -42,6 +42,11 @@ project_name: "jgexpenses"
 language_servers:
 - rust
 - typescript
+- swift
+- kotlin
+- terraform
+- bash
+- scss
 
 # The interface through which the agent (LLM) accesses Serena's functionality (overrides the global setting).
 # Valid values: tools, REPL (see the global configuration for details); leave empty to use the global setting.
@@ -65,6 +70,11 @@ ls_workspace_folders:
 - "core"
 - "backend"
 - "apps/web"
+- "apps/ios"
+- "apps/android"
+- "infra/terraform"
+- "design"
+- "scripts"
 
 # advanced configuration option allowing to configure language server-specific options.
 # Maps the language key to the options.

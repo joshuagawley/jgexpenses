@@ -7,6 +7,10 @@
     "codebase-memory": {
       "command": "./scripts/agents/codebase-memory-mcp.sh",
       "args": []
+    },
+    "ast-grep": {
+      "command": "./scripts/agents/ast-grep-mcp.sh",
+      "args": []
     }
   }
 }

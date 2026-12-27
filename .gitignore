@@ -16,6 +16,7 @@ core/core-wasm/pkg/
 apps/ios/.build/
 apps/ios/Core/
 apps/ios/DerivedData/
+apps/ios/buildServer.json
 apps/ios/**/xcuserdata/
 apps/android/.gradle/
 apps/android/.kotlin/

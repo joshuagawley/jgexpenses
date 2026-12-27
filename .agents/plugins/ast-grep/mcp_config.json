@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ast-grep": {
+      "command": "/Users/jg/dev/projects/jgexpenses/scripts/agents/ast-grep-mcp.sh",
+      "args": []
+    }
+  }
+}
