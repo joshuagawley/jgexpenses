@@ -3,22 +3,22 @@
     "surface": {
       "canvas": {
         "$type": "color",
-        "$value": "{color.obsidian.950}",
-        "$description": "Primary app background (Obsidian Precision Dark)"
+        "$value": "{color.midnight.950}",
+        "$description": "Primary app background (Midnight Ledger Dark)"
       },
       "card": {
         "$type": "color",
-        "$value": "{color.obsidian.900}",
+        "$value": "{color.midnight.900}",
         "$description": "Elevated card / ledger container surface"
       },
       "subtle": {
         "$type": "color",
-        "$value": "{color.obsidian.850}",
+        "$value": "{color.midnight.850}",
         "$description": "Subtle hover / active surface fill"
       },
       "input": {
         "$type": "color",
-        "$value": "{color.obsidian.950}",
+        "$value": "{color.midnight.950}",
         "$description": "Form input background"
       },
       "inputBorder": {
@@ -28,24 +28,24 @@
       },
       "border": {
         "$type": "color",
-        "$value": "{color.obsidian.800}",
+        "$value": "{color.midnight.800}",
         "$description": "Structural card and panel border"
       },
       "hairline": {
         "$type": "color",
-        "$value": "{color.obsidian.825}",
+        "$value": "{color.midnight.850}",
         "$description": "Row divider hairline inside cards"
       },
       "popover": {
         "$type": "color",
-        "$value": "{color.obsidian.775}",
+        "$value": "{color.midnight.775}",
         "$description": "Elevated hover/focus balance breakdown popover background"
       }
     },
     "text": {
       "primary": {
         "$type": "color",
-        "$value": "{color.slate.50}",
+        "$value": "{color.slate.25}",
         "$description": "Primary body and heading ink"
       },
       "secondary": {
@@ -70,29 +70,29 @@
       },
       "link": {
         "$type": "color",
-        "$value": "{color.indigo.400}",
+        "$value": "{color.cobalt.400}",
         "$description": "Inline links and iOS navigation back/action labels"
       }
     },
     "action": {
       "primary": {
         "$type": "color",
-        "$value": "{color.indigo.600}",
+        "$value": "{color.cobalt.600}",
         "$description": "Primary CTA fill"
       },
       "primaryHover": {
         "$type": "color",
-        "$value": "{color.indigo.700}",
+        "$value": "{color.cobalt.700}",
         "$description": "Primary CTA hover state"
       },
       "secondaryBg": {
         "$type": "color",
-        "$value": "{color.obsidian.850}",
+        "$value": "{color.midnight.850}",
         "$description": "Secondary outlined button surface"
       },
       "secondaryBorder": {
         "$type": "color",
-        "$value": "{color.obsidian.750}",
+        "$value": "{color.midnight.750}",
         "$description": "Secondary button border"
       }
     },
@@ -109,7 +109,7 @@
       },
       "neutral": {
         "$type": "color",
-        "$value": "{color.slate.50}",
+        "$value": "{color.slate.25}",
         "$description": "Neutral transaction total or settled state"
       }
     },
@@ -130,7 +130,7 @@
       "privateBorder": { "$type": "color", "$value": "{color.sky.900}" }
     },
     "focus": {
-      "ring": { "$type": "color", "$value": "{color.indigo.400}" }
+      "ring": { "$type": "color", "$value": "{color.cobalt.400}" }
     }
   }
 }

@@ -1,7 +1,14 @@
 {
   "color": {
     "white": { "$type": "color", "$value": "#ffffff" },
+    "paper": {
+      "50": { "$type": "color", "$value": "#f5f7fa" },
+      "100": { "$type": "color", "$value": "#eef2f6" },
+      "200": { "$type": "color", "$value": "#dce3ec" },
+      "300": { "$type": "color", "$value": "#cbd5e1" }
+    },
     "slate": {
+      "25": { "$type": "color", "$value": "#f4f7fb" },
       "50": { "$type": "color", "$value": "#f8fafc" },
       "100": { "$type": "color", "$value": "#f1f5f9" },
       "200": { "$type": "color", "$value": "#e2e8f0" },
@@ -13,24 +20,24 @@
       "800": { "$type": "color", "$value": "#1e293b" },
       "900": { "$type": "color", "$value": "#0f172a" }
     },
-    "obsidian": {
-      "950": { "$type": "color", "$value": "#090b10" },
-      "900": { "$type": "color", "$value": "#111520" },
-      "850": { "$type": "color", "$value": "#161c2c" },
-      "825": { "$type": "color", "$value": "#181e2c" },
-      "800": { "$type": "color", "$value": "#1e2433" },
-      "775": { "$type": "color", "$value": "#1b2234" },
-      "750": { "$type": "color", "$value": "#2b354c" }
+    "midnight": {
+      "950": { "$type": "color", "$value": "#0b0f17" },
+      "900": { "$type": "color", "$value": "#131926" },
+      "850": { "$type": "color", "$value": "#1b2334" },
+      "800": { "$type": "color", "$value": "#242e42" },
+      "775": { "$type": "color", "$value": "#1e273a" },
+      "750": { "$type": "color", "$value": "#2e3b54" },
+      "700": { "$type": "color", "$value": "#3a4863" }
     },
     "navy": {
-      "800": { "$type": "color", "$value": "#1e3a8a" },
-      "900": { "$type": "color", "$value": "#172e6e" }
+      "800": { "$type": "color", "$value": "#1d3e8a" },
+      "900": { "$type": "color", "$value": "#16306d" }
     },
-    "indigo": {
-      "300": { "$type": "color", "$value": "#a5b4fc" },
-      "400": { "$type": "color", "$value": "#818cf8" },
-      "600": { "$type": "color", "$value": "#4f46e5" },
-      "700": { "$type": "color", "$value": "#4338ca" }
+    "cobalt": {
+      "300": { "$type": "color", "$value": "#9ec8ff" },
+      "400": { "$type": "color", "$value": "#7ab3ff" },
+      "600": { "$type": "color", "$value": "#2354cc" },
+      "700": { "$type": "color", "$value": "#1b43a8" }
     },
     "emerald": {
       "50": { "$type": "color", "$value": "#ecfdf5" },
@@ -39,6 +46,7 @@
       "400": { "$type": "color", "$value": "#34d399" },
       "700": { "$type": "color", "$value": "#047857" },
       "800": { "$type": "color", "$value": "#065f46" },
+      "850": { "$type": "color", "$value": "#05523c" },
       "900": { "$type": "color", "$value": "#164e3b" },
       "950": { "$type": "color", "$value": "#0d261f" }
     },
@@ -50,6 +58,7 @@
       "600": { "$type": "color", "$value": "#e11d48" },
       "700": { "$type": "color", "$value": "#be123c" },
       "800": { "$type": "color", "$value": "#9f1239" },
+      "850": { "$type": "color", "$value": "#941033" },
       "900": { "$type": "color", "$value": "#881337" },
       "950": { "$type": "color", "$value": "#2d0d17" }
     },
@@ -60,6 +69,7 @@
       "500": { "$type": "color", "$value": "#f59e0b" },
       "800": { "$type": "color", "$value": "#92400e" },
       "850": { "$type": "color", "$value": "#78350f" },
+      "875": { "$type": "color", "$value": "#71310c" },
       "900": { "$type": "color", "$value": "#6b470d" },
       "950": { "$type": "color", "$value": "#2a1f0b" }
     },
@@ -100,12 +110,6 @@
       "title": { "$type": "dimension", "$value": "20px", "$description": "Desktop page title (group name, All expenses, Bank inbox)" },
       "body": { "$type": "dimension", "$value": "14px", "$description": "Desktop rows, card titles, buttons, and share amounts" },
       "small": { "$type": "dimension", "$value": "12px", "$description": "Desktop labels, subtitles, dates, paid totals, and month dividers" }
-    },
-    "sizeIos": {
-      "display": { "$type": "dimension", "$value": "32px", "$description": "iOS hero balance figure" },
-      "largeTitle": { "$type": "dimension", "$value": "28px", "$description": "iOS screen title" },
-      "body": { "$type": "dimension", "$value": "16px", "$description": "iOS row titles, amounts, and primary controls" },
-      "footnote": { "$type": "dimension", "$value": "13px", "$description": "iOS metadata, dates, labels, and section headers" }
     }
   }
 }

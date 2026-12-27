@@ -71,9 +71,6 @@ const formatSwiftLightToken = (token) => {
   if (token.$type === "dimension") {
     return `    public static let ${prop} = CGFloat(${pxValue(token).toFixed(1)})${comment}`;
   }
-  if (token.$type === "fontFamily") {
-    return `    public static let ${prop} = "Geist"${comment}`;
-  }
   return null;
 };
 
@@ -85,9 +82,6 @@ const formatComposeLightToken = (token) => {
   if (token.$type === "dimension") {
     const unit = token.path[0] === "font" ? "sp" : "dp";
     return `    val ${prop} = ${pxValue(token).toFixed(1)}.${unit}`;
-  }
-  if (token.$type === "fontFamily") {
-    return `    const val ${prop} = "Geist"`;
   }
   return null;
 };
@@ -124,6 +118,37 @@ StyleDictionary.registerFormat({
 
       lines.push('[data-theme="dark"] {');
       lines.push(...darkDecls.map((line) => line.slice(2)));
+      lines.push("}", "");
+    }
+
+    const toContrastDecls = (tokens, indent) =>
+      tokens.map((token) => {
+        const name = token.path.slice(2).map(toKebab).join("-");
+        return `${indent}--color-${name}: ${token.$value};`;
+      });
+
+    const lightContrast = contrastTokens(dictionary, "light");
+    const darkContrast = contrastTokens(dictionary, "dark");
+
+    if (lightContrast.length > 0) {
+      lines.push("@media (prefers-contrast: more) {");
+      lines.push('  :root:not([data-theme="dark"]) {');
+      lines.push(...toContrastDecls(lightContrast, "    "));
+      lines.push("  }");
+      lines.push("}", "");
+    }
+
+    if (darkContrast.length > 0) {
+      lines.push("@media (prefers-color-scheme: dark) and (prefers-contrast: more) {");
+      lines.push('  :root:not([data-theme="light"]) {');
+      lines.push(...toContrastDecls(darkContrast, "    "));
+      lines.push("  }");
+      lines.push("}", "");
+
+      lines.push("@media (prefers-contrast: more) {");
+      lines.push('  [data-theme="dark"] {');
+      lines.push(...toContrastDecls(darkContrast, "    "));
+      lines.push("  }");
       lines.push("}", "");
     }
 
@@ -195,14 +220,18 @@ StyleDictionary.registerFormat({
       if (line !== null) lines.push(line);
     }
 
-    if (darkTokens.length > 0) {
-      lines.push("", "    object Dark {");
-      for (const token of darkTokens) {
-        const prop = toCamel(token.path.slice(1));
+    const pushObject = (name, tokens, depth) => {
+      if (tokens.length === 0) return;
+      lines.push("", `    object ${name} {`);
+      for (const token of tokens) {
+        const prop = toCamel(token.path.slice(depth));
         lines.push(`        val ${prop} = ${hexToComposeColor(token.$value)}`);
       }
       lines.push("    }");
-    }
+    };
+    pushObject("Dark", darkTokens, 1);
+    pushObject("LightContrast", contrastTokens(dictionary, "light"), 2);
+    pushObject("DarkContrast", contrastTokens(dictionary, "dark"), 2);
 
     lines.push("}", "");
     return lines.join("\n");

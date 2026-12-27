@@ -7,21 +7,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 object DesignTokens {
-    val actionPrimary = Color(0xff1e3a8a)
-    val actionPrimaryHover = Color(0xff172e6e)
+    val actionPrimary = Color(0xff1d3e8a)
+    val actionPrimaryHover = Color(0xff16306d)
     val actionSecondaryBg = Color(0xffffffff)
     val actionSecondaryBorder = Color(0xffcbd5e1)
     val bankPrivateAccent = Color(0xff0369a1)
     val bankPrivateBg = Color(0xffe0f2fe)
     val bankPrivateBorder = Color(0xffbae6fd)
-    val focusRing = Color(0xff1e3a8a)
-    const val fontFamilySans = "Geist"
+    val focusRing = Color(0xff1d3e8a)
     val fontSizeBody = 14.0.sp
     val fontSizeDisplay = 32.0.sp
-    val fontSizeIosBody = 16.0.sp
-    val fontSizeIosDisplay = 32.0.sp
-    val fontSizeIosFootnote = 13.0.sp
-    val fontSizeIosLargeTitle = 28.0.sp
     val fontSizeSmall = 12.0.sp
     val fontSizeTitle = 20.0.sp
     val moneyCredit = Color(0xff047857)
@@ -38,14 +33,14 @@ object DesignTokens {
     val spacingXl = 32.0.dp
     val spacingXs = 4.0.dp
     val spacingXxl = 48.0.dp
-    val surfaceBorder = Color(0xffe2e8f0)
-    val surfaceCanvas = Color(0xfff8fafc)
+    val surfaceBorder = Color(0xffdce3ec)
+    val surfaceCanvas = Color(0xfff5f7fa)
     val surfaceCard = Color(0xffffffff)
-    val surfaceHairline = Color(0xfff1f5f9)
+    val surfaceHairline = Color(0xffeef2f6)
     val surfaceInput = Color(0xffffffff)
     val surfaceInputBorder = Color(0xff64748b)
     val surfacePopover = Color(0xff0f172a)
-    val surfaceSubtle = Color(0xfff1f5f9)
+    val surfaceSubtle = Color(0xffeef2f6)
     val syncError = Color(0xffbe123c)
     val syncErrorBg = Color(0xfffff1f2)
     val syncErrorBorder = Color(0xfffecdd3)
@@ -56,32 +51,32 @@ object DesignTokens {
     val syncSyncedBg = Color(0xffecfdf5)
     val syncSyncedBorder = Color(0xffa7f3d0)
     val textInverse = Color(0xffffffff)
-    val textLink = Color(0xff1e3a8a)
+    val textLink = Color(0xff1d3e8a)
     val textPlaceholder = Color(0xff64748b)
     val textPrimary = Color(0xff0f172a)
     val textSecondary = Color(0xff475569)
     val textTertiary = Color(0xff334155)
 
     object Dark {
-        val actionPrimary = Color(0xff4f46e5)
-        val actionPrimaryHover = Color(0xff4338ca)
-        val actionSecondaryBg = Color(0xff161c2c)
-        val actionSecondaryBorder = Color(0xff2b354c)
+        val actionPrimary = Color(0xff2354cc)
+        val actionPrimaryHover = Color(0xff1b43a8)
+        val actionSecondaryBg = Color(0xff1b2334)
+        val actionSecondaryBorder = Color(0xff2e3b54)
         val bankPrivateAccent = Color(0xff38bdf8)
         val bankPrivateBg = Color(0xff0c1b2a)
         val bankPrivateBorder = Color(0xff1e3a5f)
-        val focusRing = Color(0xff818cf8)
+        val focusRing = Color(0xff7ab3ff)
         val moneyCredit = Color(0xff34d399)
         val moneyDebt = Color(0xfffb7185)
-        val moneyNeutral = Color(0xfff8fafc)
-        val surfaceBorder = Color(0xff1e2433)
-        val surfaceCanvas = Color(0xff090b10)
-        val surfaceCard = Color(0xff111520)
-        val surfaceHairline = Color(0xff181e2c)
-        val surfaceInput = Color(0xff090b10)
+        val moneyNeutral = Color(0xfff4f7fb)
+        val surfaceBorder = Color(0xff242e42)
+        val surfaceCanvas = Color(0xff0b0f17)
+        val surfaceCard = Color(0xff131926)
+        val surfaceHairline = Color(0xff1b2334)
+        val surfaceInput = Color(0xff0b0f17)
         val surfaceInputBorder = Color(0xff64748b)
-        val surfacePopover = Color(0xff1b2234)
-        val surfaceSubtle = Color(0xff161c2c)
+        val surfacePopover = Color(0xff1e273a)
+        val surfaceSubtle = Color(0xff1b2334)
         val syncError = Color(0xfffb7185)
         val syncErrorBg = Color(0xff2d0d17)
         val syncErrorBorder = Color(0xff881337)
@@ -92,10 +87,34 @@ object DesignTokens {
         val syncSyncedBg = Color(0xff0d261f)
         val syncSyncedBorder = Color(0xff164e3b)
         val textInverse = Color(0xffffffff)
-        val textLink = Color(0xff818cf8)
+        val textLink = Color(0xff7ab3ff)
         val textPlaceholder = Color(0xff94a3b8)
-        val textPrimary = Color(0xfff8fafc)
+        val textPrimary = Color(0xfff4f7fb)
         val textSecondary = Color(0xff94a3b8)
         val textTertiary = Color(0xffcbd5e1)
+    }
+
+    object LightContrast {
+        val actionPrimary = Color(0xff16306d)
+        val moneyCredit = Color(0xff05523c)
+        val moneyDebt = Color(0xff941033)
+        val surfaceBorder = Color(0xff94a3b8)
+        val surfaceHairline = Color(0xffcbd5e1)
+        val syncError = Color(0xff941033)
+        val syncPending = Color(0xff71310c)
+        val textLink = Color(0xff16306d)
+        val textSecondary = Color(0xff334155)
+    }
+
+    object DarkContrast {
+        val actionPrimary = Color(0xff1b43a8)
+        val moneyCredit = Color(0xff6ee7b7)
+        val moneyDebt = Color(0xfffda4af)
+        val surfaceBorder = Color(0xff475569)
+        val surfaceHairline = Color(0xff2e3b54)
+        val syncError = Color(0xfffda4af)
+        val syncPending = Color(0xfffbbf24)
+        val textLink = Color(0xff9ec8ff)
+        val textSecondary = Color(0xffcbd5e1)
     }
 }

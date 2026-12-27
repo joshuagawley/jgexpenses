@@ -20,27 +20,39 @@
           "$description": "Primary CTA fill"
         }
       },
+      "surface": {
+        "border": {
+          "$type": "color",
+          "$value": "{color.slate.400}",
+          "$description": "Structural card and panel border"
+        },
+        "hairline": {
+          "$type": "color",
+          "$value": "{color.slate.300}",
+          "$description": "Row divider hairline inside cards"
+        }
+      },
       "money": {
         "credit": {
           "$type": "color",
-          "$value": "{color.emerald.800}",
+          "$value": "{color.emerald.850}",
           "$description": "Amount owed to the current user or lent"
         },
         "debt": {
           "$type": "color",
-          "$value": "{color.rose.800}",
+          "$value": "{color.rose.850}",
           "$description": "Amount owed by the current user or borrowed"
         }
       },
       "sync": {
         "pending": {
           "$type": "color",
-          "$value": "{color.amber.850}",
+          "$value": "{color.amber.875}",
           "$description": "Unsynced outbox text"
         },
         "error": {
           "$type": "color",
-          "$value": "{color.rose.800}",
+          "$value": "{color.rose.850}",
           "$description": "Sync or validation error text"
         }
       }
@@ -54,15 +66,27 @@
         },
         "link": {
           "$type": "color",
-          "$value": "{color.indigo.300}",
+          "$value": "{color.cobalt.300}",
           "$description": "Inline links and action labels"
         }
       },
       "action": {
         "primary": {
           "$type": "color",
-          "$value": "{color.indigo.700}",
+          "$value": "{color.cobalt.700}",
           "$description": "Primary CTA fill"
+        }
+      },
+      "surface": {
+        "border": {
+          "$type": "color",
+          "$value": "{color.slate.600}",
+          "$description": "Structural card and panel border"
+        },
+        "hairline": {
+          "$type": "color",
+          "$value": "{color.midnight.750}",
+          "$description": "Row divider hairline inside cards"
         }
       },
       "money": {

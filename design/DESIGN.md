@@ -6,31 +6,35 @@
 
 ## 1. Visual Direction & Themes
 
-- **Light default — City Ledger (`semantic.tokens.json`):** Calm `#F8FAFC` canvas, crisp `#FFFFFF` cards (`1px` `#E2E8F0` borders, `12px` radius), deep navy `#1E3A8A` primary actions, accessible emerald `#047857` credit, and rose `#BE123C` debt.
-- **Dark pair — Obsidian Precision (`dark.tokens.json`):** Deep `#090B10` canvas, `#111520` cards (`1px` `#1E2433` borders), indigo `#4F46E5` primary actions, emerald `#34D399` credit, and rose `#FB7185` debt.
-- **Accessibility floor:** Every text/background pair meets **WCAG 2.1 AA** (`≥ 4.5:1` normal text, `≥ 3.0:1` UI components such as field borders). `design/check-contrast.mjs` measures the pairs in both themes and fails `design:ci`; add a pair there when a colour is drawn on a new surface. Never fade text with opacity to make it quieter: use `text.secondary`. When the user asks iOS for more contrast, `contrast.tokens.json` replaces the coloured and muted text with pairs of at least `7:1`.
+- **Light default — Ledger Paper (`semantic.tokens.json`):** Calm `#F5F7FA` canvas, crisp `#FFFFFF` cards (`1px` `#DCE3EC` borders, `12px` radius), Ledger Navy `#1D3E8A` primary actions and links (matching the app icon), accessible emerald `#047857` credit, and rose `#BE123C` debt.
+- **Dark pair — Midnight Ledger (`dark.tokens.json`):** Deep `#0B0F17` canvas, `#131926` cards (`1px` `#242E42` borders), Cobalt `#2354CC` primary actions with `#7AB3FF` links (continuous 220° hue family with Light), emerald `#34D399` credit, and rose `#FB7185` debt.
+- **Accessibility floor:** Every text/background pair meets **WCAG 2.1 AA** (`≥ 4.5:1` normal text, `≥ 3.0:1` UI components such as field borders). `design/check-contrast.mjs` measures the pairs in both themes and fails `design:ci`; add a pair there when a colour is drawn on a new surface. Never fade text with opacity to make it quieter: use `text.secondary`. When the user requests increased contrast, `contrast.tokens.json` replaces coloured text, muted text, primary fill, and structural borders with pairs of at least `7:1` across all three platforms (`prefers-contrast: more` on Web, `LightContrast` / `DarkContrast` on iOS and Android). On Web, honour `prefers-reduced-transparency: reduce` with opaque `surface.card` fallbacks instead of blur/translucency.
 - **Selected states:** Never rely on a pale fill alone. Add a tick, an edge bar, or a solid `action.primary` fill, and expose the state to assistive technology.
 - **Popover:** `surface.popover` is dark in both themes, so its content uses the dark theme's colours.
 - **Single-source tokens (`design/tokens/*.tokens.json`):**
   - Authored in **W3C DTCG** JSON (`base.tokens.json`, `semantic.tokens.json`, `dark.tokens.json`, `contrast.tokens.json`).
   - Compiled via `moon run design:build` into:
-    - **Web:** `apps/web/src/styles/tokens.css` (Tailwind v4 `@theme` Light defaults + `prefers-color-scheme: dark` / `[data-theme="dark"]` overrides).
-    - **iOS:** `apps/ios/DesignSystem/Generated/DesignTokens.swift` (`DesignTokens` + `DesignTokens.Dark`, `LightContrast` and `DarkContrast`).
-    - **Android:** `apps/android/app/src/main/java/com/jgexpenses/design/generated/DesignTokens.kt` (`DesignTokens` + `DesignTokens.Dark`).
+    - **Web:** `apps/web/src/styles/tokens.css` (Tailwind v4 `@theme` Light defaults + `prefers-color-scheme: dark` / `[data-theme="dark"]` + `prefers-contrast: more` overrides).
+    - **iOS:** `apps/ios/DesignSystem/Generated/DesignTokens.swift` (`DesignTokens` + `Dark`, `LightContrast`, and `DarkContrast`).
+    - **Android:** `apps/android/app/src/main/java/com/jgexpenses/design/generated/DesignTokens.kt` (`DesignTokens` + `Dark`, `LightContrast`, and `DarkContrast`).
   - **Rule:** UI components consume **semantic** tokens (`surface.*`, `text.*`, `action.*`, `money.*`, `sync.*`, `bank.*`, `focus.*`), never raw hex values or palette primitives.
 
 ---
 
 ## 2. Typography, Spacing & Copy Rules
 
-- **Typeface:** `Geist` for both UI and monetary figures (`MoneyText`), offline-bundled via `@fontsource-variable/geist` on Web with verified OpenType `tnum` support, uniform pence (`£35.46`, never stepped decimals), and strict tabular lining numerals (`tabular-nums lining-nums`, `.monospacedDigit()`, `fontFeatureSettings = "tnum, lnum"`).
-- **Desktop 4-step type scale:**
-  - `Display` (`32px`, bold `700`) — Hero balance figure.
-  - `Title` (`20px`, bold `700`) — Page title (`Twins`, `All expenses`, `Bank inbox`).
-  - `Body` (`14px`, semibold `600` for row titles, card titles, and your share; medium `500` for buttons; regular `400` for day numbers and sidebar items).
-  - `Small` (`12px`, medium/regular) — Paid totals, column labels, subtitles, month headers, dates, and pills.
+- **Platform-native typefaces & tabular numerals:**
+  - **Web:** `Geist Variable` (offline-bundled via `@fontsource-variable/geist`) with `tabular-nums lining-nums`.
+  - **iOS:** Native `SF Pro` mapped to **Apple HIG Dynamic Type** with `.monospacedDigit()` on monetary figures and dates.
+  - **Android:** Native `Roboto` mapped to **Material 3** typography (`sp`) with `fontFeatureSettings = "tnum, lnum"` on monetary figures and dates.
+  - All monetary values render with uniform pence (`£35.46`, never stepped decimals).
+- **Desktop 4-step type scale (Web):**
+  - `Display` (`32px` / `2rem`, bold `700`) — Hero balance figure.
+  - `Title` (`20px` / `1.25rem`, bold `700`) — Page title (`Twins`, `All expenses`, `Bank inbox`).
+  - `Body` (`14px` / `0.875rem`, semibold `600` for row titles, card titles, and your share; medium `500` for buttons; regular `400` for day numbers and sidebar items).
+  - `Small` (`12px` / `0.75rem`, medium/regular) — Paid totals, column labels, subtitles, month headers, dates, and pills.
 - **Web sizes follow the browser:** Font tokens are generated in `rem`, and columns that hold text are sized in `rem`. Fields use `16px` text on touch screens, because iOS zooms the page into anything smaller.
-- **Mobile type scale & targets:** Map roles to native **Apple HIG Dynamic Type** (`32 / 28 / 16–17 / 13 pt`) on iOS and **Material 3** typography on Android. Enforce minimum **`44 × 44 pt` (iOS)** / **`48 × 48 dp` (Android)** hit targets on every interactive control (`+`, `Settle up`, `Split`, `Not shared`, `View all`, back button).
+- **Mobile type scale & targets:** Enforce a minimum text size of **`11 pt / px`** on mobile (including tab badges). Enforce minimum **`44 × 44 pt` (iOS & touch Web)** / **`48 × 48 dp` (Android)** hit targets on every interactive control (`+`, `Settle up`, `Split`, `Not shared`, `View all`, back button).
 - **Spacing & radii:** Strict spacing scale `4, 8, 12, 16, 24, 32, 48px`; radii `6px` (`sm`), `8px` (`md`), `12px` (`lg`), `9999px` (`pill`). Preserve generous outer margins around the centered Desktop workspace.
 - **Sentence case everywhere:** Never use Title Case or ALL CAPS in UI chrome (`Bank inbox`, `Group balances`, `All expenses`, `December 2026`, `14 Dec`, `You lent`, `You borrowed`, `Settled`).
 - **Locale-aware dates (`en-GB` default):** Day-first (`14` over `Dec`), left-aligned to the exact same vertical edge as month section headers (`December 2026`).
@@ -56,14 +60,16 @@
 ## 4. Information Architecture & Layout
 
 - **Groups-only model:** Two-person ledgers (e.g. `Twins`) are simply Groups—no separate `Friends` list.
+- **Unified surface & signature grammar:** All three clients place crisp `surface.card` containers (`1px/dp` `surface.border`, `12px/pt/dp` `radius.lg`) on `surface.canvas`, separated internally by `surface.hairline` dividers. The signature **Ledger Edge Rule** is a `4px/pt/dp` leading accent bar on the `GroupBalanceCard` (emerald for credit, rose for debt, neutral border when settled—always paired with text labels).
 - **Desktop Web (3-column centered workspace):**
   - **Left rail:** Plain `JGExpenses` wordmark, `All expenses`, `Bank inbox` (count badge), `Groups` list with `+` action (single aligned text edge), and `Settings` in the footer.
   - **Center ledger card:** Page title + `+ Add expense`; chronologically sorted (newest first), month-grouped uniform rows (`68px` min-height). On `All expenses`, each row prefixes its group name in the subtitle.
-  - **Right rail:** `Group balances` (hero balance with hover/focus pairwise popover, `Settle up`, and other group members below—never repeating a duplicate `You` row—each with a hover/focus pairwise breakdown popover). Clicking any ledger row swaps the right rail to the expense/receipt detail view (`← Balances`).
-- **Mobile (iOS / Android):**
-  - **4-tab navigation** matching Desktop IA: `Groups`, `All expenses`, `Bank inbox`, `Settings`.
+  - **Right rail:** `Group balances` (hero balance with Ledger Edge Rule and hover/focus pairwise popover, secondary `Settle up`, and other group members below with initials avatars—never repeating a duplicate `You` row—each with a hover/focus pairwise breakdown popover). Clicking any ledger row swaps the right rail to the expense/receipt detail view (`← Balances`).
+- **Mobile (iOS / Android / Mobile Web):**
+  - **4-tab navigation** with single-word labels matching Desktop IA: `Groups`, `Activity`, `Inbox`, `Settings` (screen navigation titles remain `Groups`, `All expenses`, `Bank inbox`, `Settings`).
   - `Groups` tab opens the Groups index; inside a group, `‹ Groups` returns to the Groups index.
-  - Top bar holds `+` (`44pt` target); compact balance card shows hero balance, `Settle up`, and a full-width `Group balances · View all ›` footer row opening a native bottom sheet. Tapping any row opens an expense/receipt detail bottom sheet.
+  - Top bar holds `+` (`44pt/48dp` target) and avoids repeating the app wordmark above a page title; compact Hero Balance Card shows the Ledger Edge Rule, hero balance (showing clean `All settled up` when zero without a redundant `£0.00`), unified secondary/outlined `Settle up`, and a full-width `Group balances · View all` row opening a native bottom sheet with member initials avatars and pairwise breakdowns. Tapping any row opens an expense/receipt detail bottom sheet.
+  - **Bank inbox privacy cue:** Show a subtle `bank.private*` privacy indicator (`Private to you until split`) in the Bank inbox header on all three platforms.
   - **Wide screens:** the groups list and the open group sit side by side (iPad split view with `sidebarAdaptable` tabs; Android rail from `600dp`, two panes from `840dp`). Other lists stop at `720pt/dp` so names and amounts stay easy to pair. iPhone rotates.
   - **Large text:** at accessibility sizes (iOS) or `1.5×` and above (Android), a row's amount moves under its name and stays on one line. A group's title never shares its bar with the sync status when space is short.
 
@@ -75,14 +81,16 @@ Implement these components with matching names and states on Web, iOS, and Andro
 
 | Component | Purpose | Key Tokens |
 |---|---|---|
-| `MoneyText` | Formats integer minor units with ISO-4217 currency, uniform pence, tabular lining digits, and credit/debt/neutral tone | `money.credit`, `money.debt`, `money.neutral`, `font.family.sans` |
-| `SyncStatusPill` | Interactive sync indicator (mobile nav bar) & inline row `Unsynced` badge | `sync.synced*`, `sync.pending*`, `sync.error*` |
-| `ExpenseRow` | Uniform-height month-grouped ledger item (day-first date, title, paid/FX/group metadata, coloured `You lent`/`You borrowed` share, or muted `Settled` payment) | `surface.card`, `surface.hairline`, `text.*`, `money.*` |
+| `MoneyText` | Formats integer minor units with ISO-4217 currency, uniform pence, tabular lining digits, and credit/debt/neutral tone | `money.credit`, `money.debt`, `money.neutral` |
+| `SyncStatusPill` | Tinted dot + pill sync indicator (mobile nav bar & Settings) and inline row `Unsynced` badge across all 3 platforms | `sync.synced*`, `sync.pending*`, `sync.error*` |
+| `Avatar` | Circular member initials badge used consistently inside `Group balances` cards and sheets | `surface.subtle`, `surface.border`, `text.tertiary` |
+| `LedgerCard` | Crisp card container (`surface.card`, `1px/dp` `surface.border`, `radius.lg`) wrapping ledger sections, summaries, and inbox rows | `surface.card`, `surface.border`, `surface.hairline`, `radius.lg` |
+| `ExpenseRow` | Uniform-height month-grouped ledger item (day-first date, title, paid/FX/group metadata, coloured `You lent`/`You borrowed` share, or muted `Settled` payment) with `surface.hairline` dividers | `surface.card`, `surface.hairline`, `text.*`, `money.*` |
 | `LedgerFilterBar` | Search by description or merchant plus member, date, type, and currency filters above a ledger, with a shown count, `Clear filters`, and an empty-results message; balances always cover the whole ledger | `surface.card`, `surface.input`, `text.*`, `action.secondary*` |
-| `GroupBalanceCard` | Hero net balance + unsynced disclaimer + `Settle up` + per-member list with hover/focus pairwise popover (Desktop) or bottom sheet (Mobile) | `surface.card`, `surface.popover`, `money.*`, `action.secondary*` |
+| `GroupBalanceCard` | Hero net balance with 4px/pt/dp Ledger Edge Rule + unsynced disclaimer + secondary/outlined `Settle up` + per-member list with initials avatars and hover/focus pairwise popover (Desktop) or bottom sheet (Mobile) | `surface.card`, `surface.popover`, `money.*`, `action.secondary*` |
 | `QuickAddExpense` | Zero-friction offline-capable expense form (modal on Desktop Web, bottom sheet on iOS/Android) | `surface.card`, `surface.input`, `action.primary` |
 | `ReceiptItemAssigner` | Line-item checklist inside expense detail with participant chips and live fair-rounded split preview | `surface.card`, `action.primary`, `money.*` |
-| `BankInboxRow` | Private UK bank transaction row with prominent right-aligned amount, `Not shared` dismiss, and `Split` group picker | `bank.private*`, `surface.card`, `action.secondary*` |
+| `BankInboxRow` | Private UK bank transaction row with `bank.private*` privacy cue, prominent right-aligned amount, `Not shared` dismiss, and `Split` group picker | `bank.private*`, `surface.card`, `action.secondary*` |
 
 ---
 

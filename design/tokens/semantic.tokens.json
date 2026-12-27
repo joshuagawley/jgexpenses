@@ -2,8 +2,8 @@
   "surface": {
     "canvas": {
       "$type": "color",
-      "$value": "{color.slate.50}",
-      "$description": "Primary app background (City Ledger Light)"
+      "$value": "{color.paper.50}",
+      "$description": "Primary app background (Ledger Paper Light)"
     },
     "card": {
       "$type": "color",
@@ -12,7 +12,7 @@
     },
     "subtle": {
       "$type": "color",
-      "$value": "{color.slate.100}",
+      "$value": "{color.paper.100}",
       "$description": "Subtle hover / active neutral surface fill"
     },
     "input": {
@@ -27,12 +27,12 @@
     },
     "border": {
       "$type": "color",
-      "$value": "{color.slate.200}",
+      "$value": "{color.paper.200}",
       "$description": "Structural card and panel border"
     },
     "hairline": {
       "$type": "color",
-      "$value": "{color.slate.100}",
+      "$value": "{color.paper.100}",
       "$description": "Row divider hairline inside cards"
     },
     "popover": {
@@ -91,7 +91,7 @@
     },
     "secondaryBorder": {
       "$type": "color",
-      "$value": "{color.slate.300}",
+      "$value": "{color.paper.300}",
       "$description": "Secondary button border"
     }
   },
