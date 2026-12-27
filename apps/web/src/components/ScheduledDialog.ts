@@ -1,21 +1,9 @@
-import { Command, UiSchema, Validation } from "@effect/ui";
+import { UiSchema, Validation } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import {
-  CreateScheduledSettlement,
-  DeleteRecurringExpense,
-  DeleteScheduledSettlement,
-  toastError,
-  toastSuccess,
-  UpdateRecurringExpense,
-  UpdateScheduledSettlement,
-} from "#/commands/WorkspaceCommands.ts";
-import {
-  CommandFailedFields,
-  queryErrorMessage,
-  recurringSavedToast,
-} from "#/components/dialogHelpers.ts";
+import { ScheduleChange } from "#/commands/messages.ts";
+import { queryErrorMessage } from "#/components/dialogHelpers.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
 import { ScheduledDialogFeatureEvents } from "#/features/appFeatures.ts";
 import { messages } from "#/i18n/index.ts";
@@ -33,7 +21,7 @@ import {
   positiveAmountMessage,
   toMinorUnits,
 } from "#/state/amountInput.ts";
-import { OnlineAtom, SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
+import { OnlineAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
 import {
   type GroupSnapshot,
   type MemberBalance,
@@ -41,7 +29,7 @@ import {
   RecurringExpenseInfo,
   ScheduledSettlementInfo,
   ScheduledSettlementStatus,
-  WorkspaceSnapshot,
+  type WorkspaceSnapshot,
 } from "#/state/ledgerSelectors.ts";
 import {
   describeTiming,
@@ -167,19 +155,6 @@ const ScheduledMessage = UiSchema.TaggedEnum({
   ClickedClose: {},
   KeptEditing: {},
   Discarded: {},
-  ScheduleSaved: {
-    workspace: WorkspaceSnapshot,
-    schedule: ScheduledSettlementInfo,
-    materializedCount: Schema.Number,
-    verb: Schema.Literals(["saved", "updated"]),
-  },
-  RecurringSaved: {
-    workspace: WorkspaceSnapshot,
-    recurringExpense: RecurringExpenseInfo,
-    materializedCount: Schema.Number,
-  },
-  Deleted: { workspace: WorkspaceSnapshot },
-  Failed: CommandFailedFields,
 });
 type ScheduledMsg = typeof ScheduledMessage.Type;
 
@@ -433,7 +408,6 @@ const ScheduleFormModel = Schema.Struct({
   frequency: RecurrenceFrequency,
   confirmDeleteId: Schema.NullOr(Schema.String),
   confirmingDiscard: Schema.Boolean,
-  error: Schema.NullOr(Schema.String),
 });
 type ScheduleFormModel = typeof ScheduleFormModel.Type;
 
@@ -457,7 +431,6 @@ const blankForm = (members: readonly MemberBalance[], currency: string): Schedul
   frequency: "monthly",
   confirmDeleteId: null,
   confirmingDiscard: false,
-  error: null,
 });
 
 const scheduleFields = (schedule: ScheduledSettlementInfo, currency: string) => ({
@@ -692,6 +665,8 @@ export const ScheduledDialog = Html.component({
   name: "ScheduledDialog",
   props: Schema.Struct({
     groupId: Schema.String,
+    saving: Schema.Boolean,
+    saveError: Schema.NullOr(Schema.String),
   }),
   model: ScheduleFormModel,
   message: ScheduledMessage,
@@ -737,7 +712,6 @@ export const ScheduledDialog = Html.component({
         form: ScheduleForm.init(next.values),
         frequency: next.frequency,
         confirmDeleteId: null,
-        error: null,
       });
     },
     CancelledForm: ($) => {
@@ -803,63 +777,35 @@ export const ScheduledDialog = Html.component({
         startDate,
         endDate,
       };
-      const cmd = editingId
-        ? UpdateScheduledSettlement.make({
+      const change = editingId
+        ? ScheduleChange.UpdateSettlement({
             ...fields,
             scheduleId: editingId,
             note,
             clearEndDate: endDate === null,
-          }).pipe(
-            Command.match({
-              onSuccess: (res) => ScheduledMessage.ScheduleSaved({ ...res, verb: "updated" }),
-              onFailure: (error) => ScheduledMessage.Failed({ error }),
-            }),
-          )
-        : CreateScheduledSettlement.make({ ...fields, note: note || null }).pipe(
-            Command.match({
-              onSuccess: (res) => ScheduledMessage.ScheduleSaved({ ...res, verb: "saved" }),
-              onFailure: (error) => ScheduledMessage.Failed({ error }),
-            }),
-          );
-      return $.set(blankForm(group.members, currency)).run(cmd);
+          })
+        : ScheduleChange.CreateSettlement({ ...fields, note: note || null });
+      return $.set(blankForm(group.members, currency)).emit(
+        ScheduledEvents.RequestedChange({ change }),
+      );
     },
     ToggledStatus: ($, { kind, scheduleId, status }) => {
-      const groupId = $.props.groupId;
-      const cmd =
+      const { groupId } = $.props;
+      const change =
         kind === "expense"
-          ? UpdateRecurringExpense.make({ groupId, recurringExpenseId: scheduleId, status }).pipe(
-              Command.match({
-                onSuccess: (res) => ScheduledMessage.RecurringSaved(res),
-                onFailure: (error) => ScheduledMessage.Failed({ error }),
-              }),
-            )
-          : UpdateScheduledSettlement.make({ groupId, scheduleId, status }).pipe(
-              Command.match({
-                onSuccess: (res) => ScheduledMessage.ScheduleSaved({ ...res, verb: "updated" }),
-                onFailure: (error) => ScheduledMessage.Failed({ error }),
-              }),
-            );
-      return $.evolve({ error: null }).run(cmd);
+          ? ScheduleChange.UpdateExpense({ groupId, recurringExpenseId: scheduleId, status })
+          : ScheduleChange.UpdateSettlement({ groupId, scheduleId, status });
+      return $.emit(ScheduledEvents.RequestedChange({ change }));
     },
     RequestedConfirmDelete: ($, { scheduleId }) => $.evolve({ confirmDeleteId: scheduleId }),
     CancelledDelete: ($) => $.evolve({ confirmDeleteId: null }),
     ConfirmedDelete: ($, { kind, scheduleId }) => {
-      const groupId = $.props.groupId;
-      const cmd =
+      const { groupId } = $.props;
+      const change =
         kind === "expense"
-          ? DeleteRecurringExpense.make({ groupId, recurringExpenseId: scheduleId }).pipe(
-              Command.match({
-                onSuccess: ({ workspace }) => ScheduledMessage.Deleted({ workspace }),
-                onFailure: (error) => ScheduledMessage.Failed({ error }),
-              }),
-            )
-          : DeleteScheduledSettlement.make({ groupId, scheduleId }).pipe(
-              Command.match({
-                onSuccess: ({ workspace }) => ScheduledMessage.Deleted({ workspace }),
-                onFailure: (error) => ScheduledMessage.Failed({ error }),
-              }),
-            );
-      return $.evolve({ confirmDeleteId: null, error: null }).run(cmd);
+          ? ScheduleChange.DeleteExpense({ groupId, recurringExpenseId: scheduleId })
+          : ScheduleChange.DeleteSettlement({ groupId, scheduleId });
+      return $.evolve({ confirmDeleteId: null }).emit(ScheduledEvents.RequestedChange({ change }));
     },
     ClickedClose: ($) => {
       const group = findGroupById($.reads.workspace, $.props.groupId);
@@ -870,49 +816,19 @@ export const ScheduledDialog = Html.component({
     },
     KeptEditing: ($) => $.evolve({ confirmingDiscard: false }),
     Discarded: ($) => $.emit(ScheduledEvents.Closed()),
-    ScheduleSaved: ($, { workspace, schedule, materializedCount, verb }) => {
-      const next = $.evolve({ error: null }).run(WorkspaceAtom.set(workspace));
-      return materializedCount > 0
-        ? next.run(
-            toastSuccess(
-              `sched-${verb}-${schedule.id}`,
-              verb === "saved"
-                ? messages.schedules.settlementSaved(materializedCount)
-                : messages.schedules.settlementUpdated(materializedCount),
-            ),
-          )
-        : next;
-    },
-    RecurringSaved: ($, { workspace, recurringExpense, materializedCount }) => {
-      const next = $.evolve({ error: null }).run(WorkspaceAtom.set(workspace));
-      return materializedCount > 0
-        ? next.run(recurringSavedToast(recurringExpense, materializedCount))
-        : next;
-    },
-    Deleted: ($, { workspace }) => $.evolve({ error: null }).run(WorkspaceAtom.set(workspace)),
-    Failed: ($, { error }) =>
-      error._tag === "Unauthenticated"
-        ? $.evolve({ error: null }).run(SessionErrorAtom.set(error.message))
-        : $.evolve({ error: error.message }).run(toastError(error.message)),
   },
   view: (h, model) => {
     const group = findGroupById(h.reads.workspace, h.props.groupId);
     if (!group) return h.span.attr("hidden", "");
     const online = h.reads.online;
-    const busy =
-      h.isRunning(CreateScheduledSettlement) ||
-      h.isRunning(UpdateScheduledSettlement) ||
-      h.isRunning(DeleteScheduledSettlement) ||
-      h.isRunning(UpdateRecurringExpense) ||
-      h.isRunning(DeleteRecurringExpense);
-    const disabled = busy || !online;
+    const disabled = h.props.saving || !online;
     const canCreate = group.members.length >= 2;
     const showForm = canCreate && model.formOpen;
     const list = { confirmDeleteId: model.confirmDeleteId, disabled };
     const schedules = resultItems(h.queries.schedules);
     const recurring = resultItems(h.queries.recurring);
     const error =
-      model.error ?? resultError(h.queries.schedules) ?? resultError(h.queries.recurring);
+      h.props.saveError ?? resultError(h.queries.schedules) ?? resultError(h.queries.recurring);
 
     return ModalDialog(h, {
       size: "lg",

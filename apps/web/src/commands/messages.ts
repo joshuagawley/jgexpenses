@@ -4,9 +4,23 @@ import { AppRoute } from "#/routes.ts";
 import { Inputs } from "#/services/expenseSync/inputs.ts";
 import { ThemePreference } from "#/state/appAtoms.ts";
 import { LedgerFilter } from "#/state/ledgerFilter.ts";
-import { RecurringExpenseInfo, WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
+import {
+  RecurringExpenseInfo,
+  ScheduledSettlementInfo,
+  WorkspaceSnapshot,
+} from "#/state/ledgerSelectors.ts";
 
 export { ThemePreference };
+
+/** A change to a group's schedules, by the operation that makes it. */
+export const ScheduleChange = UiSchema.TaggedEnum({
+  CreateSettlement: Inputs.createScheduledSettlement,
+  UpdateSettlement: Inputs.updateScheduledSettlement,
+  DeleteSettlement: Inputs.deleteScheduledSettlement,
+  UpdateExpense: Inputs.updateRecurringExpense,
+  DeleteExpense: Inputs.deleteRecurringExpense,
+});
+export type ScheduleChange = typeof ScheduleChange.Type;
 
 /**
  * Slimmed root message set for `GroupLedger`.
@@ -53,6 +67,18 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   SubmittedSettleUp: Inputs.recordSettlement,
   SubmittedEditSettlement: Inputs.updateSettlement,
   OpenedScheduledModal: Inputs.group,
+  SubmittedScheduleChange: { change: ScheduleChange },
+  SavedScheduledSettlement: {
+    workspace: WorkspaceSnapshot,
+    schedule: ScheduledSettlementInfo,
+    materializedCount: Schema.Number,
+    verb: Schema.Literals(["saved", "updated"]),
+  },
+  SavedRecurringExpense: {
+    workspace: WorkspaceSnapshot,
+    recurringExpense: RecurringExpenseInfo,
+    materializedCount: Schema.Number,
+  },
   OpenedRecurringExpenseForm: {
     groupId: Schema.String,
     editing: Schema.NullOr(RecurringExpenseInfo),

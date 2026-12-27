@@ -3,12 +3,16 @@ import { Html, HtmlCommand, HtmlHead, HtmlSubscription } from "@effect/ui/html";
 import { Toaster, ToasterRelay, ToastProvider } from "@effect/ui-kit";
 import { Cause, Layer, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import type { ScheduleChange } from "#/commands/messages.ts";
 import {
   AddMemberByEmail,
   AutoSyncGroups,
+  CreateScheduledSettlement,
   DeleteGroup,
   DeleteOfflineExpense,
   DeleteOfflineSettlement,
+  DeleteRecurringExpense,
+  DeleteScheduledSettlement,
   DismissBankTx,
   DismissFailedSync,
   GroupLedgerMessage,
@@ -31,9 +35,11 @@ import {
   toastSuccess,
   UpdateDisplayName,
   UpdateOfflineSettlement,
+  UpdateRecurringExpense,
+  UpdateScheduledSettlement,
   VerifyEmailOtp,
 } from "#/commands/WorkspaceCommands.ts";
-import { queryErrorOf } from "#/components/dialogHelpers.ts";
+import { queryErrorOf, recurringSavedToast } from "#/components/dialogHelpers.ts";
 import {
   activeGroupForRoute,
   canBackgroundRefresh,
@@ -70,6 +76,7 @@ import {
   ScheduledDialogFeature,
   SettingsViewFeature,
 } from "#/features/appFeatures.ts";
+import { messages } from "#/i18n/index.ts";
 import {
   LedgerQueriesLayer,
   type QueryError,
@@ -123,6 +130,48 @@ const matchBackground = <R, K extends Command.Kind>(
           : GroupLedgerMessage.BackgroundRefreshFailed(),
     }),
   );
+
+const makeScheduleChange = (change: ScheduleChange) => {
+  switch (change._tag) {
+    case "CreateSettlement":
+      return CreateScheduledSettlement.make(change).pipe(
+        Command.match({
+          onSuccess: (res) =>
+            GroupLedgerMessage.SavedScheduledSettlement({ ...res, verb: "saved" }),
+          onFailure: toFailureMsg,
+        }),
+      );
+    case "UpdateSettlement":
+      return UpdateScheduledSettlement.make(change).pipe(
+        Command.match({
+          onSuccess: (res) =>
+            GroupLedgerMessage.SavedScheduledSettlement({ ...res, verb: "updated" }),
+          onFailure: toFailureMsg,
+        }),
+      );
+    case "DeleteSettlement":
+      return DeleteScheduledSettlement.make(change).pipe(
+        Command.match({
+          onSuccess: ({ workspace }) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
+          onFailure: toFailureMsg,
+        }),
+      );
+    case "UpdateExpense":
+      return UpdateRecurringExpense.make(change).pipe(
+        Command.match({
+          onSuccess: (res) => GroupLedgerMessage.SavedRecurringExpense(res),
+          onFailure: toFailureMsg,
+        }),
+      );
+    case "DeleteExpense":
+      return DeleteRecurringExpense.make(change).pipe(
+        Command.match({
+          onSuccess: ({ workspace }) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
+          onFailure: toFailureMsg,
+        }),
+      );
+  }
+};
 
 const signOutQuietly = () =>
   SignOut.make().pipe(
@@ -487,6 +536,33 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         mobileBalancesOpen: false,
         error: null,
       }),
+    SubmittedScheduleChange: ($, { change }) =>
+      $.evolve({ error: null }).run(makeScheduleChange(change)),
+    SavedScheduledSettlement: ($, { workspace, schedule, materializedCount, verb }) => {
+      const next = clearErrorToast(
+        $,
+        $.evolve(loadedWorkspace($.model, workspace)).run(WorkspaceAtom.set(workspace)),
+      );
+      return materializedCount > 0
+        ? next.run(
+            toastSuccess(
+              `sched-${verb}-${schedule.id}`,
+              verb === "saved"
+                ? messages.schedules.settlementSaved(materializedCount)
+                : messages.schedules.settlementUpdated(materializedCount),
+            ),
+          )
+        : next;
+    },
+    SavedRecurringExpense: ($, { workspace, recurringExpense, materializedCount }) => {
+      const next = clearErrorToast(
+        $,
+        $.evolve(loadedWorkspace($.model, workspace)).run(WorkspaceAtom.set(workspace)),
+      );
+      return materializedCount > 0
+        ? next.run(recurringSavedToast(recurringExpense, materializedCount))
+        : next;
+    },
     OpenedRecurringExpenseForm: ($, { groupId, editing }) =>
       $.evolve({ dialog: OpenDialog.RecurringExpense({ groupId, editing }), error: null }),
     SavedExpenseDialog: ($, { groupId }) =>

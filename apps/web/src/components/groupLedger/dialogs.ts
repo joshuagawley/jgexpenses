@@ -1,11 +1,16 @@
 import type { Html } from "@effect/ui/html";
 import {
   AddMemberByEmail,
+  CreateScheduledSettlement,
   DeleteGroup,
+  DeleteRecurringExpense,
+  DeleteScheduledSettlement,
   GroupLedgerMessage,
   type GroupLedgerMsg,
   RemoveGroupMember,
   RenameGroup,
+  UpdateRecurringExpense,
+  UpdateScheduledSettlement,
 } from "#/commands/WorkspaceCommands.ts";
 import { AddExpenseDialog } from "#/components/AddExpenseDialog.ts";
 import { CreateGroupDialog } from "#/components/CreateGroupDialog.ts";
@@ -261,9 +266,19 @@ export const renderDialog = (
     case "Scheduled":
       return ScheduledDialogFeature.render(h, {
         key: dialog.groupId,
-        props: { groupId: dialog.groupId },
+        props: {
+          groupId: dialog.groupId,
+          saving:
+            h.isRunning(CreateScheduledSettlement) ||
+            h.isRunning(UpdateScheduledSettlement) ||
+            h.isRunning(DeleteScheduledSettlement) ||
+            h.isRunning(UpdateRecurringExpense) ||
+            h.isRunning(DeleteRecurringExpense),
+          saveError: model.error,
+        },
         onEmit: {
           RequestedExpenseForm: GroupLedgerMessage.OpenedRecurringExpenseForm,
+          RequestedChange: GroupLedgerMessage.SubmittedScheduleChange,
           Closed: () => closed,
         },
         fallback: () => h.span.attr("hidden", ""),
