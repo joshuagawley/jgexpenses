@@ -35,8 +35,8 @@
   --color-action-primary-hover: #16306d;
   --color-action-secondary-bg: #ffffff;
   --color-action-secondary-border: #cbd5e1;
-  --color-money-credit: #047857;
-  --color-money-debt: #be123c;
+  --color-money-credit: #0a6c7d;
+  --color-money-debt: #b03a0c;
   --color-money-neutral: #0f172a;
   --color-sync-synced: #047857;
   --color-sync-synced-bg: #ecfdf5;
@@ -73,8 +73,8 @@
     --color-action-primary-hover: #1b43a8;
     --color-action-secondary-bg: #1b2334;
     --color-action-secondary-border: #2e3b54;
-    --color-money-credit: #34d399;
-    --color-money-debt: #fb7185;
+    --color-money-credit: #45d0d6;
+    --color-money-debt: #ff9466;
     --color-money-neutral: #f4f7fb;
     --color-sync-synced: #34d399;
     --color-sync-synced-bg: #0d261f;
@@ -111,8 +111,8 @@
   --color-action-primary-hover: #1b43a8;
   --color-action-secondary-bg: #1b2334;
   --color-action-secondary-border: #2e3b54;
-  --color-money-credit: #34d399;
-  --color-money-debt: #fb7185;
+  --color-money-credit: #45d0d6;
+  --color-money-debt: #ff9466;
   --color-money-neutral: #f4f7fb;
   --color-sync-synced: #34d399;
   --color-sync-synced-bg: #0d261f;
@@ -133,8 +133,8 @@
   :root:not([data-theme="dark"]) {
     --color-action-primary: #16306d;
     --color-bank-private-accent: #0c4a6e;
-    --color-money-credit: #05523c;
-    --color-money-debt: #941033;
+    --color-money-credit: #08505a;
+    --color-money-debt: #8a2f05;
     --color-surface-border: #475569;
     --color-surface-hairline: #cbd5e1;
     --color-sync-error: #941033;
@@ -149,8 +149,8 @@
   :root:not([data-theme="light"]) {
     --color-action-primary: #1b43a8;
     --color-bank-private-accent: #38bdf8;
-    --color-money-credit: #6ee7b7;
-    --color-money-debt: #fda4af;
+    --color-money-credit: #7fe3e6;
+    --color-money-debt: #ffb38a;
     --color-surface-border: #cbd5e1;
     --color-surface-hairline: #2e3b54;
     --color-sync-error: #fda4af;
@@ -165,8 +165,8 @@
   [data-theme="dark"] {
     --color-action-primary: #1b43a8;
     --color-bank-private-accent: #38bdf8;
-    --color-money-credit: #6ee7b7;
-    --color-money-debt: #fda4af;
+    --color-money-credit: #7fe3e6;
+    --color-money-debt: #ffb38a;
     --color-surface-border: #cbd5e1;
     --color-surface-hairline: #2e3b54;
     --color-sync-error: #fda4af;

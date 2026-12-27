@@ -35,12 +35,12 @@
       "money": {
         "credit": {
           "$type": "color",
-          "$value": "{color.emerald.850}",
+          "$value": "{color.teal.850}",
           "$description": "Amount owed to the current user or lent"
         },
         "debt": {
           "$type": "color",
-          "$value": "{color.rose.850}",
+          "$value": "{color.orange.850}",
           "$description": "Amount owed by the current user or borrowed"
         }
       },
@@ -104,12 +104,12 @@
       "money": {
         "credit": {
           "$type": "color",
-          "$value": "{color.emerald.300}",
+          "$value": "{color.teal.300}",
           "$description": "Amount owed to the current user or lent"
         },
         "debt": {
           "$type": "color",
-          "$value": "{color.rose.300}",
+          "$value": "{color.orange.300}",
           "$description": "Amount owed by the current user or borrowed"
         }
       },

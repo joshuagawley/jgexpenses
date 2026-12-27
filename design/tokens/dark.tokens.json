@@ -99,12 +99,12 @@
     "money": {
       "credit": {
         "$type": "color",
-        "$value": "{color.emerald.400}",
+        "$value": "{color.teal.400}",
         "$description": "Amount owed to the current user or lent"
       },
       "debt": {
         "$type": "color",
-        "$value": "{color.rose.400}",
+        "$value": "{color.orange.400}",
         "$description": "Amount owed by a member or borrowed"
       },
       "neutral": {

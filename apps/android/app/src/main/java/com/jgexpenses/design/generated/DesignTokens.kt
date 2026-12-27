@@ -19,8 +19,8 @@ object DesignTokens {
     val fontSizeDisplay = 32.0.sp
     val fontSizeSmall = 12.0.sp
     val fontSizeTitle = 20.0.sp
-    val moneyCredit = Color(0xff047857)
-    val moneyDebt = Color(0xffbe123c)
+    val moneyCredit = Color(0xff0a6c7d)
+    val moneyDebt = Color(0xffb03a0c)
     val moneyNeutral = Color(0xff0f172a)
     val radiusLg = 12.0.dp
     val radiusMd = 8.0.dp
@@ -66,8 +66,8 @@ object DesignTokens {
         val bankPrivateBg = Color(0xff0c1b2a)
         val bankPrivateBorder = Color(0xff1e3a5f)
         val focusRing = Color(0xff7ab3ff)
-        val moneyCredit = Color(0xff34d399)
-        val moneyDebt = Color(0xfffb7185)
+        val moneyCredit = Color(0xff45d0d6)
+        val moneyDebt = Color(0xffff9466)
         val moneyNeutral = Color(0xfff4f7fb)
         val surfaceBorder = Color(0xff242e42)
         val surfaceCanvas = Color(0xff0b0f17)
@@ -97,8 +97,8 @@ object DesignTokens {
     object LightContrast {
         val actionPrimary = Color(0xff16306d)
         val bankPrivateAccent = Color(0xff0c4a6e)
-        val moneyCredit = Color(0xff05523c)
-        val moneyDebt = Color(0xff941033)
+        val moneyCredit = Color(0xff08505a)
+        val moneyDebt = Color(0xff8a2f05)
         val surfaceBorder = Color(0xff475569)
         val surfaceHairline = Color(0xffcbd5e1)
         val syncError = Color(0xff941033)
@@ -111,8 +111,8 @@ object DesignTokens {
     object DarkContrast {
         val actionPrimary = Color(0xff1b43a8)
         val bankPrivateAccent = Color(0xff38bdf8)
-        val moneyCredit = Color(0xff6ee7b7)
-        val moneyDebt = Color(0xfffda4af)
+        val moneyCredit = Color(0xff7fe3e6)
+        val moneyDebt = Color(0xffffb38a)
         val surfaceBorder = Color(0xffcbd5e1)
         val surfaceHairline = Color(0xff2e3b54)
         val syncError = Color(0xfffda4af)

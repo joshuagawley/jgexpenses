@@ -18,8 +18,8 @@ public enum DesignTokens {
     public static let fontSizeDisplay = CGFloat(32.0) /** Hero balance figure (Desktop & Mobile) */
     public static let fontSizeSmall = CGFloat(12.0) /** Desktop labels, subtitles, dates, paid totals, and month dividers */
     public static let fontSizeTitle = CGFloat(20.0) /** Desktop page title (group name, All expenses, Bank inbox) */
-    public static let moneyCredit = Color(red: 0.016, green: 0.471, blue: 0.341, opacity: 1) /** Amount owed to the current user or lent */
-    public static let moneyDebt = Color(red: 0.745, green: 0.071, blue: 0.235, opacity: 1) /** Amount owed by a member or borrowed */
+    public static let moneyCredit = Color(red: 0.039, green: 0.424, blue: 0.490, opacity: 1) /** Amount owed to the current user or lent */
+    public static let moneyDebt = Color(red: 0.690, green: 0.227, blue: 0.047, opacity: 1) /** Amount owed by a member or borrowed */
     public static let moneyNeutral = Color(red: 0.059, green: 0.090, blue: 0.165, opacity: 1) /** Neutral transaction total or settled state */
     public static let radiusLg = CGFloat(12.0)
     public static let radiusMd = CGFloat(8.0)
@@ -65,8 +65,8 @@ public enum DesignTokens {
         public static let bankPrivateBg = Color(red: 0.047, green: 0.106, blue: 0.165, opacity: 1)
         public static let bankPrivateBorder = Color(red: 0.118, green: 0.227, blue: 0.373, opacity: 1)
         public static let focusRing = Color(red: 0.478, green: 0.702, blue: 1.000, opacity: 1)
-        public static let moneyCredit = Color(red: 0.204, green: 0.827, blue: 0.600, opacity: 1) /** Amount owed to the current user or lent */
-        public static let moneyDebt = Color(red: 0.984, green: 0.443, blue: 0.522, opacity: 1) /** Amount owed by a member or borrowed */
+        public static let moneyCredit = Color(red: 0.271, green: 0.816, blue: 0.839, opacity: 1) /** Amount owed to the current user or lent */
+        public static let moneyDebt = Color(red: 1.000, green: 0.580, blue: 0.400, opacity: 1) /** Amount owed by a member or borrowed */
         public static let moneyNeutral = Color(red: 0.957, green: 0.969, blue: 0.984, opacity: 1) /** Neutral transaction total or settled state */
         public static let surfaceBorder = Color(red: 0.141, green: 0.180, blue: 0.259, opacity: 1) /** Structural card and panel border */
         public static let surfaceCanvas = Color(red: 0.043, green: 0.059, blue: 0.090, opacity: 1) /** Primary app background (Midnight Ledger Dark) */
@@ -96,8 +96,8 @@ public enum DesignTokens {
     public enum LightContrast {
         public static let actionPrimary = Color(red: 0.086, green: 0.188, blue: 0.427, opacity: 1) /** Primary CTA fill */
         public static let bankPrivateAccent = Color(red: 0.047, green: 0.290, blue: 0.431, opacity: 1) /** Private bank inbox text */
-        public static let moneyCredit = Color(red: 0.020, green: 0.322, blue: 0.235, opacity: 1) /** Amount owed to the current user or lent */
-        public static let moneyDebt = Color(red: 0.580, green: 0.063, blue: 0.200, opacity: 1) /** Amount owed by the current user or borrowed */
+        public static let moneyCredit = Color(red: 0.031, green: 0.314, blue: 0.353, opacity: 1) /** Amount owed to the current user or lent */
+        public static let moneyDebt = Color(red: 0.541, green: 0.184, blue: 0.020, opacity: 1) /** Amount owed by the current user or borrowed */
         public static let surfaceBorder = Color(red: 0.278, green: 0.333, blue: 0.412, opacity: 1) /** Structural card and panel border */
         public static let surfaceHairline = Color(red: 0.796, green: 0.835, blue: 0.882, opacity: 1) /** Row divider hairline inside cards */
         public static let syncError = Color(red: 0.580, green: 0.063, blue: 0.200, opacity: 1) /** Sync or validation error text */
@@ -110,8 +110,8 @@ public enum DesignTokens {
     public enum DarkContrast {
         public static let actionPrimary = Color(red: 0.106, green: 0.263, blue: 0.659, opacity: 1) /** Primary CTA fill */
         public static let bankPrivateAccent = Color(red: 0.220, green: 0.741, blue: 0.973, opacity: 1) /** Private bank inbox text */
-        public static let moneyCredit = Color(red: 0.431, green: 0.906, blue: 0.718, opacity: 1) /** Amount owed to the current user or lent */
-        public static let moneyDebt = Color(red: 0.992, green: 0.643, blue: 0.686, opacity: 1) /** Amount owed by the current user or borrowed */
+        public static let moneyCredit = Color(red: 0.498, green: 0.890, blue: 0.902, opacity: 1) /** Amount owed to the current user or lent */
+        public static let moneyDebt = Color(red: 1.000, green: 0.702, blue: 0.541, opacity: 1) /** Amount owed by the current user or borrowed */
         public static let surfaceBorder = Color(red: 0.796, green: 0.835, blue: 0.882, opacity: 1) /** Structural card and panel border */
         public static let surfaceHairline = Color(red: 0.180, green: 0.231, blue: 0.329, opacity: 1) /** Row divider hairline inside cards */
         public static let syncError = Color(red: 0.992, green: 0.643, blue: 0.686, opacity: 1) /** Sync or validation error text */

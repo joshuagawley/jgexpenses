@@ -36,7 +36,7 @@ const outstanding = (tone: "credit" | "debt" | "primary", label: string): Balanc
   shortLabel: label,
 });
 
-/** 4px leading Ledger Edge Rule (`design/DESIGN.md` §4): emerald credit, rose debt, neutral settled. */
+/** 4px leading Ledger Edge Rule (`design/DESIGN.md` §4): teal credit, orange debt, neutral settled. */
 export const ledgerEdgeRuleClass = (minor: number): string => {
   if (minor > 0) return "border-l-4 border-l-money-credit";
   if (minor < 0) return "border-l-4 border-l-money-debt";
