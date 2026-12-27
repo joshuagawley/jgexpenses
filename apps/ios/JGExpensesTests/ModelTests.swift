@@ -154,14 +154,14 @@ struct LedgerDateTests {
     @Test func readsTheDayWithoutMovingItBetweenTimeZones() {
         let date = LedgerDate("2026-12-14T23:59:59Z")
         #expect([date.day, date.month, date.monthYear] == ["14", "Dec", "December 2026"])
-        #expect(LedgerDate("2026-09-04").short == "04 Sep 2026")
-        #expect(LedgerDate("2026-09-04").long == "04 September 2026")
+        #expect(LedgerDate("2026-09-04").short == "4 Sep 2026")
+        #expect(LedgerDate("2026-09-04").long == "4 September 2026")
         #expect(LedgerDate("nonsense").monthYear == "Unknown")
     }
 
     @Test func ordersDatesAsTheRegionDoes() {
         let date = LedgerDate("2026-09-04", locale: Locale(identifier: "en_US"))
-        #expect([date.dayMonth, date.short, date.long] == ["Sep 04", "Sep 04, 2026", "September 04, 2026"])
+        #expect([date.dayMonth, date.short, date.long] == ["Sep 4", "Sep 4, 2026", "September 4, 2026"])
         #expect([date.day, date.month, date.monthYear] == ["04", "Sep", "September 2026"])
     }
 
@@ -357,7 +357,7 @@ struct ExpenseFormTests {
         form.dayRate = DayRate(
             date: "2026-12-04", from: "EUR", to: "GBP", rate: "0.9", rateDate: "2026-12-03")
         #expect(form.baseMinor == 9000)
-        #expect(form.conversionNote == "≈ £90.00 in group currency · ECB rate for 03 Dec")
+        #expect(form.conversionNote == "≈ £90.00 in group currency · ECB rate for 3 Dec")
         #expect(form.input?.dayRate != nil)
         form.day = "2026-12-05"
         #expect(form.baseMinor == 8500)
@@ -470,10 +470,10 @@ struct RepeatingExpenseTests {
 
     @Test func previewsAScheduledSettlement() {
         let preview = Schedule.Frequency.fortnightly.settlementPreview(
-            amount: "£5.00", from: "You", to: "Megan", start: "01 Jan 2027")
+            amount: "£5.00", from: "You", to: "Megan", start: "1 Jan 2027")
         #expect(
             preview
-                == "Records £5.00 from You to Megan every 2 weeks starting 01 Jan 2027, regardless of current balance."
+                == "Records £5.00 from You to Megan every 2 weeks starting 1 Jan 2027, regardless of current balance."
         )
     }
 

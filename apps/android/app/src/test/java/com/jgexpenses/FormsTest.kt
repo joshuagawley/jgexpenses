@@ -233,8 +233,8 @@ class RepeatingExpenseTest {
     @Test
     fun previewsAScheduledSettlement() {
         assertEquals(
-            "Records £5.00 from You to Megan every 2 weeks starting 01 Jan 2027, regardless of current balance.",
-            Frequency.Fortnightly.settlementPreview(EnglishResources, "£5.00", "You", "Megan", "01 Jan 2027"),
+            "Records £5.00 from You to Megan every 2 weeks starting 1 Jan 2027, regardless of current balance.",
+            Frequency.Fortnightly.settlementPreview(EnglishResources, "£5.00", "You", "Megan", "1 Jan 2027"),
         )
     }
 
@@ -326,7 +326,7 @@ class FormsTest {
         assertTrue(estimated.conversionNote.orEmpty().endsWith("estimated rate"))
         val official = foreign("EUR", "2026-12-04", rate)
         assertEquals(9000L, official.baseMinor)
-        assertEquals("≈ £90.00 in group currency · ECB rate for 03 Dec", official.conversionNote)
+        assertEquals("≈ £90.00 in group currency · ECB rate for 3 Dec", official.conversionNote)
         assertNotNull(official.added()?.dayRate)
         val otherDay = foreign("EUR", "2026-12-05", rate)
         assertEquals(8500L, otherDay.baseMinor)

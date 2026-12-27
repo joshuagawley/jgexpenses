@@ -21,7 +21,7 @@
     <string name="repeats_monthly">Repeats on day %1$d of each month.</string>
     <string name="repeats_monthly_or_last_day">Repeats on day %1$d of each month, or the last day of shorter months.</string>
 
-    <!-- A schedule in the list. Each %1$s is a date, e.g. 01 Jan 2027. -->
+    <!-- A schedule in the list. Each %1$s is a date, e.g. 1 Jan 2027. -->
     <string name="schedule_status_active">Active</string>
     <string name="schedule_status_paused">Paused</string>
     <string name="schedule_status_completed">Completed</string>

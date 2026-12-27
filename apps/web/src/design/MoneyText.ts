@@ -62,7 +62,7 @@ const dateFormats = (locale: string) => {
     new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
   return {
     monthShort: format({ month: "short" }),
-    dayMonth: format({ day: "2-digit", month: "short" }),
+    dayMonth: format({ day: "numeric", month: "short" }),
     monthYear: format({ month: "long", year: "numeric" }),
   };
 };
@@ -95,7 +95,7 @@ export interface DateParts {
   /** "04" and "Sept", for showing one above the other. Side by side, use `dayMonth`. */
   readonly day: string;
   readonly monthShort: string;
-  /** E.g. "04 Sept", in the region's order. */
+  /** E.g. "4 Sept", in the region's order. */
   readonly dayMonth: string;
   readonly monthYear: string;
 }

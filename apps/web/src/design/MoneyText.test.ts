@@ -39,7 +39,7 @@ describe("formatRate", () => {
 
 describe("formatDateParts", () => {
   it("orders the day and month as the region does", () => {
-    expect(formatDateParts("2026-10-04").dayMonth).toBe("04 Oct");
-    expect(formatDateParts("2026-10-04", "en-US").dayMonth).toBe("Oct 04");
+    expect(formatDateParts("2026-10-04").dayMonth).toBe("4 Oct");
+    expect(formatDateParts("2026-10-04", "en-US").dayMonth).toBe("Oct 4");
   });
 });

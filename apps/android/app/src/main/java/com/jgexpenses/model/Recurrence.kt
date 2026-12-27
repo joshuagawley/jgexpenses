@@ -46,7 +46,7 @@ interface Recurring {
     val nextRunDate: String?
     val status: ScheduleStatus
 
-    /** E.g. "Every month · Next 01 Jan 2027". */
+    /** E.g. "Every month · Next 1 Jan 2027". */
     fun timing(resources: Resources): String = buildList {
         add(resources.getString(frequency.cadence))
         if (status == ScheduleStatus.Completed) {

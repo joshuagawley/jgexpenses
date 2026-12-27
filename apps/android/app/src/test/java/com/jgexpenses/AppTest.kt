@@ -90,20 +90,20 @@ class AppTest {
         inRegion("en-US") {
             val date = LedgerDate.of("2026-09-04")
             assertEquals(
-                listOf("Sep 04", "Sep 04, 2026", "September 04, 2026", "September 2026"),
+                listOf("Sep 4", "Sep 4, 2026", "September 4, 2026", "September 2026"),
                 listOf(date.dayMonth, date.short, date.long, date.monthYear),
             )
         }
         // Month names stay in the language of the rest of the text.
-        inRegion("de-DE") { assertEquals("04 Oct 2026", LedgerDate.of("2026-10-04").short) }
+        inRegion("de-DE") { assertEquals("4 Oct 2026", LedgerDate.of("2026-10-04").short) }
     }
 
     @Test
     fun readsTheDayWithoutMovingItBetweenTimeZones() {
         val date = LedgerDate.of("2026-12-14T23:59:59Z")
         assertEquals(listOf("14", "Dec", "December 2026"), listOf(date.day, date.month, date.monthYear))
-        assertEquals("04 September 2026", LedgerDate.of("2026-09-04").long)
-        assertEquals("04 Sep 2026", LedgerDate.of("2026-09-04").short)
+        assertEquals("4 September 2026", LedgerDate.of("2026-09-04").long)
+        assertEquals("4 Sep 2026", LedgerDate.of("2026-09-04").short)
         assertEquals("Unknown", LedgerDate.of("nonsense").monthYear)
     }
 

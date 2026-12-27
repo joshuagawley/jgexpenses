@@ -84,13 +84,13 @@ data class LedgerDate(
     /** "04" and "Sep", for showing one above the other. Side by side, use [dayMonth]. */
     val day: String,
     val month: String,
-    /** E.g. "04 Sep", in the region's order. */
+    /** E.g. "4 Sep", in the region's order. */
     val dayMonth: String,
     /** E.g. "September 2026". */
     val monthYear: String,
-    /** E.g. "04 Sep 2026". */
+    /** E.g. "4 Sep 2026". */
     val short: String,
-    /** E.g. "04 September 2026". */
+    /** E.g. "4 September 2026". */
     val long: String,
 ) {
     /** Patterns for a region. Month names follow the language alone, as British "Sept" is wider. */
@@ -98,10 +98,10 @@ data class LedgerDate(
         private val monthFirst = isMonthFirst(region)
         val day = style("dd")
         val month = style("MMM")
-        val dayMonth = style(if (monthFirst) "MMM dd" else "dd MMM")
+        val dayMonth = style(if (monthFirst) "MMM d" else "d MMM")
         val monthYear = style("MMMM yyyy")
-        val short = style(if (monthFirst) "MMM dd, yyyy" else "dd MMM yyyy")
-        val long = style(if (monthFirst) "MMMM dd, yyyy" else "dd MMMM yyyy")
+        val short = style(if (monthFirst) "MMM d, yyyy" else "d MMM yyyy")
+        val long = style(if (monthFirst) "MMMM d, yyyy" else "d MMMM yyyy")
 
         private fun style(pattern: String) = DateTimeFormatter.ofPattern(pattern, TEXT_LANGUAGE)
     }

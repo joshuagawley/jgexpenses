@@ -68,7 +68,7 @@ test("a foreign expense uses the rate of its day, and moving it to another day c
   await page.getByRole("option", { name: "EUR", exact: true }).click();
   await expect(add).toContainText("estimated rate");
   await add.getByLabel("Date").fill("2026-06-05");
-  await expect(add).toContainText("≈ £80.00 in group currency · ECB rate for 05 Jun");
+  await expect(add).toContainText("≈ £80.00 in group currency · ECB rate for 5 Jun");
   await add.getByRole("button", { name: "Save" }).click();
   await sync(page);
 
@@ -78,7 +78,7 @@ test("a foreign expense uses the rate of its day, and moving it to another day c
   await rail.getByRole("button", { name: "Edit" }).click();
   const edit = page.getByRole("dialog", { name: "Edit expense" });
   await edit.getByLabel("Date").fill("2026-07-03");
-  await expect(edit).toContainText("≈ £90.00 in group currency · ECB rate for 03 Jul");
+  await expect(edit).toContainText("≈ £90.00 in group currency · ECB rate for 3 Jul");
   await edit.getByRole("button", { name: "Save changes" }).click();
   // The save is done once the new amount shows, so `sync` cannot pass before there is anything to send.
   await expect(rail).toContainText("£90.00");

@@ -326,7 +326,7 @@ describe("AddExpenseDialog exchange rates", () => {
         yield* play.click(HtmlLocator.role("combobox", { name: "Currency" }));
         yield* play.click(HtmlLocator.role("option", { name: "EUR" }));
         yield* play
-          .expect(Locator.text("≈ £8.00 in group currency · ECB rate for 05 Jun"))
+          .expect(Locator.text("≈ £8.00 in group currency · ECB rate for 5 Jun"))
           .toExist();
         yield* play.click(HtmlLocator.role("button", { name: "Save" }));
         expect(matchingEnv.rateRequests).toContainEqual({

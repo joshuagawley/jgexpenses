@@ -78,13 +78,13 @@ struct LedgerDate {
     var day: String { date?.formatted(styles.day) ?? "--" }
     var month: String { date?.formatted(styles.month) ?? "---" }
 
-    /// E.g. "04 Sep", in the region's order.
+    /// E.g. "4 Sep", in the region's order.
     var dayMonth: String { text(styles.dayMonth) }
     /// E.g. "September 2026".
     var monthYear: String { text(styles.monthYear) }
-    /// E.g. "04 Sep 2026".
+    /// E.g. "4 Sep 2026".
     var short: String { text(styles.short) }
-    /// E.g. "04 September 2026".
+    /// E.g. "4 September 2026".
     var long: String { text(styles.long) }
 
     /// The day of the month, for text that builds a sentence around it.
@@ -119,10 +119,10 @@ struct LedgerDate {
             day = Date.VerbatimFormatStyle(
                 format: "\(day: .twoDigits)", locale: locale, timeZone: .gmt, calendar: Self.calendar)
             month = style.month(.abbreviated)
-            dayMonth = style.day(.twoDigits).month(.abbreviated)
+            dayMonth = style.day().month(.abbreviated)
             monthYear = style.month(.wide).year()
-            short = style.day(.twoDigits).month(.abbreviated).year()
-            long = style.day(.twoDigits).month(.wide).year()
+            short = style.day().month(.abbreviated).year()
+            long = style.day().month(.wide).year()
         }
     }
 }
