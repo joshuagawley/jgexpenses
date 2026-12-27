@@ -73,9 +73,9 @@ fun ExpenseSheet(
     val title = when {
         recurring != null -> stringResource(R.string.recurring_edit_title)
         alwaysRepeats -> stringResource(R.string.recurring_add_title)
-        entry != null -> "Edit expense"
-        bank != null -> "Split transaction"
-        else -> "Add expense"
+        entry != null -> stringResource(R.string.expense_edit_title)
+        bank != null -> stringResource(R.string.expense_split_title)
+        else -> stringResource(R.string.expense_add_title)
     }
     val operation = form.operation
     val repeats = fields.repeats
@@ -86,13 +86,13 @@ fun ExpenseSheet(
         if (repeats == null) return model.change(operation)
         val saved = model.update<RecurringSaved>(operation) ?: return false
         onSaveRecurring(saved.recurringExpense)
-        model.announce(saved.announcement(resources))
+        model.announce(saved::announcement)
         return true
     }
 
     FormSheet(
         title,
-        "Save",
+        stringResource(R.string.action_save),
         values = fields,
         canSubmit = operation != null && (repeats == null || !state.isOffline),
         onSubmit = ::save,
@@ -102,33 +102,46 @@ fun ExpenseSheet(
             fields.title,
             { fields = fields.copy(title = it) },
             Modifier.fillMaxWidth(),
-            label = { Text("Description") },
+            label = { Text(stringResource(R.string.expense_description)) },
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
             singleLine = true,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm)) {
             val isInvalid = fields.amount.isNotEmpty() && form.amountMinor == null
             AmountField(
-                "Amount",
+                stringResource(R.string.expense_amount),
                 fields.amount,
                 form.exponent,
                 Modifier.weight(1f),
-                note = form.conversionNote,
+                note = form.conversionNote?.invoke(resources),
                 isError = isInvalid,
             ) { fields = fields.copy(amount = it) }
-            Dropdown("Currency", form.currencies.map { it to it }, fields.currency, Modifier.width(120.dp)) {
+            Dropdown(
+                stringResource(R.string.expense_currency),
+                form.currencies.map { it to it },
+                fields.currency,
+                Modifier.width(120.dp),
+            ) {
                 fields = fields.copy(currency = it)
             }
         }
-        DateRow(if (repeats == null) "Date" else "Start date", fields.day) { fields = fields.copy(day = it) }
-        FormLabel("Paid by")
+        val dayLabel = stringResource(if (repeats == null) R.string.expense_date else R.string.expense_start_date)
+        DateRow(dayLabel, fields.day) {
+            fields = fields.copy(day = it)
+        }
+        FormLabel(stringResource(R.string.entry_paid_by))
         Choice(form.people.map { it.id to it.name }, fields.paidBy) { fields = fields.copy(paidBy = it) }
         // Only a new expense can be made to repeat.
         if (entry == null && bank == null) {
-            RepeatFields(fields, form.endProblem, alwaysRepeats, recurring != null, state.isOffline) { fields = it }
+            val endProblem = form.endProblem?.invoke(resources)
+            RepeatFields(fields, endProblem, alwaysRepeats, recurring != null, state.isOffline) {
+                fields = it
+            }
         }
-        FormLabel("Split")
-        Choice(SplitMode.entries.map { it to it.label }, fields.mode) { fields = fields.copy(mode = it) }
+        FormLabel(stringResource(R.string.split_title))
+        Choice(SplitMode.entries.map { it to stringResource(it.label) }, fields.mode) {
+            fields = fields.copy(mode = it)
+        }
         form.people.forEach { person ->
             val id = person.id
             val share = form.split.amounts[id]?.let { Money.format(it, group.baseCurrency) }
@@ -141,14 +154,17 @@ fun ExpenseSheet(
                     "${person.name} (${group.baseCurrency})", fields.exact[id].orEmpty(), form.baseExponent,
                 ) { fields = fields.copy(exact = fields.exact + (id to it)) }
                 SplitMode.Shares -> AmountField(
-                    "${person.name} (shares)", fields.shares[id].orEmpty(), exponent = 0, note = share,
+                    stringResource(R.string.split_shares_of, person.name),
+                    fields.shares[id].orEmpty(),
+                    exponent = 0,
+                    note = share,
                 ) { fields = fields.copy(shares = fields.shares + (id to it)) }
                 SplitMode.Percent -> AmountField(
                     "${person.name} (%)", fields.percents[id].orEmpty(), exponent = 2, note = share,
                 ) { fields = fields.copy(percents = fields.percents + (id to it)) }
             }
         }
-        form.split.problem?.let { Problem(it) }
+        form.split.problem?.let { Problem(it(resources)) }
     }
 }
 
@@ -170,7 +186,9 @@ private fun RepeatFields(
     }
     val repeats = fields.repeats ?: return
     val end = fields.end
-    CheckRow(stringResource(R.string.recurring_end_date), end != null) { onChange(fields.copy(end = if (it) fields.day else null)) }
+    CheckRow(stringResource(R.string.recurring_end_date), end != null) {
+        onChange(fields.copy(end = if (it) fields.day else null))
+    }
     if (end != null) DateRow(stringResource(R.string.recurring_ends), end) { onChange(fields.copy(end = it)) }
     if (endProblem != null) return Problem(endProblem)
 

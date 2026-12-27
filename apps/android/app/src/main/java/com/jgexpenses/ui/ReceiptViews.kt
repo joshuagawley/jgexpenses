@@ -7,6 +7,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.TakePicture
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,7 +37,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import com.jgexpenses.R
 import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.Group
@@ -46,6 +50,7 @@ import com.jgexpenses.model.Operation
 import com.jgexpenses.model.Receipt
 import com.jgexpenses.model.ReceiptForm
 import com.jgexpenses.model.ReceiptImage
+import com.jgexpenses.model.message
 import com.jgexpenses.platform.Upload
 import com.jgexpenses.platform.decodeImage
 import com.jgexpenses.platform.photoUri
@@ -59,12 +64,12 @@ import kotlinx.coroutines.withContext
 /** An expense's receipt: adding one, viewing it and splitting it by item. */
 @Composable
 fun ReceiptSection(model: AppModel, entry: LedgerEntry, group: Group) {
-    var busy by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf<Int?>(null) }
     var isItemizing by rememberSaveable { mutableStateOf(false) }
     var isViewing by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    fun run(label: String, work: suspend () -> Unit) {
+    fun run(@StringRes label: Int, work: suspend () -> Unit) {
         busy = label
         scope.launch {
             work()
@@ -73,14 +78,14 @@ fun ReceiptSection(model: AppModel, entry: LedgerEntry, group: Group) {
     }
 
     val receipt = entry.receipt
-    SectionHeader("Receipt")
-    receipt?.merchant?.let { LabeledRow("Merchant") { Text(it) } }
+    SectionHeader(stringResource(R.string.receipt_title))
+    receipt?.merchant?.let { LabeledRow(stringResource(R.string.receipt_merchant)) { Text(it) } }
     if (receipt?.needsReview == true) {
         Text(
             if (receipt.items.isEmpty()) {
-                "Receipt saved. Add its items to split them."
+                stringResource(R.string.receipt_saved_empty)
             } else {
-                "Assign each item, then apply to update the expense shares."
+                stringResource(R.string.receipt_needs_assigning)
             },
             Modifier.padding(horizontal = DesignTokens.spacingMd),
             color = LocalLedgerColors.current.pending,
@@ -88,25 +93,25 @@ fun ReceiptSection(model: AppModel, entry: LedgerEntry, group: Group) {
     }
     FlowRow(Modifier.padding(horizontal = DesignTokens.spacingXs)) {
         TextButton({ isItemizing = true }, enabled = busy == null) {
-            Text(if (receipt == null) "Enter items by hand" else "Split by item")
+            Text(stringResource(if (receipt == null) R.string.receipt_by_hand else R.string.receipt_split))
         }
         if (receipt != null) {
-            TextButton({ isViewing = true }, enabled = busy == null) { Text("View receipt") }
+            TextButton({ isViewing = true }, enabled = busy == null) { Text(stringResource(R.string.receipt_view)) }
             TextButton(
                 {
-                    run("Reading receipt…") {
+                    run(R.string.receipt_reading) {
                         model.perform(Operation.ReparseReceipt(entry.groupId, receipt.receiptId))
                     }
                 },
                 enabled = busy == null,
-            ) { Text("Read receipt again") }
+            ) { Text(stringResource(R.string.receipt_read_again)) }
         }
         UploadButton(
-            if (receipt == null) "Upload receipt" else "Replace receipt",
+            stringResource(if (receipt == null) R.string.receipt_upload else R.string.receipt_replace),
             enabled = busy == null,
-            onUnreadable = { model.fail("Unsupported receipt format. Choose a JPEG, PNG, WebP, or text file.") },
+            onUnreadable = { model.fail(message(R.string.receipt_unsupported)) },
         ) { file ->
-            run("Uploading…") {
+            run(R.string.receipt_uploading) {
                 // The server can only attach a receipt to an expense it has seen.
                 if (entry.unsynced) model.sync()
                 val data = Base64.getEncoder().encodeToString(file.data)
@@ -116,7 +121,7 @@ fun ReceiptSection(model: AppModel, entry: LedgerEntry, group: Group) {
             }
         }
     }
-    busy?.let { Hint(it, Modifier.padding(horizontal = DesignTokens.spacingMd)) }
+    busy?.let { Hint(stringResource(it), Modifier.padding(horizontal = DesignTokens.spacingMd)) }
 
     if (isItemizing) ItemizeSheet(model, entry, group) { isItemizing = false }
     if (isViewing && receipt != null) ReceiptImageSheet(model, entry.groupId, receipt) { isViewing = false }
@@ -152,12 +157,18 @@ private fun UploadButton(
                     // The device has no camera app; the other choices remain.
                 }
             }
-            DropdownMenuItem({ Text("Take photo") }, choose { camera.launch(context.photoUri()) })
             DropdownMenuItem(
-                { Text("Choose photo") },
+                { Text(stringResource(R.string.receipt_take_photo)) },
+                choose { camera.launch(context.photoUri()) },
+            )
+            DropdownMenuItem(
+                { Text(stringResource(R.string.receipt_choose_photo)) },
                 choose { photos.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
             )
-            DropdownMenuItem({ Text("Choose file") }, choose { files.launch(arrayOf("image/*", "text/plain")) })
+            DropdownMenuItem(
+                { Text(stringResource(R.string.receipt_choose_file)) },
+                choose { files.launch(arrayOf("image/*", "text/plain")) },
+            )
         }
     }
 }
@@ -174,12 +185,12 @@ private fun ReceiptImageSheet(model: AppModel, groupId: String, receipt: Receipt
         val loaded = model.load<ReceiptImage>(Operation.LoadReceiptImage(groupId, receipt.receiptId))
         value = withContext(Dispatchers.Default) { loaded?.let(::show) ?: Shown.Nothing }
     }
-    FullSheet("Receipt", onClose) {
+    FullSheet(stringResource(R.string.receipt_title), onClose) {
         when (val shown = shown) {
             null -> CircularProgressIndicator(
                 Modifier.align(Alignment.CenterHorizontally).padding(DesignTokens.spacingMd),
             )
-            Shown.Nothing -> Text("The receipt could not be loaded.", Modifier.padding(DesignTokens.spacingMd))
+            Shown.Nothing -> Text(stringResource(R.string.receipt_failed), Modifier.padding(DesignTokens.spacingMd))
             is Shown.Words -> Text(
                 shown.text,
                 Modifier.padding(DesignTokens.spacingMd),
@@ -187,7 +198,7 @@ private fun ReceiptImageSheet(model: AppModel, groupId: String, receipt: Receipt
             )
             is Shown.Picture -> Image(
                 shown.image,
-                "Uploaded receipt",
+                stringResource(R.string.receipt_image),
                 Modifier.fillMaxWidth().padding(DesignTokens.spacingMd),
                 contentScale = ContentScale.FillWidth,
             )
@@ -213,11 +224,11 @@ private fun ItemizeSheet(model: AppModel, entry: LedgerEntry, group: Group, onCl
     var newPrice by rememberSaveable { mutableStateOf("") }
     val exponent = Money.exponent(entry.currency)
     val result = remember(form, entry) { form.result(entry) }
-    val split = result.getOrNull()
+    val split = result.split
 
     FormSheet(
-        "Split by item",
-        "Apply item split",
+        stringResource(R.string.receipt_split),
+        stringResource(R.string.receipt_apply),
         values = listOf(form, newName, newPrice),
         canSubmit = split != null,
         onSubmit = { split != null && model.change(split.operation) },
@@ -241,22 +252,22 @@ private fun ItemizeSheet(model: AppModel, entry: LedgerEntry, group: Group, onCl
                         }
                     }
                 }
-                DangerButton("Remove ${item.name}") {
+                DangerButton(stringResource(R.string.receipt_remove_item, item.name)) {
                     form = form.copy(items = form.items.filterIndexed { i, _ -> i != index })
                 }
                 HorizontalDivider()
             }
         }
 
-        FormLabel("Add item")
+        FormLabel(stringResource(R.string.receipt_add_item))
         OutlinedTextField(
             newName,
             { newName = it },
             Modifier.fillMaxWidth(),
-            label = { Text("Item name") },
+            label = { Text(stringResource(R.string.receipt_item_name)) },
             singleLine = true,
         )
-        AmountField("Item price (${entry.currency})", newPrice, exponent) { newPrice = it }
+        AmountField(stringResource(R.string.receipt_item_price, entry.currency), newPrice, exponent) { newPrice = it }
         val added = form.adding(newName, newPrice, entry, group.members)
         TextButton(
             {
@@ -265,23 +276,30 @@ private fun ItemizeSheet(model: AppModel, entry: LedgerEntry, group: Group, onCl
                 newPrice = ""
             },
             enabled = added != null,
-        ) { Text("Add item") }
+        ) { Text(stringResource(R.string.receipt_add_item)) }
 
-        FormLabel("Tax, tip and discount")
-        AmountField("Tax (${entry.currency})", form.tax, exponent) { form = form.copy(tax = it) }
-        AmountField("Tip (${entry.currency})", form.tip, exponent) { form = form.copy(tip = it) }
-        AmountField("Discount (${entry.currency})", form.discount, exponent) { form = form.copy(discount = it) }
+        FormLabel(stringResource(R.string.receipt_extras))
+        AmountField(stringResource(R.string.receipt_tax, entry.currency), form.tax, exponent) {
+            form = form.copy(tax = it)
+        }
+        AmountField(stringResource(R.string.receipt_tip, entry.currency), form.tip, exponent) {
+            form = form.copy(tip = it)
+        }
+        AmountField(stringResource(R.string.receipt_discount, entry.currency), form.discount, exponent) {
+            form = form.copy(discount = it)
+        }
 
-        result.exceptionOrNull()?.message?.let { Problem(it) }
+        result.problem?.let { Problem(it(LocalResources.current)) }
         if (split != null) {
             Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs)) {
-                FormLabel("Items total ${Money.format(split.totalMinor, entry.currency)}")
+                FormLabel(stringResource(R.string.receipt_items_total, Money.format(split.totalMinor, entry.currency)))
                 group.members.filter { it.userId in split.shares }.forEach {
                     Hint("${it.name} · ${Money.format(split.shares.getValue(it.userId), entry.baseCurrency)}")
                 }
                 if (split.totalMinor != entry.amountMinor) {
                     val old = Money.format(entry.amountMinor, entry.currency)
-                    Hint("Updates expense total from $old to ${Money.format(split.totalMinor, entry.currency)}.")
+                    val new = Money.format(split.totalMinor, entry.currency)
+                    Hint(stringResource(R.string.receipt_updates_total, old, new))
                 }
             }
         }

@@ -13,7 +13,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import com.jgexpenses.R
 import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.EntryKind
 import com.jgexpenses.model.Group
@@ -40,13 +42,21 @@ fun LedgerFilterBar(
             filter.text,
             { onChange(filter.copy(text = it)) },
             Modifier.weight(1f),
-            label = { Text("Search") },
-            placeholder = { Text("Description or merchant") },
+            label = { Text(stringResource(R.string.filter_search)) },
+            placeholder = { Text(stringResource(R.string.filter_search_hint)) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             singleLine = true,
         )
         val count = filter.conditionCount
-        OutlinedButton(onChoose) { Text(if (count > 0) "Filters ($count)" else "Filters") }
+        OutlinedButton(onChoose) {
+            Text(
+                if (count > 0) {
+                    stringResource(R.string.filter_title_count, count)
+                } else {
+                    stringResource(R.string.filter_title)
+                },
+            )
+        }
     }
     if (filter.isActive) {
         Row(
@@ -54,8 +64,8 @@ fun LedgerFilterBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Hint("Showing $shownCount of $totalCount")
-            TextButton({ onChange(LedgerFilter()) }) { Text("Clear filters") }
+            Hint(stringResource(R.string.filter_showing, shownCount, totalCount))
+            TextButton({ onChange(LedgerFilter()) }) { Text(stringResource(R.string.filter_clear)) }
         }
     }
 }
@@ -67,34 +77,42 @@ fun LedgerFilterSheet(
     entries: List<LedgerEntry>,
     onChange: (LedgerFilter) -> Unit,
     onClose: () -> Unit,
-) = FullSheet("Filters", onClose) {
+) = FullSheet(stringResource(R.string.filter_title), onClose) {
     Column(
         Modifier.padding(horizontal = DesignTokens.spacingMd),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
     ) {
         Dropdown(
-            "Member",
-            listOf(null to "All members") + groups.people.map { it.userId to it.name },
+            stringResource(R.string.filter_member),
+            listOf(null to stringResource(R.string.filter_all_members)) + groups.people.map { it.userId to it.name },
             filter.memberId,
         ) { onChange(filter.copy(memberId = it)) }
-        FormLabel("Type")
+        FormLabel(stringResource(R.string.filter_type))
         Choice(
-            listOf(null to "All types", EntryKind.Expense to "Expenses", EntryKind.Settlement to "Settlements"),
+            listOf(
+                null to stringResource(R.string.filter_all_types),
+                EntryKind.Expense to stringResource(R.string.filter_expenses),
+                EntryKind.Settlement to stringResource(R.string.filter_settlements),
+            ),
             filter.kind,
         ) { onChange(filter.copy(kind = it)) }
         Dropdown(
-            "Currency",
-            listOf(null to "All currencies") + entries.currencies.map { it to it },
+            stringResource(R.string.expense_currency),
+            listOf(null to stringResource(R.string.filter_all_currencies)) + entries.currencies.map { it to it },
             filter.currency,
         ) { onChange(filter.copy(currency = it)) }
-        OptionalDay("From", filter.from) { onChange(filter.copy(from = it)) }
-        OptionalDay("To", filter.to) { onChange(filter.copy(to = it)) }
-        if (filter.isActive) TextButton({ onChange(LedgerFilter()) }) { Text("Clear filters") }
+        OptionalDay(stringResource(R.string.filter_from), stringResource(R.string.filter_from_date), filter.from) {
+            onChange(filter.copy(from = it))
+        }
+        OptionalDay(stringResource(R.string.filter_to), stringResource(R.string.filter_to_date), filter.to) {
+            onChange(filter.copy(to = it))
+        }
+        if (filter.isActive) TextButton({ onChange(LedgerFilter()) }) { Text(stringResource(R.string.filter_clear)) }
     }
 }
 
 @Composable
-private fun OptionalDay(label: String, day: String?, onChange: (String?) -> Unit) {
+private fun OptionalDay(label: String, dateLabel: String, day: String?, onChange: (String?) -> Unit) {
     CheckRow(label, day != null) { onChange(if (it) LocalDate.now().toString() else null) }
-    if (day != null) DateRow("$label date", day, onChange)
+    if (day != null) DateRow(dateLabel, day, onChange)
 }

@@ -1,6 +1,7 @@
 package com.jgexpenses.model
 
 import android.content.res.Resources
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import com.jgexpenses.R
 import kotlinx.serialization.SerialName
@@ -126,6 +127,7 @@ data class LedgerEntry(
     val title: String,
     val payerId: String,
     val payerName: String,
+    val payerIsMe: Boolean,
     /** Who a settlement went to. */
     val payeeId: String? = null,
     val amountMinor: Long,
@@ -152,16 +154,23 @@ data class LedgerEntry(
         get() = fxRateValue?.let { "1 $currency = ${Money.formatRate(it, baseCurrency)}" }
 
     /** E.g. "Twins · You paid €10.00 (£8.55) · Est. rate". */
-    fun detail(showsGroup: Boolean): String = buildList {
+    fun detail(resources: Resources, showsGroup: Boolean): String = buildList {
         if (showsGroup) add(groupName)
         if (kind == EntryKind.Settlement) {
             note?.let(::add)
         } else {
             val converted =
                 if (currency == baseCurrency) "" else " (${Money.format(baseAmountMinor, baseCurrency)})"
-            add("$payerName paid ${Money.format(amountMinor, currency)}$converted")
-            if (fxIsEstimate) add("Est. rate")
-            if (recurringExpenseId != null) add("Repeats")
+            val paid = Money.format(amountMinor, currency) + converted
+            add(
+                if (payerIsMe) {
+                    resources.getString(R.string.entry_you_paid, paid)
+                } else {
+                    resources.getString(R.string.entry_person_paid, payerName, paid)
+                },
+            )
+            if (fxIsEstimate) add(resources.getString(R.string.entry_estimated_rate))
+            if (recurringExpenseId != null) add(resources.getString(R.string.entry_repeats))
         }
     }.joinToString(" · ")
 }
@@ -269,23 +278,33 @@ data class SplitwisePreview(
     @SerialName("no_effect") val noEffect: Int,
     @SerialName("already_recorded") val alreadyRecorded: Int,
 ) {
-    fun balance(index: Int, currency: String): String {
+    fun balance(resources: Resources, index: Int, currency: String): String {
         val net = netMinor.getOrElse(index) { 0 }
-        if (net == 0L) return "Settled up in Splitwise"
-        return "${if (net > 0) "Is owed" else "Owes"} ${Money.format(net, currency)}"
+        if (net == 0L) return resources.getString(R.string.splitwise_settled)
+        val sentence = if (net > 0) R.string.balance_is_owed_amount else R.string.balance_owes_amount
+        return resources.getString(sentence, Money.format(net, currency))
     }
 
-    val summary: List<String>
-        get() = buildList {
-            if (expenses + settlements == 0) {
-                add("Everything in this export is already in the group.")
-            } else {
-                add("Adds ${countOf(expenses, "expense")} and ${countOf(settlements, "payment")}.")
-            }
-            if (alreadyRecorded > 0) add("${countOf(alreadyRecorded, "row")} already here will be skipped.")
-            if (noEffect > 0) add("${countOf(noEffect, "row")} with no effect on balances will be skipped.")
+    fun summary(resources: Resources): List<String> = buildList {
+        if (expenses + settlements == 0) {
+            add(resources.getString(R.string.splitwise_nothing_new))
+        } else {
+            add(resources.expensesAndPayments(R.string.splitwise_adds, expenses, settlements))
         }
+        fun skipped(@PluralsRes reason: Int, count: Int) {
+            if (count > 0) add(resources.getQuantityString(reason, count, count))
+        }
+        skipped(R.plurals.splitwise_already_here, alreadyRecorded)
+        skipped(R.plurals.splitwise_no_effect, noEffect)
+    }
 }
+
+/** [sentence] about how many expenses and payments a Splitwise export has. */
+private fun Resources.expensesAndPayments(@StringRes sentence: Int, expenses: Int, payments: Int) = getString(
+    sentence,
+    getQuantityString(R.plurals.count_expenses, expenses, expenses),
+    getQuantityString(R.plurals.count_payments, payments, payments),
+)
 
 /** Results that carry the changed workspace. */
 sealed interface WorkspaceResult {
@@ -306,12 +325,11 @@ data class StatementImported(
     val duplicateCount: Int,
     val skippedCount: Int,
 ) : WorkspaceResult {
-    val summary: String
-        get() = buildList {
-            add("$importedCount imported from $bankName")
-            if (duplicateCount > 0) add("$duplicateCount already in inbox")
-            if (skippedCount > 0) add("$skippedCount credits/transfers skipped")
-        }.joinToString(" · ")
+    fun summary(resources: Resources): String = buildList {
+        add(resources.getString(R.string.inbox_imported, importedCount, bankName))
+        if (duplicateCount > 0) add(resources.getString(R.string.inbox_duplicates, duplicateCount))
+        if (skippedCount > 0) add(resources.getString(R.string.inbox_skipped, skippedCount))
+    }.joinToString(" · ")
 }
 
 @Serializable
@@ -320,10 +338,10 @@ data class SplitwiseSummary(
     val settlements: Int,
     @SerialName("already_recorded") val alreadyRecorded: Int,
 ) {
-    override fun toString(): String {
-        val imported =
-            "Imported ${countOf(expenses, "expense")} and ${countOf(settlements, "payment")} from Splitwise"
-        return if (alreadyRecorded > 0) "$imported · $alreadyRecorded already here" else imported
+    fun announcement(resources: Resources): String {
+        val imported = resources.expensesAndPayments(R.string.splitwise_imported, expenses, settlements)
+        if (alreadyRecorded == 0) return imported
+        return "$imported · ${resources.getString(R.string.splitwise_imported_skipped, alreadyRecorded)}"
     }
 }
 

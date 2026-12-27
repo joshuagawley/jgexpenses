@@ -12,6 +12,7 @@ import com.jgexpenses.platform.DevicePlatform
 import com.jgexpenses.platform.DeviceStorage
 import com.jgexpenses.platform.mergeCookies
 import com.jgexpenses.ui.initialsOf
+import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -30,6 +31,26 @@ private object Reversed : Cipher {
 }
 
 class AppTest {
+    @Test
+    fun allTextIsInTheResources() {
+        val interpolation = Regex("""\$\{(?:[^{}]|\{[^{}]*\})*\}|\$\w+""")
+        val comment = Regex("""/\*[\s\S]*?\*/|//.*""")
+        val literal = Regex(""""((?:[^"\\\n]|\\.)*)"""")
+        val reads = Regex("""^\p{Lu}\p{Ll}|\p{L} \p{L}""")
+        // Names of failures, date patterns, and a message for developers.
+        val internal = Regex("""\w+Error|[dMy, ]+|Problems are only read""")
+        val sources = listOf("ui", "model")
+            .flatMap { File("src/main/java/com/jgexpenses/$it").listFiles().orEmpty().toList() }
+        assertTrue(sources.size > 15)
+        val found = sources.flatMap { file ->
+            val code = file.readText().replace(comment, "").replace(interpolation, "")
+            literal.findAll(code).map { it.groupValues[1] }
+                .filter { reads.containsMatchIn(it) && !internal.matches(it) }
+                .map { "${file.name}: $it" }
+        }
+        assertEquals(emptyList<String>(), found)
+    }
+
     @get:Rule val folder = TemporaryFolder()
 
     @Test
@@ -107,7 +128,7 @@ class AppTest {
         assertEquals(listOf("14", "Dec", "December 2026"), listOf(date.day, date.month, date.monthYear))
         assertEquals("4 September 2026", LedgerDate.of("2026-09-04").long)
         assertEquals("4 Sep 2026", LedgerDate.of("2026-09-04").short)
-        assertEquals("Unknown", LedgerDate.of("nonsense").monthYear)
+        assertEquals("—", LedgerDate.of("nonsense").monthYear)
     }
 
     @Test

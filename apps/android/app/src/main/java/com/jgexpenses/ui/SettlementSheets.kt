@@ -7,6 +7,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import com.jgexpenses.R
 import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.Group
 import com.jgexpenses.model.Impact
@@ -32,19 +35,18 @@ fun SettleUpSheet(model: AppModel, group: Group, withUserId: String? = null, onC
     }
 
     FormSheet(
-        "Settle up",
-        if (lines.size == 1) "Record" else "Record all",
+        stringResource(R.string.settle_title),
+        stringResource(if (lines.size == 1) R.string.action_record else R.string.action_record_all),
         values = amounts,
         canSubmit = null !in minors && payments.isNotEmpty(),
         onSubmit = { model.change(Operation.RecordSettlement(group.groupId, payments)) },
         onClose = onClose,
     ) {
-        group.unsyncedWarning?.let { Text(it, color = LocalLedgerColors.current.pending) }
+        group.unsyncedWarning(LocalResources.current)?.let { Text(it, color = LocalLedgerColors.current.pending) }
         lines.zip(minors).forEach { (line, minor) ->
-            val label =
-                if (line.direction == Impact.Debt) "You pay ${line.otherName}" else "${line.otherName} pays you"
+            val label = if (line.direction == Impact.Debt) R.string.settle_you_pay else R.string.settle_pays_you
             AmountField(
-                "$label (${group.baseCurrency})",
+                stringResource(label, line.otherName, group.baseCurrency),
                 amounts[line.otherUserId].orEmpty(),
                 exponent,
                 isError = minor == null,
@@ -59,8 +61,8 @@ fun EditPaymentSheet(model: AppModel, entry: LedgerEntry, onClose: () -> Unit) {
     var amount by rememberSaveable { mutableStateOf(Money.input(entry.amountMinor, exponent)) }
     val minor = Money.parse(amount, exponent)
     FormSheet(
-        "Edit payment",
-        "Save",
+        stringResource(R.string.settle_edit),
+        stringResource(R.string.action_save),
         values = amount,
         canSubmit = minor != null,
         onSubmit = {

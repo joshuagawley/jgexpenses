@@ -92,7 +92,7 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
 
     fun saved(result: ScheduleSaved) {
         schedules = schedules?.let { it.copy(settlements = replacing(it.settlements, result.schedule) { s -> s.id }) }
-        if (result.materializedCount > 0) model.announce(result.announcement(resources))
+        if (result.materializedCount > 0) model.announce(result::announcement)
     }
 
     FullSheet(stringResource(R.string.schedules_title), onClose) {
@@ -111,7 +111,7 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
                                 Operation.UpdateRecurringExpense(group.groupId, expense.id, status = status)
                             model.update<RecurringSaved>(operation)?.let {
                                 keep(it.recurringExpense)
-                                if (it.materializedCount > 0) model.announce(it.announcement(resources))
+                                if (it.materializedCount > 0) model.announce(it::announcement)
                             }
                         }
                     },
@@ -133,8 +133,8 @@ fun SchedulesSheet(model: AppModel, group: Group, onClose: () -> Unit) {
                     onDelete = { deletingSettlement = it },
                 )
             }
-            isLoading -> Hint("Loading…", Modifier.padding(DesignTokens.spacingMd))
-            else -> LoadFailed("Schedules") { scope.launch { load() } }
+            isLoading -> Hint(stringResource(R.string.loading), Modifier.padding(DesignTokens.spacingMd))
+            else -> LoadFailed(stringResource(R.string.schedules_failed)) { scope.launch { load() } }
         }
     }
 
@@ -206,7 +206,7 @@ private fun ExpenseSection(
         val payer = if (expense.paidBy == group.me?.userId) {
             stringResource(R.string.recurring_you_pay)
         } else {
-            stringResource(R.string.recurring_person_pays, group.nameOf(expense.paidBy))
+            stringResource(R.string.recurring_person_pays, group.nameOf(LocalResources.current, expense.paidBy))
         }
         val count = expense.split.peopleCount
         ScheduleRow(
@@ -244,8 +244,11 @@ private fun SettlementSection(
         )
     }
     settlements.forEach { schedule ->
+        val resources = LocalResources.current
+        val from = group.nameOf(resources, schedule.fromUser)
+        val to = group.nameOf(resources, schedule.toUser)
         ScheduleRow(
-            "${group.nameOf(schedule.fromUser)} → ${group.nameOf(schedule.toUser)}",
+            "$from → $to",
             { MoneyText(schedule.baseAmountMinor, group.baseCurrency) },
             schedule.status,
             schedule.timing(LocalResources.current),
@@ -341,9 +344,9 @@ private fun ScheduleForm(
     val note = fields.note.trim()
     val end = fields.end
     val problem = when {
-        fields.from == fields.to -> "Payer and recipient must be different people."
-        end != null && end < fields.start -> "End date must be on or after the start date."
-        note.length > MAX_NOTE_LENGTH -> "Note must be $MAX_NOTE_LENGTH characters or fewer."
+        fields.from == fields.to -> stringResource(R.string.problem_same_payer_and_recipient)
+        end != null && end < fields.start -> stringResource(R.string.problem_end_date_before_start)
+        note.length > MAX_NOTE_LENGTH -> stringResource(R.string.problem_note_too_long, MAX_NOTE_LENGTH)
         else -> null
     }
 
@@ -363,8 +366,8 @@ private fun ScheduleForm(
     }
 
     FormSheet(
-        if (schedule == null) "New schedule" else "Edit schedule",
-        "Save",
+        stringResource(if (schedule == null) R.string.schedule_new_title else R.string.schedule_edit_title),
+        stringResource(R.string.action_save),
         values = fields,
         canSubmit = minor != null && problem == null,
         onSubmit = ::save,
@@ -373,32 +376,34 @@ private fun ScheduleForm(
         val people = group.members.map { it.userId to it.name }
         // In a group of two, choosing one person for both sides swaps them.
         val isPair = people.size == 2
-        FormLabel("From")
+        FormLabel(stringResource(R.string.schedule_from))
         Choice(people, fields.from) {
             fields = fields.copy(from = it, to = if (isPair && it == fields.to) fields.from else fields.to)
         }
-        FormLabel("To")
+        FormLabel(stringResource(R.string.schedule_to))
         Choice(people, fields.to) {
             fields = fields.copy(to = it, from = if (isPair && it == fields.from) fields.to else fields.from)
         }
         AmountField(
-            "Fixed amount (${group.baseCurrency})",
+            stringResource(R.string.schedule_amount, group.baseCurrency),
             fields.amount,
             exponent,
             isError = fields.amount.isNotEmpty() && minor == null,
         ) { fields = fields.copy(amount = it) }
-        FormLabel("Frequency")
+        FormLabel(stringResource(R.string.schedule_frequency))
         Choice(Frequency.entries.map { it to stringResource(it.label) }, fields.frequency) {
             fields = fields.copy(frequency = it)
         }
-        DateRow("Start date", fields.start) { fields = fields.copy(start = it) }
-        CheckRow("End date", end != null) { fields = fields.copy(end = if (it) fields.start else null) }
-        if (end != null) DateRow("Ends", end) { fields = fields.copy(end = it) }
+        DateRow(stringResource(R.string.expense_start_date), fields.start) { fields = fields.copy(start = it) }
+        CheckRow(stringResource(R.string.recurring_end_date), end != null) {
+            fields = fields.copy(end = if (it) fields.start else null)
+        }
+        if (end != null) DateRow(stringResource(R.string.recurring_ends), end) { fields = fields.copy(end = it) }
         OutlinedTextField(
             fields.note,
             { fields = fields.copy(note = it) },
             Modifier.fillMaxWidth(),
-            label = { Text("Note (optional)") },
+            label = { Text(stringResource(R.string.schedule_note)) },
             singleLine = true,
         )
         if (problem != null) {
@@ -408,8 +413,8 @@ private fun ScheduleForm(
                 fields.frequency.settlementPreview(
                     LocalResources.current,
                     amount = Money.format(minor, group.baseCurrency),
-                    from = group.nameOf(fields.from),
-                    to = group.nameOf(fields.to),
+                    from = group.nameOf(LocalResources.current, fields.from),
+                    to = group.nameOf(LocalResources.current, fields.to),
                     start = LedgerDate.of(fields.start).short,
                 ),
             )

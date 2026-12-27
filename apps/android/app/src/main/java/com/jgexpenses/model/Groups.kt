@@ -1,5 +1,8 @@
 package com.jgexpenses.model
 
+import android.content.res.Resources
+import com.jgexpenses.R
+
 /** Your simplified debts here, optionally only those with one person. */
 fun Group.debts(withUserId: String? = null): List<BreakdownLine> =
     me?.breakdown.orEmpty().filter { withUserId == null || it.otherUserId == withUserId }
@@ -15,15 +18,18 @@ fun Group.payment(line: BreakdownLine, amountMinor: Long): Payment {
 }
 
 /** Set while other members may see another balance than you do. */
-val Group.unsyncedWarning: String?
-    get() {
-        if (pendingCount == 0) return null
-        val changes = if (pendingCount == 1) "change syncs" else "changes sync"
-        return "Other members may see ${Money.format(yourSyncedNetMinor, baseCurrency)} " +
-            "until $pendingCount unsynced $changes."
-    }
+fun Group.unsyncedWarning(resources: Resources): String? {
+    if (pendingCount == 0) return null
+    val seen = Money.format(yourSyncedNetMinor, baseCurrency)
+    return resources.getQuantityString(R.plurals.sync_others_see, pendingCount, pendingCount, seen)
+}
 
-fun Group.nameOf(userId: String) = members.find { it.userId == userId }?.name ?: "Former member"
+fun Group.nameOf(resources: Resources, userId: String): String =
+    members.find { it.userId == userId }?.name ?: resources.getString(R.string.member_former)
+
+/** The full name, marked when it is yours. */
+fun Member.markedName(resources: Resources): String =
+    if (isMe) resources.getString(R.string.member_me, fullName) else fullName
 
 object InviteLink {
     private val CODE = Regex("[A-Za-z0-9_-]+")

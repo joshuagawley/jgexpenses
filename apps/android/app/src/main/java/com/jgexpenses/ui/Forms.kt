@@ -51,6 +51,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -64,11 +65,11 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** Says that [what] could not be loaded. Why is in the failure dialog. */
+/** Says what could not be loaded. Why is in the failure dialog. */
 @Composable
-fun LoadFailed(what: String, onRetry: () -> Unit) {
-    Text("$what could not be loaded.", Modifier.padding(DesignTokens.spacingMd))
-    SectionButton("Try again", onClick = onRetry)
+fun LoadFailed(text: String, onRetry: () -> Unit) {
+    Text(text, Modifier.padding(DesignTokens.spacingMd))
+    SectionButton(stringResource(R.string.action_try_again), onClick = onRetry)
 }
 
 /** Work that a screen does, disabling its controls meanwhile. */
@@ -154,9 +155,9 @@ fun FormSheet(
             content()
             if (asksToDiscard) {
                 ConfirmDialog(
-                    "Discard what you have entered?",
-                    "Discard",
-                    cancel = "Keep editing",
+                    stringResource(R.string.discard_title),
+                    stringResource(R.string.action_discard),
+                    cancel = stringResource(R.string.action_keep_editing),
                     destructive = true,
                     onClose = { asksToDiscard = false },
                     onConfirm = onClose,
@@ -168,7 +169,9 @@ fun FormSheet(
                 enabled = canSubmit && !work.isBusy,
                 colors = primaryButtonColors(),
             ) { Text(action) }
-            TextButton({ if (mayClose()) onClose() }, Modifier.fillMaxWidth(), enabled = !work.isBusy) { Text("Cancel") }
+            TextButton({ if (mayClose()) onClose() }, Modifier.fillMaxWidth(), enabled = !work.isBusy) {
+                Text(stringResource(R.string.action_cancel))
+            }
         }
     }
 }
@@ -184,8 +187,8 @@ fun AmountField(
     isError: Boolean = false,
     onChange: (String) -> Unit,
 ) {
-    val help = note ?: "Enter a positive amount (e.g. ${if (exponent == 0) "1640" else Money.input(1640, 2)})."
-        .takeIf { isError }
+    val example = if (exponent == 0) "1640" else Money.input(1640, 2)
+    val help = note ?: stringResource(R.string.expense_amount_invalid, example).takeIf { isError }
     OutlinedTextField(
         value,
         onChange,
@@ -308,9 +311,9 @@ fun DateRow(label: String, day: String, onChange: (String) -> Unit) {
                     onChange(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString())
                 }
                 isPicking = false
-            }) { Text("OK") }
+            }) { Text(stringResource(R.string.action_ok)) }
         },
-        dismissButton = { TextButton({ isPicking = false }) { Text("Cancel") } },
+        dismissButton = { TextButton({ isPicking = false }) { Text(stringResource(R.string.action_cancel)) } },
     ) { DatePicker(picker) }
 }
 
@@ -325,7 +328,7 @@ fun ConfirmDialog(
     title: String,
     action: String,
     text: String? = null,
-    cancel: String = "Cancel",
+    cancel: String = stringResource(R.string.action_cancel),
     destructive: Boolean = false,
     onClose: () -> Unit,
     onConfirm: () -> Unit,

@@ -45,6 +45,8 @@ android {
 
     buildTypes {
         debug {
+            // Two made-up languages, to find text that cannot be translated and layouts that break.
+            isPseudoLocalesEnabled = true
             // The emulator's name for the host machine.
             val origin = serverOrigin.getOrElse("http://10.0.2.2:8080")
             buildConfigField("String", "SERVER_ORIGIN", "\"$origin\"")
@@ -67,6 +69,11 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    lint {
+        // Text that a language lacks, or that nothing shows any more.
+        error += listOf("MissingTranslation", "ExtraTranslation", "UnusedResources")
     }
 
     buildFeatures {

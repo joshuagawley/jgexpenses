@@ -107,7 +107,7 @@ data class LedgerDate(
     }
 
     companion object {
-        private val UNKNOWN = LedgerDate("--", "---", "Unknown", "Unknown", "Unknown", "Unknown")
+        private val UNKNOWN = LedgerDate("--", "---", "—", "—", "—", "—")
 
         /** Kept while the region stays the same, which it may not while the app is open. */
         @Volatile
@@ -149,6 +149,3 @@ data class LedgerDate(
         fun weekday(date: LocalDate): String = date.dayOfWeek.getDisplayName(TextStyle.FULL, TEXT_LANGUAGE)
     }
 }
-
-/** E.g. "1 expense" or "2 expenses". */
-fun countOf(count: Int, noun: String) = "$count $noun${if (count == 1) "" else "s"}"

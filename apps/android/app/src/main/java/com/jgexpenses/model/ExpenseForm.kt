@@ -1,5 +1,7 @@
 package com.jgexpenses.model
 
+import androidx.annotation.StringRes
+import com.jgexpenses.R
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlinx.serialization.Serializable
@@ -14,7 +16,12 @@ private const val MAX_SHARES = 1000L
 /** 100% as saved, in hundredths of a percent. */
 private const val FULL_PERCENT = 10_000L
 
-enum class SplitMode(val label: String) { Equal("Equal"), Exact("Exact"), Shares("Shares"), Percent("%") }
+enum class SplitMode(@param:StringRes val label: Int) {
+    Equal(R.string.split_equal),
+    Exact(R.string.split_exact),
+    Shares(R.string.split_shares),
+    Percent(R.string.split_percent),
+}
 
 /** Someone an expense can be split with or paid by. */
 data class Person(val id: String, val name: String)
@@ -153,7 +160,7 @@ internal fun convert(amountMinor: Long, from: String, to: String, rate: String):
 data class Split(
     /** Missing while the split is not valid; [problem] says why. */
     val spec: SplitSpec? = null,
-    val problem: String? = null,
+    val problem: Message? = null,
     /** Each person's share, once there is a total to divide. */
     val amounts: Map<String, Long> = emptyMap(),
 )
@@ -216,18 +223,19 @@ class ExpenseForm(
     }
 
     /** E.g. "≈ £12.40 in group currency · ECB rate for 4 Dec", for foreign amounts. */
-    val conversionNote: String?
+    val conversionNote: Message?
         get() {
             if (fields.currency == group.baseCurrency || amountMinor == null) return null
             if (baseMinor == null) {
                 // The server looks up what a repeating expense needs.
                 if (fields.repeats != null) return null
-                return "No saved exchange rate for ${fields.currency} → ${group.baseCurrency}."
+                return message(R.string.expense_no_rate, fields.currency, group.baseCurrency)
             }
-            val note = "≈ ${Money.format(baseMinor, group.baseCurrency)} in group currency"
+            val note = message(R.string.expense_in_group_currency, Money.format(baseMinor, group.baseCurrency))
             if (keepsTotal) return note
-            val date = fittingDayRate?.let { LedgerDate.of(it.rateDate) }
-            return note + if (date == null) " · estimated rate" else " · ECB rate for ${date.dayMonth}"
+            val rate = fittingDayRate?.let { message(R.string.expense_ecb_rate, LedgerDate.of(it.rateDate).dayMonth) }
+                ?: message(R.string.expense_estimated_rate)
+            return { "${note(it)} · ${rate(it)}" }
         }
 
     val split: Split = when (fields.mode) {
@@ -239,25 +247,22 @@ class ExpenseForm(
 
     private fun equalSplit(): Split {
         val participants = people.map { it.id }.filter(fields::includes)
-        if (participants.isEmpty()) return Split(problem = "Select at least one person to split with.")
+        if (participants.isEmpty()) return Split(problem = message(R.string.split_no_one))
         return Split(SplitSpec.Equal(participants), amounts = amounts(participants.map { Weight(it, 1) }))
     }
 
     private fun exactSplit(): Split {
         if (fields.repeats != null && fields.currency != group.baseCurrency) {
-            return Split(
-                problem = "Exact amounts would stop adding up as the exchange rate changes. " +
-                    "Split by shares or % instead.",
-            )
+            return Split(problem = message(R.string.split_exact_cannot_repeat))
         }
         val entered = numbers(fields.exact, baseExponent)
-            ?: return Split(problem = "Exact shares must be zero or positive.")
-        if (entered.isEmpty()) return Split(problem = "Enter at least one share.")
+            ?: return Split(problem = message(R.string.split_exact_invalid))
+        if (entered.isEmpty()) return Split(problem = message(R.string.split_exact_empty))
         val amounts = entered.associate { it.userId to it.weight }
         val left = (baseMinor ?: 0) - amounts.values.sum()
         if (baseMinor != null && left != 0L) {
             val difference = Money.format(left, group.baseCurrency)
-            val problem = if (left > 0) "$difference left to assign." else "$difference over total."
+            val problem = message(if (left > 0) R.string.split_left else R.string.split_over, difference)
             return Split(problem = problem, amounts = amounts)
         }
         return Split(SplitSpec.Exact(entered.map { ExactShare(it.userId, it.weight) }), amounts = amounts)
@@ -265,19 +270,19 @@ class ExpenseForm(
 
     private fun sharesSplit(): Split {
         val weights = numbers(fields.shares, 0)?.takeIf { all -> all.all { it.weight <= MAX_SHARES } }
-            ?: return Split(problem = "Shares must be whole numbers from 0 to $MAX_SHARES.")
-        if (weights.isEmpty()) return Split(problem = "Give at least one person 1 or more shares.")
+            ?: return Split(problem = message(R.string.split_shares_invalid, MAX_SHARES))
+        if (weights.isEmpty()) return Split(problem = message(R.string.split_shares_empty))
         return Split(SplitSpec.Weighted(weights), amounts = amounts(weights))
     }
 
     /** Weights are hundredths of a percent. */
     private fun percentSplit(): Split {
         val weights = numbers(fields.percents, 2)
-            ?: return Split(problem = "Percentages must be zero or positive, with at most 2 decimals.")
+            ?: return Split(problem = message(R.string.split_percent_invalid))
         val left = 10_000 - weights.sumOf { it.weight }
         if (left == 0L) return Split(SplitSpec.Weighted(weights), amounts = amounts(weights))
         val difference = percentText(abs(left))
-        val problem = if (left > 0) "$difference% left to reach 100%." else "$difference% over 100%."
+        val problem = message(if (left > 0) R.string.split_percent_left else R.string.split_percent_over, difference)
         return Split(problem = problem, amounts = amounts(weights))
     }
 
@@ -289,7 +294,7 @@ class ExpenseForm(
     private fun amounts(weights: List<Weight>) =
         baseMinor?.let { divide(it, weights, fields.paidBy) }.orEmpty()
 
-    val endProblem: String? = "End date must be on or after the start date."
+    val endProblem: Message? = message(R.string.problem_end_date_before_start)
         .takeIf { fields.repeats != null && fields.end != null && fields.end < fields.day }
 
     /** What saves the expense, or null while something is missing or wrong. */

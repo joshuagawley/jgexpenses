@@ -78,6 +78,7 @@ private fun expense(
     title = "Lunch",
     payerId = ME,
     payerName = "You",
+    payerIsMe = true,
     amountMinor = amount,
     currency = currency,
     baseCurrency = "GBP",
@@ -179,7 +180,7 @@ class RepeatingExpenseTest {
         val exact = form {
             copy(repeats = Frequency.Weekly, currency = "USD", mode = SplitMode.Exact, exact = mapOf(ME to "900"))
         }
-        assertTrue(exact.split.problem.orEmpty().startsWith("Exact amounts would stop adding up"))
+        assertTrue(exact.split.problem?.invoke(EnglishResources).orEmpty().startsWith("Exact amounts would stop adding up"))
         assertNull(exact.operation)
     }
 
@@ -253,7 +254,7 @@ class RepeatingExpenseTest {
             saved.copy(waitingForRate = true).summary(EnglishResources),
         )
         val recorded = expense(ME to 1000).copy(recurringExpenseId = "r")
-        assertEquals("You paid £10.00 · Repeats", recorded.detail(showsGroup = false))
+        assertEquals("You paid £10.00 · Repeats", recorded.detail(EnglishResources, showsGroup = false))
     }
 }
 
@@ -292,9 +293,9 @@ class FormsTest {
     @Test
     fun exactSharesMustAddUp() {
         fun exact(vararg texts: Pair<String, String>) = form("10", SplitMode.Exact) { copy(exact = texts.toMap()) }
-        assertEquals("Enter at least one share.", exact().split.problem)
-        assertEquals("£6.00 left to assign.", exact(ME to "4").split.problem)
-        assertEquals("£1.00 over total.", exact(ME to "4", MEGAN to "7").split.problem)
+        assertEquals("Enter at least one share.", exact().split.problem?.invoke(EnglishResources))
+        assertEquals("£6.00 left to assign.", exact(ME to "4").split.problem?.invoke(EnglishResources))
+        assertEquals("£1.00 over total.", exact(ME to "4", MEGAN to "7").split.problem?.invoke(EnglishResources))
         assertNull(exact(ME to "4", MEGAN to "7").operation)
         assertEquals(
             SplitSpec.Exact(listOf(ExactShare(ME, 400), ExactShare(MEGAN, 600))),
@@ -311,7 +312,7 @@ class FormsTest {
         assertEquals(mapOf(ME to 500L, MEGAN to 500L), form("10", SplitMode.Percent).split.amounts)
         fun percent(mine: String, megans: String) =
             form("10", SplitMode.Percent) { copy(percents = mapOf(ME to mine, MEGAN to megans)) }
-        assertEquals("16.66% left to reach 100%.", percent("33.34", "50").split.problem)
+        assertEquals("16.66% left to reach 100%.", percent("33.34", "50").split.problem?.invoke(EnglishResources))
         assertEquals(mapOf(ME to 333L, MEGAN to 667L), percent("33.34", "66.66").split.amounts)
     }
 
@@ -323,10 +324,10 @@ class FormsTest {
 
         val estimated = foreign("EUR", "2026-12-04", null)
         assertEquals(8500L, estimated.baseMinor)
-        assertTrue(estimated.conversionNote.orEmpty().endsWith("estimated rate"))
+        assertTrue(estimated.conversionNote?.invoke(EnglishResources).orEmpty().endsWith("estimated rate"))
         val official = foreign("EUR", "2026-12-04", rate)
         assertEquals(9000L, official.baseMinor)
-        assertEquals("≈ £90.00 in group currency · ECB rate for 3 Dec", official.conversionNote)
+        assertEquals("≈ £90.00 in group currency · ECB rate for 3 Dec", official.conversionNote?.invoke(EnglishResources))
         assertNotNull(official.added()?.dayRate)
         val otherDay = foreign("EUR", "2026-12-05", rate)
         assertEquals(8500L, otherDay.baseMinor)
@@ -363,19 +364,19 @@ class FormsTest {
     fun receiptsShareTaxAndConvertToTheGroupsCurrency() {
         val entry = expense(ME to 1000, amount = 1250, currency = "EUR", base = 1000)
         val empty = ReceiptForm.of(entry)
-        assertEquals("Add at least one receipt item.", empty.result(entry).exceptionOrNull()?.message)
+        assertEquals("Add at least one receipt item.", empty.result(entry).problem?.invoke(EnglishResources))
         assertNull(empty.adding("Pizza", "-1", entry, trip.members))
         val items = empty.adding(" Pizza ", "10", entry, trip.members)!!
             .adding("Wine", "10", entry, trip.members)!!
             .items
         val form = empty.copy(items = listOf(items[0], items[1].copy(assignedTo = listOf(MEGAN))), tax = "5")
-        val result = form.result(entry).getOrThrow()
+        val result = form.result(entry).split!!
         assertEquals(2500L, result.totalMinor)
         assertEquals(mapOf(ME to 500L, MEGAN to 1500L), result.shares)
         assertEquals(listOf("Pizza", "Wine"), result.operation.items.map { it.name })
 
-        assertTrue(form.copy(discount = "100").result(entry).isFailure)
-        assertTrue(form.copy(items = items.map { it.copy(assignedTo = emptyList()) }).result(entry).isFailure)
+        assertNull(form.copy(discount = "100").result(entry).split)
+        assertNull(form.copy(items = items.map { it.copy(assignedTo = emptyList()) }).result(entry).split)
     }
 
     @Test

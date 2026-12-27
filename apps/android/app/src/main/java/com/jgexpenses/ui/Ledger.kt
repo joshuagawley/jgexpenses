@@ -43,6 +43,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -50,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.jgexpenses.R
 import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.AppState
@@ -89,9 +93,9 @@ fun NetBalance(netMinor: Long, currency: String, isMe: Boolean) {
     }
     Column(horizontalAlignment = Alignment.End) {
         val label = when (impact) {
-            Impact.Credit -> if (isMe) "You are owed" else "Is owed"
-            Impact.Debt -> if (isMe) "You owe" else "Owes"
-            Impact.Settled -> "Settled up"
+            Impact.Credit -> stringResource(if (isMe) R.string.balance_you_are_owed else R.string.balance_is_owed)
+            Impact.Debt -> stringResource(if (isMe) R.string.balance_you_owe else R.string.balance_owes)
+            Impact.Settled -> stringResource(R.string.balance_settled)
         }
         Text(label, color = color, style = MaterialTheme.typography.labelMedium)
         if (impact != Impact.Settled) MoneyText(netMinor, currency, color)
@@ -102,7 +106,7 @@ fun NetBalance(netMinor: Long, currency: String, isMe: Boolean) {
 fun UnsyncedNote(count: Int) {
     if (count == 0) return
     Text(
-        "Includes $count unsynced ${if (count == 1) "expense" else "expenses"}",
+        pluralStringResource(R.plurals.sync_includes_unsynced, count, count),
         color = LocalLedgerColors.current.pending,
         style = MaterialTheme.typography.bodySmall,
     )
@@ -204,10 +208,12 @@ fun SyncStatusPill(state: AppState, onSync: () -> Unit) {
     val failed = state.workspace?.totalFailedCount ?: 0
     val showsFailed = failed > 0 && pending == 0 && !state.isSyncing && !state.isOffline
     val label = when {
-        state.isSyncing -> "Syncing…"
-        state.isOffline -> if (pending > 0) "Offline · $pending unsynced" else "Offline"
-        showsFailed -> "$failed could not sync"
-        else -> if (pending > 0) "$pending unsynced" else "Synced"
+        state.isSyncing -> stringResource(R.string.sync_syncing)
+        state.isOffline && pending > 0 -> stringResource(R.string.sync_offline_unsynced, pending)
+        state.isOffline -> stringResource(R.string.sync_offline)
+        showsFailed -> stringResource(R.string.sync_failed_count, failed)
+        pending > 0 -> stringResource(R.string.sync_unsynced, pending)
+        else -> stringResource(R.string.sync_synced)
     }
     val colors = LocalLedgerColors.current
     val (fg, bg, border) = when {
@@ -280,9 +286,9 @@ fun LazyListScope.ledger(
             LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm)) {
                 Text(
                     if (entries.isEmpty()) {
-                        "No expenses yet. Add one offline to get started."
+                        stringResource(R.string.ledger_empty)
                     } else {
-                        "Nothing in this ledger matches your search and filters."
+                        stringResource(R.string.ledger_no_matches)
                     },
                     Modifier.padding(DesignTokens.spacingMd),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -311,18 +317,18 @@ private fun ExpenseRow(entry: LedgerEntry, showsGroup: Boolean, onOpen: () -> Un
             maxLines = if (isLargeText) Int.MAX_VALUE else 1,
             overflow = TextOverflow.Ellipsis,
         )
-        val detail = entry.detail(showsGroup)
+        val detail = entry.detail(LocalResources.current, showsGroup)
         if (detail.isNotEmpty()) Text(detail, color = muted, style = small.tabular)
         if (entry.unsynced) {
-            Text("• Unsynced", color = LocalLedgerColors.current.pending, style = small)
+            Text(stringResource(R.string.entry_unsynced), color = LocalLedgerColors.current.pending, style = small)
         }
     }
     val share = @Composable {
         val isSettlement = entry.kind == EntryKind.Settlement
         val impact = if (isSettlement) Impact.Settled else entry.impactType
         val color = LocalLedgerColors.current.of(impact)
-        val label = if (isSettlement) "Settled" else impact.label
-        Text(label, color = color, style = MaterialTheme.typography.labelMedium)
+        val label = if (isSettlement) R.string.entry_settled else impact.label
+        Text(stringResource(label), color = color, style = MaterialTheme.typography.labelMedium)
         if (isSettlement) {
             MoneyText(entry.amountMinor, entry.currency, color)
         } else {
@@ -359,7 +365,8 @@ private fun ExpenseRow(entry: LedgerEntry, showsGroup: Boolean, onOpen: () -> Un
 
 private const val LARGE_TEXT_SCALE = 1.5f
 
-private val Impact.label get() = if (this == Impact.Credit) "You lent" else "You borrowed"
+private val Impact.label
+    get() = if (this == Impact.Credit) R.string.entry_you_lent else R.string.entry_you_borrowed
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -379,39 +386,44 @@ fun EntryDetailSheet(model: AppModel, entry: LedgerEntry, group: Group, onClose:
                 )
                 if (entry.concurrentEditFlagged) {
                     Text(
-                        "This expense was edited in two places at once, and the edits were combined. Check the shares.",
+                        stringResource(R.string.entry_combined_edits),
                         Modifier.padding(horizontal = DesignTokens.spacingMd),
                         color = LocalLedgerColors.current.pending,
                     )
                 }
-                LabeledRow("Date") { Text(date.long) }
-                LabeledRow("Group") { Text(entry.groupName) }
-                LabeledRow("Paid by") { Text(entry.payerName) }
-                LabeledRow("Total") { MoneyText(entry.amountMinor, entry.currency) }
+                LabeledRow(stringResource(R.string.entry_date)) { Text(date.long) }
+                LabeledRow(stringResource(R.string.entry_group)) { Text(entry.groupName) }
+                LabeledRow(stringResource(R.string.entry_paid_by)) { Text(entry.payerName) }
+                LabeledRow(stringResource(R.string.entry_total)) { MoneyText(entry.amountMinor, entry.currency) }
                 if (entry.currency != entry.baseCurrency) {
-                    LabeledRow(if (entry.fxIsEstimate) "Converted (est. rate)" else "Converted") {
+                    val label = if (entry.fxIsEstimate) R.string.entry_converted_estimate else R.string.entry_converted
+                    LabeledRow(stringResource(label)) {
                         MoneyText(entry.baseAmountMinor, entry.baseCurrency)
                     }
                 }
-                entry.rateLabel?.let { LabeledRow("Exchange rate") { Text(it) } }
+                entry.rateLabel?.let { LabeledRow(stringResource(R.string.entry_exchange_rate)) { Text(it) } }
                 if (entry.scheduledSettlementId != null) {
-                    LabeledRow("Schedule") { Text("Scheduled settlement") }
+                    LabeledRow(stringResource(R.string.entry_schedule)) {
+                        Text(stringResource(R.string.entry_scheduled_settlement))
+                    }
                 }
                 if (entry.recurringExpenseId != null) {
-                    LabeledRow("Schedule") { Text("Repeating expense") }
+                    LabeledRow(stringResource(R.string.entry_schedule)) {
+                        Text(stringResource(R.string.entry_repeating_expense))
+                    }
                 }
-                entry.note?.let { LabeledRow("Note") { Text(it) } }
+                entry.note?.let { LabeledRow(stringResource(R.string.entry_note)) { Text(it) } }
             }
             if (entry.shares.isNotEmpty()) {
                 item {
                     HorizontalDivider()
-                    SectionHeader("Shares")
+                    SectionHeader(stringResource(R.string.entry_shares))
                 }
                 items(entry.shares) { share ->
                     LabeledRow(share.name) { MoneyText(share.amountMinor, entry.baseCurrency) }
                 }
                 item {
-                    LabeledRow(entry.impactType.label) {
+                    LabeledRow(stringResource(entry.impactType.label)) {
                         val color = LocalLedgerColors.current.of(entry.impactType)
                         MoneyText(entry.impactMinor, entry.baseCurrency, color)
                     }
@@ -426,8 +438,8 @@ fun EntryDetailSheet(model: AppModel, entry: LedgerEntry, group: Group, onClose:
             item {
                 HorizontalDivider()
                 Row(Modifier.padding(DesignTokens.spacingXs)) {
-                    TextButton({ isEditing = true }) { Text("Edit") }
-                    DangerButton("Delete") { confirmsDelete = true }
+                    TextButton({ isEditing = true }) { Text(stringResource(R.string.action_edit)) }
+                    DangerButton(stringResource(R.string.action_delete)) { confirmsDelete = true }
                 }
             }
         }
@@ -442,9 +454,9 @@ fun EntryDetailSheet(model: AppModel, entry: LedgerEntry, group: Group, onClose:
     }
     if (confirmsDelete) {
         ConfirmDialog(
-            title = "Delete “${entry.title}”?",
-            action = "Delete",
-            text = "It will be deleted for everyone in ${entry.groupName}.",
+            title = stringResource(R.string.entry_delete_title, entry.title),
+            action = stringResource(R.string.action_delete),
+            text = stringResource(R.string.entry_delete_detail, entry.groupName),
             destructive = true,
             onClose = { confirmsDelete = false },
         ) {

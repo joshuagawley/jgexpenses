@@ -1,8 +1,10 @@
 package com.jgexpenses.model
 
 import android.content.res.Resources
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.jgexpenses.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +22,10 @@ import uniffi.jgexpenses_core_uniffi.MobileAppInterface
 /** Text that is worded when it is shown, in the language of the screen that shows it. */
 typealias Message = (Resources) -> String
 
+/** The text [id], with [args] for the values in it. */
+fun message(@StringRes id: Int, vararg args: Any): Message =
+    { if (args.isEmpty()) it.getString(id) else it.getString(id, *args) }
+
 data class AppState(
     val workspace: Workspace? = null,
     val isSyncing: Boolean = false,
@@ -33,7 +39,7 @@ data class AppState(
 }
 
 /** Says what was done, with the operation that takes it back if there is one. */
-class Banner(val message: String, val undo: Operation? = null)
+class Banner(val message: Message, val undo: Operation? = null)
 
 class AppModel(private val app: MobileAppInterface) : ViewModel() {
     private val mutableState = MutableStateFlow(AppState())
@@ -121,7 +127,10 @@ class AppModel(private val app: MobileAppInterface) : ViewModel() {
     /** Takes a transaction out of the inbox, with a chance to put it back. */
     suspend fun dismiss(item: BankTransaction) {
         if (!perform(Operation.DismissBankTransaction(item.id))) return
-        val banner = Banner("${item.merchant} marked as not shared", Operation.RestoreBankTransaction(item.id))
+        val banner = Banner(
+            message(R.string.inbox_marked_not_shared, item.merchant),
+            Operation.RestoreBankTransaction(item.id),
+        )
         mutableState.update { it.copy(banner = banner) }
     }
 
@@ -136,10 +145,10 @@ class AppModel(private val app: MobileAppInterface) : ViewModel() {
 
     fun show(workspace: Workspace) = mutableState.update { it.copy(workspace = workspace) }
 
-    fun fail(message: String) = mutableState.update { it.copy(failure = { message }) }
+    fun fail(message: Message) = mutableState.update { it.copy(failure = message) }
 
     /** Says that something worked, without asking for an answer. */
-    fun announce(message: String) = mutableState.update { it.copy(banner = Banner(message)) }
+    fun announce(message: Message) = mutableState.update { it.copy(banner = Banner(message)) }
 
     fun dismissFailure() = mutableState.update { it.copy(failure = null) }
 

@@ -23,9 +23,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import com.jgexpenses.R
 import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.AuthState
@@ -56,15 +58,15 @@ fun SignInScreen(model: AppModel, auth: AuthState) {
     val address = email.trim()
 
     FormScreen(
-        "JGExpenses",
-        if (codeSent) "Enter the 6-digit code sent to $address." else "We will email you a code to sign in with.",
+        stringResource(R.string.app_name),
+        if (codeSent) stringResource(R.string.sign_in_code_sent, address) else stringResource(R.string.sign_in_intro),
     ) {
         if (codeSent) {
             OutlinedTextField(
                 code,
                 { code = it },
                 Modifier.fillMaxWidth().semantics { contentType = ContentType.SmsOtpCode },
-                label = { Text("Verification code") },
+                label = { Text(stringResource(R.string.sign_in_code)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
             )
@@ -77,15 +79,19 @@ fun SignInScreen(model: AppModel, auth: AuthState) {
                 Modifier.fillMaxWidth(),
                 enabled = !work.isBusy && code.trim().length == 6,
                 colors = primaryButtonColors(),
-            ) { Text(if (work.isBusy) "Signing in…" else "Verify and sign in") }
-            TextButton({ work.launch { model.sendCode(address) } }, enabled = !work.isBusy) { Text("Resend code") }
-            TextButton({ codeSent = false; code = "" }, enabled = !work.isBusy) { Text("Use a different email") }
+            ) { Text(stringResource(if (work.isBusy) R.string.sign_in_verifying else R.string.sign_in_verify)) }
+            TextButton({ work.launch { model.sendCode(address) } }, enabled = !work.isBusy) {
+                Text(stringResource(R.string.sign_in_resend))
+            }
+            TextButton({ codeSent = false; code = "" }, enabled = !work.isBusy) {
+                Text(stringResource(R.string.sign_in_change_email))
+            }
         } else {
             OutlinedTextField(
                 email,
                 { email = it },
                 Modifier.fillMaxWidth().semantics { contentType = ContentType.EmailAddress },
-                label = { Text("Email address") },
+                label = { Text(stringResource(R.string.sign_in_email)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 singleLine = true,
             )
@@ -94,7 +100,7 @@ fun SignInScreen(model: AppModel, auth: AuthState) {
                 Modifier.fillMaxWidth(),
                 enabled = !work.isBusy && "@" in address,
                 colors = primaryButtonColors(),
-            ) { Text(if (work.isBusy) "Sending code…" else "Send sign-in code") }
+            ) { Text(stringResource(if (work.isBusy) R.string.sign_in_sending else R.string.sign_in_send)) }
         }
         auth.devUsers.forEach { user ->
             TextButton(
@@ -112,14 +118,14 @@ fun CompleteProfileScreen(model: AppModel) {
     val scope = rememberCoroutineScope()
 
     FormScreen(
-        "Set your display name",
-        "Choose the name other members see when splitting expenses.",
+        stringResource(R.string.profile_title),
+        stringResource(R.string.profile_intro),
     ) {
         OutlinedTextField(
             name,
             { name = it },
             Modifier.fillMaxWidth(),
-            label = { Text("Display name") },
+            label = { Text(stringResource(R.string.profile_display_name)) },
             singleLine = true,
         )
         Button(
@@ -131,9 +137,9 @@ fun CompleteProfileScreen(model: AppModel) {
             Modifier.fillMaxWidth(),
             enabled = !work.isBusy && name.trim().length in 1..80,
             colors = primaryButtonColors(),
-        ) { Text(if (work.isBusy) "Saving…" else "Continue") }
+        ) { Text(stringResource(if (work.isBusy) R.string.action_saving else R.string.action_continue)) }
         TextButton({ scope.launch { model.perform(Operation.SignOut) } }, enabled = !work.isBusy) {
-            Text("Sign out")
+            Text(stringResource(R.string.action_sign_out))
         }
     }
 }

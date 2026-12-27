@@ -1,5 +1,7 @@
 package com.jgexpenses.model
 
+import androidx.annotation.StringRes
+import com.jgexpenses.R
 import java.util.UUID
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -16,7 +18,10 @@ data class ReceiptForm(
     val tip: String,
     val discount: String,
 ) {
-    data class Result(
+    /** The [split] the form makes, or the [problem] that stops it. */
+    data class Result(val split: Applied? = null, val problem: Message? = null)
+
+    data class Applied(
         /** In the expense's currency. */
         val totalMinor: Long,
         /** In the group's currency, by person. */
@@ -31,34 +36,30 @@ data class ReceiptForm(
         return copy(items = items + ReceiptItem(name.trim(), minor, members.map { it.userId }))
     }
 
-    /** The new total and shares, failing with what is stopping them. */
-    fun result(entry: LedgerEntry): kotlin.Result<Result> = runCatching {
+    /** The new total and shares, or what is stopping them. */
+    fun result(entry: LedgerEntry): Result {
+        fun problem(@StringRes id: Int, vararg args: Any) = Result(problem = message(id, *args))
         val exponent = Money.exponent(entry.currency)
-        fun extra(text: String) = requireNotNull(Money.parseOrZero(text, exponent)) {
-            "Tax, tip, and discount must be zero or positive."
+        val (taxMinor, tipMinor, discountMinor) = listOf(tax, tip, discount).map {
+            Money.parseOrZero(it, exponent) ?: return problem(R.string.receipt_extras_invalid)
         }
+        if (items.isEmpty()) return problem(R.string.receipt_no_items)
+        items.find { it.assignedTo.isEmpty() }?.let { return problem(R.string.receipt_unassigned, it.name) }
         val operation = Operation.ApplyReceiptSplit(
             groupId = entry.groupId,
             expenseId = entry.id,
             receiptId = entry.receipt?.receiptId ?: UUID.randomUUID().toString(),
             merchant = entry.receipt?.merchant,
             items = items,
-            taxMinor = extra(tax),
-            tipMinor = extra(tip),
-            discountMinor = extra(discount),
+            taxMinor = taxMinor,
+            tipMinor = tipMinor,
+            discountMinor = discountMinor,
         )
-        require(items.isNotEmpty()) { "Add at least one receipt item." }
-        items.find { it.assignedTo.isEmpty() }?.let {
-            throw IllegalArgumentException("Assign “${it.name}” to at least one person.")
-        }
-        val shares = requireNotNull(preview(operation, entry.payerId)) {
-            "Discount exceeds items plus tax and tip."
-        }
+        val shares = preview(operation, entry.payerId) ?: return problem(R.string.receipt_discount_too_large)
         val total = shares.values.sum()
-        val inBase = requireNotNull(baseShares(entry, total, shares)) {
-            "No exchange rate for ${entry.currency} → ${entry.baseCurrency}."
-        }
-        Result(total, inBase, operation)
+        val inBase = baseShares(entry, total, shares)
+            ?: return problem(R.string.receipt_no_rate, entry.currency, entry.baseCurrency)
+        return Result(Applied(total, inBase, operation))
     }
 
     companion object {

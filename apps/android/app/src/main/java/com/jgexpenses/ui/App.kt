@@ -1,6 +1,7 @@
 package com.jgexpenses.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -51,6 +52,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -95,8 +97,8 @@ fun App(model: AppModel) {
     state.failure?.let { message ->
         AlertDialog(
             onDismissRequest = model::dismissFailure,
-            confirmButton = { TextButton(model::dismissFailure) { Text("OK") } },
-            title = { Text("Something needs your attention") },
+            confirmButton = { TextButton(model::dismissFailure) { Text(stringResource(R.string.action_ok)) } },
+            title = { Text(stringResource(R.string.failure_title)) },
             text = { Text(message(LocalResources.current)) },
         )
     }
@@ -104,11 +106,11 @@ fun App(model: AppModel) {
 
 private const val POLL_MILLIS = 30_000L
 
-private enum class Destination(val label: String, val title: String, val icon: Int) {
-    Groups("Groups", "Groups", R.drawable.ic_group),
-    AllExpenses("Activity", "All expenses", R.drawable.ic_list),
-    Inbox("Inbox", "Bank inbox", R.drawable.ic_inbox),
-    Settings("Settings", "Settings", R.drawable.ic_settings),
+private enum class Destination(@param:StringRes val label: Int, @param:StringRes val title: Int, val icon: Int) {
+    Groups(R.string.nav_groups, R.string.nav_groups, R.drawable.ic_group),
+    AllExpenses(R.string.nav_activity, R.string.nav_all_expenses, R.drawable.ic_list),
+    Inbox(R.string.nav_inbox, R.string.nav_bank_inbox, R.drawable.ic_inbox),
+    Settings(R.string.nav_settings, R.string.nav_settings, R.drawable.ic_settings),
 }
 
 private enum class Sheet { NewGroup, JoinGroup, AddExpense, SettleUp, Schedules, Invite, Manage }
@@ -136,11 +138,12 @@ private fun MainScreen(
     }
 
     val snackbars = LocalSnackbars.current
+    val resources = LocalResources.current
     LaunchedEffect(state.banner) {
         val banner = state.banner ?: return@LaunchedEffect
         val result = snackbars.showSnackbar(
-            banner.message,
-            actionLabel = banner.undo?.let { "Undo" },
+            banner.message(resources),
+            actionLabel = banner.undo?.let { resources.getString(R.string.action_undo) },
             withDismissAction = true,
             duration = SnackbarDuration.Long,
         )
@@ -158,9 +161,9 @@ private fun MainScreen(
     val addGroup: @Composable () -> Unit = {
         ActionMenu(
             R.drawable.ic_add,
-            "Add group",
-            "New group" to { sheet = Sheet.NewGroup },
-            "Join with invite" to { sheet = Sheet.JoinGroup },
+            stringResource(R.string.group_add),
+            stringResource(R.string.group_new) to { sheet = Sheet.NewGroup },
+            stringResource(R.string.group_join_with_invite) to { sheet = Sheet.JoinGroup },
         )
     }
     val groups: @Composable () -> Unit = {
@@ -177,7 +180,12 @@ private fun MainScreen(
         if (showsPanes) {
             Scaffold(
                 Modifier.width(360.dp),
-                topBar = { TopAppBar(title = { BarTitle("Groups") }, actions = { addGroup() }) },
+                topBar = {
+                    TopAppBar(
+                        title = { BarTitle(stringResource(R.string.nav_groups)) },
+                        actions = { addGroup() },
+                    )
+                },
             ) { padding -> Box(Modifier.padding(padding)) { groups() } }
             VerticalDivider()
         }
@@ -189,11 +197,14 @@ private fun MainScreen(
                 val statusBelow = isTight || group != null && !showsRail
                 Column {
                     TopAppBar(
-                        title = { BarTitle(group?.name ?: if (showsPanes) "" else destination.title) },
+                        title = { BarTitle(group?.name ?: if (showsPanes) "" else stringResource(destination.title)) },
                         navigationIcon = {
                             if (group != null && !showsPanes) {
                                 IconButton({ openGroupId = null }) {
-                                    Icon(painterResource(R.drawable.ic_back), "Back to groups")
+                                    Icon(
+                                        painterResource(R.drawable.ic_back),
+                                        stringResource(R.string.nav_back_to_groups),
+                                    )
                                 }
                             }
                         },
@@ -201,13 +212,13 @@ private fun MainScreen(
                             if (!statusBelow) SyncStatusPill(state, model::requestSync)
                             if (group != null) {
                                 IconButton({ sheet = Sheet.AddExpense }) {
-                                    Icon(painterResource(R.drawable.ic_add), "Add expense")
+                                    Icon(painterResource(R.drawable.ic_add), stringResource(R.string.expense_add_title))
                                 }
                                 ActionMenu(
                                     R.drawable.ic_more,
-                                    "Group options",
-                                    "Invite" to { sheet = Sheet.Invite },
-                                    "Manage group" to { sheet = Sheet.Manage },
+                                    stringResource(R.string.group_options),
+                                    stringResource(R.string.group_invite) to { sheet = Sheet.Invite },
+                                    stringResource(R.string.group_manage) to { sheet = Sheet.Manage },
                                 )
                             } else if (destination == Destination.Groups && !showsPanes) {
                                 addGroup()
@@ -247,7 +258,7 @@ private fun MainScreen(
                             }
                         } else if (showsPanes) {
                             if (workspace.groups.isNotEmpty()) {
-                                Hint("Choose a group", Modifier.align(Alignment.Center))
+                                Hint(stringResource(R.string.group_choose), Modifier.align(Alignment.Center))
                             }
                         } else {
                             groups()
@@ -343,7 +354,7 @@ private fun DestinationIcon(destination: Destination, inboxCount: Int) {
 }
 
 @Composable
-private fun DestinationLabel(destination: Destination) = BarTitle(destination.label)
+private fun DestinationLabel(destination: Destination) = BarTitle(stringResource(destination.label))
 
 /** An icon that opens a menu of [actions]. */
 @Composable

@@ -33,10 +33,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.jgexpenses.R
 import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.BankTransaction
@@ -45,6 +47,7 @@ import com.jgexpenses.model.LedgerDate
 import com.jgexpenses.model.Operation
 import com.jgexpenses.model.StatementImported
 import com.jgexpenses.model.Workspace
+import com.jgexpenses.model.message
 import com.jgexpenses.platform.readText
 import kotlinx.coroutines.launch
 
@@ -61,10 +64,10 @@ fun InboxScreen(model: AppModel, workspace: Workspace) {
         importing.launch {
             val file = context.readText(uri)
             if (file == null) {
-                model.fail("That file could not be read.")
+                model.fail(message(R.string.file_unreadable))
             } else {
                 model.update<StatementImported>(Operation.ImportBankStatement(file.first, file.second))
-                    ?.let { model.announce(it.summary) }
+                    ?.let { model.announce(it::summary) }
             }
         }
     }
@@ -93,7 +96,7 @@ fun InboxScreen(model: AppModel, workspace: Workspace) {
                         ) {
                             Box(Modifier.size(8.dp).background(colors.bankPrivateAccent, CircleShape))
                             Text(
-                                "Private to you until split",
+                                stringResource(R.string.inbox_private),
                                 color = colors.bankPrivateAccent,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
@@ -101,8 +104,7 @@ fun InboxScreen(model: AppModel, workspace: Workspace) {
                         }
                     }
                     Hint(
-                        "Import a statement from Monzo, Starling, Barclays, HSBC, Lloyds, Amex or Revolut, " +
-                            "or an OFX/QFX file. It stays private until you split it.",
+                        stringResource(R.string.inbox_about),
                     )
                     // Files apps label these formats in many ways, so any file can be chosen.
                     Button(
@@ -110,7 +112,7 @@ fun InboxScreen(model: AppModel, workspace: Workspace) {
                         enabled = !importing.isBusy,
                         colors = primaryButtonColors(),
                     ) {
-                        Text(if (importing.isBusy) "Importing…" else "Import statement")
+                        Text(stringResource(if (importing.isBusy) R.string.action_importing else R.string.inbox_import))
                     }
                 }
             }
@@ -119,7 +121,7 @@ fun InboxScreen(model: AppModel, workspace: Workspace) {
             item(key = "empty") {
                 LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
                     Text(
-                        "Unsplit bank transactions will appear here.",
+                        stringResource(R.string.inbox_empty),
                         Modifier.padding(DesignTokens.spacingMd),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -163,18 +165,20 @@ private fun BankRow(
         MoneyText(item.amountMinor, item.currency)
     }
     Row(Modifier.fillMaxWidth(), Arrangement.End) {
-        TextButton(onDismiss, Modifier.semantics { contentDescription = "Not shared: ${item.merchant}" }) {
-            Text("Not shared")
+        val dismissLabel = stringResource(R.string.inbox_not_shared_label, item.merchant)
+        val splitLabel = stringResource(R.string.inbox_split_label, item.merchant)
+        TextButton(onDismiss, Modifier.semantics { contentDescription = dismissLabel }) {
+            Text(stringResource(R.string.inbox_not_shared))
         }
         Box {
             val enabled = groups.isNotEmpty()
             OutlinedButton(
                 { groups.singleOrNull()?.let(onSplit) ?: run { isChoosing = true } },
-                Modifier.semantics { contentDescription = "Split: ${item.merchant}" },
+                Modifier.semantics { contentDescription = splitLabel },
                 enabled = enabled,
                 colors = secondaryButtonColors(),
                 border = secondaryButtonBorder(enabled),
-            ) { Text("Split") }
+            ) { Text(stringResource(R.string.split_title)) }
             DropdownMenu(isChoosing, { isChoosing = false }) {
                 groups.forEach {
                     DropdownMenuItem({ Text(it.name) }, {

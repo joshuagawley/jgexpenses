@@ -40,9 +40,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.jgexpenses.R
 import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.AppState
@@ -56,6 +59,8 @@ import com.jgexpenses.model.Money
 import com.jgexpenses.model.Operation
 import com.jgexpenses.model.Workspace
 import com.jgexpenses.model.debts
+import com.jgexpenses.model.markedName
+import com.jgexpenses.model.message
 import com.jgexpenses.platform.write
 import kotlinx.coroutines.launch
 
@@ -89,11 +94,11 @@ fun GroupsScreen(
                     verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
                 ) {
                     Text(
-                        "No groups yet. Create one to start tracking expenses, or join with an invite.",
+                        stringResource(R.string.groups_empty),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Button(onCreate, colors = primaryButtonColors()) { Text("New group") }
-                    TextButton(onJoin) { Text("Join with invite") }
+                    Button(onCreate, colors = primaryButtonColors()) { Text(stringResource(R.string.group_new)) }
+                    TextButton(onJoin) { Text(stringResource(R.string.group_join_with_invite)) }
                 }
             }
         }
@@ -162,15 +167,17 @@ fun GroupScreen(
                         ) {
                             if (impact == Impact.Settled) {
                                 Text(
-                                    "All settled up",
+                                    stringResource(R.string.balance_all_settled),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.Bold,
                                 )
                             } else {
-                                val label = if (impact == Impact.Credit) "You are owed" else "You owe"
+                                val isCredit = impact == Impact.Credit
                                 Text(
-                                    label,
+                                    stringResource(
+                                        if (isCredit) R.string.balance_you_are_owed else R.string.balance_you_owe,
+                                    ),
                                     color = colors.of(impact),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Medium,
@@ -190,25 +197,29 @@ fun GroupScreen(
                                 enabled = canSettle,
                                 colors = secondaryButtonColors(),
                                 border = secondaryButtonBorder(canSettle),
-                            ) { Text("Settle up") }
+                            ) { Text(stringResource(R.string.settle_title)) }
                         }
                         HairlineDivider()
                         LabeledRow(
-                            "Group balances (${group.members.size})",
+                            stringResource(R.string.balances_count, group.members.size),
                             Modifier.clickable { showsBalances = true },
                         ) {
                             Text(
-                                "View all",
+                                stringResource(R.string.balances_view_all),
                                 color = colors.textLink,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
                         HairlineDivider()
-                        LabeledRow("Scheduled", Modifier.clickable(onClick = onSchedules)) {
+                        LabeledRow(stringResource(R.string.schedules_title), Modifier.clickable(onClick = onSchedules)) {
                             val active = group.activeScheduledCount + group.activeRecurringCount
                             Text(
-                                if (active > 0) "$active active" else "Set up",
+                                if (active > 0) {
+                                    stringResource(R.string.schedules_active, active)
+                                } else {
+                                    stringResource(R.string.schedules_set_up)
+                                },
                                 color = colors.textLink,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
@@ -238,7 +249,7 @@ private fun GroupBalancesSheet(group: Group, onClose: () -> Unit) {
         LazyColumn(contentPadding = PaddingValues(bottom = DesignTokens.spacingLg)) {
             item(key = "title") {
                 Text(
-                    "Group balances",
+                    stringResource(R.string.balances_title),
                     Modifier.padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm),
                     style = MaterialTheme.typography.titleLarge,
                 )
@@ -263,26 +274,31 @@ private fun GroupBalancesSheet(group: Group, onClose: () -> Unit) {
                                 verticalAlignment = Alignment.Top,
                             ) {
                                 Text(
-                                    if (member.isMe) "${member.fullName} (You)" else member.fullName,
+                                    member.markedName(LocalResources.current),
                                     Modifier.weight(1f).padding(end = DesignTokens.spacingSm),
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 NetBalance(member.netMinor, group.baseCurrency, isMe = member.isMe)
                             }
                             member.breakdown.forEach { line ->
-                                val verb = if (member.isMe) {
-                                    if (line.direction == Impact.Credit) "You are owed" else "You owe"
-                                } else {
-                                    if (line.direction == Impact.Credit) "Is owed" else "Owes"
+                                val isCredit = line.direction == Impact.Credit
+                                val sentence = when {
+                                    member.isMe && isCredit -> R.string.balance_you_are_owed_by
+                                    member.isMe -> R.string.balance_you_owe_to
+                                    isCredit -> R.string.balance_is_owed_by
+                                    else -> R.string.balance_owes_to
                                 }
-                                val prep = if (line.direction == Impact.Credit) "by" else "to"
                                 val lineColor = if (member.isMe) {
                                     colors.of(line.direction)
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 }
                                 Text(
-                                    "$verb ${Money.format(line.amountMinor, group.baseCurrency)} $prep ${line.otherName}",
+                                    stringResource(
+                                        sentence,
+                                        Money.format(line.amountMinor, group.baseCurrency),
+                                        line.otherName,
+                                    ),
                                     color = lineColor,
                                     style = MaterialTheme.typography.bodySmall.tabular,
                                 )
@@ -302,8 +318,7 @@ private fun LazyListScope.troubles(model: AppModel, groups: List<Group>, unreada
         item(key = "unreadable") {
             LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm)) {
                 Text(
-                    "The copy of ${unreadable.joinToString { it.name }} saved on this device could not be read, " +
-                        "so it is being reloaded from the server. Changes you had not synced may be missing.",
+                    stringResource(R.string.sync_unreadable, unreadable.joinToString { it.name }),
                     Modifier.padding(DesignTokens.spacingMd),
                     color = LocalLedgerColors.current.pending,
                 )
@@ -312,19 +327,21 @@ private fun LazyListScope.troubles(model: AppModel, groups: List<Group>, unreada
     }
     val failed = groups.flatMap { it.failedItems }
     if (failed.isEmpty()) return
-    item(key = "failed-header") { SectionHeader("Could not sync") }
+    item(key = "failed-header") { SectionHeader(stringResource(R.string.sync_failed_title)) }
     item(key = "failed-card") {
         LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
             failed.forEachIndexed { index, item ->
                 val scope = rememberCoroutineScope()
                 ListItem(
-                    supportingContent = { Text(item.reason(LocalResources.current), color = MaterialTheme.colorScheme.error) },
+                    supportingContent = {
+                        Text(item.reason(LocalResources.current), color = MaterialTheme.colorScheme.error)
+                    },
                     trailingContent = {
                         TextButton({
                             scope.launch {
                                 model.perform(Operation.DismissFailedSync(item.groupId, item.eventId))
                             }
-                        }) { Text("Dismiss") }
+                        }) { Text(stringResource(R.string.action_dismiss)) }
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 ) { Text(if (groups.size > 1) "${item.groupName}: ${item.summary}" else item.summary) }
@@ -352,18 +369,18 @@ fun AllExpensesScreen(
     ) {
         // While searching, the results come first.
         if (filter.text.isBlank()) {
-            item(key = "overall-header") { SectionHeader("Overall balances") }
+            item(key = "overall-header") { SectionHeader(stringResource(R.string.balances_overall)) }
             item(key = "overall-card") {
                 val totals = workspace.totals
                 val debts = workspace.groups.flatMap { group -> group.debts().map { group to it } }
                 LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
                     if (totals.isEmpty()) {
-                        LabeledRow("All settled up across all groups.") {}
+                        LabeledRow(stringResource(R.string.balance_all_settled_everywhere)) {}
                     } else {
                         totals.forEachIndexed { totalIndex, currencyTotal ->
                             val lines = listOf(
-                                Triple("You are owed", currencyTotal.owedMinor, Impact.Credit),
-                                Triple("You owe", currencyTotal.oweMinor, Impact.Debt),
+                                Triple(stringResource(R.string.balance_you_are_owed), currencyTotal.owedMinor, Impact.Credit),
+                                Triple(stringResource(R.string.balance_you_owe), currencyTotal.oweMinor, Impact.Debt),
                             )
                             lines.forEach { (label, minor, impact) ->
                                 LabeledRow(label) {
@@ -380,11 +397,19 @@ fun AllExpensesScreen(
                     if (debts.isNotEmpty()) {
                         HairlineDivider()
                         debts.forEachIndexed { index, (group, line) ->
-                            val owes = if (line.direction == Impact.Debt) "You owe" else "Owes you"
+                            val sentence = if (line.direction == Impact.Debt) {
+                                R.string.balance_you_owe_in
+                            } else {
+                                R.string.balance_owes_you_in
+                            }
                             ListItem(
                                 supportingContent = {
                                     Text(
-                                        "$owes ${Money.format(line.amountMinor, group.baseCurrency)} · ${group.name}",
+                                        stringResource(
+                                            sentence,
+                                            Money.format(line.amountMinor, group.baseCurrency),
+                                            group.name,
+                                        ),
                                         color = colors.of(line.direction),
                                     )
                                 },
@@ -393,7 +418,7 @@ fun AllExpensesScreen(
                                         { onSettle(group, line) },
                                         colors = secondaryButtonColors(),
                                         border = secondaryButtonBorder(),
-                                    ) { Text("Settle") }
+                                    ) { Text(stringResource(R.string.settle_one)) }
                                 },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             ) { Text(line.otherName) }
@@ -435,7 +460,7 @@ fun SettingsScreen(
         if (uri != null) {
             work.launch {
                 val json = model.exportAccount() ?: return@launch
-                if (!context.write(uri, json)) model.fail("The export could not be saved.")
+                if (!context.write(uri, json)) model.fail(message(R.string.settings_export_failed))
             }
         }
     }
@@ -445,26 +470,26 @@ fun SettingsScreen(
         contentPadding = PaddingValues(bottom = DesignTokens.spacingLg),
     ) {
         item(key = "account") {
-            SectionHeader("Account")
+            SectionHeader(stringResource(R.string.settings_account))
             LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
-                NameField("Display name", name, user.displayName, !work.isBusy, { name = it }) {
+                NameField(stringResource(R.string.profile_display_name), name, user.displayName, !work.isBusy, { name = it }) {
                     work.launch { model.perform(Operation.UpdateDisplayName(it)) }
                 }
                 Hint(
-                    "Your display name is shown to other members in your shared groups.",
+                    stringResource(R.string.settings_name_hint),
                     Modifier.padding(horizontal = DesignTokens.spacingMd).padding(bottom = DesignTokens.spacingSm),
                 )
                 HairlineDivider()
-                LabeledRow("Email") { Text(user.email) }
+                LabeledRow(stringResource(R.string.settings_email)) { Text(user.email) }
             }
-            SectionHeader("Sync")
+            SectionHeader(stringResource(R.string.settings_sync))
             LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
-                LabeledRow("Status") { SyncStatusPill(state, model::requestSync) }
+                LabeledRow(stringResource(R.string.settings_status)) { SyncStatusPill(state, model::requestSync) }
             }
         }
         if (workspace.auth.mode == AuthMode.Dev) {
             item(key = "dev-personas") {
-                SectionHeader("Dev persona")
+                SectionHeader(stringResource(R.string.settings_dev_persona))
                 LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
                     workspace.auth.devUsers.forEachIndexed { index, persona ->
                         TextButton(
@@ -483,27 +508,27 @@ fun SettingsScreen(
                         { confirmsSignOut = true },
                         Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) {
-                        Text("Sign out", color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(R.string.action_sign_out), color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
         }
         item(key = "data") {
-            SectionHeader("Your data")
+            SectionHeader(stringResource(R.string.settings_data))
             val isBlocked = workspace.totalPendingCount > 0 || workspace.groups.any { it.yourNetMinor != 0L }
             LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
                 Column(
                     Modifier.padding(DesignTokens.spacingMd),
                     verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
                 ) {
-                    Hint("Save your profile, shared group ledgers, and bank inbox as JSON.")
+                    Hint(stringResource(R.string.settings_export_hint))
                     OutlinedButton(
                         { exporter.launch("jgexpenses-export.json") },
                         enabled = !work.isBusy,
                         colors = secondaryButtonColors(),
                         border = secondaryButtonBorder(!work.isBusy),
                     ) {
-                        Text("Export data")
+                        Text(stringResource(R.string.settings_export))
                     }
                 }
                 HairlineDivider()
@@ -513,13 +538,14 @@ fun SettingsScreen(
                 ) {
                     Hint(
                         if (isBlocked) {
-                            "Settle all group balances and sync pending changes before deleting your account."
+                            stringResource(R.string.settings_delete_blocked)
                         } else {
-                            "Permanently delete your account and private bank data. " +
-                                "Shared expenses stay in their groups, with your name removed."
+                            stringResource(R.string.settings_delete_hint)
                         },
                     )
-                    DangerButton("Delete account", !work.isBusy && !isBlocked) { confirmsDelete = true }
+                    DangerButton(stringResource(R.string.settings_delete), !work.isBusy && !isBlocked) {
+                        confirmsDelete = true
+                    }
                 }
             }
         }
@@ -527,10 +553,9 @@ fun SettingsScreen(
 
     if (confirmsDelete) {
         ConfirmDialog(
-            "Delete your account?",
-            "Delete my account",
-            "Your profile and private bank inbox will be permanently deleted. Historical expenses you " +
-                "participated in will remain in shared groups under “Deleted user”.",
+            stringResource(R.string.settings_delete_title),
+            stringResource(R.string.settings_delete_confirm),
+            stringResource(R.string.settings_delete_detail),
             destructive = true,
             onClose = { confirmsDelete = false },
         ) { work.launch { model.perform(Operation.DeleteAccount) } }
@@ -539,12 +564,12 @@ fun SettingsScreen(
     if (confirmsSignOut) {
         val pending = workspace.totalPendingCount
         ConfirmDialog(
-            title = "Sign out of JGExpenses?",
-            action = "Sign out",
+            title = stringResource(R.string.sign_out_title),
+            action = stringResource(R.string.action_sign_out),
             text = if (pending == 0) {
                 null
             } else {
-                "You have $pending unsynced changes. They stay on this device and sync when you sign in again."
+                pluralStringResource(R.plurals.sign_out_unsynced, pending, pending)
             },
             destructive = true,
             onClose = { confirmsSignOut = false },
