@@ -87,3 +87,29 @@ test("a foreign expense uses the rate of its day, and moving it to another day c
   await page.getByRole("button", { name: /Hotel/ }).click();
   await expect(rail).toContainText("£90.00");
 });
+
+test("an expense added from All expenses names its group, and can move to another", async ({
+  page,
+}) => {
+  const first = uniqueGroupName();
+  const second = uniqueGroupName();
+  await createGroup(page, first);
+  await createGroup(page, second);
+  await page.getByRole("link", { name: "All expenses" }).click();
+  await page.getByRole("button", { name: "+ Add expense" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Add expense" });
+  const picker = dialog.getByRole("combobox", { name: "Group" });
+  await expect(picker).toContainText(second);
+  await dialog.getByRole("textbox", { name: "Description" }).fill("Ferry");
+  await dialog.getByRole("textbox", { name: "Amount" }).fill("12.34");
+  await picker.click();
+  await page.getByRole("option", { name: first, exact: true }).click();
+
+  await expect(picker).toContainText(first);
+  await expect(dialog.getByRole("textbox", { name: "Description" })).toHaveValue("Ferry");
+  await expect(dialog.getByRole("textbox", { name: "Amount" })).toHaveValue("12.34");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: first })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Ferry/ })).toContainText("£12.34");
+});

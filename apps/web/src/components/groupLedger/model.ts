@@ -95,7 +95,7 @@ export const documentTitleFor = (
 
 /** The modal dialog on screen. Dialogs own their own ephemeral data via queries and local model. */
 export const OpenDialog = UiSchema.TaggedEnum({
-  AddExpense: {},
+  AddExpense: { groupId: Schema.String },
   EditEntry: { entryId: Schema.String },
   DeleteEntry: { entryId: Schema.String },
   CreateGroup: {},

@@ -83,6 +83,7 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
     groupId: Schema.String,
     editing: Schema.NullOr(RecurringExpenseInfo),
   },
+  PickedExpenseGroup: { groupId: Schema.String },
   SavedExpenseDialog: { groupId: Schema.String, recurring: Schema.Boolean },
   ClosedDialog: {},
 

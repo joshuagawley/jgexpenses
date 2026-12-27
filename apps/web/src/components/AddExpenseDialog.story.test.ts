@@ -12,6 +12,7 @@ import {
 } from "#/commands/WorkspaceCommands.ts";
 import { AddExpenseDialog, AddExpenseEvents } from "#/components/AddExpenseDialog.ts";
 import {
+  GROUP_LISBON,
   GROUP_TWINS,
   makeWorkspace,
   OTHER_USER,
@@ -175,6 +176,41 @@ describe("AddExpenseDialog", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Discard" }));
         expect(play.root.emitted).toEqual([AddExpenseEvents.Cancelled()]);
       }).pipe(Effect.scoped, Effect.provide(env.layer)),
+    );
+  });
+
+  it("names the group, and offers the others only when there are some", async () => {
+    const group = makeWorkspace().groups[0];
+    if (!group) throw new Error("Expected group fixture");
+    const lisbon = { ...group, groupId: GROUP_LISBON, name: "Lisbon trip" };
+    const picker = HtmlLocator.role("combobox", { name: "Group" });
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group,
+          groups: [group],
+          defaultPayerId: CURRENT_USER_ID,
+        });
+        yield* play.expect(Locator.text("In Twins")).toExist();
+        yield* play.expect(picker).toBeAbsent();
+      }).pipe(Effect.scoped, Effect.provide(makeTestLayer().layer)),
+    );
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AddExpenseDialog, {
+          group,
+          groups: [group, lisbon],
+          defaultPayerId: CURRENT_USER_ID,
+        });
+        yield* play.expect(picker).toHaveText("Twins▾");
+        yield* play.click(picker);
+        yield* play.click(HtmlLocator.role("option", { name: "Lisbon trip" }));
+        expect(play.root.emitted).toEqual([
+          AddExpenseEvents.PickedGroup({ groupId: GROUP_LISBON }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(makeTestLayer().layer)),
     );
   });
 

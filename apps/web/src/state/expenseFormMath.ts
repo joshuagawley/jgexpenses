@@ -38,6 +38,8 @@ const COMMON_CURRENCIES = ["GBP", "EUR", "USD"] as const;
 export const buildCurrencyOptions = (
   group: GroupSnapshot,
   initialCurrency: string | undefined,
+  /** Stays on offer when the expense moves to a group that has no rate for it. */
+  selectedCurrency?: string,
 ): ReadonlyArray<{ readonly value: string; readonly label: string }> => {
   const seen = new Set<string>();
   const codes: string[] = [];
@@ -59,6 +61,7 @@ export const buildCurrencyOptions = (
   for (const code of available) {
     pushUnique(code);
   }
+  pushUnique(selectedCurrency);
   return codes.map((code) => ({ value: code, label: code }));
 };
 

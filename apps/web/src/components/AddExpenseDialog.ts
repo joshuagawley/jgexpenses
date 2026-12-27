@@ -125,6 +125,7 @@ const REPEAT_OPTIONS = [
 ] as const;
 
 const AddExpenseMessage = UiSchema.TaggedEnum({
+  SelectedGroup: { groupId: Schema.String },
   ChangedDescription: { value: Schema.String },
   BlurredDescription: {},
   ChangedDate: { value: Schema.String },
@@ -155,6 +156,8 @@ const AddExpenseMessage = UiSchema.TaggedEnum({
 type AddExpenseMsg = typeof AddExpenseMessage.Type;
 
 export const AddExpenseEvents = UiSchema.TaggedEnum({
+  /** The expense goes to another group, which the parent now passes as `group`. */
+  PickedGroup: { groupId: Schema.String },
   Saved: { groupId: Schema.String, recurring: Schema.Boolean },
   Cancelled: {},
 });
@@ -330,6 +333,8 @@ const renderMemberSplitRow = (
 
 const AddExpenseProps = Schema.Struct({
   group: GroupSnapshot,
+  /** The groups a new expense can go to, when they can be chosen in the form. */
+  groups: Schema.optional(Schema.Array(GroupSnapshot)),
   defaultPayerId: Schema.String,
   initialEntry: Schema.optional(LedgerEntry),
   /** Prefills a new expense from the inbox row it splits. */
@@ -428,6 +433,25 @@ const initialModel = (props: AddExpenseProps): AddExpenseModel => {
     error: null,
     openedGroup: group,
     ...recurring?.split,
+  };
+};
+
+/** What was entered, moved to another group. The split starts again, as its people differ. */
+const movedToGroup = (
+  props: AddExpenseProps,
+  model: AddExpenseModel,
+  group: GroupSnapshot,
+): AddExpenseModel => {
+  const { payerId, currency } = model.form.values;
+  const isMember = group.members.some((m) => m.userId === payerId);
+  const form = ExpenseForm.change(model.form, "payerId", isMember ? payerId : props.defaultPayerId);
+  return {
+    ...initialModel({ ...props, group }),
+    splitMode: model.splitMode,
+    form:
+      currency === props.group.baseCurrency
+        ? ExpenseForm.change(form, "currency", group.baseCurrency)
+        : form,
   };
 };
 
@@ -547,6 +571,13 @@ export const AddExpenseDialog = Html.component({
 }).make({
   init: ($) => initialModel($.props),
   update: {
+    SelectedGroup: ($, { groupId }) => {
+      const group = $.props.groups?.find((g) => g.groupId === groupId);
+      if (group === undefined || groupId === $.props.group.groupId) return $;
+      return $.evolve(movedToGroup($.props, $.model, group)).emit(
+        AddExpenseEvents.PickedGroup({ groupId }),
+      );
+    },
     ChangedDescription: ($, { value }) =>
       $.evolve({ form: ExpenseForm.change($.model.form, "description", value) }),
     BlurredDescription: ($) => $.evolve({ form: ExpenseForm.blur($.model.form, "description") }),
@@ -727,7 +758,10 @@ export const AddExpenseDialog = Html.component({
     const currencyOptions = buildCurrencyOptions(
       h.props.group,
       (h.props.initialEntry ?? h.props.bankTransaction ?? h.props.recurring)?.currency,
+      currency,
     );
+    const groups = h.props.groups ?? [];
+    const canPickGroup = groups.length > 1;
     const conversion = convertExpense(
       {
         group: h.props.group,
@@ -755,6 +789,7 @@ export const AddExpenseDialog = Html.component({
 
     return ModalDialog(h, {
       title: titleFor(h.props),
+      description: canPickGroup ? undefined : messages.expenseForm.inGroup(h.props.group.name),
       onClose: AddExpenseMessage.Cancelled(),
       discard: {
         open: model.confirmingDiscard,
@@ -769,6 +804,15 @@ export const AddExpenseDialog = Html.component({
             Stack(h, {
               gap: "sm-md",
               children: [
+                canPickGroup &&
+                  SelectField(h, {
+                    key: "group",
+                    label: messages.expenseForm.group,
+                    name: "groupId",
+                    value: h.props.group.groupId,
+                    items: groups.map((g) => ({ value: g.groupId, label: g.name })),
+                    onPicked: (groupId) => AddExpenseMessage.SelectedGroup({ groupId }),
+                  }),
                 TextField(h, {
                   key: "description",
                   label: messages.expenseForm.description,

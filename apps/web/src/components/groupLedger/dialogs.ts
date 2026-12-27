@@ -37,13 +37,17 @@ const renderNewExpenseDialog = (
   bankTransaction?: BankTransaction,
 ) =>
   AddExpenseDialog(h, {
-    key: `${group.groupId}:${bankTransaction?.id ?? "new"}`,
+    // Without the group, so that picking another one keeps what was entered.
+    key: `expense:${bankTransaction?.id ?? "new"}`,
     props: {
       group,
+      // The inbox asks for the group before it opens the form.
+      groups: bankTransaction === undefined ? workspace.groups : undefined,
       defaultPayerId: workspace.currentUserId,
       bankTransaction,
     },
     onEmit: {
+      PickedGroup: ({ groupId }) => GroupLedgerMessage.PickedExpenseGroup({ groupId }),
       Saved: (payload) => GroupLedgerMessage.SavedExpenseDialog(payload),
       Cancelled: () => GroupLedgerMessage.ClosedDialog(),
     },
@@ -63,6 +67,7 @@ const renderRecurringExpenseDialog = (
       recurring: editing,
     },
     onEmit: {
+      PickedGroup: () => undefined,
       Saved: () => GroupLedgerMessage.OpenedScheduledModal({ groupId: group.groupId }),
       Cancelled: () => GroupLedgerMessage.OpenedScheduledModal({ groupId: group.groupId }),
     },
@@ -110,6 +115,7 @@ const renderEditEntry = (
     key: `edit:${entry.id}`,
     props: { group, defaultPayerId: workspace.currentUserId, initialEntry: entry },
     onEmit: {
+      PickedGroup: () => undefined,
       Saved: (payload) => GroupLedgerMessage.SavedExpenseDialog(payload),
       Cancelled: () => GroupLedgerMessage.ClosedDialog(),
     },
@@ -181,8 +187,10 @@ export const renderDialog = (
   const groupById = (groupId: string) => workspace.groups.find((g) => g.groupId === groupId);
 
   switch (dialog._tag) {
-    case "AddExpense":
-      return activeGroup !== undefined && renderNewExpenseDialog(h, workspace, activeGroup);
+    case "AddExpense": {
+      const group = groupById(dialog.groupId);
+      return group !== undefined && renderNewExpenseDialog(h, workspace, group);
+    }
     case "EditEntry":
       return renderEditEntry(h, workspace, dialog.entryId);
     case "DeleteEntry":

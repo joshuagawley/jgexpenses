@@ -480,6 +480,8 @@ export const en = {
     addTitle: "Add expense",
     editTitle: "Edit expense",
     splitTitle: "Split transaction",
+    group: "Group",
+    inGroup: (group: string) => `In ${group}`,
     description: "Description",
     descriptionExample: "Sainos shop, Eurostar coffee…",
     date: "Date",

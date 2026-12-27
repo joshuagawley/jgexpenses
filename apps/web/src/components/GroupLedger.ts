@@ -414,8 +414,16 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       ) {
         return $;
       }
-      return $.evolve({ dialog: OpenDialog.AddExpense(), error: null });
+      const { workspace, route, lastUsedGroupId } = $.model;
+      const group = activeGroupForRoute(workspace, route, lastUsedGroupId);
+      if (group === undefined) return $;
+      return $.evolve({
+        dialog: OpenDialog.AddExpense({ groupId: group.groupId }),
+        error: null,
+      });
     },
+    PickedExpenseGroup: ($, { groupId }) =>
+      $.evolve({ dialog: OpenDialog.AddExpense({ groupId }) }),
     OpenedEditModal: ($, { entryId }) =>
       $.evolve({ dialog: OpenDialog.EditEntry({ entryId }), error: null }),
     RequestedDeleteEntry: ($, { entryId }) =>
