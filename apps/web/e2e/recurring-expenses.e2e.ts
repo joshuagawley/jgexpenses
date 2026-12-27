@@ -11,7 +11,8 @@ test("repeats an expense, then edits, pauses and deletes the schedule", async ({
   const add = page.getByRole("dialog", { name: "Add expense" });
   await add.getByRole("textbox", { name: "Description" }).fill("Rent");
   await add.getByRole("textbox", { name: "Amount" }).fill("900");
-  await add.getByRole("button", { name: "Monthly" }).click();
+  await add.getByRole("combobox", { name: "Repeat" }).click();
+  await page.getByRole("option", { name: "Monthly" }).click();
   await add.getByRole("button", { name: "Save" }).click();
   await expect(add).toBeHidden();
 

@@ -12,7 +12,8 @@ test("supports custom exact splits, editing, deleting, and itemized receipt spli
   const addDialog = page.getByRole("dialog", { name: "Add expense" });
   await addDialog.getByRole("textbox", { name: "Description" }).fill("Supermarket");
   await addDialog.getByRole("textbox", { name: "Amount" }).fill("10.00");
-  await addDialog.getByRole("button", { name: "Exact" }).click();
+  await addDialog.getByRole("combobox", { name: "and split" }).click();
+  await page.getByRole("option", { name: "by exact amounts" }).click();
   await addDialog.getByRole("textbox", { name: "You (GBP)" }).fill("10.00");
   await addDialog.getByRole("button", { name: "Save" }).click();
   await expect(addDialog).toBeHidden();

@@ -32,6 +32,7 @@ export const LABEL_TEXT_CLS = "text-small font-semibold text-text-secondary";
 export const FIELD_ERROR_CLS = "block text-small text-sync-error";
 
 export const SELECT_TRIGGER_CLS = `flex w-full items-center justify-between gap-2 rounded-md border border-surface-input-border bg-surface-input px-3 py-2 text-left ${FIELD_TEXT_CLS} text-text-primary ${FOCUS_RING_TIGHT_CLS} ${TOUCH_TARGET_CLS}`;
+const SELECT_TRIGGER_INLINE_CLS = SELECT_TRIGGER_CLS.replace("w-full", "min-w-0 max-w-full");
 const SELECT_POSITIONER_CLS = "m-0 overflow-visible border-0 bg-transparent p-0";
 const SELECT_POPUP_CLS =
   "max-h-60 min-w-[var(--anchor-width)] overflow-y-auto rounded-md border border-surface-border bg-surface-card p-1 shadow-lg";
@@ -283,6 +284,7 @@ const NumberInputFieldInner = Html.component({
     allowOutOfRange: Schema.optional(Schema.Boolean),
     disabled: Schema.optional(Schema.Boolean),
     hideLabel: Schema.optional(Schema.Boolean),
+    autoFocus: Schema.optional(Schema.Boolean),
     inputClassName: Schema.optional(Schema.String),
   }),
   /** What was typed, while it still says something the formatted value would not. */
@@ -322,6 +324,8 @@ const NumberInputFieldInner = Html.component({
       inputmode: digits === 0 ? "numeric" : "decimal",
     };
     if (props.placeholder !== undefined) attrs.placeholder = props.placeholder;
+    // What a dialog's `initialFocus` part sets, which cannot be passed in as a prop.
+    if (props.autoFocus) attrs.autofocus = "";
     return Field(h, {
       key: props.name,
       props: {
@@ -370,6 +374,8 @@ export interface NumberInputFieldProps<M> extends NumberRules {
   readonly step?: number | undefined;
   readonly disabled?: boolean | undefined;
   readonly hideLabel?: boolean | undefined;
+  /** Focused when the dialog around it opens. */
+  readonly autoFocus?: boolean | undefined;
   readonly inputClassName?: string | undefined;
   readonly onChange: (value: number | null) => M;
   readonly onCommit?: ((value: number | null) => M) | undefined;
@@ -416,6 +422,7 @@ const SelectFieldInner = Html.component({
     value: Schema.String,
     items: Schema.Array(SelectOptionSchema),
     disabled: Schema.optional(Schema.Boolean),
+    inline: Schema.optional(Schema.Boolean),
     triggerClassName: Schema.optional(Schema.String),
   }),
   model: Schema.Struct({ open: Schema.Boolean }),
@@ -450,18 +457,29 @@ const SelectFieldInner = Html.component({
           },
           view: (select) =>
             field
-              .root(h.div.class("space-y-1"))
+              .root(
+                h.div.class(h.props.inline ? "flex max-w-full items-center gap-2" : "space-y-1"),
+              )
               .children(
-                select.label(h.div.class(LABEL_TEXT_CLS)).children(h.props.label),
+                select
+                  .label(
+                    h.div.class(
+                      h.props.inline ? "shrink-0 text-body text-text-primary" : LABEL_TEXT_CLS,
+                    ),
+                  )
+                  .children(h.props.label),
                 field
-                  .focusWithin(h.div)
+                  .focusWithin(h.div.class(h.props.inline ? "min-w-0" : ""))
                   .children(
                     select
                       .trigger(
                         field.member(
                           h.button
                             .attr("type", "button")
-                            .class(h.props.triggerClassName ?? SELECT_TRIGGER_CLS),
+                            .class(
+                              h.props.triggerClassName ??
+                                (h.props.inline ? SELECT_TRIGGER_INLINE_CLS : SELECT_TRIGGER_CLS),
+                            ),
                         ),
                       )
                       .children(
@@ -492,18 +510,23 @@ const SelectFieldInner = Html.component({
     }),
 });
 
-export interface SelectFieldProps<M> {
+export interface SelectFieldProps<M, V extends string = string> {
   readonly key: string;
   readonly label: string;
   readonly name: string;
-  readonly value: string;
-  readonly items: readonly SelectOption[];
+  readonly value: V;
+  readonly items: readonly (SelectOption & { readonly value: V })[];
   readonly disabled?: boolean | undefined;
+  /** Puts the label beside the control, so that fields can read as a sentence. */
+  readonly inline?: boolean | undefined;
   readonly triggerClassName?: string | undefined;
-  readonly onPicked: (value: string) => M;
+  readonly onPicked: (value: V) => M;
 }
 
-export const SelectField = <M>(h: Html.H<M>, props: SelectFieldProps<M>) =>
+export const SelectField = <M, V extends string = string>(
+  h: Html.H<M>,
+  props: SelectFieldProps<M, V>,
+) =>
   SelectFieldInner(h, {
     key: props.key,
     props: {
@@ -512,10 +535,14 @@ export const SelectField = <M>(h: Html.H<M>, props: SelectFieldProps<M>) =>
       value: props.value,
       items: [...props.items],
       disabled: props.disabled,
+      inline: props.inline,
       triggerClassName: props.triggerClassName,
     },
     onEmit: {
-      Selected: ({ value }) => props.onPicked(value),
+      Selected: ({ value }) => {
+        const picked = props.items.find((item) => item.value === value);
+        return picked && props.onPicked(picked.value);
+      },
     },
   });
 

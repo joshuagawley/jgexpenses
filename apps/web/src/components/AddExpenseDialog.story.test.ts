@@ -109,6 +109,11 @@ describe("AddExpenseDialog", () => {
         });
 
         yield* play.expect(HtmlLocator.role("dialog", { name: "Add expense" })).toExist();
+        yield* play.expect(HtmlLocator.label("Amount")).toHaveAttribute("autofocus");
+        yield* play.expect(HtmlLocator.role("combobox", { name: "Paid by" })).toHaveText("you▾");
+        yield* play
+          .expect(HtmlLocator.role("combobox", { name: "and split" }))
+          .toHaveText("equally▾");
         yield* play
           .expect(HtmlLocator.role("dialog", { name: "Add expense" }))
           .toHaveAttribute("aria-labelledby");
@@ -248,7 +253,8 @@ describe("AddExpenseDialog", () => {
         yield* play.type(HtmlLocator.label("Amount"), "30.00");
 
         // Switch to Exact mode and validate mismatch before fixing
-        yield* play.click(HtmlLocator.role("button", { name: "Exact" }));
+        yield* play.click(HtmlLocator.role("combobox", { name: "and split" }));
+        yield* play.click(HtmlLocator.role("option", { name: "by exact amounts" }));
         yield* play.type(HtmlLocator.label("You (GBP)"), "20");
         yield* play.type(HtmlLocator.label("Nicholas Gawley (GBP)"), "5");
         yield* play.expect(Locator.text("£5.00 left to assign.")).toExist();
@@ -305,7 +311,8 @@ describe("AddExpenseDialog for a bank transaction", () => {
           defaultPayerId: CURRENT_USER_ID,
           bankTransaction,
         });
-        yield* play.click(HtmlLocator.role("button", { name: "Exact" }));
+        yield* play.click(HtmlLocator.role("combobox", { name: "and split" }));
+        yield* play.click(HtmlLocator.role("option", { name: "by exact amounts" }));
         yield* play.type(HtmlLocator.label("You (GBP)"), "6.40");
         yield* play.type(HtmlLocator.label("Nicholas Gawley (GBP)"), "10");
         yield* play.click(HtmlLocator.role("button", { name: "Save" }));
@@ -535,7 +542,8 @@ describe("AddExpenseDialog for a repeating expense", () => {
         });
         const endDate = HtmlLocator.label("End date (optional)");
         yield* play.expect(endDate).toBeAbsent();
-        yield* play.click(HtmlLocator.role("button", { name: "Monthly" }));
+        yield* play.click(HtmlLocator.role("combobox", { name: "Repeat" }));
+        yield* play.click(HtmlLocator.role("option", { name: "Monthly" }));
         yield* play.type(HtmlLocator.label("Description"), "Rent");
         yield* play.type(HtmlLocator.label("Start date"), "2027-01-31");
         yield* play.type(HtmlLocator.label("Amount"), "900");
@@ -583,14 +591,16 @@ describe("AddExpenseDialog for a repeating expense", () => {
         });
         yield* play.type(HtmlLocator.label("Description"), "Rent");
         yield* play.type(HtmlLocator.label("Amount"), "900");
-        yield* play.click(HtmlLocator.role("button", { name: "Weekly" }));
+        yield* play.click(HtmlLocator.role("combobox", { name: "Repeat" }));
+        yield* play.click(HtmlLocator.role("option", { name: "Weekly" }));
         yield* play.expect(Locator.text("You are offline")).toExist();
         yield* play.click(save);
         expect(env.createdRecurring).toEqual([]);
         expect(env.recorded).toEqual([]);
         expect(play.root.emitted).toEqual([]);
 
-        yield* play.click(HtmlLocator.role("button", { name: "Never" }));
+        yield* play.click(HtmlLocator.role("combobox", { name: "Repeat" }));
+        yield* play.click(HtmlLocator.role("option", { name: "Never" }));
         yield* play.click(save);
         expect(env.recorded).toHaveLength(1);
         expect(play.root.emitted).toEqual([
@@ -609,7 +619,8 @@ describe("AddExpenseDialog for a repeating expense", () => {
           defaultPayerId: CURRENT_USER_ID,
           recurring: { ...RENT, paidBy: OTHER_USER, currency: "EUR" },
         });
-        yield* play.click(HtmlLocator.role("button", { name: "Exact" }));
+        yield* play.click(HtmlLocator.role("combobox", { name: "and split" }));
+        yield* play.click(HtmlLocator.role("option", { name: "by exact amounts" }));
         yield* play.expect(Locator.text("Exact amounts would stop adding up")).toExist();
         yield* play.click(HtmlLocator.role("button", { name: "Save changes" }));
         expect(env.updatedRecurring).toEqual([]);
@@ -631,7 +642,10 @@ describe("AddExpenseDialog for a repeating expense", () => {
         yield* play
           .expect(HtmlLocator.role("dialog", { name: "Edit repeating expense" }))
           .toExist();
-        yield* play.expect(HtmlLocator.role("button", { name: "Never" })).toBeAbsent();
+        yield* play.click(HtmlLocator.role("combobox", { name: "Repeat" }));
+        yield* play.expect(HtmlLocator.role("option", { name: "Monthly" })).toExist();
+        yield* play.expect(HtmlLocator.role("option", { name: "Never" })).toBeAbsent();
+        yield* play.click(HtmlLocator.role("option", { name: "Fortnightly" }));
         yield* play.expect(HtmlLocator.label("You %")).toHaveValue("60");
         yield* play.click(saveChanges);
         yield* play.expect(Locator.text("Select who paid.")).toExist();

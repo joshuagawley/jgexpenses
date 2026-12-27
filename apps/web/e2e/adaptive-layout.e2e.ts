@@ -59,13 +59,16 @@ test("every split mode keeps Save on screen in short windows", async ({ page, br
     { width: 640, height: 400 },
   ]) {
     await page.setViewportSize(size);
-    for (const mode of ["Equal", "Exact", "Shares", "%"]) {
-      await dialog.getByRole("button", { name: mode, exact: true }).click();
+    for (const mode of ["equally", "by exact amounts", "by shares", "by percentage"]) {
+      await dialog.getByRole("combobox", { name: "and split" }).click();
+      await page.getByRole("option", { name: mode }).click();
       await expectOnScreen(page, save);
     }
-    await dialog.getByRole("button", { name: "Monthly" }).click();
+    await dialog.getByRole("combobox", { name: "Repeat" }).click();
+    await page.getByRole("option", { name: "Monthly" }).click();
     await expectOnScreen(page, save);
-    await dialog.getByRole("button", { name: "Never" }).click();
+    await dialog.getByRole("combobox", { name: "Repeat" }).click();
+    await page.getByRole("option", { name: "Never" }).click();
     // The pinned buttons sit on the dialog's bottom edge, with no form showing beneath them.
     const edge = await dialog.boundingBox();
     const actions = await save.boundingBox();
@@ -74,7 +77,8 @@ test("every split mode keeps Save on screen in short windows", async ({ page, br
     }
 
     // The last share field can be reached and is not hidden behind the pinned buttons.
-    await dialog.getByRole("button", { name: "Exact", exact: true }).click();
+    await dialog.getByRole("combobox", { name: "and split" }).click();
+    await page.getByRole("option", { name: "by exact amounts" }).click();
     const lastShare = dialog.getByRole("textbox").last();
     await lastShare.focus();
     const field = await lastShare.boundingBox();

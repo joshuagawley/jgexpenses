@@ -59,7 +59,6 @@ import {
   ModalDialog,
   NumberInputField,
   SELECT_TRIGGER_CLS,
-  SegmentedControl,
   SelectField,
   Stack,
   Text,
@@ -472,30 +471,38 @@ const isEdited = (props: AddExpenseProps, model: AddExpenseModel): boolean =>
   );
 
 /** How often the expense repeats, and until when. */
-const renderRepeat = (
+const renderDateAndRepeat = (
   h: Html.H<AddExpenseMsg>,
   props: AddExpenseProps,
   model: AddExpenseModel,
-  endField: Validation.Field<unknown>,
+  fields: Record<"occurredOn" | "endDate", Validation.Field<unknown>>,
   online: boolean,
 ) => {
   const { repeat, endDate, occurredOn } = model.form.values;
-  const onSelect = (next: Repeat) => AddExpenseMessage.SelectedRepeat({ repeat: next });
+  const repeats = canRepeat(props);
   return Stack(h, {
     gap: "xs",
     children: [
-      Text(h, {
-        variant: "small",
-        weight: "semibold",
-        tone: "secondary",
-        children: messages.repeatingExpense.repeat,
-      }),
-      SegmentedControl<AddExpenseMsg, Repeat>(h, {
-        ariaLabel: messages.repeatingExpense.repeat,
-        options: props.recurring === undefined ? REPEAT_OPTIONS : FREQUENCY_OPTIONS,
-        value: repeat,
-        onSelect,
-      }),
+      h.div.class(repeats ? "grid grid-cols-2 gap-2" : "").children(
+        TextField(h, {
+          key: "occurred-on",
+          label: repeat === "never" ? messages.expenseForm.date : messages.expenseForm.startDate,
+          name: "occurredOn",
+          type: "date",
+          value: occurredOn,
+          error: fieldError(fields.occurredOn),
+          onInput: (value) => AddExpenseMessage.ChangedDate({ value }),
+        }),
+        repeats &&
+          SelectField<AddExpenseMsg, Repeat>(h, {
+            key: "repeat",
+            label: messages.repeatingExpense.repeat,
+            name: "repeat",
+            value: repeat,
+            items: props.recurring === undefined ? REPEAT_OPTIONS : FREQUENCY_OPTIONS,
+            onPicked: (next) => AddExpenseMessage.SelectedRepeat({ repeat: next }),
+          }),
+      ),
       repeat !== "never" &&
         Text(h, {
           as: "p",
@@ -510,8 +517,8 @@ const renderRepeat = (
           name: "endDate",
           type: "date",
           value: endDate,
-          field: endField,
-          error: fieldError(endField),
+          field: fields.endDate,
+          error: fieldError(fields.endDate),
           onInput: (value) => AddExpenseMessage.ChangedEndDate({ value }),
         }),
       repeat !== "never" &&
@@ -739,8 +746,7 @@ export const AddExpenseDialog = Html.component({
         : $.evolve({ error: error.message }).run(toastError(error.message)),
   },
   view: (h, model) => {
-    const { currency, amount, occurredOn, repeat } = model.form.values;
-    const repeating = repeat !== "never";
+    const { currency, amount, occurredOn } = model.form.values;
     const busy =
       h.isRunning(RecordOfflineExpense) ||
       h.isRunning(UpdateOfflineExpense) ||
@@ -749,12 +755,9 @@ export const AddExpenseDialog = Html.component({
     const validated = ExpenseForm.validate(model.form);
     const descField = validated.fields.description;
     const descError = fieldError(descField);
-    const dateField = validated.fields.occurredOn;
-    const dateError = fieldError(dateField);
     const payerField = validated.fields.payerId;
     const payerError = fieldError(payerField);
     const amountError = fieldError(validated.fields.amount);
-    const endField = validated.fields.endDate;
     const currencyOptions = buildCurrencyOptions(
       h.props.group,
       (h.props.initialEntry ?? h.props.bankTransaction ?? h.props.recurring)?.currency,
@@ -781,6 +784,7 @@ export const AddExpenseDialog = Html.component({
       paidBy: model.form.values.payerId,
       targetBaseMinor,
     });
+    const myId = h.props.group.members.find((m) => m.isMe)?.userId;
     const previewByUser = new Map(built.preview.map((p) => [p.userId, p.amountMinor]));
     const baseExp = currencyExponent(h.props.group.baseCurrency);
     const baseStep = 1 / 10 ** baseExp;
@@ -797,7 +801,7 @@ export const AddExpenseDialog = Html.component({
         onKeep: AddExpenseMessage.KeptEditing(),
         onDiscard: AddExpenseMessage.Discarded(),
       },
-      children: (dialog) =>
+      children: () =>
         FormSurface(h, {
           onSubmit: AddExpenseMessage.Submitted(),
           children: [
@@ -807,37 +811,13 @@ export const AddExpenseDialog = Html.component({
                 canPickGroup &&
                   SelectField(h, {
                     key: "group",
+                    inline: true,
                     label: messages.expenseForm.group,
                     name: "groupId",
                     value: h.props.group.groupId,
                     items: groups.map((g) => ({ value: g.groupId, label: g.name })),
                     onPicked: (groupId) => AddExpenseMessage.SelectedGroup({ groupId }),
                   }),
-                TextField(h, {
-                  key: "description",
-                  label: messages.expenseForm.description,
-                  value: model.form.values.description,
-                  field: descField,
-                  error: descError,
-                  type: "text",
-                  name: "description",
-                  placeholder: messages.expenseForm.descriptionExample,
-                  initialFocusDialog: dialog,
-                  onInput: (value) => AddExpenseMessage.ChangedDescription({ value }),
-                  onBlur: AddExpenseMessage.BlurredDescription(),
-                }),
-                TextField(h, {
-                  key: "occurred-on",
-                  label: repeating ? messages.expenseForm.startDate : messages.expenseForm.date,
-                  name: "occurredOn",
-                  type: "date",
-                  value: model.form.values.occurredOn,
-                  error: dateError,
-                  onInput: (value) => AddExpenseMessage.ChangedDate({ value }),
-                }),
-                canRepeat(h.props)
-                  ? renderRepeat(h, h.props, model, endField, h.reads.online)
-                  : undefined,
                 h.div.class("grid grid-cols-[1fr_6rem] gap-2").children(
                   NumberInputField(h, {
                     key: "amount",
@@ -850,6 +830,8 @@ export const AddExpenseDialog = Html.component({
                     step: origStep,
                     fractionDigits: origExp,
                     allowOutOfRange: true,
+                    autoFocus: true,
+                    inputClassName: "h-16 text-display! font-bold",
                     onChange: (value) => AddExpenseMessage.ChangedAmount({ value }),
                     onCommit: () => AddExpenseMessage.BlurredAmount(),
                   }),
@@ -859,7 +841,7 @@ export const AddExpenseDialog = Html.component({
                     name: "currency",
                     value: currency,
                     items: currencyOptions,
-                    triggerClassName: `${SELECT_TRIGGER_CLS} px-2.5`,
+                    triggerClassName: `${SELECT_TRIGGER_CLS} h-16 px-2.5`,
                     onPicked: (value) => AddExpenseMessage.SelectedCurrency({ value }),
                   }),
                 ),
@@ -879,39 +861,43 @@ export const AddExpenseDialog = Html.component({
                           ].join(" · ")
                         : messages.expenseForm.noSavedRate(currency, h.props.group.baseCurrency),
                   }),
-                SelectField(h, {
-                  key: "payer",
-                  label: messages.expenseForm.paidBy,
-                  name: "payerId",
-                  value: model.form.values.payerId,
-                  items: people.map((m) => ({
-                    value: m.userId,
-                    label: m.name,
-                  })),
-                  onPicked: (value) => AddExpenseMessage.SelectedPayer({ value }),
+                TextField(h, {
+                  key: "description",
+                  label: messages.expenseForm.description,
+                  value: model.form.values.description,
+                  field: descField,
+                  error: descError,
+                  type: "text",
+                  name: "description",
+                  placeholder: messages.expenseForm.descriptionExample,
+                  onInput: (value) => AddExpenseMessage.ChangedDescription({ value }),
+                  onBlur: AddExpenseMessage.BlurredDescription(),
                 }),
-                FormMessage(h, payerError),
-                h.div.class("space-y-2 border-t border-surface-hairline pt-2").children(
-                  Inline(h, {
-                    justify: "between",
-                    align: "center",
-                    gap: "sm",
-                    wrap: true,
-                    children: [
-                      Text(h, {
-                        variant: "small",
-                        weight: "semibold",
-                        tone: "secondary",
-                        children: messages.split.title,
-                      }),
-                      SegmentedControl(h, {
-                        ariaLabel: messages.split.mode,
-                        options: SPLIT_MODE_OPTIONS,
-                        value: model.splitMode,
-                        onSelect: (mode) => AddExpenseMessage.SelectedSplitMode({ mode }),
-                      }),
-                    ],
-                  }),
+                h.div.class("space-y-2").children(
+                  h.div.class("flex flex-wrap items-center gap-2").children(
+                    SelectField(h, {
+                      key: "payer",
+                      inline: true,
+                      label: messages.expenseForm.paidBy,
+                      name: "payerId",
+                      value: model.form.values.payerId,
+                      items: people.map((m) => ({
+                        value: m.userId,
+                        label: m.userId === myId ? messages.expenseForm.paidByYou : m.name,
+                      })),
+                      onPicked: (value) => AddExpenseMessage.SelectedPayer({ value }),
+                    }),
+                    SelectField<AddExpenseMsg, SplitMode>(h, {
+                      key: "split-mode",
+                      inline: true,
+                      label: messages.split.mode,
+                      name: "splitMode",
+                      value: model.splitMode,
+                      items: SPLIT_MODE_OPTIONS,
+                      onPicked: (mode) => AddExpenseMessage.SelectedSplitMode({ mode }),
+                    }),
+                  ),
+                  FormMessage(h, payerError),
                   Stack(h, {
                     gap: "xs",
                     className: "rounded-md border border-surface-border bg-surface-canvas p-2.5",
@@ -940,6 +926,7 @@ export const AddExpenseDialog = Html.component({
                       value: formatMinor(targetBaseMinor, h.props.group.baseCurrency),
                     }),
                 ),
+                renderDateAndRepeat(h, h.props, model, validated.fields, h.reads.online),
               ],
             }),
             ...renderFooter(h, h.props, model, busy),

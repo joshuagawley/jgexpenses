@@ -59,7 +59,8 @@ test("a repeating expense paused or deleted as its dialog closes still shows", a
   const add = page.getByRole("dialog", { name: "Add expense" });
   await add.getByRole("textbox", { name: "Description" }).fill("Rent");
   await add.getByRole("textbox", { name: "Amount" }).fill("900");
-  await add.getByRole("button", { name: "Monthly" }).click();
+  await add.getByRole("combobox", { name: "Repeat" }).click();
+  await page.getByRole("option", { name: "Monthly" }).click();
   await add.getByRole("button", { name: "Save" }).click();
   await isActive(page);
   const url = "**/v1/groups/*/recurring-expenses/*";
