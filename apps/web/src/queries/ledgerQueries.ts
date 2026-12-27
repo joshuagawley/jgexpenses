@@ -110,6 +110,8 @@ export class PreviewSplitwiseQuery extends Query.Service<PreviewSplitwiseQuery>(
     success: SplitwisePreview,
     error: QueryError,
     staleTime: "5 minutes",
+    // Says which rows the group already has, so it must not outlast the dialog that asked.
+    idleTimeToLive: 0,
   },
 ) {
   static readonly layer = this.toLayer(
