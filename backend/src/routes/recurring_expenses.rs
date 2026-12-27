@@ -87,16 +87,19 @@ async fn require_rate(
     })
 }
 
-/// Records what a saved schedule already owes. The schedule is kept if this fails, and the
-/// daily run tries again.
-async fn record_after_saving(state: &AppState, group_id: Uuid, now: DateTime<Utc>) -> usize {
-    match state.record_due_for_group(group_id, now).await {
-        Ok(counts) => counts.expenses,
-        Err(err) => {
-            tracing::warn!(error = %err, %group_id, "recording due items after saving failed");
-            0
-        }
+/// Records what a saved schedule already owes, returning how many repeating expenses the group
+/// has gained since `seq`. Another member's sync may have recorded them first, and they count too.
+/// The schedule is kept if recording fails, and the daily run tries again.
+async fn record_after_saving(
+    state: &AppState,
+    group_id: Uuid,
+    seq: i64,
+    now: DateTime<Utc>,
+) -> Result<usize, ApiError> {
+    if let Err(err) = state.record_due_for_group(group_id, now).await {
+        tracing::warn!(error = %err, %group_id, "recording due items after saving failed");
     }
+    state.store.recurring_expenses_since(group_id, seq).await
 }
 
 #[utoipa::path(
@@ -164,10 +167,11 @@ pub async fn create_recurring_expense(
         start_date: req.start_date.unwrap_or_else(|| now.date_naive()),
         end_date: req.end_date,
     };
+    let seq = store.group_seq(group_id).await?;
     let id = store
         .create_recurring_expense(group_id, user.user_id, input, now)
         .await?;
-    let materialized_count = record_after_saving(&state, group_id, now).await;
+    let materialized_count = record_after_saving(&state, group_id, seq, now).await?;
     Ok((
         StatusCode::CREATED,
         Json(SavedRecurringExpenseResponse {
@@ -208,7 +212,8 @@ pub async fn update_recurring_expense(
         require_rate(&state, group_id, amount.currency, now).await?;
     }
     // Dates that have passed keep the old terms.
-    let before = state.record_due_for_group(group_id, now).await?;
+    let seq = store.group_seq(group_id).await?;
+    state.record_due_for_group(group_id, now).await?;
 
     let input = UpdateRecurringExpenseInput {
         description: req.description,
@@ -224,10 +229,10 @@ pub async fn update_recurring_expense(
     store
         .update_recurring_expense(group_id, id, user.user_id, input, now)
         .await?;
-    let after = record_after_saving(&state, group_id, now).await;
+    let materialized_count = record_after_saving(&state, group_id, seq, now).await?;
     Ok(Json(SavedRecurringExpenseResponse {
         recurring_expense: store.get_recurring_expense(group_id, id).await?,
-        materialized_count: before.expenses + after,
+        materialized_count,
     }))
 }
 

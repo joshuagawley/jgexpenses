@@ -8,7 +8,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{ListRecurringExpensesResponse, SavedRecurringExpenseResponse};
+use super::{ListRecurringExpensesResponse, SavedRecurringExpenseResponse, record_after_saving};
 use crate::{
     due_items::DueCounts,
     error::ApiError,
@@ -245,6 +245,22 @@ async fn missed_months_are_filled_in_once_on_their_own_dates(pool: PgPool) {
     let done = done.await.unwrap();
     assert_eq!(done.status, ScheduledSettlementStatus::Completed);
     assert_eq!(done.next_run_date, None);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn expenses_that_another_sync_recorded_first_are_still_counted(pool: PgPool) {
+    let flat = Flat::new(pool).await;
+    let store = &flat.state.store;
+    let before = store.group_seq(flat.group).await.unwrap();
+    let rent = flat.rent(Currency::GBP, TODAY);
+    flat.create(rent, TODAY).await.unwrap();
+    assert_eq!(flat.record(TODAY).await, 1);
+
+    let now = at(TODAY);
+    let count = |seq| record_after_saving(&flat.state, flat.group, seq, now);
+    assert_eq!(count(before).await.unwrap(), 1);
+    let after = store.group_seq(flat.group).await.unwrap();
+    assert_eq!(count(after).await.unwrap(), 0);
 }
 
 #[sqlx::test(migrations = "./migrations")]

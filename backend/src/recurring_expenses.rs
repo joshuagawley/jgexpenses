@@ -446,6 +446,34 @@ impl PgLedgerStore {
     }
 
     /// Changes later occurrences. Expenses already recorded stay as they are.
+    /// The last entry in a group's log.
+    pub async fn group_seq(&self, group_id: Uuid) -> Result<i64, ApiError> {
+        Ok(
+            sqlx::query_scalar("SELECT current_seq FROM groups WHERE id = $1")
+                .bind(group_id)
+                .fetch_one(self.pool())
+                .await?,
+        )
+    }
+
+    /// How many expenses schedules have added to a group's log after `seq`.
+    pub async fn recurring_expenses_since(
+        &self,
+        group_id: Uuid,
+        seq: i64,
+    ) -> Result<usize, ApiError> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM group_events
+             WHERE group_id = $1 AND seq > $2 AND kind = 'expense_created'
+               AND payload ->> 'recurring_expense_id' IS NOT NULL",
+        )
+        .bind(group_id)
+        .bind(seq)
+        .fetch_one(self.pool())
+        .await?;
+        Ok(usize::try_from(count).unwrap_or(0))
+    }
+
     pub async fn update_recurring_expense(
         &self,
         group_id: Uuid,
