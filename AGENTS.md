@@ -6,6 +6,7 @@
 - Commit incrementally in small, logical, self-contained units as each cohesive fix, refactor, or feature slice is completed and verified, rather than batching unrelated work into one giant commit at the end.
 - Keep each commit focused on a single concern with a concise conventional commit message (`feat(...)`, `fix(...)`, `ci(...)`, `chore(...)`, `docs(...)`).
 - Verify relevant checks and tests pass before committing; avoid committing broken or half-finished code.
+- `moon run web:ci` does not run the end-to-end tests. If you change web UI text, roles, labels, dialogs, or sync behaviour, search `apps/web/e2e` for the old text and run `moon run web:e2e` (needs a disposable `E2E_DATABASE_URL`) before committing. If you cannot run it, say so instead of calling the work verified.
 - Stage only the specific files belonging to the logical unit — never sweep unrelated pre-existing dirty or untracked files into a commit.
 
 ## Code Discovery (required)
