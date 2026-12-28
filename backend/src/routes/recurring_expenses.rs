@@ -4,9 +4,7 @@ use axum::{
     http::StatusCode,
 };
 use chrono::{DateTime, NaiveDate, Utc};
-use jgexpenses_domain::{
-    Currency, Money, Problem, RecurrenceFrequency, ScheduledSettlementStatus, SplitSpec,
-};
+use jgexpenses_domain::{Currency, Money, Problem, RecurrenceFrequency, SplitSpec};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -35,29 +33,6 @@ pub struct CreateRecurringExpenseRequest {
     pub start_date: Option<NaiveDate>,
     #[serde(default)]
     pub end_date: Option<NaiveDate>,
-}
-
-/// Absent fields are left alone. Changes apply to expenses not yet recorded.
-#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
-pub struct UpdateRecurringExpenseRequest {
-    #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default)]
-    pub paid_by: Option<Uuid>,
-    #[serde(default)]
-    pub original_amount: Option<Money>,
-    #[serde(default)]
-    pub split: Option<SplitSpec>,
-    #[serde(default)]
-    pub frequency: Option<RecurrenceFrequency>,
-    #[serde(default)]
-    pub start_date: Option<NaiveDate>,
-    #[serde(default)]
-    pub end_date: Option<NaiveDate>,
-    #[serde(default)]
-    pub clear_end_date: bool,
-    #[serde(default)]
-    pub status: Option<ScheduledSettlementStatus>,
 }
 
 #[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
@@ -196,7 +171,7 @@ pub async fn create_recurring_expense(
         ("group_id" = Uuid, Path, description = "Group identifier"),
         ("recurring_expense_id" = Uuid, Path, description = "Recurring expense identifier")
     ),
-    request_body = UpdateRecurringExpenseRequest,
+    request_body = UpdateRecurringExpenseInput,
     responses(
         (status = 200, description = "Recurring expense updated", body = SavedRecurringExpenseResponse),
         (status = 400, description = "Invalid recurring expense update", body = BadRequestBody),
@@ -209,29 +184,18 @@ pub async fn update_recurring_expense(
     State(state): State<AppState>,
     user: AuthenticatedUser,
     Path((group_id, id)): Path<(Uuid, Uuid)>,
-    Json(req): Json<UpdateRecurringExpenseRequest>,
+    Json(input): Json<UpdateRecurringExpenseInput>,
 ) -> Result<Json<SavedRecurringExpenseResponse>, ApiError> {
     let now = Utc::now();
     let store = &state.store;
     store.verify_group_member(group_id, user.user_id).await?;
-    if let Some(amount) = req.original_amount {
+    if let Some(amount) = input.original_amount {
         require_rate(&state, group_id, amount.currency, now).await?;
     }
     // Dates that have passed keep the old terms.
     let seq = store.group_seq(group_id).await?;
     state.record_due_for_group(group_id, now).await?;
 
-    let input = UpdateRecurringExpenseInput {
-        description: req.description,
-        paid_by: req.paid_by,
-        original_amount: req.original_amount,
-        split: req.split,
-        frequency: req.frequency,
-        start_date: req.start_date,
-        end_date: req.end_date,
-        clear_end_date: req.clear_end_date,
-        status: req.status,
-    };
     store
         .update_recurring_expense(group_id, id, user.user_id, input, now)
         .await?;

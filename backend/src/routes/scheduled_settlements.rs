@@ -4,7 +4,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
 };
 use chrono::{NaiveDate, Utc};
-use jgexpenses_domain::{RecurrenceFrequency, ScheduledSettlementStatus};
+use jgexpenses_domain::RecurrenceFrequency;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -40,28 +40,6 @@ pub struct CreateScheduledSettlementRequest {
 pub struct CreateScheduledSettlementResponse {
     pub scheduled_settlement: ScheduledSettlement,
     pub materialized_count: usize,
-}
-
-#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
-pub struct UpdateScheduledSettlementRequest {
-    #[serde(default)]
-    pub from_user: Option<Uuid>,
-    #[serde(default)]
-    pub to_user: Option<Uuid>,
-    #[serde(default)]
-    pub base_amount_minor: Option<i64>,
-    #[serde(default)]
-    pub note: Option<String>,
-    #[serde(default)]
-    pub frequency: Option<RecurrenceFrequency>,
-    #[serde(default)]
-    pub start_date: Option<NaiveDate>,
-    #[serde(default)]
-    pub end_date: Option<NaiveDate>,
-    #[serde(default)]
-    pub clear_end_date: bool,
-    #[serde(default)]
-    pub status: Option<ScheduledSettlementStatus>,
 }
 
 #[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
@@ -161,7 +139,7 @@ pub async fn create_scheduled_settlement(
         ("group_id" = Uuid, Path, description = "Group identifier"),
         ("schedule_id" = Uuid, Path, description = "Scheduled settlement identifier")
     ),
-    request_body = UpdateScheduledSettlementRequest,
+    request_body = UpdateScheduledSettlementInput,
     responses(
         (status = 200, description = "Scheduled settlement updated", body = UpdateScheduledSettlementResponse),
         (status = 400, description = "Invalid scheduled settlement update", body = BadRequestBody),
@@ -174,19 +152,8 @@ pub async fn update_scheduled_settlement(
     State(state): State<AppState>,
     user: AuthenticatedUser,
     Path((group_id, schedule_id)): Path<(Uuid, Uuid)>,
-    Json(req): Json<UpdateScheduledSettlementRequest>,
+    Json(input): Json<UpdateScheduledSettlementInput>,
 ) -> Result<Json<UpdateScheduledSettlementResponse>, ApiError> {
-    let input = UpdateScheduledSettlementInput {
-        from_user: req.from_user,
-        to_user: req.to_user,
-        base_amount_minor: req.base_amount_minor,
-        note: req.note,
-        frequency: req.frequency,
-        start_date: req.start_date,
-        end_date: req.end_date,
-        clear_end_date: req.clear_end_date,
-        status: req.status,
-    };
     let (scheduled_settlement, materialized_count) = state
         .store
         .update_scheduled_settlement(group_id, schedule_id, user.user_id, input, Utc::now())

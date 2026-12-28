@@ -7,6 +7,7 @@ use jgexpenses_domain::{
     Currency, DomainError, EventKind, FxSource, FxTable, GroupEvent, Money, Problem,
     RecurrenceFrequency, ScheduledSettlementStatus, SplitSpec,
 };
+use serde::Deserialize;
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow, types::Json};
 use uuid::Uuid;
 
@@ -49,8 +50,9 @@ pub struct CreateRecurringExpenseInput {
     pub end_date: Option<NaiveDate>,
 }
 
-/// Absent fields are left alone.
-#[derive(Debug, Clone, Default)]
+/// Absent fields are left alone. Changes apply to expenses not yet recorded.
+#[derive(Debug, Clone, Default, Deserialize, utoipa::ToSchema)]
+#[schema(as = UpdateRecurringExpenseRequest)]
 pub struct UpdateRecurringExpenseInput {
     pub description: Option<String>,
     pub paid_by: Option<Uuid>,
@@ -59,6 +61,7 @@ pub struct UpdateRecurringExpenseInput {
     pub frequency: Option<RecurrenceFrequency>,
     pub start_date: Option<NaiveDate>,
     pub end_date: Option<NaiveDate>,
+    #[serde(default)]
     pub clear_end_date: bool,
     pub status: Option<ScheduledSettlementStatus>,
 }

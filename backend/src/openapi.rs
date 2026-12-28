@@ -9,6 +9,7 @@ use utoipa::{Modify, OpenApi};
 use crate::error::{
     BadRequestBody, ConflictBody, ForbiddenBody, InternalBody, NotFoundBody, UnauthorizedBody,
 };
+use crate::recurring_expenses::UpdateRecurringExpenseInput;
 use crate::routes::auth::{
     AccountExportResponse, AuthConfigResponse, ExportedGroup, UpdateProfileRequest,
     UserProfileResponse,
@@ -20,17 +21,16 @@ use crate::routes::health::HealthResponse;
 use crate::routes::receipts::{ReceiptImageResponse, ReceiptResponse, UploadReceiptRequest};
 use crate::routes::recurring_expenses::{
     CreateRecurringExpenseRequest, ListRecurringExpensesResponse, SavedRecurringExpenseResponse,
-    UpdateRecurringExpenseRequest,
 };
 use crate::routes::scheduled_settlements::{
     CreateScheduledSettlementRequest, CreateScheduledSettlementResponse,
-    ListScheduledSettlementsResponse, UpdateScheduledSettlementRequest,
-    UpdateScheduledSettlementResponse,
+    ListScheduledSettlementsResponse, UpdateScheduledSettlementResponse,
 };
 use crate::routes::sync::{
     AddMemberRequest, CreateGroupRequest, CreateGroupResponse, CreateInviteRequest,
     ListGroupsResponse, ListInvitesResponse, RemoveMemberResponse, UpdateGroupRequest,
 };
+use crate::scheduled_settlements::UpdateScheduledSettlementInput;
 use crate::store::{
     BankInboxItem, GroupInvite, GroupSummary, MemberSummary, RecurringExpense, ScheduledSettlement,
 };
@@ -90,12 +90,12 @@ impl Modify for SecurityAddon {
         ListScheduledSettlementsResponse,
         CreateScheduledSettlementRequest,
         CreateScheduledSettlementResponse,
-        UpdateScheduledSettlementRequest,
+        UpdateScheduledSettlementInput,
         UpdateScheduledSettlementResponse,
         RecurringExpense,
         ListRecurringExpensesResponse,
         CreateRecurringExpenseRequest,
-        UpdateRecurringExpenseRequest,
+        UpdateRecurringExpenseInput,
         SavedRecurringExpenseResponse,
         BankInboxItem,
         BankInboxResponse,

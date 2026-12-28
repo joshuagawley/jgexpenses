@@ -4,6 +4,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use jgexpenses_domain::{
     EventKind, GroupEvent, Problem, RecurrenceFrequency, ScheduledSettlementStatus,
 };
+use serde::Deserialize;
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
 
@@ -33,7 +34,8 @@ pub struct CreateScheduledSettlementInput {
     pub end_date: Option<NaiveDate>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize, utoipa::ToSchema)]
+#[schema(as = UpdateScheduledSettlementRequest)]
 pub struct UpdateScheduledSettlementInput {
     pub from_user: Option<Uuid>,
     pub to_user: Option<Uuid>,
@@ -42,6 +44,7 @@ pub struct UpdateScheduledSettlementInput {
     pub frequency: Option<RecurrenceFrequency>,
     pub start_date: Option<NaiveDate>,
     pub end_date: Option<NaiveDate>,
+    #[serde(default)]
     pub clear_end_date: bool,
     pub status: Option<ScheduledSettlementStatus>,
 }
