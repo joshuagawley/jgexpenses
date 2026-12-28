@@ -26,7 +26,7 @@ test("repeats an expense, then edits, pauses and deletes the schedule", async ({
 
   // Megan can change it. What is already recorded stays as it was.
   await balances(megan)
-    .getByRole("button", { name: /Scheduled.*1 active/ })
+    .getByRole("button", { name: /Repeating & scheduled.*1 active/ })
     .click();
   const scheduled = megan.getByRole("dialog", { name: `Scheduled · ${group}` });
   await scheduled.getByRole("button", { name: "Edit" }).click();
@@ -45,5 +45,7 @@ test("repeats an expense, then edits, pauses and deletes the schedule", async ({
   await scheduled.getByRole("button", { name: "Done" }).click();
 
   await expect(megan.getByRole("button", { name: /Rent.*£900\.00/ })).toHaveCount(1);
-  await expect(balances(megan).getByRole("button", { name: /Scheduled.*Set up/ })).toBeVisible();
+  await expect(
+    balances(megan).getByRole("button", { name: /Repeating & scheduled.*Set up/ }),
+  ).toBeVisible();
 });

@@ -3,15 +3,19 @@ import { balances, groupWithTwoMembers, holdReplies } from "#e2e/support.ts";
 
 const openScheduled = async (page: Page, group: string) => {
   await balances(page)
-    .getByRole("button", { name: /Scheduled/ })
+    .getByRole("button", { name: /Repeating & scheduled/ })
     .click();
   return page.getByRole("dialog", { name: `Scheduled · ${group}` });
 };
 
 const isActive = (page: Page) =>
-  expect(balances(page).getByRole("button", { name: /Scheduled.*1 active/ })).toBeVisible();
+  expect(
+    balances(page).getByRole("button", { name: /Repeating & scheduled.*1 active/ }),
+  ).toBeVisible();
 const isUnused = (page: Page) =>
-  expect(balances(page).getByRole("button", { name: /Scheduled.*Set up/ })).toBeVisible();
+  expect(
+    balances(page).getByRole("button", { name: /Repeating & scheduled.*Set up/ }),
+  ).toBeVisible();
 
 test("a scheduled payment closed before it is saved, changed or deleted still shows", async ({
   page,
