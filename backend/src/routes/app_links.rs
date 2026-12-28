@@ -8,8 +8,10 @@ const ANDROID_PACKAGE: &str = "com.jgexpenses";
 
 /// SHA-256 fingerprints of the certificates that sign the Android app people install. Google Play
 /// signs it with its own key, not the upload key: Play Console → Test and release → App integrity.
-/// Until there is one here, Android opens invite links in the browser.
-const ANDROID_CERT_FINGERPRINTS: &[&str] = &[];
+/// These are public. If Google ever changes the key, add the new one and keep the old.
+const ANDROID_CERT_FINGERPRINTS: &[&str] = &[
+    "6B:A6:EB:91:04:6E:5C:17:4F:23:52:97:5F:B1:33:3C:E7:5B:41:06:35:E6:D7:3C:EA:6B:88:1E:E5:13:66:6C",
+];
 
 pub async fn apple_app_site_association() -> Json<Value> {
     Json(json!({
