@@ -42,12 +42,11 @@ jobs:
         run: |
           set -euo pipefail
           ARCHIVE_DIR="${RUNNER_TEMP}/ios-archive"
-          EXPORT_DIR="${RUNNER_TEMP}/ios-export"
           KEY_PATH="${RUNNER_TEMP}/AuthKey_${APPLE_API_KEY_ID}.p8"
           trap 'rm -f "${KEY_PATH}"' EXIT
 
-          rm -rf "${ARCHIVE_DIR}" "${EXPORT_DIR}"
-          mkdir -p "${ARCHIVE_DIR}" "${EXPORT_DIR}"
+          rm -rf "${ARCHIVE_DIR}"
+          mkdir -p "${ARCHIVE_DIR}"
           tar -xzf .release-ios/JGExpenses.xcarchive.tar.gz -C "${ARCHIVE_DIR}"
 
           if [[ "${APPLE_API_KEY_P8}" == *"BEGIN PRIVATE KEY"* ]]; then
@@ -57,19 +56,7 @@ jobs:
           fi
           chmod 600 "${KEY_PATH}"
 
-          # CI archives without signing, which leaves the entitlements out. The export signs with
-          # whatever the archived app already claims, so put them back first.
-          codesign --force --sign - --entitlements apps/ios/JGExpenses.entitlements \
-            "${ARCHIVE_DIR}/JGExpenses.xcarchive/Products/Applications/JGExpenses.app"
-
-          xcodebuild -exportArchive \
-            -archivePath "${ARCHIVE_DIR}/JGExpenses.xcarchive" \
-            -exportPath "${EXPORT_DIR}" \
-            -exportOptionsPlist apps/ios/ExportOptions.plist \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "${KEY_PATH}" \
-            -authenticationKeyID "${APPLE_API_KEY_ID}" \
-            -authenticationKeyIssuerID "${APPLE_API_ISSUER_ID}"
+          APPLE_API_KEY_PATH="${KEY_PATH}" apps/ios/upload.sh "${ARCHIVE_DIR}/JGExpenses.xcarchive"
 
       - name: Write deployment summary
         env:

@@ -123,6 +123,13 @@ tasks:
     options:
       cache: false
 
+  release:
+    description: 'Build a published release on this Mac and upload it to TestFlight: ios:release -- v1.2.3 [--no-upload]'
+    command: './release.sh'
+    options:
+      cache: false
+      runInCI: false
+
   archive-release:
     description: 'Create an unsigned Release .xcarchive for generic/platform=iOS (needs ios:build-core first)'
     script: |
