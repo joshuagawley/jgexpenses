@@ -77,7 +77,9 @@ const renderSidebarGroups = (
   }
   return NavList(h, {
     key: "sidebar-groups",
+    as: "div",
     ariaLabel: messages.pages.groups,
+    ariaLabelledBy: "sidebar-groups-heading",
     items: props.groups.map((grp) => {
       const isActive = isGroupView && props.activeGroupId === grp.groupId;
       const hasFailed = grp.failedItems.length > 0;
@@ -112,7 +114,6 @@ export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarP
   const isGroupView = props.route._tag === "Home" || props.route._tag === "Group";
 
   return h.aside
-    .attr("aria-label", messages.pages.primaryNavigation)
     .class("hidden flex-col lg:sticky lg:top-8 lg:flex lg:h-[calc(100dvh-4rem)] lg:self-start")
     .children(
       Text(h, {
@@ -121,76 +122,84 @@ export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarP
         className: "px-2.5 pt-1 pb-6 tracking-tight",
         children: "JGExpenses",
       }),
-      NavList(h, {
-        key: "sidebar-primary",
-        ariaLabel: messages.pages.mainViews,
-        items: [
-          {
-            href: AppRoute.All.href(),
-            label: messages.pages.allExpenses,
-            active: props.route._tag === "All",
-            leading: ListIcon(h, 16),
-          },
-          {
-            href: AppRoute.Inbox.href(),
-            label: messages.pages.bankInbox,
-            active: props.route._tag === "Inbox",
-            leading: InboxTrayIcon(h, 16, "text-bank-private-accent"),
-            badge:
-              props.inboxCount > 0
-                ? Badge(h, {
-                    tone: "info",
-                    tabular: true,
-                    children: String(props.inboxCount),
-                  })
-                : undefined,
-          },
-        ],
-      }),
-      Inline(h, {
-        justify: "between",
-        className: "px-2.5 pt-6 pb-2 text-small font-semibold text-text-secondary",
-        children: [
-          h.span.children(messages.pages.groups),
-          Button(h, {
-            variant: "link",
-            size: "sm",
-            className: "rounded-sm px-1.5 py-0.5 hover:bg-surface-subtle hover:no-underline",
-            onPress: GroupLedgerMessage.OpenedCreateGroupModal(),
-            children: messages.groups.addShort,
+      h.nav
+        .attr("aria-label", messages.pages.primaryNavigation)
+        .class("flex min-h-0 flex-1 flex-col")
+        .children(
+          NavList(h, {
+            key: "sidebar-primary",
+            as: "div",
+            ariaLabel: messages.pages.mainViews,
+            items: [
+              {
+                href: AppRoute.All.href(),
+                label: messages.pages.allExpenses,
+                active: props.route._tag === "All",
+                leading: ListIcon(h, 16),
+              },
+              {
+                href: AppRoute.Inbox.href(),
+                label: messages.pages.bankInbox,
+                active: props.route._tag === "Inbox",
+                leading: InboxTrayIcon(h, 16, "text-bank-private-accent"),
+                badge:
+                  props.inboxCount > 0
+                    ? Badge(h, {
+                        tone: "info",
+                        tabular: true,
+                        children: String(props.inboxCount),
+                      })
+                    : undefined,
+              },
+            ],
           }),
-        ],
-      }),
-      h.div
-        .class("min-h-0 flex-1 overflow-y-auto")
-        .children(renderSidebarGroups(h, props, isGroupView)),
-      h.div.class("mt-auto flex flex-col gap-2 pt-6").children(
-        props.online === false &&
-          h.div
-            .attr("role", "status")
-            .class("px-2.5")
-            .children(
-              StatusDot(h, {
-                tone: "warning",
-                label:
-                  (props.totalPendingCount ?? 0) > 0
-                    ? messages.sync.offlineUnsynced(props.totalPendingCount ?? 0)
-                    : messages.sync.offline,
+          Inline(h, {
+            justify: "between",
+            className: "px-2.5 pt-6 pb-2 text-small font-semibold text-text-secondary",
+            children: [
+              h.h2.attr("id", "sidebar-groups-heading").children(messages.pages.groups),
+              Button(h, {
+                variant: "link",
+                size: "sm",
+                className: "rounded-sm px-1.5 py-0.5 hover:bg-surface-subtle hover:no-underline",
+                onPress: GroupLedgerMessage.OpenedCreateGroupModal(),
+                children: messages.groups.addShort,
               }),
-            ),
-        NavList(h, {
-          key: "sidebar-settings",
-          ariaLabel: messages.pages.accountAndSettings,
-          items: [
-            {
-              href: AppRoute.Settings.href(),
-              label: messages.pages.settings,
-              active: props.route._tag === "Settings",
-              leading: SettingsIcon(h, 16),
-            },
-          ],
-        }),
-      ),
+            ],
+          }),
+          h.div
+            .class("min-h-0 flex-1 overflow-y-auto")
+            .children(renderSidebarGroups(h, props, isGroupView)),
+          h.div.class("mt-auto flex flex-col gap-2 pt-6").children(
+            props.online === false &&
+              h.div
+                .attr("role", "status")
+                .class("px-2.5")
+                .children(
+                  StatusDot(h, {
+                    tone: "warning",
+                    className: "tabular-nums lining-nums",
+                    label:
+                      (props.totalPendingCount ?? 0) > 0
+                        ? messages.sync.offlineUnsynced(props.totalPendingCount ?? 0)
+                        : messages.sync.offline,
+                  }),
+                ),
+            NavList(h, {
+              key: "sidebar-settings",
+              as: "div",
+              ariaLabel: messages.pages.accountAndSettings,
+              items: [
+                {
+                  href: AppRoute.Settings.href(),
+                  label: messages.pages.settings,
+                  active: props.route._tag === "Settings",
+                  leading: SettingsIcon(h, 16),
+                },
+              ],
+            }),
+          ),
+        ),
     );
 };
 
@@ -214,7 +223,7 @@ export const MobileTopBar = (h: Html.H<GroupLedgerMsg>, props: MobileTopBarProps
 
   return h.header
     .class(
-      "sticky top-0 z-20 flex min-h-[52px] items-center bg-surface-canvas px-4 pt-2 lg:hidden",
+      "sticky top-0 z-20 flex min-h-[52px] items-center bg-surface-canvas px-4 pt-[max(0.5rem,env(safe-area-inset-top))] lg:hidden",
       inGroupDetail ? "justify-between" : "justify-end",
     )
     .children(
@@ -318,7 +327,7 @@ export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSn
               StatusDot(h, {
                 tone: "warning",
                 label: messages.sync.includesUnsynced(group.pendingCount),
-                className: "mt-1.5",
+                className: "mt-1.5 tabular-nums lining-nums",
               }),
           ),
           Button(h, {
@@ -426,6 +435,7 @@ const renderMobileGroupRow = (h: Html.H<GroupLedgerMsg>, grp: GroupSnapshot) => 
           as: "div",
           variant: "small",
           tone: "secondary",
+          tabular: true,
           children: messages.counts.people(grp.members.length),
         }),
       ),

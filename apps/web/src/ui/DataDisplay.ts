@@ -84,7 +84,7 @@ export const KeyValueRow = <M, R = never>(
     .class(
       "flex items-center justify-between gap-3",
       sizeCls,
-      props.tabular === false ? "" : "tabular-nums",
+      props.tabular === false ? "" : "tabular-nums lining-nums",
       props.className ?? "",
     )
     .children(
@@ -133,7 +133,7 @@ export const Stat = <M>(h: Html.H<M>, props: StatProps) =>
       h.div.class("text-small text-text-secondary").children(props.label),
       h.div
         .class(
-          "mt-0.5 font-bold tracking-tight tabular-nums",
+          "mt-0.5 font-bold tracking-tight tabular-nums lining-nums",
           statSizeClass(props.size ?? "display"),
           statToneClass(props.tone ?? "primary"),
         )
@@ -141,12 +141,13 @@ export const Stat = <M>(h: Html.H<M>, props: StatProps) =>
     );
 
 export interface ListSectionHeaderProps {
+  readonly id?: string | undefined;
   readonly label: string;
   readonly className?: string | undefined;
 }
 
 export const ListSectionHeader = <M>(h: Html.H<M>, props: ListSectionHeaderProps) =>
-  h.h2
+  (props.id !== undefined ? h.h2.attr("id", props.id) : h.h2)
     .class(
       "border-b border-surface-hairline bg-surface-canvas px-4 py-1.5 text-small font-semibold text-text-secondary lg:px-6",
       props.className ?? "",

@@ -86,7 +86,7 @@ const renderUnsyncedNotice = <M>(
     opts.pendingCount > 0 &&
     Inline(h, {
       justify: "between",
-      className: "mt-2 text-small font-medium",
+      className: "mt-2 text-small font-medium tabular-nums lining-nums",
       children: [
         StatusDot(h, {
           tone: "warning",
@@ -131,7 +131,7 @@ const renderBreakdownLine = <M>(
       h.span.children(
         before,
         h.span
-          .class("font-semibold tabular-nums", isMe ? tone : "")
+          .class("font-semibold tabular-nums lining-nums", isMe ? tone : "")
           .children(formatMinor(b.amountMinor, currency)),
         after,
       ),
@@ -334,7 +334,7 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
               activeCount > 0
                 ? Badge(h, {
                     tone: "neutral",
-                    size: "xs",
+                    size: "sm",
                     tabular: true,
                     children: messages.balances.activeSchedules(activeCount),
                   })

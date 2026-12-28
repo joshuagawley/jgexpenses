@@ -110,10 +110,12 @@ struct GroupsView: View {
             .navigationTitle("Groups")
             .toolbar(removing: .sidebarToggle)
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Menu("Add group", systemImage: "plus") {
-                        Button("New group", systemImage: "plus") { isCreating = true }
-                        Button("Join with invite", systemImage: "link") { isJoining = true }
+                if !groups.isEmpty {
+                    ToolbarItem(placement: .primaryAction) {
+                        Menu("Add group", systemImage: "plus") {
+                            Button("New group", systemImage: "plus") { isCreating = true }
+                            Button("Join with invite", systemImage: "link") { isJoining = true }
+                        }
                     }
                 }
                 if !groups.isEmpty && (horizontalSizeClass != .regular || openId == nil) {

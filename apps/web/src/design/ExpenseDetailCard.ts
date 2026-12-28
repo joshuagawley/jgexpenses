@@ -19,6 +19,8 @@ import {
 
 export interface ExpenseDetailCardProps<M, R = never> {
   readonly entry: LedgerEntry;
+  /** Heading level for the entry title (`2` in the desktop rail, `3` inside the phone sheet). */
+  readonly headingLevel?: 2 | 3 | undefined;
   /** The way back from the right rail; the phone sheet has its own Close button. */
   readonly back?:
     | {
@@ -66,6 +68,39 @@ const renderScheduledMetaSection = <M>(h: Html.H<M>, entry: LedgerEntry) => {
   );
 };
 
+const formatPaidDisplay = (entry: LedgerEntry): string =>
+  entry.currency !== entry.baseCurrency
+    ? `${formatMinor(entry.amountMinor, entry.currency)} (${formatMinor(entry.baseAmountMinor, entry.baseCurrency)})`
+    : formatMinor(entry.amountMinor, entry.currency);
+
+const renderDetailTopBar = <M>(
+  h: Html.H<M>,
+  dayMonth: string,
+  back: ExpenseDetailCardProps<M>["back"],
+) =>
+  Inline(h, {
+    justify: "between",
+    gap: "sm-md",
+    className: "mb-3",
+    children: [
+      back !== undefined &&
+        Button(h, {
+          variant: "link",
+          size: "sm",
+          ...(back.ref !== undefined ? { element: h.button.ref(back.ref) } : {}),
+          onPress: back.onPress,
+          children: `← ${back.label}`,
+        }),
+      Text(h, {
+        variant: "small",
+        tone: "secondary",
+        tabular: true,
+        className: "shrink-0",
+        children: dayMonth,
+      }),
+    ],
+  });
+
 export const ExpenseDetailCard = <M, R = never>(
   h: Html.H<M>,
   props: ExpenseDetailCardProps<M, R>,
@@ -73,11 +108,7 @@ export const ExpenseDetailCard = <M, R = never>(
   const { entry } = props;
   const fxRate = fxRateLabel(entry);
   const { dayMonth } = formatDateParts(entry.isoDate);
-  const paidDisplay =
-    entry.currency !== entry.baseCurrency
-      ? `${formatMinor(entry.amountMinor, entry.currency)} (${formatMinor(entry.baseAmountMinor, entry.baseCurrency)})`
-      : formatMinor(entry.amountMinor, entry.currency);
-
+  const paidDisplay = formatPaidDisplay(entry);
   const zeroImpact = isZeroImpactExpense(entry);
   const impactTone = entry.impactType === "credit" ? "credit" : "debt";
   const impactLabel = expenseImpactLabel(entry);
@@ -85,29 +116,8 @@ export const ExpenseDetailCard = <M, R = never>(
   return Card(h, {
     padding: "md",
     children: [
-      Inline(h, {
-        justify: "between",
-        gap: "sm-md",
-        className: "mb-3",
-        children: [
-          props.back !== undefined &&
-            Button(h, {
-              variant: "link",
-              size: "sm",
-              ...(props.back.ref !== undefined ? { element: h.button.ref(props.back.ref) } : {}),
-              onPress: props.back.onPress,
-              children: `← ${props.back.label}`,
-            }),
-          Text(h, {
-            variant: "small",
-            tone: "secondary",
-            tabular: true,
-            className: "shrink-0",
-            children: dayMonth,
-          }),
-        ],
-      }),
-      Heading(h, { level: 3, children: entry.title }),
+      renderDetailTopBar(h, dayMonth, props.back),
+      Heading(h, { level: props.headingLevel ?? 3, children: entry.title }),
       Text(h, {
         as: "p",
         variant: "small",

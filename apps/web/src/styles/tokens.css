@@ -132,11 +132,13 @@
 @media (prefers-contrast: more) {
   :root:not([data-theme="dark"]) {
     --color-action-primary: #16306d;
+    --color-action-secondary-border: #334155;
     --color-bank-private-accent: #0c4a6e;
     --color-money-credit: #08505a;
     --color-money-debt: #8a2f05;
     --color-surface-border: #475569;
     --color-surface-hairline: #cbd5e1;
+    --color-surface-input-border: #334155;
     --color-sync-error: #941033;
     --color-sync-pending: #71310c;
     --color-sync-synced: #05523c;
@@ -148,11 +150,13 @@
 @media (prefers-color-scheme: dark) and (prefers-contrast: more) {
   :root:not([data-theme="light"]) {
     --color-action-primary: #1b43a8;
+    --color-action-secondary-border: #cbd5e1;
     --color-bank-private-accent: #38bdf8;
     --color-money-credit: #7fe3e6;
     --color-money-debt: #ffb38a;
     --color-surface-border: #cbd5e1;
     --color-surface-hairline: #2e3b54;
+    --color-surface-input-border: #cbd5e1;
     --color-sync-error: #fda4af;
     --color-sync-pending: #fbbf24;
     --color-sync-synced: #6ee7b7;
@@ -164,11 +168,13 @@
 @media (prefers-contrast: more) {
   [data-theme="dark"] {
     --color-action-primary: #1b43a8;
+    --color-action-secondary-border: #cbd5e1;
     --color-bank-private-accent: #38bdf8;
     --color-money-credit: #7fe3e6;
     --color-money-debt: #ffb38a;
     --color-surface-border: #cbd5e1;
     --color-surface-hairline: #2e3b54;
+    --color-surface-input-border: #cbd5e1;
     --color-sync-error: #fda4af;
     --color-sync-pending: #fbbf24;
     --color-sync-synced: #6ee7b7;

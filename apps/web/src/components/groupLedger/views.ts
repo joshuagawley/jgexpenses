@@ -416,6 +416,7 @@ const renderRightRail = (
     if (selectedEntry !== undefined) {
       content = ExpenseDetailCard(h, {
         entry: selectedEntry,
+        headingLevel: 2,
         back: {
           label: messages.balances.title,
           onPress: GroupLedgerMessage.SelectedEntry({ entryId: null }),
@@ -455,7 +456,9 @@ const renderRightRail = (
 
   return h.aside
     .attr("aria-label", messages.balances.andDetails)
-    .class("hidden flex-col gap-4 lg:sticky lg:top-8 lg:flex lg:self-start")
+    .class(
+      "hidden flex-col gap-4 lg:sticky lg:top-8 lg:flex lg:max-h-[calc(100dvh-4rem)] lg:self-start lg:overflow-y-auto",
+    )
     .children(content as Parameters<Html.H<GroupLedgerMsg>["aside"]["children"]>[number]);
 };
 

@@ -13,23 +13,33 @@
           "$description": "Inline links and action labels"
         }
       },
-      "action": {
-        "primary": {
-          "$type": "color",
-          "$value": "{color.navy.900}",
-          "$description": "Primary CTA fill"
-        }
-      },
       "surface": {
         "border": {
           "$type": "color",
           "$value": "{color.slate.600}",
           "$description": "Structural card and panel border"
         },
+        "inputBorder": {
+          "$type": "color",
+          "$value": "{color.slate.700}",
+          "$description": "Form field border"
+        },
         "hairline": {
           "$type": "color",
           "$value": "{color.slate.300}",
           "$description": "Row divider hairline inside cards"
+        }
+      },
+      "action": {
+        "primary": {
+          "$type": "color",
+          "$value": "{color.navy.900}",
+          "$description": "Primary CTA fill"
+        },
+        "secondaryBorder": {
+          "$type": "color",
+          "$value": "{color.slate.700}",
+          "$description": "Secondary button border"
         }
       },
       "money": {
@@ -82,23 +92,33 @@
           "$description": "Inline links and action labels"
         }
       },
-      "action": {
-        "primary": {
-          "$type": "color",
-          "$value": "{color.cobalt.700}",
-          "$description": "Primary CTA fill"
-        }
-      },
       "surface": {
         "border": {
           "$type": "color",
           "$value": "{color.slate.300}",
           "$description": "Structural card and panel border"
         },
+        "inputBorder": {
+          "$type": "color",
+          "$value": "{color.slate.300}",
+          "$description": "Form field border"
+        },
         "hairline": {
           "$type": "color",
           "$value": "{color.midnight.750}",
           "$description": "Row divider hairline inside cards"
+        }
+      },
+      "action": {
+        "primary": {
+          "$type": "color",
+          "$value": "{color.cobalt.700}",
+          "$description": "Primary CTA fill"
+        },
+        "secondaryBorder": {
+          "$type": "color",
+          "$value": "{color.slate.300}",
+          "$description": "Secondary button border"
         }
       },
       "money": {

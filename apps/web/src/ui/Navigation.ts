@@ -28,10 +28,55 @@ export interface NavListItem<M> extends NavItem<M> {
   readonly leading?: UiNode<M> | undefined;
 }
 
-export type NavListProps<M> = NavProps<NavListItem<M>>;
+export interface NavListProps<M> extends NavProps<NavListItem<M>> {
+  readonly as?: "nav" | "div" | undefined;
+  readonly ariaLabelledBy?: string | undefined;
+}
 
-export const NavList = <M>(h: Html.H<M>, props: NavListProps<M>) =>
-  NavigationLinks(h, {
+const renderNavLinkContent = <M>(h: Html.H<M>, item: NavListItem<M>) => {
+  const labelSpan = h.span.class("truncate").children(item.label);
+  if (item.badge !== undefined) {
+    return [
+      h.span.class("flex min-w-0 items-center gap-2.5").children(item.leading ?? false, labelSpan),
+      item.badge,
+    ];
+  }
+  return [item.leading ?? false, labelSpan];
+};
+
+const navLinkClass = <M>(item: NavListItem<M>) => [
+  NAV_LINK_BASE_CLS,
+  item.badge !== undefined ? "justify-between" : "gap-2.5",
+  navLinkStateClass(item.active),
+];
+
+export const NavList = <M>(h: Html.H<M>, props: NavListProps<M>) => {
+  if (props.as === "div") {
+    const listAttrs =
+      props.ariaLabelledBy !== undefined
+        ? { "aria-labelledby": props.ariaLabelledBy }
+        : { "aria-label": props.ariaLabel };
+    return h.div.class(props.className ?? "").children(
+      h.ul
+        .attrs(listAttrs)
+        .class("flex flex-col gap-0.5")
+        .children(
+          ...props.items.map((item) => {
+            const li = item.key !== undefined ? h.li.key(item.key) : h.li;
+            const link = h.a
+              .attr("href", item.href)
+              .attrs({
+                "aria-current": item.active ? "page" : undefined,
+                "data-active": item.active ? "" : undefined,
+              })
+              .class(...navLinkClass(item));
+            return li.children(link.children(...renderNavLinkContent(h, item)));
+          }),
+        ),
+    );
+  }
+
+  return NavigationLinks(h, {
     key: props.key,
     props: { orientation: "vertical" },
     view: (navigationLinks) =>
@@ -41,33 +86,18 @@ export const NavList = <M>(h: Html.H<M>, props: NavListProps<M>) =>
           navigationLinks.list(h.ul.class("flex flex-col gap-0.5")).children(
             props.items.map((item) => {
               const li = item.key !== undefined ? h.li.key(item.key) : h.li;
-              const labelSpan = h.span.class("truncate").children(item.label);
               const link = navigationLinks.link({
-                element: h.a
-                  .attr("href", item.href)
-                  .class(
-                    NAV_LINK_BASE_CLS,
-                    item.badge !== undefined ? "justify-between" : "gap-2.5",
-                    navLinkStateClass(item.active),
-                  ),
+                element: h.a.attr("href", item.href).class(...navLinkClass(item)),
                 active: item.active,
               });
               return navigationLinks
                 .item(li)
-                .children(
-                  item.badge !== undefined
-                    ? link.children(
-                        h.span
-                          .class("flex min-w-0 items-center gap-2.5")
-                          .children(item.leading ?? false, labelSpan),
-                        item.badge,
-                      )
-                    : link.children(item.leading ?? false, labelSpan),
-                );
+                .children(link.children(...renderNavLinkContent(h, item)));
             }),
           ),
         ),
   });
+};
 
 export interface TabBarItem<M> extends NavItem<M> {
   readonly icon: UiNode<M>;

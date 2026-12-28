@@ -150,6 +150,6 @@ export const MoneyText = <M>(h: Html.H<M>, props: MoneyTextProps) => {
     : primary;
 
   return h.span
-    .class("font-sans tabular-nums", toneClass(tone), props.className ?? "")
+    .class("font-sans tabular-nums lining-nums", toneClass(tone), props.className ?? "")
     .children(label);
 };

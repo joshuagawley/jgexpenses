@@ -34,6 +34,7 @@ const contrast = (one, other) => {
 };
 
 const SURFACES = ["surface.canvas", "surface.card", "surface.subtle"];
+const TINTED_BGS = ["sync.syncedBg", "sync.pendingBg", "sync.errorBg", "bank.privateBg"];
 
 /** What is drawn, on what, and the least contrast it needs. */
 const PAIRS = [
@@ -42,6 +43,7 @@ const PAIRS = [
     SURFACES,
     TEXT,
   ],
+  [["text.secondary"], TINTED_BGS, TEXT],
   [["money.credit", "money.debt", "money.neutral", "sync.pending", "sync.error"], SURFACES, TEXT],
   [["text.primary", "text.placeholder"], ["surface.input"], TEXT],
   [["text.primary"], ["action.secondaryBg"], TEXT],
@@ -89,12 +91,36 @@ const results = Object.entries({ light, dark }).flatMap(([themeName, theme]) => 
       ),
     ),
   ),
+  ...TINTED_BGS.map((bg) =>
+    measure(
+      hexOf(more[themeName], "text.secondary"),
+      hexOf(theme, bg),
+      MORE,
+      `${themeName}, increased contrast: text.secondary on ${bg}`,
+    ),
+  ),
   ...["surface.canvas", "surface.card"].map((bg) =>
     measure(
       hexOf(more[themeName], "surface.border"),
       hexOf(theme, bg),
       MORE,
       `${themeName}, increased contrast: surface.border on ${bg}`,
+    ),
+  ),
+  ...["surface.input", ...SURFACES].map((bg) =>
+    measure(
+      hexOf(more[themeName], "surface.inputBorder"),
+      hexOf(theme, bg),
+      MORE,
+      `${themeName}, increased contrast: surface.inputBorder on ${bg}`,
+    ),
+  ),
+  ...["action.secondaryBg", ...SURFACES].map((bg) =>
+    measure(
+      hexOf(more[themeName], "action.secondaryBorder"),
+      hexOf(theme, bg),
+      MORE,
+      `${themeName}, increased contrast: action.secondaryBorder on ${bg}`,
     ),
   ),
   ...[

@@ -49,15 +49,17 @@ const groupEntriesByMonth = (entries: readonly LedgerEntry[]): MonthGroup[] => {
 };
 
 const renderDateBlock = <M>(h: Html.H<M>, parts: EntryDate) =>
-  h.div.class("flex flex-col items-start leading-tight text-text-secondary tabular-nums").children(
-    Text(h, { weight: "normal", tone: "secondary", children: parts.day }),
-    Text(h, {
-      variant: "small",
-      weight: "normal",
-      tone: "secondary",
-      children: parts.monthShort,
-    }),
-  );
+  h.div
+    .class("flex flex-col items-start leading-tight text-text-secondary tabular-nums lining-nums")
+    .children(
+      Text(h, { weight: "normal", tone: "secondary", children: parts.day }),
+      Text(h, {
+        variant: "small",
+        weight: "normal",
+        tone: "secondary",
+        children: parts.monthShort,
+      }),
+    );
 
 /** E.g. "Megan paid £5.00". */
 export const whoPaid = (entry: LedgerEntry, amount: string): string =>
@@ -99,7 +101,7 @@ const renderLedgerRowShell = <M>(
   (opts.rowRef !== undefined ? h.button.ref(opts.rowRef.at(opts.entryId)) : h.button)
     .attr("type", "button")
     .class(
-      "grid min-h-[68px] w-full grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-3 border-b border-surface-hairline px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-surface-canvas lg:gap-4 lg:px-6",
+      "grid min-h-[68px] w-full grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-canvas lg:gap-4 lg:px-6",
       FOCUS_RING_INSET_CLS,
       opts.isSelected
         ? "bg-surface-subtle shadow-[inset_3px_0_0_var(--color-focus-ring)]"
@@ -133,13 +135,15 @@ const renderSettlementRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: Expen
         Text(h, { as: "div", weight: "semibold", truncate: true, children: entry.title }),
         hasMeta &&
           h.div
-            .class("mt-0.5 flex flex-wrap items-center gap-x-1.5 text-small text-text-secondary")
+            .class(
+              "mt-0.5 flex flex-wrap items-center gap-x-1.5 text-small text-text-secondary tabular-nums lining-nums",
+            )
             .children(
               metaParts.length > 0 && h.span.children(metaParts.join(" · ")),
               renderUnsyncedBadge(h, entry.unsynced),
             ),
       ),
-    trailing: h.div.class("shrink-0 text-right leading-snug tabular-nums").children(
+    trailing: h.div.class("shrink-0 text-right leading-snug tabular-nums lining-nums").children(
       Text(h, { as: "div", variant: "small", tone: "secondary", children: messages.entry.settled }),
       Text(h, {
         as: "div",
@@ -183,7 +187,7 @@ const renderExpenseRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseL
         Text(h, { as: "div", weight: "semibold", truncate: true, children: entry.title }),
         h.div
           .class(
-            "mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-small text-text-secondary tabular-nums",
+            "mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-small text-text-secondary tabular-nums lining-nums",
           )
           .children(
             h.span.children(metaParts.join(" · ")),
@@ -192,7 +196,7 @@ const renderExpenseRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseL
               StatusDot(h, { tone: "warning", label: messages.ledger.checkShares, nowrap: true }),
           ),
       ),
-    trailing: h.div.class("shrink-0 text-right leading-snug tabular-nums").children(
+    trailing: h.div.class("shrink-0 text-right leading-snug tabular-nums lining-nums").children(
       Text(h, {
         as: "div",
         variant: "small",
@@ -237,13 +241,27 @@ export const ExpenseList = <M>(h: Html.H<M>, props: ExpenseListProps<M>) => {
   const groups = groupEntriesByMonth(props.entries);
 
   return h.div.children(
-    ...groups.flatMap((group) => [
-      ListSectionHeader(h, { label: group.monthYear }),
-      ...group.items.map((item) =>
-        item.entry.kind === "settlement"
-          ? renderSettlementRow(h, item, props)
-          : renderExpenseRow(h, item, props),
-      ),
-    ]),
+    ...groups.map((group) => {
+      const headingId = `ledger-month-${group.monthYear.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-")}`;
+      return h.section
+        .key(group.monthYear)
+        .attr("aria-labelledby", headingId)
+        .class("group/month")
+        .children(
+          ListSectionHeader(h, { id: headingId, label: group.monthYear }),
+          h.ul.children(
+            ...group.items.map((item) =>
+              h.li
+                .key(item.entry.id)
+                .class("border-b border-surface-hairline last:group-last/month:border-b-0")
+                .children(
+                  item.entry.kind === "settlement"
+                    ? renderSettlementRow(h, item, props)
+                    : renderExpenseRow(h, item, props),
+                ),
+            ),
+          ),
+        );
+    }),
   );
 };

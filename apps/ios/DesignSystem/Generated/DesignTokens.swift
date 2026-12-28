@@ -95,11 +95,13 @@ public enum DesignTokens {
 
     public enum LightContrast {
         public static let actionPrimary = Color(red: 0.086, green: 0.188, blue: 0.427, opacity: 1) /** Primary CTA fill */
+        public static let actionSecondaryBorder = Color(red: 0.200, green: 0.255, blue: 0.333, opacity: 1) /** Secondary button border */
         public static let bankPrivateAccent = Color(red: 0.047, green: 0.290, blue: 0.431, opacity: 1) /** Private bank inbox text */
         public static let moneyCredit = Color(red: 0.031, green: 0.314, blue: 0.353, opacity: 1) /** Amount owed to the current user or lent */
         public static let moneyDebt = Color(red: 0.541, green: 0.184, blue: 0.020, opacity: 1) /** Amount owed by the current user or borrowed */
         public static let surfaceBorder = Color(red: 0.278, green: 0.333, blue: 0.412, opacity: 1) /** Structural card and panel border */
         public static let surfaceHairline = Color(red: 0.796, green: 0.835, blue: 0.882, opacity: 1) /** Row divider hairline inside cards */
+        public static let surfaceInputBorder = Color(red: 0.200, green: 0.255, blue: 0.333, opacity: 1) /** Form field border */
         public static let syncError = Color(red: 0.580, green: 0.063, blue: 0.200, opacity: 1) /** Sync or validation error text */
         public static let syncPending = Color(red: 0.443, green: 0.192, blue: 0.047, opacity: 1) /** Unsynced outbox text */
         public static let syncSynced = Color(red: 0.020, green: 0.322, blue: 0.235, opacity: 1) /** Synced status text */
@@ -109,11 +111,13 @@ public enum DesignTokens {
 
     public enum DarkContrast {
         public static let actionPrimary = Color(red: 0.106, green: 0.263, blue: 0.659, opacity: 1) /** Primary CTA fill */
+        public static let actionSecondaryBorder = Color(red: 0.796, green: 0.835, blue: 0.882, opacity: 1) /** Secondary button border */
         public static let bankPrivateAccent = Color(red: 0.220, green: 0.741, blue: 0.973, opacity: 1) /** Private bank inbox text */
         public static let moneyCredit = Color(red: 0.498, green: 0.890, blue: 0.902, opacity: 1) /** Amount owed to the current user or lent */
         public static let moneyDebt = Color(red: 1.000, green: 0.702, blue: 0.541, opacity: 1) /** Amount owed by the current user or borrowed */
         public static let surfaceBorder = Color(red: 0.796, green: 0.835, blue: 0.882, opacity: 1) /** Structural card and panel border */
         public static let surfaceHairline = Color(red: 0.180, green: 0.231, blue: 0.329, opacity: 1) /** Row divider hairline inside cards */
+        public static let surfaceInputBorder = Color(red: 0.796, green: 0.835, blue: 0.882, opacity: 1) /** Form field border */
         public static let syncError = Color(red: 0.992, green: 0.643, blue: 0.686, opacity: 1) /** Sync or validation error text */
         public static let syncPending = Color(red: 0.984, green: 0.749, blue: 0.141, opacity: 1) /** Unsynced outbox text */
         public static let syncSynced = Color(red: 0.431, green: 0.906, blue: 0.718, opacity: 1) /** Synced status text */

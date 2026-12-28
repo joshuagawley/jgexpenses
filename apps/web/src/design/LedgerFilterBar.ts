@@ -142,7 +142,13 @@ export const LedgerFilterBar = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>)
             "aria-expanded": props.open ? "true" : "false",
             ...(props.open ? { "aria-controls": PANEL_ID } : {}),
           })
-          .class(buttonClasses({ variant: "secondary", touchTarget: true, className: "shrink-0" }))
+          .class(
+            buttonClasses({
+              variant: "secondary",
+              touchTarget: true,
+              className: "shrink-0 tabular-nums",
+            }),
+          )
           .on("click", props.onToggle)
           .children(count > 0 ? messages.ledger.filtersOn(count) : messages.ledger.filters),
       ),

@@ -129,6 +129,7 @@ internal val LightContrast = Light.copy(
     syncSynced = DesignTokens.LightContrast.syncSynced,
     surfaceBorder = DesignTokens.LightContrast.surfaceBorder,
     surfaceHairline = DesignTokens.LightContrast.surfaceHairline,
+    actionSecondaryBorder = DesignTokens.LightContrast.actionSecondaryBorder,
     syncPending = DesignTokens.LightContrast.syncPending,
     syncError = DesignTokens.LightContrast.syncError,
 )
@@ -144,6 +145,7 @@ internal val DarkContrast = Dark.copy(
     syncSynced = DesignTokens.DarkContrast.syncSynced,
     surfaceBorder = DesignTokens.DarkContrast.surfaceBorder,
     surfaceHairline = DesignTokens.DarkContrast.surfaceHairline,
+    actionSecondaryBorder = DesignTokens.DarkContrast.actionSecondaryBorder,
     syncPending = DesignTokens.DarkContrast.syncPending,
     syncError = DesignTokens.DarkContrast.syncError,
 )
@@ -211,6 +213,7 @@ internal val LightContrastScheme = LightScheme.copy(
     secondary = DesignTokens.LightContrast.actionPrimary,
     onSecondaryContainer = DesignTokens.LightContrast.textLink,
     onSurfaceVariant = DesignTokens.LightContrast.textSecondary,
+    outline = DesignTokens.LightContrast.surfaceInputBorder,
     outlineVariant = DesignTokens.LightContrast.surfaceBorder,
     error = DesignTokens.LightContrast.syncError,
 )
@@ -220,6 +223,7 @@ internal val DarkContrastScheme = DarkScheme.copy(
     secondary = DesignTokens.DarkContrast.textLink,
     onSecondaryContainer = DesignTokens.DarkContrast.textLink,
     onSurfaceVariant = DesignTokens.DarkContrast.textSecondary,
+    outline = DesignTokens.DarkContrast.surfaceInputBorder,
     outlineVariant = DesignTokens.DarkContrast.surfaceBorder,
     error = DesignTokens.DarkContrast.syncError,
     inversePrimary = DesignTokens.DarkContrast.textLink,

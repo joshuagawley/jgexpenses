@@ -542,6 +542,7 @@ fun AllExpensesScreen(
                                             group.name,
                                         ),
                                         color = colors.of(line.direction),
+                                        style = MaterialTheme.typography.bodyMedium.tabular,
                                     )
                                 },
                                 trailingContent = {
