@@ -16,4 +16,4 @@ Debug builds talk to `http://localhost:8080` (`moon run backend:dev`) and releas
 
 Text is in `JGExpenses/Localizable.xcstrings`, which `moon run ios:strings` fills from the code. Tests fail when the two differ, and on text that is not localisable. To find layouts that longer words break, run with the launch arguments `-NSDoubleLocalizedStrings YES`.
 
-The app does what the web app does, except that it cannot be opened by an invite link: paste the link or its code under Groups → Join with invite.
+The app does what the web app does. Invite links (`https://jgexpenses.joshuagawley.com/join/…`) open it, and an invite opened while signed out is kept until after sign-in. Links are matched against the production site, so builds that talk to another server need the link or its code pasted under Groups → Join with invite. See [Invite links](../../docs/DEPLOY_MOBILE.md#invite-links) for the setup.

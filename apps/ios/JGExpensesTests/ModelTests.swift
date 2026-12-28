@@ -604,9 +604,35 @@ struct LedgerFilterTests {
 
 struct GroupTests {
     @Test func readsInviteLinksAndCodes() {
-        #expect(InviteLink.code(in: " https://x.example/#/join/AB-12 ") == "AB-12")
+        for link in ["join/AB-12", "#/join/AB-12", "join/AB-12/", "join/AB-12?utm_source=chat"] {
+            #expect(InviteLink.code(in: " https://x.example/\(link) ") == "AB-12")
+        }
+        #expect(InviteLink.code(in: InviteLink.url(code: "AB-12", origin: "https://x.example")) == "AB-12")
         #expect(InviteLink.code(in: "AB12") == "AB12")
-        for text in ["", "https://x.example/", "two words"] { #expect(InviteLink.code(in: text) == nil) }
+        for text in ["", "https://x.example/", "https://x.example/join/", "two words"] {
+            #expect(InviteLink.code(in: text) == nil)
+        }
+    }
+
+    @MainActor
+    @Test func keepsAnOpenedInviteUntilItIsAnswered() throws {
+        let suite = "com.jgexpenses.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func launch() -> AppModel { AppModel(app: FailingApp(kind: "NetworkError"), defaults: defaults) }
+
+        let model = launch()
+        model.open(try #require(URL(string: "https://x.example/settings")))
+        #expect(model.pendingInvite == nil)
+        model.open(try #require(URL(string: "https://x.example/join/AB-12")))
+        #expect(model.pendingInvite?.code == "AB-12")
+
+        let relaunched = launch()
+        #expect(relaunched.pendingInvite?.code == "AB-12")
+        relaunched.closeInvite(PendingInvite(code: "an-earlier-one"))
+        #expect(launch().pendingInvite?.code == "AB-12")
+        relaunched.closeInvite(PendingInvite(code: "AB-12"))
+        #expect(launch().pendingInvite == nil)
     }
 
     @Test func matchesSplitwiseNames() {

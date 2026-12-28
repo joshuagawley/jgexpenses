@@ -33,16 +33,23 @@ extension Member {
 }
 
 enum InviteLink {
-    /// The web app's page for joining with `code`.
-    static func url(code: String, origin: String) -> String { "\(origin)/#/join/\(code)" }
+    /// The web app's page for joining with `code`, which opens this app where it is installed.
+    static func url(code: String, origin: String) -> String { "\(origin)/join/\(code)" }
 
-    /// The code in a pasted invite link, or in the text itself.
+    /// The code in an invite link, or in the text itself.
     static func code(in text: String) -> String? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let tail = text.range(of: "/join/").map { text[$0.upperBound...] } ?? text[...]
+        // Whatever the link was sent through may have added a query.
+        let tail = text.range(of: "/join/").map { text[$0.upperBound...].prefix { !"/?#".contains($0) } } ?? text[...]
         let code = tail.prefix { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
         return code.isEmpty || code.count != tail.count ? nil : String(code)
     }
+}
+
+/// An invite link that was opened, kept until the user joins or declines.
+struct PendingInvite: Identifiable, Equatable {
+    let code: String
+    var id: String { code }
 }
 
 enum SplitwiseMembers {

@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct GroupsView: View {
+    /// An invite link that opened the app, to join with.
+    @Binding var invite: PendingInvite?
     @Environment(AppModel.self) private var model
     @State private var openId: String?
     @State private var isCreating = false
@@ -58,6 +60,7 @@ struct GroupsView: View {
             }
             .sheet(isPresented: $isCreating) { CreateGroupSheet { openId = $0 } }
             .sheet(isPresented: $isJoining) { JoinGroupSheet { openId = $0 } }
+            .sheet(item: $invite) { invite in JoinGroupSheet(code: invite.code) { openId = $0 } }
             // Leaving or deleting the open group returns to the list.
             .onChange(of: groups.map(\.id)) { _, ids in
                 if let open = openId, !ids.contains(open) { openId = nil }

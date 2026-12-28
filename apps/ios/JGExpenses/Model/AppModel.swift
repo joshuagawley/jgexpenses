@@ -12,11 +12,30 @@ final class AppModel {
     var failure: Failure?
     /// Something just done, shown for a few seconds without getting in the way.
     private(set) var banner: Banner?
+    /// Saved, because signing in means leaving for the email with the code, and the app may not be
+    /// running by the time the user is back.
+    private(set) var pendingInvite: PendingInvite? {
+        didSet { defaults.set(pendingInvite?.code, forKey: Self.inviteKey) }
+    }
 
     @ObservationIgnored private let app: any MobileAppProtocol
+    @ObservationIgnored private let defaults: UserDefaults
+    private static let inviteKey = "pending-invite"
 
-    init(app: any MobileAppProtocol) {
+    init(app: any MobileAppProtocol, defaults: UserDefaults = .standard) {
         self.app = app
+        self.defaults = defaults
+        pendingInvite = defaults.string(forKey: Self.inviteKey).map(PendingInvite.init)
+    }
+
+    /// Takes a link that opened the app.
+    func open(_ url: URL) {
+        if let code = InviteLink.code(in: url.absoluteString) { pendingInvite = PendingInvite(code: code) }
+    }
+
+    /// Forgets `invite`, unless another link has replaced it.
+    func closeInvite(_ invite: PendingInvite) {
+        if pendingInvite == invite { pendingInvite = nil }
     }
 
     func group(_ id: String) -> Group? {

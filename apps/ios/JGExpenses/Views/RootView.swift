@@ -21,6 +21,7 @@ struct RootView: View {
             }
         }
         .tint(Theme.link)
+        .onOpenURL { model.open($0) }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             await model.becameActive()
@@ -36,17 +37,42 @@ struct RootView: View {
 }
 
 private struct MainTabs: View {
+    private enum Destination { case groups, activity, inbox, settings }
+
     @Environment(AppModel.self) private var model
+    @State private var destination = Destination.groups
+    /// The invite on screen.
+    @State private var invite: PendingInvite?
 
     var body: some View {
-        TabView {
-            Tab("Groups", systemImage: "person.2") { GroupsView().banner() }
-            Tab("Activity", systemImage: "list.bullet") { AllExpensesView().banner() }
-            Tab("Inbox", systemImage: "tray") { InboxView().banner() }
+        TabView(selection: $destination) {
+            Tab("Groups", systemImage: "person.2", value: .groups) { GroupsView(invite: $invite).banner() }
+            Tab("Activity", systemImage: "list.bullet", value: .activity) { AllExpensesView().banner() }
+            Tab("Inbox", systemImage: "tray", value: .inbox) { InboxView().banner() }
                 .badge(model.workspace?.bankInbox.count ?? 0)
-            Tab("Settings", systemImage: "gearshape") { SettingsView().banner() }
+            Tab("Settings", systemImage: "gearshape", value: .settings) { SettingsView().banner() }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .task(id: model.pendingInvite) {
+            guard let pending = model.pendingInvite else { return }
+            // Changing tabs closes what is open over them, which may hold something not saved yet.
+            while Self.isCovered {
+                guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+            }
+            destination = .groups
+            invite = pending
+        }
+        .onChange(of: invite) { old, new in
+            if new == nil, let old { model.closeInvite(old) }
+        }
+    }
+
+    /// Whether a sheet, a picker or the camera is open over the tabs. Failures are in a window of their own.
+    private static var isCovered: Bool {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .contains { $0.windowLevel == .normal && $0.rootViewController?.presentedViewController != nil }
     }
 }
 

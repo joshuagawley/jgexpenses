@@ -57,6 +57,11 @@ jobs:
           fi
           chmod 600 "${KEY_PATH}"
 
+          # CI archives without signing, which leaves the entitlements out. The export signs with
+          # whatever the archived app already claims, so put them back first.
+          codesign --force --sign - --entitlements apps/ios/JGExpenses.entitlements \
+            "${ARCHIVE_DIR}/JGExpenses.xcarchive/Products/Applications/JGExpenses.app"
+
           xcodebuild -exportArchive \
             -archivePath "${ARCHIVE_DIR}/JGExpenses.xcarchive" \
             -exportPath "${EXPORT_DIR}" \

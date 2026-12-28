@@ -33,8 +33,16 @@ struct CreateGroupSheet: View {
 
 struct JoinGroupSheet: View {
     let onOpen: (String) -> Void
+    private let isInvited: Bool
     @Environment(AppModel.self) private var model
-    @State private var text = ""
+    @State private var text: String
+
+    /// `code` is from an invite link that opened the app, if one did.
+    init(code: String = "", onOpen: @escaping (String) -> Void) {
+        self.onOpen = onOpen
+        isInvited = !code.isEmpty
+        _text = State(initialValue: code)
+    }
 
     var body: some View {
         FormSheet(
@@ -50,12 +58,14 @@ struct JoinGroupSheet: View {
                 TextField("Invite link or code", text: $text)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                PasteButton(payloadType: String.self) { pasted in
-                    Task { @MainActor in text = pasted.first ?? "" }
+                if !isInvited {
+                    PasteButton(payloadType: String.self) { pasted in
+                        Task { @MainActor in text = pasted.first ?? "" }
+                    }
+                    .tint(Theme.action)
                 }
-                .tint(Theme.action)
             } footer: {
-                Text("Paste the invite someone sent you.")
+                Text(isInvited ? "Join the group you were invited to." : "Paste the invite someone sent you.")
             }
         }
     }

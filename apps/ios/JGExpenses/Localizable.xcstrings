@@ -988,6 +988,9 @@
     "Join group" : {
 
     },
+    "Join the group you were invited to." : {
+
+    },
     "Join with invite" : {
 
     },
@@ -1434,6 +1437,9 @@
           }
         }
       }
+    },
+    "Sign in to join the group you were invited to." : {
+
     },
     "Sign out" : {
 

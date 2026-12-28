@@ -29,11 +29,18 @@ struct SignInView: View {
                         .autocorrectionDisabled()
                 }
             } header: {
-                Text("JGExpenses")
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(Theme.textPrimary)
-                    .textCase(nil)
-                    .padding(.bottom, DesignTokens.spacingMd)
+                VStack(alignment: .leading, spacing: DesignTokens.spacingSm) {
+                    Text("JGExpenses")
+                        .font(.largeTitle.bold())
+                        .foregroundStyle(Theme.textPrimary)
+                    if model.pendingInvite != nil {
+                        Text("Sign in to join the group you were invited to.")
+                            .font(.body)
+                            .foregroundStyle(Theme.textPrimary)
+                    }
+                }
+                .textCase(nil)
+                .padding(.bottom, DesignTokens.spacingMd)
             } footer: {
                 Text(
                     codeSent
