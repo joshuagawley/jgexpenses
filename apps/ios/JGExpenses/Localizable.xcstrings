@@ -236,6 +236,29 @@
         }
       }
     },
+    "%lld people" : {
+      "comment" : "Member count shown on a group row.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld person"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld people"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld rows already here will be skipped." : {
       "localizations" : {
         "en" : {

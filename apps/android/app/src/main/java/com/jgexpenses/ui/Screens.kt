@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,12 +13,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -35,15 +39,18 @@ import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.jgexpenses.R
@@ -52,6 +59,7 @@ import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.AppState
 import com.jgexpenses.model.AuthMode
 import com.jgexpenses.model.BreakdownLine
+import com.jgexpenses.model.CurrencyTotals
 import com.jgexpenses.model.FailedItem
 import com.jgexpenses.model.Group
 import com.jgexpenses.model.Impact
@@ -80,6 +88,7 @@ private fun Modifier.leadingEdgeRule(color: Color) = drawBehind {
 fun GroupsScreen(
     model: AppModel,
     groups: List<Group>,
+    totals: List<CurrencyTotals>,
     unreadableGroupIds: List<String>,
     /** The group shown beside this list, if one is. */
     openGroupId: String?,
@@ -88,26 +97,89 @@ fun GroupsScreen(
     onOpen: (Group) -> Unit,
 ) = LazyColumn(
     Modifier.listWidth(),
-    contentPadding = PaddingValues(bottom = DesignTokens.spacingLg),
+    contentPadding = PaddingValues(bottom = 88.dp),
 ) {
     troubles(model, groups, groups.filter { it.groupId in unreadableGroupIds })
     if (groups.isEmpty()) {
         item(key = "empty") {
-            LedgerCard(Modifier.padding(DesignTokens.spacingMd)) {
+            Box(
+                Modifier.fillParentMaxSize().padding(DesignTokens.spacingLg),
+                contentAlignment = Alignment.Center,
+            ) {
                 Column(
-                    Modifier.padding(DesignTokens.spacingMd),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
                 ) {
+                    Box(
+                        Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.secondaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_group),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.groups_empty_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = DesignTokens.spacingSm),
+                    )
                     Text(
                         stringResource(R.string.groups_empty),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(bottom = DesignTokens.spacingSm),
                     )
-                    Button(onCreate, colors = primaryButtonColors()) { Text(stringResource(R.string.group_new)) }
-                    TextButton(onJoin) { Text(stringResource(R.string.group_join_with_invite)) }
+                    Button(
+                        onCreate,
+                        colors = primaryButtonColors(),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(stringResource(R.string.group_new)) }
+                    TextButton(
+                        onJoin,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(stringResource(R.string.group_join_with_invite)) }
                 }
             }
         }
     } else {
+        if (groups.size > 1) {
+            item(key = "overall-totals-header") {
+                SectionHeader(stringResource(R.string.balances_overall))
+            }
+            item(key = "overall-totals-card") {
+                val colors = LocalLedgerColors.current
+                LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingXs)) {
+                    if (totals.isEmpty()) {
+                        LabeledRow(stringResource(R.string.balance_all_settled_everywhere)) {}
+                    } else {
+                        totals.forEachIndexed { totalIndex, currencyTotal ->
+                            val lines = listOf(
+                                Triple(stringResource(R.string.balance_you_are_owed), currencyTotal.owedMinor, Impact.Credit),
+                                Triple(stringResource(R.string.balance_you_owe), currencyTotal.oweMinor, Impact.Debt),
+                            )
+                            lines.forEach { (label, minor, impact) ->
+                                LabeledRow(label) {
+                                    MoneyText(
+                                        minor,
+                                        currencyTotal.currency,
+                                        colors.of(if (minor == 0L) Impact.Settled else impact),
+                                    )
+                                }
+                            }
+                            if (totalIndex < totals.lastIndex) HairlineDivider()
+                        }
+                    }
+                }
+            }
+        }
         item(key = "groups-card") {
             val selectedBarColor = MaterialTheme.colorScheme.primary
             val selectedContainer = MaterialTheme.colorScheme.secondaryContainer
@@ -126,6 +198,15 @@ fun GroupsScreen(
                         leading = {
                             Column {
                                 Text(group.name, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    pluralStringResource(
+                                        R.plurals.group_member_count,
+                                        group.members.size,
+                                        group.members.size,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
                                 UnsyncedNote(group.pendingCount)
                                 if (group.failedItems.isNotEmpty()) {
                                     Text(
@@ -212,13 +293,14 @@ fun GroupScreen(
                                 )
                             }
                             UnsyncedNote(group.pendingCount)
-                            OutlinedButton(
-                                onClick = onSettle,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                enabled = canSettle,
-                                colors = secondaryButtonColors(),
-                                border = secondaryButtonBorder(canSettle),
-                            ) { Text(stringResource(R.string.settle_title)) }
+                            if (canSettle) {
+                                OutlinedButton(
+                                    onClick = onSettle,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    colors = secondaryButtonColors(),
+                                    border = secondaryButtonBorder(),
+                                ) { Text(stringResource(R.string.settle_title)) }
+                            }
                         }
                         HairlineDivider()
                         LabeledRow(
@@ -414,7 +496,7 @@ fun AllExpensesScreen(
     val shown = remember(entries, filter) { filter.matches(entries) }
     LazyColumn(
         Modifier.listWidth(),
-        contentPadding = PaddingValues(bottom = DesignTokens.spacingLg),
+        contentPadding = PaddingValues(bottom = 88.dp),
     ) {
         // While searching, the results come first.
         if (filter.text.isBlank()) {

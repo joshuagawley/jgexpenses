@@ -543,7 +543,8 @@ export const SelectField = <M, V extends string = string>(
   });
 
 export interface NativeSelectProps<M> {
-  readonly ariaLabel: string;
+  readonly id?: string | undefined;
+  readonly ariaLabel?: string | undefined;
   readonly name?: string | undefined;
   readonly value: string;
   readonly options: readonly SelectOption[];
@@ -553,11 +554,18 @@ export interface NativeSelectProps<M> {
 }
 
 export const NativeSelect = <M>(h: Html.H<M>, props: NativeSelectProps<M>) => {
-  let builder = h.select.attr("aria-label", props.ariaLabel);
-  if (props.name !== undefined) {
-    builder = builder.attr("name", props.name);
+  const attrs: Record<string, string> = {};
+  if (props.id !== undefined) {
+    attrs.id = props.id;
   }
-  return builder
+  if (props.ariaLabel !== undefined) {
+    attrs["aria-label"] = props.ariaLabel;
+  }
+  if (props.name !== undefined) {
+    attrs.name = props.name;
+  }
+  return h.select
+    .attrs(attrs)
     .disabled(props.disabled === true)
     .class(
       "min-h-[36px] rounded-md border border-surface-input-border bg-surface-input px-3 py-1.5 text-text-primary",

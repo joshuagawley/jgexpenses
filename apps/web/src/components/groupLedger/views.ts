@@ -41,7 +41,7 @@ import { ReceiptItemAssignerFeature, SettingsViewFeature } from "#/features/appF
 import { messages } from "#/i18n/index.ts";
 import { problemText } from "#/i18n/problem.ts";
 import { AppRoute } from "#/routes.ts";
-import { filterCurrencies, filterEntries, filterMembers } from "#/state/ledgerFilter.ts";
+import { filterCurrencies, filterEntries, filterMembers, NO_FILTER } from "#/state/ledgerFilter.ts";
 import type { GroupSnapshot, WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 import {
   allEntriesSorted,
@@ -78,7 +78,6 @@ const renderMainHeaderActions = (
       route._tag !== "All" &&
         Button(h, {
           variant: "secondary",
-          className: "lg:hidden",
           onPress: GroupLedgerMessage.OpenedInviteModal({
             groupId: activeGroup.groupId,
           }),
@@ -87,7 +86,6 @@ const renderMainHeaderActions = (
       route._tag !== "All" &&
         Button(h, {
           variant: "secondary",
-          className: "lg:hidden",
           onPress: GroupLedgerMessage.OpenedGroupSettingsModal({
             groupId: activeGroup.groupId,
           }),
@@ -164,7 +162,9 @@ const renderLedger = (
         onChange: (filter) => GroupLedgerMessage.ChangedLedgerFilter({ filter }),
       }),
     entries.length > 0 && shown.length === 0
-      ? NoLedgerMatches(h)
+      ? NoLedgerMatches(h, {
+          onClear: GroupLedgerMessage.ChangedLedgerFilter({ filter: NO_FILTER }),
+        })
       : ExpenseList(h, {
           entries: shown,
           selectedEntryId: model.selectedEntryId,
@@ -414,7 +414,6 @@ const renderRightRail = (
           groupId: activeGroup.groupId,
         }),
         onInvite: GroupLedgerMessage.OpenedInviteModal({ groupId: activeGroup.groupId }),
-        onManage: GroupLedgerMessage.OpenedGroupSettingsModal({ groupId: activeGroup.groupId }),
         onSyncNow: GroupLedgerMessage.ClickedSync(),
         syncing: opts.syncing,
         online: model.online,

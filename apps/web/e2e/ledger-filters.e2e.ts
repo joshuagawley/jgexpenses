@@ -24,7 +24,7 @@ test("searches and filters a ledger offline without changing its balance", async
   await page.getByLabel("From", { exact: true }).fill("2026-07-01");
   await expect(page.getByText("No matches")).toBeVisible();
 
-  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.getByRole("search").getByRole("button", { name: "Clear filters" }).click();
   await expect(taxi).toBeVisible();
   await expect(wine).toBeVisible();
 

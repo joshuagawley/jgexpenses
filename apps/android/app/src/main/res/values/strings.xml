@@ -133,7 +133,12 @@
     <string name="profile_display_name">Display name</string>
 
     <!-- Groups -->
-    <string name="groups_empty">No groups yet. Create one to start tracking expenses, or join with an invite.</string>
+    <string name="groups_empty_title">No groups yet</string>
+    <string name="groups_empty">Create one to start tracking expenses, or join with an invite.</string>
+    <plurals name="group_member_count">
+        <item quantity="one">%1$d person</item>
+        <item quantity="other">%1$d people</item>
+    </plurals>
     <string name="group_add">Add group</string>
     <string name="group_new">New group</string>
     <string name="group_create">Create</string>

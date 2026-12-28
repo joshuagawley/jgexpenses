@@ -48,7 +48,7 @@ test("renames a group, revokes an active invite link, removes a settled member, 
   await expect(megan.getByRole("heading", { level: 1, name: renamed })).toHaveCount(0);
 
   // Add Megan by email and record a shared expense so Megan has an unsettled balance
-  await page.getByRole("button", { name: "Invite" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Invite", exact: true }).click();
   const inviteDialog = page.getByRole("dialog", { name: `Invite to ${renamed}` });
   await inviteDialog.getByRole("textbox", { name: "Add by email" }).fill("megan@example.com");
   await inviteDialog.getByRole("button", { name: "Add" }).click();

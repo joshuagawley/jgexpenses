@@ -107,7 +107,7 @@ const statSizeClass = (size: NonNullable<StatProps["size"]>): string => {
     case "md":
       return "text-title leading-[1.15]";
     case "lg":
-      return "text-2xl leading-[1.15]";
+      return "text-title leading-[1.15]";
     case "display":
       return "text-display leading-[1.15]";
   }
@@ -232,7 +232,7 @@ export const HoverCard = <M, R1 = never, R2 = never>(
               .popup(
                 h.div.class(
                   "rounded-lg border border-surface-border bg-surface-popover p-4 shadow-xl",
-                  props.widthClass ?? "w-[268px]",
+                  props.widthClass ?? "w-[16.75rem]",
                   props.contentClassName ?? "",
                 ),
               )

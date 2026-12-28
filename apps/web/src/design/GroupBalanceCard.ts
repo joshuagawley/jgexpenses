@@ -160,7 +160,7 @@ const renderPopoverContent = <M>(
 const renderInlineBreakdown = <M>(h: Html.H<M>, member: MemberBalance, group: GroupSnapshot) =>
   member.breakdown.length > 0 &&
   h.ul
-    .class("space-y-1.5 text-small text-text-primary", member.isMe ? "mt-2" : "pb-2 pl-[54px]")
+    .class("space-y-1.5 text-small text-text-primary", member.isMe ? "mt-2" : "pb-2 pl-[3.375rem]")
     .children(
       ...member.breakdown.map((b) => renderBreakdownLine(h, b, member.isMe, group.baseCurrency)),
     );
@@ -249,7 +249,6 @@ export interface GroupBalanceCardProps<M> {
   readonly onSettleUp: M;
   readonly onScheduled?: M;
   readonly onInvite?: M;
-  readonly onManage?: M;
   readonly onSyncNow?: M;
   readonly syncing?: boolean;
   readonly online?: boolean;
@@ -277,32 +276,11 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
     padding: "lg",
     className: ledgerEdgeRuleClass(group.yourNetMinor),
     children: [
-      Inline(h, {
-        justify: "between",
+      Heading(h, {
+        level: 2,
+        weight: "semibold",
         className: "mb-3",
-        children: [
-          Heading(h, { level: 2, weight: "semibold", children: messages.balances.group }),
-          (props.onInvite !== undefined || props.onManage !== undefined) &&
-            Inline(h, {
-              gap: "md",
-              children: [
-                props.onInvite !== undefined &&
-                  Button(h, {
-                    variant: "link",
-                    size: "sm",
-                    onPress: props.onInvite,
-                    children: messages.groups.invite,
-                  }),
-                props.onManage !== undefined &&
-                  Button(h, {
-                    variant: "link",
-                    size: "sm",
-                    onPress: props.onManage,
-                    children: messages.groups.manage,
-                  }),
-              ],
-            }),
-        ],
+        children: messages.balances.group,
       }),
       me !== undefined && !props.inlineBreakdown ? hoverCard(me) : heroStat,
       me !== undefined && props.inlineBreakdown && renderInlineBreakdown(h, me, group),
@@ -348,23 +326,46 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
             ),
           });
         })(),
-      Divider(h, { spacing: "lg" }),
-      Stack(h, {
-        gap: "xs",
-        className: "-mx-2",
-        children: others.map((member) =>
-          props.inlineBreakdown
-            ? h.div
-                .key(member.userId)
-                .children(
-                  h.div
-                    .class(OTHER_MEMBER_ROW_CLS)
-                    .children(renderOtherMember(h, member, group.baseCurrency)),
-                  renderInlineBreakdown(h, member, group),
-                )
-            : hoverCard(member),
-        ),
-      }),
+      others.length > 0 && Divider(h, { spacing: "lg" }),
+      others.length === 0
+        ? Inline(h, {
+            justify: "between",
+            align: "center",
+            gap: "sm",
+            className: "mt-3 border-t border-surface-hairline pt-3",
+            children: [
+              Text(h, {
+                as: "span",
+                variant: "small",
+                tone: "secondary",
+                children: messages.groups.noOtherMembers,
+              }),
+              props.onInvite !== undefined &&
+                Button(h, {
+                  variant: "secondary",
+                  size: "sm",
+                  className: "shrink-0",
+                  onPress: props.onInvite,
+                  children: messages.groups.invite,
+                }),
+            ],
+          })
+        : Stack(h, {
+            gap: "xs",
+            className: "-mx-2",
+            children: others.map((member) =>
+              props.inlineBreakdown
+                ? h.div
+                    .key(member.userId)
+                    .children(
+                      h.div
+                        .class(OTHER_MEMBER_ROW_CLS)
+                        .children(renderOtherMember(h, member, group.baseCurrency)),
+                      renderInlineBreakdown(h, member, group),
+                    )
+                : hoverCard(member),
+            ),
+          }),
       Text(h, {
         as: "p",
         variant: "small",

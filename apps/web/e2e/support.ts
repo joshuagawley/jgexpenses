@@ -62,7 +62,7 @@ export const sync = async (page: Page) => {
 };
 
 export const generateInviteLink = async (page: Page) => {
-  await page.getByRole("button", { name: "Invite" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Invite", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: /^Invite to / });
   await dialog.getByRole("button", { name: "Generate invite link" }).click();
   const link = dialog.getByRole("textbox").first();

@@ -159,7 +159,9 @@ export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarP
           }),
         ],
       }),
-      renderSidebarGroups(h, props, isGroupView),
+      h.div
+        .class("min-h-0 flex-1 overflow-y-auto")
+        .children(renderSidebarGroups(h, props, isGroupView)),
       h.div.class("mt-auto flex flex-col gap-2 pt-6").children(
         props.online === false &&
           h.div

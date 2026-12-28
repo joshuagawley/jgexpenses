@@ -2,12 +2,14 @@ package com.jgexpenses.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -20,8 +22,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -55,7 +63,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -133,6 +143,8 @@ private fun MainScreen(
     var destination by rememberSaveable { mutableStateOf(Destination.Groups) }
     var openGroupId by rememberSaveable { mutableStateOf<String?>(null) }
     var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
+    var expenseGroupId by rememberSaveable { mutableStateOf<String?>(null) }
+    var choosingExpenseGroup by rememberSaveable { mutableStateOf(false) }
     // The debt being settled from the overall balances.
     var settlingGroupId by rememberSaveable { mutableStateOf<String?>(null) }
     var settlingUserId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -214,10 +226,13 @@ private fun MainScreen(
             stringResource(R.string.group_join_with_invite) to { sheet = Sheet.JoinGroup },
         )
     }
+    val showAddExpenseFab = workspace.groups.isNotEmpty() &&
+        (destination == Destination.Groups || destination == Destination.AllExpenses)
     val groups: @Composable () -> Unit = {
         GroupsScreen(
             model,
             workspace.groups,
+            workspace.totals,
             workspace.unreadableGroupIds,
             openGroupId.takeIf { showsPanes },
             onCreate = { sheet = Sheet.NewGroup },
@@ -263,9 +278,6 @@ private fun MainScreen(
                         actions = {
                             if (!statusBelow) SyncStatusPill(state, model::requestSync)
                             if (group != null) {
-                                IconButton({ sheet = Sheet.AddExpense }) {
-                                    Icon(painterResource(R.drawable.ic_add), stringResource(R.string.expense_add_title))
-                                }
                                 ActionMenu(
                                     R.drawable.ic_more,
                                     stringResource(R.string.group_options),
@@ -286,6 +298,32 @@ private fun MainScreen(
                         ) {
                             SyncStatusPill(state, model::requestSync)
                         }
+                    }
+                }
+            },
+            floatingActionButton = {
+                if (showAddExpenseFab) {
+                    FloatingActionButton(
+                        onClick = {
+                            when {
+                                group != null -> {
+                                    expenseGroupId = group.groupId
+                                    sheet = Sheet.AddExpense
+                                }
+                                workspace.groups.size == 1 -> {
+                                    expenseGroupId = workspace.groups.first().groupId
+                                    sheet = Sheet.AddExpense
+                                }
+                                else -> choosingExpenseGroup = true
+                            }
+                        },
+                        containerColor = LocalLedgerColors.current.actionPrimary,
+                        contentColor = LocalLedgerColors.current.textInverse,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_add),
+                            contentDescription = stringResource(R.string.expense_add_title),
+                        )
                     }
                 }
             },
@@ -354,12 +392,56 @@ private fun MainScreen(
                 },
             )
         }
-        Sheet.AddExpense -> group?.let { ExpenseSheet(model, it, onClose = close) }
+        Sheet.AddExpense -> (workspace.groups.find { it.groupId == expenseGroupId } ?: group)?.let {
+            ExpenseSheet(
+                model,
+                it,
+                onClose = {
+                    expenseGroupId = null
+                    close()
+                },
+            )
+        }
         Sheet.SettleUp -> group?.let { SettleUpSheet(model, it, onClose = close) }
         Sheet.Schedules -> group?.let { SchedulesSheet(model, it, close) }
         Sheet.Invite -> group?.let { InviteSheet(model, it, close) }
         Sheet.Manage -> group?.let { ManageGroupSheet(model, it, close) }
         null -> Unit
+    }
+    if (choosingExpenseGroup) {
+        AlertDialog(
+            onDismissRequest = { choosingExpenseGroup = false },
+            title = { Text(stringResource(R.string.group_choose)) },
+            text = {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    workspace.groups.forEach { candidate ->
+                        ListItem(
+                            supportingContent = {
+                                Text(
+                                    pluralStringResource(
+                                        R.plurals.group_member_count,
+                                        candidate.members.size,
+                                        candidate.members.size,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.clickable {
+                                expenseGroupId = candidate.groupId
+                                choosingExpenseGroup = false
+                                sheet = Sheet.AddExpense
+                            },
+                        ) { Text(candidate.name) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton({ choosingExpenseGroup = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
     workspace.groups.find { it.groupId == settlingGroupId }?.let {
         SettleUpSheet(model, it, settlingUserId) { settlingGroupId = null }

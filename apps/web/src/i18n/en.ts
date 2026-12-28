@@ -299,6 +299,7 @@ export const en = {
     created: "Group created",
     invite: "Invite",
     manage: "Manage",
+    noOtherMembers: "No other members yet",
   },
   invite: {
     title: (group: string) => `Invite to ${group}`,
@@ -451,6 +452,7 @@ export const en = {
     filters: "Filters",
     filtersOn: (count: number) => `Filters (${count})`,
     showing: (shown: number, total: number) => `Showing ${shown} of ${total}`,
+    balancesReflectAll: "Balances reflect all entries",
     clearFilters: "Clear filters",
     noMatchesTitle: "No matches",
     noMatches: "Nothing in this ledger matches your search and filters.",

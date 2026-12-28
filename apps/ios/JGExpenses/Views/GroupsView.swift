@@ -9,6 +9,7 @@ struct GroupsView: View {
     @State private var openId: String?
     @State private var isCreating = false
     @State private var isJoining = false
+    @State private var addingExpense: Group?
 
     private func restoreLastGroupIfNeeded(_ groups: [Group]) {
         guard horizontalSizeClass == .regular, openId == nil, !groups.isEmpty else { return }
@@ -19,19 +20,55 @@ struct GroupsView: View {
         }
     }
 
+    private func overallTotalRow(
+        _ label: LocalizedStringResource, _ minor: Int64, _ currency: String, _ impact: Impact
+    ) -> some View {
+        AdaptiveRow {
+            Text(label)
+        } trailing: {
+            Text(Money.format(minor, currency))
+                .fontWeight(.semibold).monospacedDigit().amountLine()
+        }
+        .foregroundStyle(Theme.money(minor == 0 ? .settled : impact))
+        .accessibilityElement(children: .combine)
+    }
+
     var body: some View {
         let groups = model.workspace?.groups ?? []
+        let totals = model.workspace?.totals ?? []
         NavigationSplitView {
             List(selection: $openId) {
                 Troubles(groups: groups)
                 if !groups.isEmpty {
                     CardSections {
+                        if groups.count > 1 {
+                            Section {
+                                if totals.isEmpty {
+                                    Text("All settled up across all groups.")
+                                        .foregroundStyle(Theme.textSecondary)
+                                } else {
+                                    ForEach(totals) { currencyTotal in
+                                        overallTotalRow(
+                                            "You are owed", currencyTotal.owedMinor,
+                                            currencyTotal.currency, .credit)
+                                        overallTotalRow(
+                                            "You owe", currencyTotal.oweMinor,
+                                            currencyTotal.currency, .debt)
+                                    }
+                                }
+                            } header: {
+                                SyncedHeader(title: "Overall balances")
+                            }
+                        }
                         Section {
                             ForEach(groups) { group in
                                 NavigationLink(value: group.id) {
                                     AdaptiveRow {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(group.name).fontWeight(.semibold)
+                                            Text("\(group.members.count) people")
+                                                .font(.footnote)
+                                                .foregroundStyle(Theme.textSecondary)
                                             UnsyncedNote(count: group.pendingCount)
                                             if !group.failedItems.isEmpty {
                                                 Text("\(group.failedItems.count) could not sync")
@@ -79,9 +116,21 @@ struct GroupsView: View {
                         Button("Join with invite", systemImage: "link") { isJoining = true }
                     }
                 }
+                if !groups.isEmpty && (horizontalSizeClass != .regular || openId == nil) {
+                    ToolbarItem(placement: .bottomBar) {
+                        GroupMenu(groups: groups) {
+                            addingExpense = $0
+                        } label: {
+                            Label("Add expense", systemImage: "plus.circle.fill")
+                                .fontWeight(.semibold)
+                        }
+                        .tint(Theme.action)
+                    }
+                }
             }
             .sheet(isPresented: $isCreating) { CreateGroupSheet { openId = $0 } }
             .sheet(isPresented: $isJoining) { JoinGroupSheet { openId = $0 } }
+            .sheet(item: $addingExpense) { ExpenseSheet(group: $0) }
             .sheet(item: $invite) { invite in JoinGroupSheet(code: invite.code) { openId = $0 } }
             .onAppear { restoreLastGroupIfNeeded(groups) }
             .onChange(of: horizontalSizeClass) { _, _ in restoreLastGroupIfNeeded(groups) }

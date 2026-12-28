@@ -54,7 +54,6 @@ const GroupBalanceShowcase = Html.component({
             group: h.props.group,
             onSettleUp: BalMsg.Triggered({ label: `Settle up in ${h.props.group.name}` }),
             onInvite: BalMsg.Triggered({ label: `Invite to ${h.props.group.name}` }),
-            onManage: BalMsg.Triggered({ label: `Manage ${h.props.group.name}` }),
             onSyncNow: BalMsg.Triggered({ label: "Sync now" }),
             syncing: h.props.syncing,
             online: h.props.online,

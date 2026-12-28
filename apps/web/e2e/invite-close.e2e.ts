@@ -14,7 +14,7 @@ test("someone added by email shows up even when the dialog closes first", async 
     await route.fulfill({ response });
   });
 
-  await page.getByRole("button", { name: "Invite" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Invite", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: `Invite to ${group}` });
   await dialog.getByRole("textbox", { name: "Add by email" }).fill("megan@example.com");
   await dialog.getByRole("button", { name: "Add" }).click();

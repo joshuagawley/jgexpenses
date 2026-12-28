@@ -12,7 +12,9 @@ import {
   buttonClasses,
   EmptyState,
   INPUT_BASE_CLS,
+  LABEL_TEXT_CLS,
   NativeSelect,
+  type SelectOption,
   TextField,
 } from "#/ui/index.ts";
 
@@ -32,6 +34,27 @@ const SELECT_CLS = "h-11 w-full lg:h-9";
 
 const orNull = (value: string): string | null => (value === "" ? null : value);
 
+const renderLabeledSelect = <M>(
+  h: Html.H<M>,
+  opts: {
+    readonly id: string;
+    readonly label: string;
+    readonly value: string;
+    readonly options: readonly SelectOption[];
+    readonly onChange: (value: string) => M;
+  },
+) =>
+  h.div.class("space-y-1").children(
+    h.label.attr("for", opts.id).class("block", LABEL_TEXT_CLS).children(opts.label),
+    NativeSelect(h, {
+      id: opts.id,
+      value: opts.value,
+      className: SELECT_CLS,
+      options: opts.options,
+      onChange: opts.onChange,
+    }),
+  );
+
 const renderConditions = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>) => {
   const { filter } = props;
   const change = (part: Partial<LedgerFilter>) => props.onChange({ ...filter, ...part });
@@ -39,20 +62,20 @@ const renderConditions = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>) => {
     .attr("id", PANEL_ID)
     .class("grid grid-cols-2 gap-3")
     .children(
-      NativeSelect(h, {
-        ariaLabel: messages.ledger.member,
+      renderLabeledSelect(h, {
+        id: "ledger-filter-member",
+        label: messages.ledger.member,
         value: filter.memberId ?? "",
-        className: SELECT_CLS,
         options: [
           { value: "", label: messages.ledger.allMembers },
           ...props.members.map((m) => ({ value: m.userId, label: m.name })),
         ],
         onChange: (value) => change({ memberId: orNull(value) }),
       }),
-      NativeSelect(h, {
-        ariaLabel: messages.ledger.type,
+      renderLabeledSelect(h, {
+        id: "ledger-filter-type",
+        label: messages.ledger.type,
         value: filter.kind ?? "",
-        className: SELECT_CLS,
         options: [
           { value: "", label: messages.ledger.allTypes },
           { value: "expense", label: messages.ledger.expenses },
@@ -77,16 +100,17 @@ const renderConditions = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>) => {
         attrs: filter.from === null ? {} : { min: filter.from },
         onInput: (value) => change({ to: orNull(value) }),
       }),
-      NativeSelect(h, {
-        ariaLabel: messages.ledger.currency,
-        value: filter.currency ?? "",
-        className: SELECT_CLS,
-        options: [
-          { value: "", label: messages.ledger.allCurrencies },
-          ...props.currencies.map((currency) => ({ value: currency, label: currency })),
-        ],
-        onChange: (value) => change({ currency: orNull(value) }),
-      }),
+      props.currencies.length > 1 &&
+        renderLabeledSelect(h, {
+          id: "ledger-filter-currency",
+          label: messages.ledger.currency,
+          value: filter.currency ?? "",
+          options: [
+            { value: "", label: messages.ledger.allCurrencies },
+            ...props.currencies.map((currency) => ({ value: currency, label: currency })),
+          ],
+          onChange: (value) => change({ currency: orNull(value) }),
+        }),
     );
 };
 
@@ -94,6 +118,7 @@ const renderConditions = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>) => {
 export const LedgerFilterBar = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>) => {
   const { filter } = props;
   const count = conditionCount(filter);
+  const active = isFiltering(filter);
   return h.div
     .attr("role", "search")
     .class("space-y-3 border-b border-surface-hairline px-4 py-3 lg:px-6")
@@ -120,14 +145,22 @@ export const LedgerFilterBar = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>)
           .children(count > 0 ? messages.ledger.filtersOn(count) : messages.ledger.filters),
       ),
       props.open && renderConditions(h, props),
-      isFiltering(filter) &&
-        h.div
-          .class("flex items-center justify-between gap-3 text-small text-text-secondary")
-          .children(
-            h.span
-              .attr("role", "status")
-              .class("tabular-nums")
-              .children(messages.ledger.showing(props.shownCount, props.totalCount)),
+      h.div
+        .class(
+          active
+            ? "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-small text-text-secondary"
+            : "sr-only",
+        )
+        .children(
+          h.span
+            .attr("role", "status")
+            .class("tabular-nums")
+            .children(
+              active
+                ? `${messages.ledger.showing(props.shownCount, props.totalCount)} · ${messages.ledger.balancesReflectAll}`
+                : "",
+            ),
+          active &&
             Button(h, {
               variant: "link",
               size: "sm",
@@ -135,13 +168,21 @@ export const LedgerFilterBar = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>)
               onPress: props.onChange(NO_FILTER),
               children: messages.ledger.clearFilters,
             }),
-          ),
+        ),
     );
 };
 
 /** Stands in for the ledger when filters leave nothing to show. */
-export const NoLedgerMatches = <M>(h: Html.H<M>) =>
+export const NoLedgerMatches = <M>(h: Html.H<M>, props?: { readonly onClear?: M }) =>
   EmptyState(h, {
     title: messages.ledger.noMatchesTitle,
     message: messages.ledger.noMatches,
+    action:
+      props?.onClear !== undefined
+        ? Button(h, {
+            variant: "secondary",
+            onPress: props.onClear,
+            children: messages.ledger.clearFilters,
+          })
+        : undefined,
   });

@@ -146,7 +146,7 @@ it("searches and filters all expenses, and clears back to the whole ledger", asy
 
         yield* play.type(search, "sushi");
         yield* play.expect(Locator.text("No matches")).toExist();
-        yield* play.click(clear);
+        yield* play.click(Locator.inside(HtmlLocator.role("search"), clear));
         yield* play.expect(row(/Milk/)).toExist();
         yield* play.expect(clear).toBeAbsent();
 
