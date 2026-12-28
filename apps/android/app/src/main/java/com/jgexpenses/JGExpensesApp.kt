@@ -8,9 +8,8 @@ import com.jgexpenses.platform.KeystoreCipher
 import uniffi.jgexpenses_core_uniffi.MobileApp
 
 class JGExpensesApp : Application() {
+    val storage by lazy { DeviceStorage(filesDir.resolve("storage"), KeystoreCipher()) }
+
     /** One core per process, so there is only ever one writer of the saved ledgers. */
-    val core by lazy {
-        val storage = DeviceStorage(filesDir.resolve("storage"), KeystoreCipher())
-        MobileApp(DevicePlatform(BuildConfig.SERVER_ORIGIN, storage), coreLabels(resources))
-    }
+    val core by lazy { MobileApp(DevicePlatform(BuildConfig.SERVER_ORIGIN, storage), coreLabels(resources)) }
 }

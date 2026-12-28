@@ -185,11 +185,9 @@ class AppTest {
         assertEquals("The server did not accept this change.", reason("""{"code": "fromTheFuture"}"""))
     }
 
-    /** Runs the real Rust core through its Kotlin binding, against a port nothing listens on. */
     @Test
     fun aFirstLaunchOfflineAsksTheUserToSignIn() = runBlocking {
-        val storage = DeviceStorage(folder.root, Reversed)
-        val model = AppModel(MobileApp(DevicePlatform("http://127.0.0.1:9", storage), coreLabels(EnglishResources)))
+        val model = launch()
 
         model.becameActive()
         assertEquals(AuthMode.Unauthenticated, model.state.value.workspace?.auth?.mode)
@@ -197,5 +195,25 @@ class AppTest {
 
         assertFalse(model.sendCode("a@example.com"))
         assertTrue(model.state.value.failure?.invoke(EnglishResources).orEmpty().contains("connection"))
+    }
+
+    @Test
+    fun keepsAnOpenedInviteUntilItIsAnswered() {
+        val model = launch()
+        model.open("https://x.example/settings")
+        assertNull(model.state.value.pendingInvite)
+        model.open("https://x.example/join/AB-12")
+        assertEquals("AB-12", model.state.value.pendingInvite)
+
+        val relaunched = launch()
+        assertEquals("AB-12", relaunched.state.value.pendingInvite)
+        relaunched.closeInvite()
+        assertNull(launch().state.value.pendingInvite)
+    }
+
+    /** The app as it starts with what is saved in [folder], without a connection. */
+    private fun launch(): AppModel {
+        val storage = DeviceStorage(folder.root, Reversed)
+        return AppModel(MobileApp(DevicePlatform("http://127.0.0.1:9", storage), coreLabels(EnglishResources)), storage)
     }
 }

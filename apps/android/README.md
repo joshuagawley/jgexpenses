@@ -13,4 +13,10 @@ Debug builds talk to port 8080 on the host machine from an emulator (`moon run b
 
 Text is in `app/src/main/res/values/strings.xml`. Tests fail on text left in the code, and on a language that lacks some. To find text that cannot be translated, and layouts that longer words break, switch a debug build's device to “English (XA)”; “ar-XB” mirrors the layout.
 
-The app does what the web app does, except that it cannot be opened by an invite link: paste the link or its code under Groups → + → Join with invite.
+The app does what the web app does. Invite links (`https://jgexpenses.joshuagawley.com/join/…`) open it, and an invite opened while signed out is kept until after sign-in. Android only trusts the build that Google Play signed, so try a link on a debug build with:
+
+```sh
+adb shell am start -a android.intent.action.VIEW -d https://jgexpenses.joshuagawley.com/join/CODE com.jgexpenses
+```
+
+See [Invite links](../../docs/DEPLOY_MOBILE.md#invite-links) for the setup.

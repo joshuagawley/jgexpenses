@@ -34,11 +34,17 @@ fun Member.markedName(resources: Resources): String =
 object InviteLink {
     private val CODE = Regex("[A-Za-z0-9_-]+")
 
-    /** The web app's page for joining with [code]. */
-    fun url(code: String, origin: String) = "$origin/#/join/$code"
+    /** The web app's page for joining with [code], which opens this app where it is installed. */
+    fun url(code: String, origin: String) = "$origin/join/$code"
 
-    /** The code in a pasted invite link, or in the text itself. */
-    fun code(text: String): String? = text.trim().substringAfter("/join/").takeIf(CODE::matches)
+    /** The code in an invite link, or in the text itself. */
+    fun code(text: String): String? {
+        val trimmed = text.trim()
+        val tail = trimmed.substringAfter("/join/", missingDelimiterValue = "")
+        // Whatever the link was sent through may have added a query.
+        val code = if ("/join/" in trimmed) tail.takeWhile { it !in "/?#" } else trimmed
+        return code.takeIf(CODE::matches)
+    }
 }
 
 /**

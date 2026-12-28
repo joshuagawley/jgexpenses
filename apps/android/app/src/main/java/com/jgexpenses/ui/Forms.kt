@@ -39,8 +39,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -97,6 +99,9 @@ fun rememberWork(): Work {
 /** What was just done. Sheets show it too, as they cover the screen that does. */
 val LocalSnackbars = staticCompositionLocalOf { SnackbarHostState() }
 
+/** How many sheets are open, to not interrupt what is being entered in one. */
+val LocalOpenSheets = staticCompositionLocalOf { mutableIntStateOf(0) }
+
 /** A sheet that shows its whole content at once, without a half-open stop. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,6 +112,11 @@ fun FullSheet(
     mayClose: () -> Boolean = { true },
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val openSheets = LocalOpenSheets.current
+    DisposableEffect(openSheets) {
+        openSheets.intValue++
+        onDispose { openSheets.intValue-- }
+    }
     val currentMayClose by rememberUpdatedState(mayClose)
     val sheet = rememberBottomSheetState(
         SheetValue.Hidden,

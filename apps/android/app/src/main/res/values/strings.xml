@@ -118,6 +118,7 @@
     <string name="sign_in_intro">We will email you a code to sign in with.</string>
     <!-- %1$s is an email address. -->
     <string name="sign_in_code_sent">Enter the 6-digit code sent to %1$s.</string>
+    <string name="sign_in_invited">Sign in to join the group you were invited to.</string>
     <string name="sign_in_email">Email address</string>
     <string name="sign_in_code">Verification code</string>
     <string name="sign_in_send">Send sign-in code</string>
@@ -146,6 +147,7 @@
     <string name="group_join_title">Join group</string>
     <string name="group_join">Join</string>
     <string name="group_join_hint">Paste the invite someone sent you.</string>
+    <string name="group_join_invited">Join the group you were invited to.</string>
     <string name="group_join_field">Invite link or code</string>
 
     <!-- Inviting people -->

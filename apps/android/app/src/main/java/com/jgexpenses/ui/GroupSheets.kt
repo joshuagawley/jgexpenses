@@ -84,9 +84,10 @@ fun CreateGroupSheet(model: AppModel, onOpen: (String) -> Unit, onClose: () -> U
     }
 }
 
+/** [invite] is the code from an invite link that opened the app, if one did. */
 @Composable
-fun JoinGroupSheet(model: AppModel, onOpen: (String) -> Unit, onClose: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
+fun JoinGroupSheet(model: AppModel, invite: String?, onOpen: (String) -> Unit, onClose: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf(invite.orEmpty()) }
     val code = InviteLink.code(text)
     FormSheet(
         stringResource(R.string.group_join_title),
@@ -99,7 +100,7 @@ fun JoinGroupSheet(model: AppModel, onOpen: (String) -> Unit, onClose: () -> Uni
         },
         onClose = onClose,
     ) {
-        Hint(stringResource(R.string.group_join_hint))
+        Hint(stringResource(if (invite == null) R.string.group_join_hint else R.string.group_join_invited))
         OutlinedTextField(
             text,
             { text = it },

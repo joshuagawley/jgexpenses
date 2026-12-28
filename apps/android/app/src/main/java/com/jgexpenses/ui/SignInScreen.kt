@@ -30,6 +30,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import com.jgexpenses.R
 import com.jgexpenses.design.generated.DesignTokens
 import com.jgexpenses.model.AppModel
+import com.jgexpenses.model.AppState
 import com.jgexpenses.model.AuthState
 import com.jgexpenses.model.Operation
 import kotlinx.coroutines.launch
@@ -50,7 +51,7 @@ private fun FormScreen(title: String, description: String, content: @Composable 
     }
 
 @Composable
-fun SignInScreen(model: AppModel, auth: AuthState) {
+fun SignInScreen(model: AppModel, state: AppState, auth: AuthState) {
     var email by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     var codeSent by rememberSaveable { mutableStateOf(false) }
@@ -61,6 +62,7 @@ fun SignInScreen(model: AppModel, auth: AuthState) {
         stringResource(R.string.app_name),
         if (codeSent) stringResource(R.string.sign_in_code_sent, address) else stringResource(R.string.sign_in_intro),
     ) {
+        if (state.pendingInvite != null) Text(stringResource(R.string.sign_in_invited))
         if (codeSent) {
             OutlinedTextField(
                 code,

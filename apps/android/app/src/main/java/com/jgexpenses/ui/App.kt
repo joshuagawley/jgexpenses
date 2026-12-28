@@ -42,10 +42,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -67,6 +69,7 @@ import com.jgexpenses.model.AppState
 import com.jgexpenses.model.AuthMode
 import com.jgexpenses.model.Workspace
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun App(model: AppModel) {
@@ -86,9 +89,12 @@ fun App(model: AppModel) {
         val workspace = state.workspace
         when {
             workspace == null -> Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            workspace.auth.mode == AuthMode.Unauthenticated -> SignInScreen(model, workspace.auth)
+            workspace.auth.mode == AuthMode.Unauthenticated -> SignInScreen(model, state, workspace.auth)
             workspace.currentUser.needsDisplayName == true -> CompleteProfileScreen(model)
-            else -> CompositionLocalProvider(LocalSnackbars provides remember { SnackbarHostState() }) {
+            else -> CompositionLocalProvider(
+                LocalSnackbars provides remember { SnackbarHostState() },
+                LocalOpenSheets provides remember { mutableIntStateOf(0) },
+            ) {
                 MainScreen(model, state, workspace)
             }
         }
@@ -135,6 +141,15 @@ private fun MainScreen(
         .takeIf { destination == Destination.Groups }
     BackHandler(enabled = group != null || destination != Destination.Groups) {
         if (group != null) openGroupId = null else destination = Destination.Groups
+    }
+
+    // An invite waits for an open form, which may hold something not saved yet.
+    val openSheets = LocalOpenSheets.current
+    LaunchedEffect(state.pendingInvite) {
+        if (state.pendingInvite == null || sheet == Sheet.JoinGroup) return@LaunchedEffect
+        snapshotFlow { openSheets.intValue }.first { it == 0 }
+        openEntryId = null
+        sheet = Sheet.JoinGroup
     }
 
     val snackbars = LocalSnackbars.current
@@ -282,7 +297,21 @@ private fun MainScreen(
     val open = { id: String -> openGroupId = id }
     when (sheet) {
         Sheet.NewGroup -> CreateGroupSheet(model, open, close)
-        Sheet.JoinGroup -> JoinGroupSheet(model, open, close)
+        // A new identity, so that another link opened meanwhile replaces the code.
+        Sheet.JoinGroup -> key(state.pendingInvite) {
+            JoinGroupSheet(
+                model,
+                state.pendingInvite,
+                onOpen = {
+                    destination = Destination.Groups
+                    open(it)
+                },
+                onClose = {
+                    close()
+                    model.closeInvite()
+                },
+            )
+        }
         Sheet.AddExpense -> group?.let { ExpenseSheet(model, it, onClose = close) }
         Sheet.SettleUp -> group?.let { SettleUpSheet(model, it, onClose = close) }
         Sheet.Schedules -> group?.let { SchedulesSheet(model, it, close) }

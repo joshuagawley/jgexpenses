@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jgexpenses.R
+import com.jgexpenses.platform.DeviceStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +35,8 @@ data class AppState(
     val failure: Message? = null,
     /** Something just done, shown for a few seconds without getting in the way. */
     val banner: Banner? = null,
+    /** The code from an invite link that was opened, kept until the user joins or declines. */
+    val pendingInvite: String? = null,
 ) {
     val isSignedIn get() = workspace != null && workspace.auth.mode != AuthMode.Unauthenticated
 }
@@ -41,9 +44,24 @@ data class AppState(
 /** Says what was done, with the operation that takes it back if there is one. */
 class Banner(val message: Message, val undo: Operation? = null)
 
-class AppModel(private val app: MobileAppInterface) : ViewModel() {
-    private val mutableState = MutableStateFlow(AppState())
+class AppModel(private val app: MobileAppInterface, private val storage: DeviceStorage) : ViewModel() {
+    private val mutableState = MutableStateFlow(AppState(pendingInvite = storage.get(INVITE_KEY)))
     val state: StateFlow<AppState> = mutableState.asStateFlow()
+
+    /**
+     * Takes a link that opened the app. The invite is saved, because signing in means leaving for
+     * the email with the code, and the app may not be running by the time the user is back.
+     */
+    fun open(link: String) {
+        val code = InviteLink.code(link) ?: return
+        storage.set(INVITE_KEY, code)
+        mutableState.update { it.copy(pendingInvite = code) }
+    }
+
+    fun closeInvite() {
+        storage.remove(INVITE_KEY)
+        mutableState.update { it.copy(pendingInvite = null) }
+    }
 
     /** Shows what is saved on the device, then syncs. Runs whenever the app comes to the front. */
     suspend fun becameActive() {
@@ -182,6 +200,10 @@ class AppModel(private val app: MobileAppInterface) : ViewModel() {
 
     private suspend fun <T> decode(result: DeserializationStrategy<T>, json: String): T =
         withContext(Dispatchers.Default) { CoreJson.decodeFromString(result, json) }
+
+    private companion object {
+        const val INVITE_KEY = "pending-invite"
+    }
 }
 
 /** Reads and writes the core's JSON. */

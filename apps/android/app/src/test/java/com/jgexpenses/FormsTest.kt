@@ -381,9 +381,13 @@ class FormsTest {
 
     @Test
     fun readsInviteLinksAndCodes() {
-        assertEquals("AB-12", InviteLink.code(" https://x.example/#/join/AB-12 "))
+        listOf("join/AB-12", "#/join/AB-12", "join/AB-12/", "join/AB-12?utm_source=chat").forEach {
+            assertEquals("AB-12", InviteLink.code(" https://x.example/$it "))
+        }
+        assertEquals("AB-12", InviteLink.code(InviteLink.url("AB-12", "https://x.example")))
         assertEquals("AB12", InviteLink.code("AB12"))
-        listOf("", "https://x.example/", "two words").forEach { assertNull(it, InviteLink.code(it)) }
+        listOf("", "https://x.example/", "https://x.example/join/", "two words")
+            .forEach { assertNull(it, InviteLink.code(it)) }
     }
 
     @Test
