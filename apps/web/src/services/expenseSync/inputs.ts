@@ -1,7 +1,7 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 import {
   DayRate,
-  ReceiptLineItem,
+  ReceiptDetails,
   RecurrenceFrequency,
   ScheduledSettlementStatus,
   SettlementPayment,
@@ -21,6 +21,31 @@ const expenseFields = {
   dayRate: Schema.optional(DayRate),
 };
 
+const scheduledSettlement = {
+  fromUser: Schema.String,
+  toUser: Schema.String,
+  baseAmountMinor: Schema.Number,
+  note: Schema.NullOr(Schema.String),
+  frequency: RecurrenceFrequency,
+  startDate: Schema.String,
+  endDate: Schema.NullOr(Schema.String),
+};
+const recurringExpense = {
+  description: Schema.String,
+  paidBy: Schema.String,
+  amountMinor: Schema.Number,
+  currency: Schema.String,
+  split: SplitSpec,
+  frequency: RecurrenceFrequency,
+  startDate: Schema.String,
+  endDate: Schema.NullOr(Schema.String),
+};
+/** What only an existing schedule can change. */
+const scheduleChange = {
+  clearEndDate: Schema.optional(Schema.Boolean),
+  status: Schema.optional(ScheduledSettlementStatus),
+};
+
 /** What each `ExpenseSync` operation takes. Messages and Commands reuse these fields. */
 export const Inputs = {
   group,
@@ -31,7 +56,7 @@ export const Inputs = {
     bankId: Schema.optional(Schema.String),
   },
   updateExpense: { ...expenseFields, expenseId: Schema.String, split: SplitSpec },
-  loadDayRate: { from: Schema.String, to: Schema.String, date: Schema.String },
+  loadDayRate: Struct.pick(DayRate.fields, ["from", "to", "date"]),
   deleteExpense: { ...group, expenseId: Schema.String },
   recordSettlement: { ...group, payments: Schema.Array(SettlementPayment) },
   updateSettlement: { ...group, settlementId: Schema.String, amountMinor: Schema.Number },
@@ -51,55 +76,23 @@ export const Inputs = {
   revokeInvite: { ...group, code: Schema.String },
   addMemberByEmail: { ...group, email: Schema.String },
   joinByInvite: { code: Schema.String },
-  createScheduledSettlement: {
-    ...group,
-    fromUser: Schema.String,
-    toUser: Schema.String,
-    baseAmountMinor: Schema.Number,
-    note: Schema.NullOr(Schema.String),
-    frequency: RecurrenceFrequency,
-    startDate: Schema.String,
-    endDate: Schema.NullOr(Schema.String),
-  },
+  createScheduledSettlement: { ...group, ...scheduledSettlement },
   updateScheduledSettlement: {
     ...group,
     scheduleId: Schema.String,
-    fromUser: Schema.optional(Schema.String),
-    toUser: Schema.optional(Schema.String),
-    baseAmountMinor: Schema.optional(Schema.Number),
+    ...Struct.map(scheduledSettlement, Schema.optional),
+    /** Cleared with "", as null would leave it alone. */
     note: Schema.optional(Schema.String),
-    frequency: Schema.optional(RecurrenceFrequency),
-    startDate: Schema.optional(Schema.String),
-    endDate: Schema.optional(Schema.NullOr(Schema.String)),
-    clearEndDate: Schema.optional(Schema.Boolean),
-    status: Schema.optional(ScheduledSettlementStatus),
+    ...scheduleChange,
   },
   deleteScheduledSettlement: { ...group, scheduleId: Schema.String },
-  createRecurringExpense: {
-    ...group,
-    description: Schema.String,
-    paidBy: Schema.String,
-    amountMinor: Schema.Number,
-    currency: Schema.String,
-    split: SplitSpec,
-    frequency: RecurrenceFrequency,
-    startDate: Schema.String,
-    endDate: Schema.NullOr(Schema.String),
-  },
+  createRecurringExpense: { ...group, ...recurringExpense },
   updateRecurringExpense: {
     ...group,
     recurringExpenseId: Schema.String,
-    description: Schema.optional(Schema.String),
-    paidBy: Schema.optional(Schema.String),
-    /** Changes together with `currency`. */
-    amountMinor: Schema.optional(Schema.Number),
-    currency: Schema.optional(Schema.String),
-    split: Schema.optional(SplitSpec),
-    frequency: Schema.optional(RecurrenceFrequency),
-    startDate: Schema.optional(Schema.String),
-    endDate: Schema.optional(Schema.NullOr(Schema.String)),
-    clearEndDate: Schema.optional(Schema.Boolean),
-    status: Schema.optional(ScheduledSettlementStatus),
+    /** `amountMinor` and `currency` change together. */
+    ...Struct.map(recurringExpense, Schema.optional),
+    ...scheduleChange,
   },
   deleteRecurringExpense: { ...group, recurringExpenseId: Schema.String },
   uploadReceipt: { ...group, expenseId: Schema.String, ...file },
@@ -107,12 +100,7 @@ export const Inputs = {
   applyReceiptSplit: {
     ...group,
     expenseId: Schema.String,
-    receiptId: Schema.String,
-    merchant: Schema.NullOr(Schema.String),
-    items: Schema.Array(ReceiptLineItem),
-    taxMinor: Schema.Number,
-    tipMinor: Schema.Number,
-    discountMinor: Schema.Number,
+    ...Struct.omit(ReceiptDetails.fields, ["needsReview"]),
   },
   updateDisplayName: { displayName: Schema.String },
 };
