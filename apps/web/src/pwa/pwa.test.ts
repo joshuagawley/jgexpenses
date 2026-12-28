@@ -356,6 +356,8 @@ describe("vitePwaPlugin helpers", () => {
       writeFileSync(path.join(tmpDir, "assets", "core-abc.wasm"), "wasm");
       writeFileSync(path.join(tmpDir, "assets", "geist-latin.woff2"), "font");
       writeFileSync(path.join(tmpDir, "assets", "app.js.map"), "{}");
+      writeFileSync(path.join(tmpDir, "assets", "core-abc.wasm.br"), "br");
+      writeFileSync(path.join(tmpDir, "assets", "core-abc.wasm.gz"), "gz");
       writeFileSync(path.join(tmpDir, "sw.js"), "old-sw");
 
       const source = writeServiceWorkerForOutDir(tmpDir);
@@ -367,6 +369,7 @@ describe("vitePwaPlugin helpers", () => {
       expect(written).toContain('"/assets/core-abc.wasm"');
       expect(written).toContain('"/assets/geist-latin.woff2"');
       expect(written).not.toContain("app.js.map");
+      expect(written).not.toMatch(/\.(?:br|gz)"/);
       expect(written).not.toContain('"/sw.js"');
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
