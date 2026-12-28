@@ -4,34 +4,51 @@ struct GroupsView: View {
     /// An invite link that opened the app, to join with.
     @Binding var invite: PendingInvite?
     @Environment(AppModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @AppStorage("lastUsedGroupId") private var lastUsedGroupId = ""
     @State private var openId: String?
     @State private var isCreating = false
     @State private var isJoining = false
+
+    private func restoreLastGroupIfNeeded(_ groups: [Group]) {
+        guard horizontalSizeClass == .regular, openId == nil, !groups.isEmpty else { return }
+        if groups.contains(where: { $0.id == lastUsedGroupId }) {
+            openId = lastUsedGroupId
+        } else {
+            openId = groups.first?.id
+        }
+    }
 
     var body: some View {
         let groups = model.workspace?.groups ?? []
         NavigationSplitView {
             List(selection: $openId) {
                 Troubles(groups: groups)
-                CardSections {
-                    ForEach(groups) { group in
-                        NavigationLink(value: group.id) {
-                            AdaptiveRow {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(group.name).fontWeight(.semibold)
-                                    UnsyncedNote(count: group.pendingCount)
-                                    if !group.failedItems.isEmpty {
-                                        Text("\(group.failedItems.count) could not sync")
-                                            .font(.footnote)
-                                            .foregroundStyle(Theme.error)
+                if !groups.isEmpty {
+                    CardSections {
+                        Section {
+                            ForEach(groups) { group in
+                                NavigationLink(value: group.id) {
+                                    AdaptiveRow {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(group.name).fontWeight(.semibold)
+                                            UnsyncedNote(count: group.pendingCount)
+                                            if !group.failedItems.isEmpty {
+                                                Text("\(group.failedItems.count) could not sync")
+                                                    .font(.footnote)
+                                                    .foregroundStyle(Theme.error)
+                                            }
+                                        }
+                                    } trailing: {
+                                        NetBalance(netMinor: group.yourNetMinor, currency: group.baseCurrency)
                                     }
+                                    .frame(minHeight: 44)
                                 }
-                            } trailing: {
-                                NetBalance(netMinor: group.yourNetMinor, currency: group.baseCurrency)
+                                .cardFill(group.id == openId ? .selected : .card)
                             }
-                            .frame(minHeight: 44)
+                        } header: {
+                            SyncedHeader(title: "Your groups")
                         }
-                        .cardFill(group.id == openId ? .selected : .card)
                     }
                 }
             }
@@ -56,7 +73,6 @@ struct GroupsView: View {
             .navigationTitle("Groups")
             .toolbar(removing: .sidebarToggle)
             .toolbar {
-                SyncStatusItem()
                 ToolbarItem(placement: .primaryAction) {
                     Menu("Add group", systemImage: "plus") {
                         Button("New group", systemImage: "plus") { isCreating = true }
@@ -67,9 +83,20 @@ struct GroupsView: View {
             .sheet(isPresented: $isCreating) { CreateGroupSheet { openId = $0 } }
             .sheet(isPresented: $isJoining) { JoinGroupSheet { openId = $0 } }
             .sheet(item: $invite) { invite in JoinGroupSheet(code: invite.code) { openId = $0 } }
+            .onAppear { restoreLastGroupIfNeeded(groups) }
+            .onChange(of: horizontalSizeClass) { _, _ in restoreLastGroupIfNeeded(groups) }
+            .onChange(of: openId) { _, newValue in
+                if let id = newValue, groups.contains(where: { $0.id == id }) {
+                    lastUsedGroupId = id
+                }
+            }
             // Leaving or deleting the open group returns to the list.
             .onChange(of: groups.map(\.id)) { _, ids in
-                if let open = openId, !ids.contains(open) { openId = nil }
+                if let open = openId, !ids.contains(open) {
+                    openId = nil
+                    if lastUsedGroupId == open { lastUsedGroupId = "" }
+                }
+                restoreLastGroupIfNeeded(groups)
             }
         } detail: {
             NavigationStack {

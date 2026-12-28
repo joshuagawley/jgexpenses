@@ -2,6 +2,7 @@ package com.jgexpenses.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -113,32 +114,37 @@ fun GroupsScreen(
             LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm)) {
                 groups.forEachIndexed { index, group ->
                     val isSelected = group.groupId == openGroupId
-                    ListItem(
-                        supportingContent = if (group.pendingCount > 0 || group.failedItems.isNotEmpty()) {
-                            {
-                                Column {
-                                    UnsyncedNote(group.pendingCount)
-                                    if (group.failedItems.isNotEmpty()) {
-                                        Text(
-                                            stringResource(R.string.sync_failed_count, group.failedItems.size),
-                                            color = MaterialTheme.colorScheme.error,
-                                            style = MaterialTheme.typography.bodySmall,
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            null
-                        },
-                        trailingContent = { NetBalance(group.yourNetMinor, group.baseCurrency, isMe = true) },
+                    val balanceAlignment = if (isLargeText()) Alignment.Start else Alignment.End
+                    AdaptiveRow(
                         modifier = Modifier
                             .heightIn(min = 68.dp)
+                            .background(if (isSelected) selectedContainer else Color.Transparent)
                             .then(if (isSelected) Modifier.leadingEdgeRule(selectedBarColor) else Modifier)
-                            .selectable(selected = isSelected) { onOpen(group) },
-                        colors = ListItemDefaults.colors(
-                            containerColor = if (isSelected) selectedContainer else Color.Transparent,
-                        ),
-                    ) { Text(group.name, fontWeight = FontWeight.SemiBold) }
+                            .selectable(selected = isSelected) { onOpen(group) }
+                            .padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSmMd),
+                        verticalAlignment = Alignment.CenterVertically,
+                        leading = {
+                            Column {
+                                Text(group.name, fontWeight = FontWeight.SemiBold)
+                                UnsyncedNote(group.pendingCount)
+                                if (group.failedItems.isNotEmpty()) {
+                                    Text(
+                                        stringResource(R.string.sync_failed_count, group.failedItems.size),
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                            }
+                        },
+                        trailing = {
+                            NetBalance(
+                                group.yourNetMinor,
+                                group.baseCurrency,
+                                isMe = true,
+                                horizontalAlignment = balanceAlignment,
+                            )
+                        },
+                    )
                     if (index < groups.lastIndex) HairlineDivider()
                 }
             }
@@ -283,18 +289,23 @@ private fun GroupBalancesSheet(group: Group, onClose: () -> Unit) {
                             Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
                         ) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                Text(
-                                    member.markedName(LocalResources.current),
-                                    Modifier.weight(1f).padding(end = DesignTokens.spacingSm),
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                NetBalance(member.netMinor, group.baseCurrency, isMe = member.isMe)
-                            }
+                            val balanceAlignment = if (isLargeText()) Alignment.Start else Alignment.End
+                            AdaptiveRow(
+                                leading = {
+                                    Text(
+                                        member.markedName(LocalResources.current),
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                },
+                                trailing = {
+                                    NetBalance(
+                                        member.netMinor,
+                                        group.baseCurrency,
+                                        isMe = member.isMe,
+                                        horizontalAlignment = balanceAlignment,
+                                    )
+                                },
+                            )
                             member.breakdown.forEach { line ->
                                 val isCredit = line.direction == Impact.Credit
                                 val sentence = when {

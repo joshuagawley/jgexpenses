@@ -112,14 +112,18 @@ export const TabBar = <M>(h: Html.H<M>, props: TabBarProps<M>) =>
                       .attr("href", item.href)
                       .class(
                         "flex w-full flex-col items-center justify-center gap-1 text-small",
-                        item.badge !== undefined ? "relative" : "",
                         item.active
                           ? "font-semibold text-text-link"
                           : "font-medium text-text-secondary",
                       ),
                     active: item.active,
                   })
-                  .children(item.icon, h.span.children(item.label), item.badge ?? false),
+                  .children(
+                    item.badge !== undefined
+                      ? h.span.class("relative inline-flex").children(item.icon, item.badge)
+                      : item.icon,
+                    h.span.children(item.label),
+                  ),
               ),
             ),
           ),

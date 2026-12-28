@@ -261,7 +261,12 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       error: null,
     }).run(matchWorkspace(LoadWorkspace.make())),
   head: ({ model }) => {
-    const activeGroup = activeGroupForRoute(model.workspace, model.route, model.lastUsedGroupId);
+    const activeGroup = activeGroupForRoute(
+      model.workspace,
+      model.route,
+      model.lastUsedGroupId,
+      model.wideScreen,
+    );
     return [
       Head.title(documentTitleFor(model, activeGroup)),
       ...(model.theme === "system" ? [] : [HtmlHead.htmlData("data-theme", model.theme)]),
@@ -430,8 +435,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       ) {
         return $;
       }
-      const { workspace, route, lastUsedGroupId } = $.model;
-      const group = activeGroupForRoute(workspace, route, lastUsedGroupId);
+      const { workspace, route, lastUsedGroupId, wideScreen } = $.model;
+      const group = activeGroupForRoute(workspace, route, lastUsedGroupId, wideScreen);
       if (group === undefined) return $;
       return $.evolve({
         dialog: OpenDialog.AddExpense({ groupId: group.groupId }),

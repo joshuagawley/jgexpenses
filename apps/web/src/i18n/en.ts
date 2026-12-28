@@ -444,6 +444,7 @@ export const en = {
   },
   ledger: {
     add: "+ Add expense",
+    addFirst: "Add first expense",
     empty: "No expenses yet. Add one to get started — it works offline too.",
     search: "Search expenses",
     searchHint: "Description or merchant",

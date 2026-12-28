@@ -3,6 +3,7 @@ import { type DateParts, formatDateParts, formatMinor } from "#/design/MoneyText
 import { messages } from "#/i18n/index.ts";
 import type { LedgerEntry } from "#/state/ledgerSelectors.ts";
 import {
+  Button,
   EmptyState,
   FOCUS_RING_INSET_CLS,
   ListSectionHeader,
@@ -15,6 +16,8 @@ export interface ExpenseListProps<M> {
   readonly selectedEntryId: string | null;
   readonly showGroupName: boolean;
   readonly onSelectEntry: (entry: LedgerEntry) => M;
+  readonly onAddExpense?: M | undefined;
+  readonly addExpenseLabel?: string | undefined;
 }
 
 type EntryDate = Pick<DateParts, "day" | "monthShort">;
@@ -211,6 +214,15 @@ export const ExpenseList = <M>(h: Html.H<M>, props: ExpenseListProps<M>) => {
   if (props.entries.length === 0) {
     return EmptyState(h, {
       message: messages.ledger.empty,
+      action:
+        props.onAddExpense !== undefined
+          ? Button(h, {
+              variant: "secondary",
+              touchTarget: true,
+              onPress: props.onAddExpense,
+              children: props.addExpenseLabel ?? messages.ledger.addFirst,
+            })
+          : undefined,
     });
   }
 

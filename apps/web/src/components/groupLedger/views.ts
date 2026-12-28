@@ -12,6 +12,7 @@ import {
 } from "#/commands/WorkspaceCommands.ts";
 import {
   DesktopSidebar,
+  MobileAddExpenseFab,
   MobileDetailSheet,
   MobileGroupSummaryCard,
   MobileGroupsIndex,
@@ -169,6 +170,11 @@ const renderLedger = (
           selectedEntryId: model.selectedEntryId,
           showGroupName: isAll,
           onSelectEntry: (entry) => GroupLedgerMessage.SelectedEntry({ entryId: entry.id }),
+          onAddExpense:
+            model.workspace.groups.length > 0 && activeGroup !== undefined
+              ? GroupLedgerMessage.OpenedAddModal()
+              : undefined,
+          addExpenseLabel: messages.ledger.addFirst,
         }),
   );
 };
@@ -284,43 +290,66 @@ const renderMainColumn = (
   opts: {
     readonly showRightRail: boolean;
     readonly showGroupSummary: boolean;
+    readonly isGroupsIndex: boolean;
     readonly joiningInvite: boolean;
   },
 ) => {
   const failedItems = failedItemsForRoute(model, activeGroup);
   const showFailedGroupName =
     model.route._tag === "All" ||
-    model.route._tag === "Groups" ||
+    opts.isGroupsIndex ||
     failedItems.some((item) => item.groupId !== activeGroup?.groupId);
+  const showMobileGroupSummary = opts.showGroupSummary && activeGroup !== undefined;
+  const showMobileOverallSummary = model.route._tag === "All" && model.workspace.groups.length > 0;
+  const showMobileSummaryHeader =
+    !model.wideScreen && (showMobileGroupSummary || showMobileOverallSummary);
 
   return h.main
     .ref(MainContent)
     .attr("tabindex", "-1")
     .class("flex flex-col gap-4 focus:outline-none")
     .children(
-      opts.showGroupSummary && activeGroup !== undefined && MobileGroupSummaryCard(h, activeGroup),
+      showMobileSummaryHeader &&
+        Inline(h, {
+          justify: "between",
+          align: "center",
+          gap: "sm-md",
+          wrap: true,
+          className: "px-1 lg:hidden",
+          children: [
+            Heading(h, {
+              level: 1,
+              autoFocus: model.navigated,
+              children: pageTitleFor(model.route, activeGroup, model.wideScreen),
+            }),
+            renderMainHeaderActions(h, model.route, activeGroup, opts.showRightRail),
+          ],
+        }),
 
-      model.route._tag === "All" && MobileOverallSummaryCard(h, model.workspace.groups),
+      showMobileGroupSummary && MobileGroupSummaryCard(h, activeGroup),
+
+      showMobileOverallSummary && MobileOverallSummaryCard(h, model.workspace.groups),
 
       model.route._tag !== "NotFound" && renderUnreadableGroupsBanner(h, model.workspace),
 
       renderFailedSyncBanner(h, failedItems, showFailedGroupName),
 
-      model.route._tag === "Groups"
+      opts.isGroupsIndex
         ? MobileGroupsIndex(h, model.workspace.groups, model.navigated)
         : Card(h, {
             as: "section",
             padding: "none",
             overflowHidden: true,
             children: [
-              CardHeader(h, {
-                title: Heading(h, {
-                  level: 1,
-                  autoFocus: model.navigated,
-                  children: pageTitleFor(model.route, activeGroup),
+              !showMobileSummaryHeader &&
+                CardHeader(h, {
+                  title: Heading(h, {
+                    level: 1,
+                    autoFocus: model.navigated,
+                    children: pageTitleFor(model.route, activeGroup, model.wideScreen),
+                  }),
+                  action: renderMainHeaderActions(h, model.route, activeGroup, opts.showRightRail),
                 }),
-                action: renderMainHeaderActions(h, model.route, activeGroup, opts.showRightRail),
-              }),
               renderRouteBody(h, model, activeGroup, opts.joiningInvite),
             ],
           }),
@@ -431,12 +460,32 @@ export const renderCompleteProfileView = (h: Html.H<GroupLedgerMsg>, model: Grou
     },
   });
 
+const shellLayoutState = (model: GroupLedgerModel) => {
+  const isGroupsIndex =
+    model.route._tag === "Groups" || (!model.wideScreen && model.route._tag === "Home");
+  const activeGroup = activeGroupForRoute(
+    model.workspace,
+    model.route,
+    model.lastUsedGroupId,
+    model.wideScreen,
+  );
+  const showRightRail = !isNonGroupRoute(model.route) && !isGroupsIndex;
+  const showGroupSummary =
+    model.route._tag === "Group" || (model.route._tag === "Home" && model.wideScreen);
+  const showMobileFab =
+    model.workspaceLoaded &&
+    !model.wideScreen &&
+    (model.route._tag === "Group" || model.route._tag === "All") &&
+    model.workspace.groups.length > 0 &&
+    activeGroup !== undefined;
+  return { isGroupsIndex, activeGroup, showRightRail, showGroupSummary, showMobileFab };
+};
+
 export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedgerModel) => {
-  const activeGroup = activeGroupForRoute(model.workspace, model.route, model.lastUsedGroupId);
+  const { isGroupsIndex, activeGroup, showRightRail, showGroupSummary, showMobileFab } =
+    shellLayoutState(model);
   const selectedEntry = findEntry(model.workspace, model.selectedEntryId);
   const inboxCount = model.workspace.bankInbox.length;
-  const showRightRail = !isNonGroupRoute(model.route);
-  const showGroupSummary = model.route._tag === "Home" || model.route._tag === "Group";
 
   return h.div
     .attrs({
@@ -446,7 +495,10 @@ export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedg
         : { "aria-hidden": "true", inert: "" }),
     })
     .class(
-      "min-h-screen bg-surface-canvas pr-[env(safe-area-inset-right)] pb-[calc(5rem+env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] lg:pb-0",
+      "min-h-screen bg-surface-canvas pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] lg:pb-0",
+      showMobileFab
+        ? "pb-[calc(9.5rem+env(safe-area-inset-bottom))]"
+        : "pb-[calc(5rem+env(safe-area-inset-bottom))]",
     )
     .children(
       Button(h, {
@@ -467,7 +519,7 @@ export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedg
 
       h.div
         .class(
-          "mx-auto max-w-[72.5rem] px-4 py-3 lg:grid lg:grid-cols-[12.75rem_minmax(0,35rem)_16.5rem] lg:justify-center lg:gap-6 lg:px-8 lg:py-8",
+          "mx-auto max-w-[45rem] px-4 py-3 lg:grid lg:max-w-[72.5rem] lg:grid-cols-[12.75rem_minmax(0,35rem)_16.5rem] lg:justify-center lg:gap-6 lg:px-8 lg:py-8",
         )
         .children(
           DesktopSidebar(h, {
@@ -484,10 +536,11 @@ export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedg
             ? renderMainColumn(h, model, activeGroup, {
                 showRightRail,
                 showGroupSummary,
+                isGroupsIndex,
                 joiningInvite: h.isRunning(JoinGroupByInvite),
               })
             : LoadingMainColumn(h, {
-                title: pageTitleFor(model.route, activeGroup),
+                title: pageTitleFor(model.route, activeGroup, model.wideScreen),
                 showRightRail,
               }),
 
@@ -498,6 +551,8 @@ export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedg
               })
             : LoadingRightRail(h, { showRightRail }),
         ),
+
+      showMobileFab && MobileAddExpenseFab(h),
 
       MobileTabBar(h, {
         route: model.route,

@@ -24,9 +24,11 @@ export const activeGroupForRoute = (
   workspace: WorkspaceSnapshot,
   route: AppRoute,
   lastUsedGroupId: string,
+  wideScreen = true,
 ): GroupSnapshot | undefined => {
-  if (route._tag === "NotFound") return undefined;
+  if (route._tag === "NotFound" || route._tag === "Groups") return undefined;
   if (route._tag === "Group") return findGroup(workspace, route.params.groupId);
+  if (!wideScreen && route._tag === "Home") return undefined;
   return findGroup(workspace, lastUsedGroupId);
 };
 
@@ -67,7 +69,11 @@ export const groupTransition = (workspace: WorkspaceSnapshot, groupId: string) =
 export const pushGroupCommand = (groupId: string) =>
   AppNavigation.Group.push({ params: { groupId } }).pipe(Command.asNoop);
 
-export const pageTitleFor = (route: AppRoute, activeGroup: GroupSnapshot | undefined): string => {
+export const pageTitleFor = (
+  route: AppRoute,
+  activeGroup: GroupSnapshot | undefined,
+  wideScreen = true,
+): string => {
   switch (route._tag) {
     case "Settings":
       return messages.pages.settings;
@@ -81,6 +87,8 @@ export const pageTitleFor = (route: AppRoute, activeGroup: GroupSnapshot | undef
       return messages.pages.joinGroup;
     case "NotFound":
       return messages.pages.notFound;
+    case "Home":
+      return wideScreen ? (activeGroup?.name ?? messages.pages.groups) : messages.pages.groups;
     default:
       return activeGroup?.name ?? messages.pages.groups;
   }
@@ -96,7 +104,7 @@ export const documentTitleFor = (
   if (model.workspace.currentUser.needsDisplayName === true) {
     return `${messages.pages.setDisplayName} · JGExpenses`;
   }
-  return `${pageTitleFor(model.route, activeGroup)} · JGExpenses`;
+  return `${pageTitleFor(model.route, activeGroup, model.wideScreen)} · JGExpenses`;
 };
 
 /** The modal dialog on screen. Dialogs own their own ephemeral data via queries and local model. */

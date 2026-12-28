@@ -21,17 +21,14 @@ import {
   GroupsIcon,
   InboxTrayIcon,
   ListIcon,
+  PlusIcon,
   SettingsIcon,
 } from "#/design/Icons.ts";
 import { formatMinor } from "#/design/MoneyText.ts";
 import { SyncStatusPill } from "#/design/SyncStatusPill.ts";
 import { messages } from "#/i18n/index.ts";
 import { AppRoute } from "#/routes.ts";
-import {
-  activeScheduleCount,
-  type GroupSnapshot,
-  type LedgerEntry,
-} from "#/state/ledgerSelectors.ts";
+import type { GroupSnapshot, LedgerEntry } from "#/state/ledgerSelectors.ts";
 import {
   Badge,
   BottomSheet,
@@ -40,7 +37,6 @@ import {
   CardHeader,
   EmptyState,
   Heading,
-  IconButton,
   Inline,
   NavList,
   Stat,
@@ -111,8 +107,7 @@ const renderSidebarGroups = (
 };
 
 export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarProps) => {
-  const isGroupView =
-    props.route._tag === "Home" || props.route._tag === "Group" || props.route._tag === "Groups";
+  const isGroupView = props.route._tag === "Home" || props.route._tag === "Group";
 
   return h.aside
     .attr("aria-label", messages.pages.primaryNavigation)
@@ -204,11 +199,14 @@ export interface MobileTopBarProps {
 }
 
 export const MobileTopBar = (h: Html.H<GroupLedgerMsg>, props: MobileTopBarProps) => {
-  const showLedgerActions =
-    props.route._tag !== "Inbox" && props.route._tag !== "Settings" && props.route._tag !== "Join";
-  const inGroupDetail = props.route._tag === "Home" || props.route._tag === "Group";
+  const showSyncStatus =
+    props.route._tag !== "Inbox" &&
+    props.route._tag !== "Settings" &&
+    props.route._tag !== "Join" &&
+    props.route._tag !== "NotFound";
+  const inGroupDetail = props.route._tag === "Group";
 
-  if (!inGroupDetail && !showLedgerActions) return false;
+  if (!inGroupDetail && !showSyncStatus) return false;
 
   return h.header
     .class(
@@ -223,49 +221,44 @@ export const MobileTopBar = (h: Html.H<GroupLedgerMsg>, props: MobileTopBarProps
             "inline-flex min-h-[44px] min-w-[44px] items-center gap-1 pr-2 text-body font-medium text-text-link",
           )
           .children(ChevronLeftIcon(h, 16), h.span.children(messages.pages.groups)),
-      Inline(h, {
-        children: [
-          showLedgerActions &&
-            SyncStatusPill(h, {
-              pendingCount: props.totalPendingCount,
-              failedCount: props.totalFailedCount,
-              syncing: h.isRunning(SyncAllGroups),
-              online: props.online,
-              hasError: props.hasError,
-              onClick: GroupLedgerMessage.ClickedSync(),
-            }),
-          showLedgerActions &&
-            IconButton(h, {
-              ariaLabel: messages.expenseForm.addTitle,
-              variant: "primary",
-              onPress: GroupLedgerMessage.OpenedAddModal(),
-              children: "+",
-            }),
-        ],
-      }),
+      showSyncStatus &&
+        SyncStatusPill(h, {
+          pendingCount: props.totalPendingCount,
+          failedCount: props.totalFailedCount,
+          syncing: h.isRunning(SyncAllGroups),
+          online: props.online,
+          hasError: props.hasError,
+          onClick: GroupLedgerMessage.ClickedSync(),
+        }),
     );
 };
 
+export const MobileAddExpenseFab = (h: Html.H<GroupLedgerMsg>) =>
+  Button(h, {
+    variant: "primary",
+    ariaLabel: messages.expenseForm.addTitle,
+    className:
+      "fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(5rem+env(safe-area-inset-bottom))] z-20 h-14 w-14 rounded-full px-0 py-0 shadow-lg active:scale-95 lg:hidden",
+    onPress: GroupLedgerMessage.OpenedAddModal(),
+    children: PlusIcon(h, 22),
+  });
+
 export interface MobileTabBarProps {
   readonly route: AppRoute;
-  readonly activeGroupId: string | undefined;
+  readonly activeGroupId?: string | undefined;
   readonly inboxCount: number;
 }
 
 export const MobileTabBar = (h: Html.H<GroupLedgerMsg>, props: MobileTabBarProps) => {
   const isGroupsTab =
     props.route._tag === "Home" || props.route._tag === "Groups" || props.route._tag === "Group";
-  const groupsHref =
-    props.route._tag !== "Group" && props.route._tag !== "Home" && props.activeGroupId
-      ? AppRoute.Group.href({ params: { groupId: props.activeGroupId } })
-      : AppRoute.Groups.href();
 
   return TabBar(h, {
     key: "mobile-tabs",
     ariaLabel: messages.pages.mobileNavigation,
     items: [
       {
-        href: groupsHref,
+        href: AppRoute.Groups.href(),
         label: messages.pages.groups,
         active: isGroupsTab,
         icon: GroupsIcon(h, 18),
@@ -287,7 +280,7 @@ export const MobileTabBar = (h: Html.H<GroupLedgerMsg>, props: MobileTabBarProps
                 tone: "info",
                 size: "xs",
                 tabular: true,
-                className: "absolute top-1.5 right-4",
+                className: "absolute -top-1.5 -right-2.5",
                 children: String(props.inboxCount),
               })
             : undefined,
@@ -347,25 +340,6 @@ export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSn
           h.span
             .class("inline-flex items-center gap-0.5")
             .children(h.span.children(messages.balances.viewAll), ChevronRightIcon(h, 14)),
-        ),
-      h.button
-        .attr("type", "button")
-        .class(
-          "flex min-h-[44px] w-full items-center justify-between border-t border-surface-hairline px-4 text-small font-medium text-text-secondary hover:bg-surface-canvas hover:text-text-primary",
-        )
-        .on("click", GroupLedgerMessage.OpenedScheduledModal({ groupId: group.groupId }))
-        .children(
-          h.span.children(messages.balances.scheduled),
-          h.span
-            .class("inline-flex items-center gap-0.5 tabular-nums text-text-link")
-            .children(
-              h.span.children(
-                activeScheduleCount(group) > 0
-                  ? messages.balances.activeSchedules(activeScheduleCount(group))
-                  : messages.balances.setUpSchedule,
-              ),
-              ChevronRightIcon(h, 14),
-            ),
         ),
     ],
   });

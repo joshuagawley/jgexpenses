@@ -84,14 +84,54 @@ fun MoneyText(
  * coloured: what another member owes is no debt of yours, and may even be owed to you.
  */
 @Composable
-fun NetBalance(netMinor: Long, currency: String, isMe: Boolean) {
+fun isLargeText(): Boolean = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
+
+/**
+ * Lays out [leading] and [trailing] side by side at normal text sizes, stacking them at
+ * [LARGE_TEXT_SCALE] and above so names and amounts each keep a full line.
+ */
+@Composable
+fun AdaptiveRow(
+    modifier: Modifier = Modifier,
+    spacing: Dp = DesignTokens.spacingSm,
+    verticalAlignment: Alignment.Vertical = Alignment.Top,
+    leading: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+) {
+    if (isLargeText()) {
+        Column(
+            modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
+        ) {
+            leading()
+            trailing()
+        }
+    } else {
+        Row(
+            modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            verticalAlignment = verticalAlignment,
+        ) {
+            Box(Modifier.weight(1f)) { leading() }
+            trailing()
+        }
+    }
+}
+
+@Composable
+fun NetBalance(
+    netMinor: Long,
+    currency: String,
+    isMe: Boolean,
+    horizontalAlignment: Alignment.Horizontal = Alignment.End,
+) {
     val impact = Impact.of(netMinor)
     val color = if (isMe || impact == Impact.Settled) {
         LocalLedgerColors.current.of(impact)
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    Column(horizontalAlignment = Alignment.End) {
+    Column(horizontalAlignment = horizontalAlignment) {
         val label = when (impact) {
             Impact.Credit -> stringResource(if (isMe) R.string.balance_you_are_owed else R.string.balance_is_owed)
             Impact.Debt -> stringResource(if (isMe) R.string.balance_you_owe else R.string.balance_owes)

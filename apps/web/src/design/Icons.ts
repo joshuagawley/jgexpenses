@@ -54,3 +54,9 @@ export const ChevronLeftIcon = <M>(h: Html.H<M>, size = 16, className = "") =>
 
 export const ChevronRightIcon = <M>(h: Html.H<M>, size = 16, className = "") =>
   svgBase(h, size, className).children(h.polyline.attrs({ points: "9 18 15 12 9 6" }));
+
+export const PlusIcon = <M>(h: Html.H<M>, size = 20, className = "") =>
+  svgBase(h, size, className).children(
+    h.line.attrs({ x1: "12", y1: "5", x2: "12", y2: "19" }),
+    h.line.attrs({ x1: "5", y1: "12", x2: "19", y2: "12" }),
+  );

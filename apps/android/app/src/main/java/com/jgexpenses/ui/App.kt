@@ -50,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -166,11 +168,42 @@ private fun MainScreen(
         model.close(banner)
     }
 
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("jgexpenses_ui", Context.MODE_PRIVATE) }
+    var lastUsedGroupId by rememberSaveable {
+        mutableStateOf(prefs.getString("lastUsedGroupId", null))
+    }
+    LaunchedEffect(openGroupId, workspace.groups) {
+        if (openGroupId != null && workspace.groups.any { it.groupId == openGroupId }) {
+            if (lastUsedGroupId != openGroupId) {
+                lastUsedGroupId = openGroupId
+                prefs.edit().putString("lastUsedGroupId", openGroupId).apply()
+            }
+        }
+    }
+    LaunchedEffect(workspace.groups.map { it.groupId }) {
+        val ids = workspace.groups.map { it.groupId }
+        if (openGroupId != null && openGroupId !in ids) {
+            if (lastUsedGroupId == openGroupId) {
+                lastUsedGroupId = null
+                prefs.edit().remove("lastUsedGroupId").apply()
+            }
+            openGroupId = null
+        }
+    }
+
     val showsRail = windowWidth() >= RAIL_MIN_WIDTH
-    val showsPanes = destination == Destination.Groups && windowWidth() >= PANES_MIN_WIDTH
+    val showsPanes =
+        destination == Destination.Groups && windowWidth() >= PANES_MIN_WIDTH && workspace.groups.isNotEmpty()
+    LaunchedEffect(showsPanes, workspace.groups, openGroupId) {
+        if (showsPanes && openGroupId == null && workspace.groups.isNotEmpty()) {
+            val target = workspace.groups.find { it.groupId == lastUsedGroupId } ?: workspace.groups.first()
+            openGroupId = target.groupId
+        }
+    }
     val choose = { chosen: Destination ->
         // Choosing the current tab again returns to its first screen.
-        if (chosen == destination) openGroupId = null
+        if (chosen == destination && !showsPanes) openGroupId = null
         destination = chosen
     }
     val addGroup: @Composable () -> Unit = {
@@ -211,7 +244,9 @@ private fun MainScreen(
             topBar = {
                 // A name needs the room more than the status does.
                 val isTight = windowWidth() / LocalDensity.current.fontScale < TIGHT_WIDTH
-                val statusBelow = isTight || group != null && !showsRail
+                val hasLongStatus =
+                    state.isOffline || workspace.totalPendingCount > 0 || workspace.totalFailedCount > 0
+                val statusBelow = isTight || hasLongStatus || group != null && !showsRail
                 Column {
                     TopAppBar(
                         title = { BarTitle(group?.name ?: if (showsPanes) "" else stringResource(destination.title)) },
@@ -243,7 +278,12 @@ private fun MainScreen(
                         },
                     )
                     if (statusBelow) {
-                        Row(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
+                        Row(
+                            Modifier.padding(
+                                horizontal = DesignTokens.spacingMd,
+                                vertical = DesignTokens.spacingXs,
+                            ),
+                        ) {
                             SyncStatusPill(state, model::requestSync)
                         }
                     }
@@ -334,7 +374,7 @@ private val RAIL_MIN_WIDTH = 600.dp
 private val PANES_MIN_WIDTH = 840.dp
 
 /** Below this many dp per unit of font scale, a name and a status do not fit one bar. */
-private val TIGHT_WIDTH = 340.dp
+private val TIGHT_WIDTH = 400.dp
 
 @Composable
 private fun windowWidth(): Dp =
