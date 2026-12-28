@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "serena": {
-      "command": "./scripts/agents/serena-mcp.sh",
-      "args": ["claude-code"]
+      "type": "http",
+      "url": "http://127.0.0.1:9121/mcp"
     },
     "codebase-memory": {
       "command": "./scripts/agents/codebase-memory-mcp.sh",

@@ -1,8 +1,7 @@
 {
   "mcpServers": {
     "serena": {
-      "command": "/Users/jg/dev/projects/jgexpenses/scripts/agents/serena-mcp.sh",
-      "args": ["antigravity"]
+      "url": "http://127.0.0.1:9121/mcp"
     }
   }
 }

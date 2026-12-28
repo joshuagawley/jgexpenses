@@ -68,3 +68,10 @@ tasks:
     options:
       cache: false
       runInCI: false
+
+  serena-server:
+    description: 'Run the shared Serena MCP Streamable HTTP server (http://127.0.0.1:9121/mcp)'
+    command: './scripts/agents/serena-mcp.sh'
+    options:
+      cache: false
+      runInCI: false
