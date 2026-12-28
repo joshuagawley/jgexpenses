@@ -637,7 +637,6 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       backend_web_ready: ${{ needs.changes.outputs.reuse_run_id != '' || (needs.backend-release.result == 'success' && needs.web.result == 'success') }}
-      android_ready: ${{ needs.android.result == 'success' }}
       ios_ready: ${{ needs.ios.result == 'success' }}
     steps:
       - name: Verify all CI jobs succeeded or were skipped
@@ -691,8 +690,9 @@ jobs:
     secrets: inherit
 
   deploy-android-prod:
-    needs: [changes, ci-gate, deploy-prod]
-    if: ${{ !cancelled() && needs.ci-gate.result == 'success' && needs.deploy-prod.result == 'success' && needs.changes.outputs.deploy_mobile == 'true' && needs.ci-gate.outputs.android_ready == 'true' }}
+    # Skips ci-gate so Android does not wait for a macOS runner. deploy-prod covers the other checks.
+    needs: [changes, android, deploy-prod]
+    if: ${{ !cancelled() && needs.android.result == 'success' && needs.deploy-prod.result == 'success' && needs.changes.outputs.deploy_mobile == 'true' }}
     permissions:
       contents: read
       id-token: write
