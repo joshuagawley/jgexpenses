@@ -53,6 +53,15 @@ On `release: published` and `workflow_dispatch`, CI checks whether the exact `gi
 
 ---
 
+## Invite links
+
+Links to `https://jgexpenses.joshuagawley.com/join/…` open the apps, and the web app where there is no app. The backend vouches for the apps in two files, built in [app_links.rs](../backend/src/routes/app_links.rs). Deploy it before the apps, as phones read the files when an app is installed or updated.
+
+- **iOS:** `/.well-known/apple-app-site-association`. The `com.jgexpenses` App ID needs the **Associated Domains** capability in the Apple developer portal. CI archives without signing, so `_deploy-ios.yml` puts the entitlements back before the export signs the app.
+- **Android:** `/.well-known/assetlinks.json`. Add the SHA-256 fingerprint of the **app signing key** (not the upload key) from Play Console → Test and release → App integrity to `ANDROID_CERT_FINGERPRINTS`. Without it, links open in the browser.
+
+---
+
 ## Releasing
 
 ```bash

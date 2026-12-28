@@ -29,7 +29,7 @@ Success means groups trust the numbers completely, capture expenses immediately 
 
 - Used across three client apps sharing one Rust domain and local-first sync engine (`shared/domain`, `core/*`): Web PWA (`apps/web`), native iOS SwiftUI (`apps/ios`), and native Android Jetpack Compose (`apps/android`).
 - Covers real-world situations with intermittent or absent connectivity (travel, transit, restaurants, supermarkets), splitting itemised receipts, reconciling personal bank statements into group ledgers, and recording recurring shared obligations via scheduled settlements.
-- Groups-only mental model: two-person ledgers are simply groups (no separate Friends list). Members join via direct invite links on Web or by pasting invite links/codes on iOS and Android.
+- Groups-only mental model: two-person ledgers are simply groups (no separate Friends list). Members join via invite links, which open the iOS and Android apps where installed and the web app otherwise, or by pasting a link or code.
 - Current deployment targets Cloud Run (API + static Web/WASM), TestFlight (iOS), and Google Play Internal testing (Android).
 
 ## Capabilities and Constraints
