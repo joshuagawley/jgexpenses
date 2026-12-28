@@ -126,12 +126,9 @@ const makeExpenseSync = Effect.gen(function* () {
       WorkspaceSnapshot,
     ),
 
-    switchDevUser: operation<{ readonly userId: string }>()("switchDevUser", WorkspaceSnapshot),
-    sendEmailOtp: operation<{ readonly email: string }>()("sendEmailOtp", Schema.Null),
-    verifyEmailOtp: operation<{ readonly email: string; readonly otp: string }>()(
-      "verifyEmailOtp",
-      WorkspaceSnapshot,
-    ),
+    switchDevUser: operation<InputOf<"switchDevUser">>()("switchDevUser", WorkspaceSnapshot),
+    sendEmailOtp: operation<InputOf<"sendEmailOtp">>()("sendEmailOtp", Schema.Null),
+    verifyEmailOtp: operation<InputOf<"verifyEmailOtp">>()("verifyEmailOtp", WorkspaceSnapshot),
     signOut: execute("signOut", WorkspaceSnapshot),
     updateDisplayName: operation<InputOf<"updateDisplayName">>()(
       "updateDisplayName",
@@ -183,8 +180,10 @@ const makeExpenseSync = Effect.gen(function* () {
       ),
     readSplitwiseFile: ({ file }: InputOf<"file">) =>
       readFile("splitwise", file, (f) => HtmlFiles.readAsText(f)),
-    previewSplitwiseCsv: ({ groupId, csv }: { readonly groupId: string; readonly csv: string }) =>
-      execute("previewSplitwise", SplitwisePreview, { groupId, csv }),
+    previewSplitwiseCsv: operation<InputOf<"previewSplitwiseCsv">>()(
+      "previewSplitwise",
+      SplitwisePreview,
+    ),
     previewSplitwise: ({ groupId, file }: InputOf<"previewSplitwise">) =>
       readFile("splitwise", file, (f) => HtmlFiles.readAsText(f)).pipe(
         Effect.flatMap((csv) =>

@@ -45,13 +45,11 @@ export const DismissFailedSync = workspaceCommand(
   Inputs.dismissFailedSync,
   (s, a) => s.dismissFailedSync(a),
 );
-export const SwitchDevUser = workspaceCommand("SwitchDevUser", { userId: Schema.String }, (s, a) =>
+export const SwitchDevUser = workspaceCommand("SwitchDevUser", Inputs.switchDevUser, (s, a) =>
   s.switchDevUser(a),
 );
-export const VerifyEmailOtp = workspaceCommand(
-  "VerifyEmailOtp",
-  { email: Schema.String, otp: Schema.String },
-  (s, a) => s.verifyEmailOtp(a),
+export const VerifyEmailOtp = workspaceCommand("VerifyEmailOtp", Inputs.verifyEmailOtp, (s, a) =>
+  s.verifyEmailOtp(a),
 );
 export const SignOut = workspaceCommand("SignOut", {}, (s) => s.signOut);
 export const UpdateDisplayName = workspaceCommand(
@@ -146,11 +144,8 @@ const RecurringSavedResult = Schema.Struct({
   materializedCount: Schema.Number,
 });
 
-export const SendEmailOtp = syncCommand(
-  "SendEmailOtp",
-  { email: Schema.String },
-  Schema.Null,
-  (s, a) => s.sendEmailOtp(a),
+export const SendEmailOtp = syncCommand("SendEmailOtp", Inputs.sendEmailOtp, Schema.Null, (s, a) =>
+  s.sendEmailOtp(a),
 );
 
 export const ExportAccountData = syncCommand("ExportAccountData", {}, AccountExportResponse, (s) =>

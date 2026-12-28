@@ -106,7 +106,7 @@ export class RecurringExpensesQuery extends Query.Service<RecurringExpensesQuery
 export class PreviewSplitwiseQuery extends Query.Service<PreviewSplitwiseQuery>()(
   "ledger/PreviewSplitwise",
   {
-    args: { groupId: Schema.String, csv: Schema.String },
+    args: Inputs.previewSplitwiseCsv,
     success: SplitwisePreview,
     error: QueryError,
     staleTime: "5 minutes",

@@ -103,9 +103,9 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   },
 
   // Auth & profile gate (root screens)
-  RequestedSendEmailOtp: { email: Schema.String },
-  SentEmailOtpSucceeded: { email: Schema.String },
-  RequestedVerifyEmailOtp: { email: Schema.String, otp: Schema.String },
+  RequestedSendEmailOtp: Inputs.sendEmailOtp,
+  SentEmailOtpSucceeded: Inputs.sendEmailOtp,
+  RequestedVerifyEmailOtp: Inputs.verifyEmailOtp,
   ResetSignInEmail: {},
   SubmittedDisplayName: Inputs.updateDisplayName,
   SubmittedAddMember: Inputs.addMemberByEmail,

@@ -10,6 +10,7 @@ import {
 
 const group = { groupId: Schema.String };
 const file = { file: Schema.instanceOf(File) };
+const splitwiseCsv = { ...group, csv: Schema.String };
 const expenseFields = {
   ...group,
   paidBy: Schema.String,
@@ -38,8 +39,12 @@ export const Inputs = {
   bankRow: { bankId: Schema.String },
   file,
   previewSplitwise: { ...group, ...file },
-  importSplitwise: { ...group, csv: Schema.String, memberIds: Schema.Array(Schema.String) },
+  previewSplitwiseCsv: splitwiseCsv,
+  importSplitwise: { ...splitwiseCsv, memberIds: Schema.Array(Schema.String) },
   dismissFailedSync: { ...group, eventId: Schema.String },
+  switchDevUser: { userId: Schema.String },
+  sendEmailOtp: { email: Schema.String },
+  verifyEmailOtp: { email: Schema.String, otp: Schema.String },
   createGroup: { name: Schema.String, baseCurrency: Schema.String },
   renameGroup: { ...group, name: Schema.String },
   removeMember: { ...group, userId: Schema.String },
