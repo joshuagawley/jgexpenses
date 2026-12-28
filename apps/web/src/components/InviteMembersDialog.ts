@@ -4,6 +4,7 @@ import { Option, Schema } from "effect";
 import { CreateGroupInvite, toastError } from "#/commands/WorkspaceCommands.ts";
 import { CommandFailedFields } from "#/components/dialogHelpers.ts";
 import { messages } from "#/i18n/index.ts";
+import { inviteUrl } from "#/services/inviteLink.ts";
 import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
 import { GroupInviteInfo } from "#/state/ledgerSelectors.ts";
 import {
@@ -45,13 +46,6 @@ export const InviteMembersEvents = UiSchema.TaggedEnum({
   RequestedAddMember: { email: Schema.String },
   Closed: {},
 });
-
-const shareableJoinUrl = (code: string): string => {
-  if (typeof globalThis.window === "undefined") {
-    return `/#/join/${code}`;
-  }
-  return `${globalThis.window.location.origin}${globalThis.window.location.pathname}#/join/${code}`;
-};
 
 type InviteMsg = typeof InviteMessage.Type;
 
@@ -187,7 +181,7 @@ export const InviteMembersDialog = Html.component({
     const validated = EmailForm.validate(model.form);
     const emailField = validated.fields.email;
     const emailError = emailField._tag === "Invalid" ? emailField.errors[0] : null;
-    const joinUrl = model.inviteCode ? shareableJoinUrl(model.inviteCode) : null;
+    const joinUrl = model.inviteCode ? inviteUrl(model.inviteCode) : null;
 
     return ModalDialog(h, {
       size: "md",

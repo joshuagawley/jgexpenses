@@ -526,14 +526,14 @@ const CopyableShowcase = Html.component({
         children: [
           CopyableInput(h, {
             label: "Interactive invite link",
-            value: "https://jgexpenses.app/#/join/twins-9f2a",
+            value: "https://jgexpenses.app/join/twins-9f2a",
             copied: model.copied,
             description: "Share with group members to join offline or online.",
             onCopy: model.copied ? CopyMsg.Reset() : CopyMsg.Copied(),
           }),
           CopyableInput(h, {
             label: "Static copied state",
-            value: "https://jgexpenses.app/#/join/lisbon-4c1b",
+            value: "https://jgexpenses.app/join/lisbon-4c1b",
             copied: true,
             onCopy: CopyMsg.Reset(),
           }),

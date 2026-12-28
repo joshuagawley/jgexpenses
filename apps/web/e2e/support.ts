@@ -66,7 +66,7 @@ export const generateInviteLink = async (page: Page) => {
   const dialog = page.getByRole("dialog", { name: /^Invite to / });
   await dialog.getByRole("button", { name: "Generate invite link" }).click();
   const link = dialog.getByRole("textbox").first();
-  await expect(link).toHaveValue(/\/#\/join\//);
+  await expect(link).toHaveValue(/^https?:\/\/[^/]+\/join\//);
   const url = await link.inputValue();
   await dialog.getByRole("button", { name: "Done" }).click();
   return url;

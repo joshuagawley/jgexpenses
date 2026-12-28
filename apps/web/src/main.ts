@@ -9,6 +9,7 @@ import { readSavedShortcuts, readSavedTheme } from "#/commands/WorkspaceCommands
 import { GroupLedger } from "#/components/GroupLedger.ts";
 import { registerServiceWorker } from "#/pwa/registerSw.ts";
 import { AppRoute } from "#/routes.ts";
+import { adoptInvitePath } from "#/services/inviteLink.ts";
 import { makeAtomRegistryLayer } from "#/state/appAtoms.ts";
 
 const root = document.getElementById("app");
@@ -48,5 +49,6 @@ const Main = BrowserHost.mount(GroupLedger, initialProps, root).pipe(
   Layer.provide(devToolsLayer),
 );
 
+adoptInvitePath();
 Layer.launch(Main).pipe(Effect.runFork);
 void registerServiceWorker();

@@ -9,6 +9,7 @@ import { formatMinor } from "#/design/MoneyText.ts";
 import { messages } from "#/i18n/index.ts";
 import { DATE_LOCALE } from "#/i18n/locale.ts";
 import { GroupInvitesQuery } from "#/queries/ledgerQueries.ts";
+import { inviteUrl } from "#/services/inviteLink.ts";
 import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
 import type { GroupInviteInfo, GroupSnapshot, MemberBalance } from "#/state/ledgerSelectors.ts";
 import {
@@ -88,13 +89,6 @@ const formatExpiry = (iso: string): string => {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return EXPIRY_FORMATTER.format(date);
-};
-
-const shareableJoinUrl = (code: string): string => {
-  if (typeof globalThis.window === "undefined") {
-    return `/#/join/${code}`;
-  }
-  return `${globalThis.window.location.origin}${globalThis.window.location.pathname}#/join/${code}`;
 };
 
 const memberStatusText = (member: MemberBalance, baseCurrency: string): string => {
@@ -536,7 +530,7 @@ export const GroupSettingsDialog = Html.component({
     },
     ClickedCopyInvite: ($, { code }) => {
       if (typeof globalThis.window !== "undefined") {
-        void globalThis.navigator?.clipboard?.writeText(shareableJoinUrl(code));
+        void globalThis.navigator?.clipboard?.writeText(inviteUrl(code));
       }
       return $.evolve({ copiedCode: code });
     },
