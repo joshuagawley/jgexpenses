@@ -17,10 +17,10 @@ export interface ExpenseListProps<M> {
   readonly onSelectEntry: (entry: LedgerEntry) => M;
 }
 
-interface MonthEntryItem {
+type EntryDate = Pick<DateParts, "day" | "monthShort">;
+
+interface MonthEntryItem extends EntryDate {
   readonly entry: LedgerEntry;
-  readonly day: string;
-  readonly monthShort: string;
 }
 
 interface MonthGroup {
@@ -43,7 +43,7 @@ const groupEntriesByMonth = (entries: readonly LedgerEntry[]): MonthGroup[] => {
   return Array.from(byMonth.values());
 };
 
-const renderDateBlock = <M>(h: Html.H<M>, parts: Pick<DateParts, "day" | "monthShort">) =>
+const renderDateBlock = <M>(h: Html.H<M>, parts: EntryDate) =>
   h.div.class("flex flex-col items-start leading-tight text-text-secondary tabular-nums").children(
     Text(h, { weight: "normal", tone: "secondary", children: parts.day }),
     Text(h, {

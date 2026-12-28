@@ -2,10 +2,12 @@ import { type Component, View } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import { AlertDialog, Dialog } from "@effect/ui-kit";
 import { messages } from "#/i18n/index.ts";
-import { Button } from "#/ui/Button.ts";
-import { FOCUS_RING_CLS, TOUCH_TARGET_CLS, type UiChildren } from "#/ui/tokens.ts";
+import { Button, type ButtonVariant } from "#/ui/Button.ts";
+import { FOCUS_RING_CLS, type Size, TOUCH_TARGET_CLS, type UiChildren } from "#/ui/tokens.ts";
 
-export type ModalSize = "sm" | "md" | "lg";
+export type ModalSize = Size;
+/** How the button that completes a dialog can look. */
+type ActionVariant = Extract<ButtonVariant, "primary" | "danger">;
 
 const modalWidthClass = (size: ModalSize): string => {
   switch (size) {
@@ -142,7 +144,7 @@ export interface DialogFooterProps<M> {
   readonly submitLabel: string;
   readonly onSubmitClick?: M | undefined;
   readonly submitDisabled?: boolean | undefined;
-  readonly submitVariant?: "primary" | "danger" | undefined;
+  readonly submitVariant?: ActionVariant | undefined;
   readonly marginTopClass?: string | undefined;
 }
 
@@ -184,7 +186,7 @@ export interface ConfirmDialogProps<M> {
   readonly description: string;
   readonly cancelLabel: string;
   readonly confirmLabel: string;
-  readonly confirmVariant?: "primary" | "danger" | undefined;
+  readonly confirmVariant?: ActionVariant | undefined;
   readonly onCancel: M;
   readonly onConfirm: M;
 }

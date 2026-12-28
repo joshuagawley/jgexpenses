@@ -14,6 +14,8 @@ export const TOUCH_TARGET_CLS = "pointer-coarse:min-h-[44px] pointer-coarse:min-
 
 export type Tone = "neutral" | "primary" | "success" | "warning" | "danger" | "info";
 export type Space = "none" | "xs" | "sm" | "sm-md" | "md" | "lg" | "xl";
+/** The spaces a card can have inside it. */
+export type Padding = Extract<Space, "none" | "sm" | "md" | "lg">;
 export type Size = "sm" | "md" | "lg";
 
 export const toneSurfaceClass = (tone: Tone): string => {
@@ -105,7 +107,7 @@ export const spaceYClass = (space: Space): string => {
   }
 };
 
-export const paddingClass = (space: "none" | "sm" | "md" | "lg"): string => {
+export const paddingClass = (space: Padding): string => {
   switch (space) {
     case "none":
       return "";

@@ -9,21 +9,26 @@ const navLinkStateClass = (active: boolean): string =>
     ? "border-surface-border bg-surface-card font-semibold text-text-primary shadow-xs"
     : "border-transparent font-medium text-text-secondary hover:bg-surface-subtle hover:text-text-primary";
 
-export interface NavListItem<M> {
-  readonly key?: string | undefined;
+interface NavItem<M> {
   readonly href: string;
   readonly label: string;
   readonly active: boolean;
-  readonly leading?: UiNode<M> | undefined;
   readonly badge?: UiNode<M> | undefined;
 }
 
-export interface NavListProps<M> {
+interface NavProps<Item> {
   readonly key: string;
   readonly ariaLabel: string;
-  readonly items: readonly NavListItem<M>[];
+  readonly items: readonly Item[];
   readonly className?: string | undefined;
 }
+
+export interface NavListItem<M> extends NavItem<M> {
+  readonly key?: string | undefined;
+  readonly leading?: UiNode<M> | undefined;
+}
+
+export type NavListProps<M> = NavProps<NavListItem<M>>;
 
 export const NavList = <M>(h: Html.H<M>, props: NavListProps<M>) =>
   NavigationLinks(h, {
@@ -64,20 +69,11 @@ export const NavList = <M>(h: Html.H<M>, props: NavListProps<M>) =>
         ),
   });
 
-export interface TabBarItem<M> {
-  readonly href: string;
-  readonly label: string;
-  readonly active: boolean;
+export interface TabBarItem<M> extends NavItem<M> {
   readonly icon: UiNode<M>;
-  readonly badge?: UiNode<M> | undefined;
 }
 
-export interface TabBarProps<M> {
-  readonly key: string;
-  readonly ariaLabel: string;
-  readonly items: readonly TabBarItem<M>[];
-  readonly className?: string | undefined;
-}
+export type TabBarProps<M> = NavProps<TabBarItem<M>>;
 
 const tabGridClass = (count: number): string => {
   switch (count) {

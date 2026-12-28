@@ -1,9 +1,9 @@
 import type { Html } from "@effect/ui/html";
 import { type ButtonElement, Button as KitButton } from "@effect/ui-kit";
-import { FOCUS_RING_CLS, TOUCH_TARGET_CLS, type UiChildren } from "#/ui/tokens.ts";
+import { FOCUS_RING_CLS, type Size, TOUCH_TARGET_CLS, type UiChildren } from "#/ui/tokens.ts";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "link" | "danger";
-export type ButtonSize = "sm" | "md" | "lg";
+export type ButtonSize = Size;
 
 const variantClass = (variant: ButtonVariant): string => {
   switch (variant) {
@@ -97,8 +97,8 @@ export const Button = <M, RChild = never, RPart = never>(
 
 export interface IconButtonProps<M, C> {
   readonly ariaLabel: string;
-  readonly variant?: "primary" | "secondary" | "ghost" | undefined;
-  readonly size?: "sm" | "md" | "lg" | undefined;
+  readonly variant?: Extract<ButtonVariant, "primary" | "secondary" | "ghost"> | undefined;
+  readonly size?: ButtonSize | undefined;
   readonly rounded?: "md" | "full" | undefined;
   readonly touchTarget?: boolean | undefined;
   readonly disabled?: boolean | undefined;

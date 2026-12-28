@@ -1,5 +1,6 @@
 import type { Html } from "@effect/ui/html";
 import { Avatar as KitAvatar, Tooltip } from "@effect/ui-kit";
+import type { TextTone } from "#/ui/Typography.ts";
 import { FOCUS_RING_CLS, type Size, type UiChildren } from "#/ui/tokens.ts";
 
 export interface AvatarProps {
@@ -96,7 +97,7 @@ export interface StatProps {
   readonly label: string;
   readonly value: string;
   readonly size?: "md" | "lg" | "display" | undefined;
-  readonly tone?: "primary" | "secondary" | "credit" | "debt" | undefined;
+  readonly tone?: Extract<TextTone, "primary" | "secondary" | "credit" | "debt"> | undefined;
   readonly align?: "left" | "right" | undefined;
   readonly className?: string | undefined;
 }

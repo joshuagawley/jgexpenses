@@ -108,8 +108,8 @@ export interface HeadingProps<C> {
   readonly level?: 1 | 2 | 3 | 4 | undefined;
   /** Takes the focus after a navigation, so the keyboard and screen readers start at the new page. */
   readonly autoFocus?: boolean | undefined;
-  readonly variant?: "display" | "title" | "body" | undefined;
-  readonly weight?: "semibold" | "bold" | undefined;
+  readonly variant?: Extract<TextVariant, "display" | "title" | "body"> | undefined;
+  readonly weight?: Extract<TextWeight, "semibold" | "bold"> | undefined;
   readonly tone?: TextTone | undefined;
   readonly className?: string | undefined;
   readonly children: C;

@@ -1,6 +1,7 @@
 import type { Html } from "@effect/ui/html";
 import { Separator } from "@effect/ui-kit";
 import {
+  type Padding,
   paddingClass,
   type Space,
   spaceGapClass,
@@ -97,7 +98,7 @@ export const Inline = <M, R = never>(h: Html.H<M>, props: InlineProps<UiChildren
 export interface DividerProps {
   readonly orientation?: "horizontal" | "vertical" | undefined;
   readonly decorative?: boolean | undefined;
-  readonly spacing?: "none" | "sm" | "md" | "lg" | undefined;
+  readonly spacing?: Extract<Space, "none" | "sm" | "md" | "lg"> | undefined;
   readonly className?: string | undefined;
 }
 
@@ -143,7 +144,7 @@ export const Divider = <M>(h: Html.H<M>, props: DividerProps = {}) => {
 
 export interface CardProps<C> {
   readonly as?: "div" | "section" | "article" | undefined;
-  readonly padding?: "none" | "sm" | "md" | "lg" | undefined;
+  readonly padding?: Padding | undefined;
   readonly overflowHidden?: boolean | undefined;
   readonly elevated?: boolean | undefined;
   readonly className?: string | undefined;

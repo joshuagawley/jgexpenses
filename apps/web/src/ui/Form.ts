@@ -394,15 +394,11 @@ export const NumberInputField = <M>(
     },
   });
 
-export interface SelectOption {
-  readonly value: string;
-  readonly label: string;
-}
-
 const SelectOptionSchema = Schema.Struct({
   value: Schema.String,
   label: Schema.String,
 });
+export type SelectOption = typeof SelectOptionSchema.Type;
 
 const SelectFieldMessage = UiSchema.TaggedEnum({
   RequestedOpen: {},
