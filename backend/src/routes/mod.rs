@@ -1,3 +1,4 @@
+pub mod app_links;
 pub mod app_store;
 pub mod auth;
 pub mod bank_inbox;
@@ -192,6 +193,14 @@ pub fn build_router(state: AppState) -> Router {
                     )
                 }
             }),
+        )
+        .route(
+            "/.well-known/apple-app-site-association",
+            get(app_links::apple_app_site_association),
+        )
+        .route(
+            "/.well-known/assetlinks.json",
+            get(app_links::android_asset_links),
         )
         .route("/docs", get(|| async { Html(DOCS_HTML) }))
         .route("/docs/", get(|| async { Html(DOCS_HTML) }));

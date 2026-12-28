@@ -164,6 +164,27 @@ async fn serves_static_spa_with_index_fallback_when_static_dir_set() {
 }
 
 #[tokio::test]
+async fn serves_app_link_files_as_json_ahead_of_the_spa() {
+    let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
+    let mut state = AppState::for_tests_with_pool(pool);
+    state.inner_mut().static_dir = Some(std::env::temp_dir().to_string_lossy().into_owned());
+    let app = build_router(state);
+
+    for path in [
+        "/.well-known/apple-app-site-association",
+        "/.well-known/assetlinks.json",
+    ] {
+        let response = get(&app, path).await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert_eq!(
+            response.headers()["content-type"],
+            "application/json",
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn compresses_responses_and_sets_static_cache_headers() {
     let dir = std::env::temp_dir().join(format!("jgexpenses_cache_{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(dir.join("assets")).unwrap();
