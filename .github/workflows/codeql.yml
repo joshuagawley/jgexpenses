@@ -57,8 +57,35 @@ jobs:
   # Kotlin is not analysed: CodeQL only supports versions below 2.4.30 and the Android app uses 2.5.0.
   # Restore the java-kotlin job (removed in the commit that added this comment) once it is supported.
 
+  # macOS runners are scarce, so skip the Swift scan when nothing it compiles has changed.
+  swift-changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      scan: ${{ steps.diff.outputs.scan }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          scan=true
+          # Scheduled and manual runs have no base, so they always scan.
+          if [[ -n "${BASE_SHA}" ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            if git diff --quiet "${BASE_SHA}...HEAD" -- \
+              apps/ios core shared/domain design Cargo.toml Cargo.lock rust-toolchain.toml mise.toml \
+              .github/workflows/codeql.yml .github/codeql .github/actions; then
+              scan=false
+            fi
+          fi
+          echo "scan=${scan}" >> "$GITHUB_OUTPUT"
+
   analyze-ios:
     name: Analyze (swift)
+    needs: swift-changes
+    if: needs.swift-changes.outputs.scan == 'true'
     runs-on: macos-26
     timeout-minutes: 45
     permissions:
@@ -66,7 +93,10 @@ jobs:
       contents: read
       security-events: write
     steps:
+      # moon needs the base branch history to run tasks on pull requests.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: ./.github/actions/setup-tools
         with:
