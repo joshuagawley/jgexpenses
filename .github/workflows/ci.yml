@@ -493,7 +493,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Pre-boot iOS Simulator
+      # Do not boot it here: that starves the runner and slows every later step.
+      - name: Select iOS Simulator
         id: sim
         if: needs.changes.outputs.ci_already_passed != 'true'
         run: |
@@ -509,8 +510,6 @@ jobs:
             exit 1
           fi
           echo "udid=${IOS_SIM_UDID}" >> "$GITHUB_OUTPUT"
-          echo "Pre-booting iOS Simulator: ${IOS_SIM_UDID}"
-          nohup xcrun simctl boot "${IOS_SIM_UDID}" >/dev/null 2>&1 </dev/null &
       - id: core-cache-full
         if: needs.changes.outputs.ci_already_passed != 'true'
         uses: actions/cache@v6
