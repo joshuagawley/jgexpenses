@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use jgexpenses_domain::{
-    DebtTransfer, DomainError, EventKind, Expense, FxRate, FxSource, LineItem, Money, Problem,
+    DebtTransfer, DomainError, EventKind, Expense, FxRate, FxSource, Money, Problem,
     ReceiptDetails, ReceiptSplitInput, Settlement, parse_currency, simplify_debts, split_receipt,
     split_weighted_iter,
 };
@@ -134,11 +134,8 @@ struct ApplyReceiptSplitArgs {
     expense_id: Uuid,
     receipt_id: Uuid,
     merchant: Option<String>,
-    items: Vec<LineItem>,
-    tax_minor: i64,
-    tip_minor: i64,
-    discount_minor: i64,
-    paid_by: Option<Uuid>,
+    #[serde(flatten)]
+    split: ReceiptSplitInput,
 }
 
 impl GroupSyncEngine {
@@ -239,13 +236,7 @@ impl GroupSyncEngine {
             input.expense_id,
             input.receipt_id,
             input.merchant,
-            ReceiptSplitInput {
-                items: input.items,
-                tax_minor: input.tax_minor,
-                tip_minor: input.tip_minor,
-                discount_minor: input.discount_minor,
-                paid_by: input.paid_by,
-            },
+            input.split,
             now,
         )?;
         Ok(serde_json::to_string(events)?)
