@@ -1,3 +1,11 @@
 {
-  "buildPath": "code"
+  "projectRoots": ["apps/web", "apps/ios", "apps/android"],
+  "buildPath": "code",
+  "hook": {
+    "enabled": true,
+    "limits": {
+      "maxFindings": 5,
+      "maxChars": 8000
+    }
+  }
 }

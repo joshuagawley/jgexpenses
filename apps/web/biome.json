@@ -67,6 +67,8 @@
       "!src/wasm",
       "!src/styles/tokens.css",
       "!openapi.json",
+      "!DESIGN.md",
+      "!PRODUCT.md",
       "!node_modules"
     ]
   }

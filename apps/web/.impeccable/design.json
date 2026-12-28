@@ -1,0 +1,583 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-28T11:45:00Z",
+  "title": "Design System: JGExpenses Web",
+  "extensions": {
+    "colorMeta": {
+      "ledger-navy": {
+        "role": "primary",
+        "displayName": "Ledger Navy",
+        "canonical": "#1d3e8a",
+        "tonalRamp": [
+          "#0d1b3d",
+          "#122657",
+          "#16306d",
+          "#1d3e8a",
+          "#2354cc",
+          "#5887f0",
+          "#9ec8ff",
+          "#e6f0ff"
+        ]
+      },
+      "ledger-navy-hover": {
+        "role": "primary",
+        "displayName": "Ledger Navy Hover",
+        "canonical": "#16306d",
+        "tonalRamp": [
+          "#0a1530",
+          "#0f2049",
+          "#16306d",
+          "#1d3e8a",
+          "#2852b5",
+          "#5887f0",
+          "#a4c7ff",
+          "#e8f1ff"
+        ]
+      },
+      "paper-canvas": {
+        "role": "neutral",
+        "displayName": "Paper Canvas",
+        "canonical": "#f5f7fa",
+        "tonalRamp": [
+          "#0b0f17",
+          "#1b2334",
+          "#334155",
+          "#64748b",
+          "#94a3b8",
+          "#cbd5e1",
+          "#eef2f6",
+          "#f5f7fa"
+        ]
+      },
+      "card-white": {
+        "role": "neutral",
+        "displayName": "Card White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#131926",
+          "#242e42",
+          "#475569",
+          "#64748b",
+          "#94a3b8",
+          "#dce3ec",
+          "#f5f7fa",
+          "#ffffff"
+        ]
+      },
+      "paper-subtle": {
+        "role": "neutral",
+        "displayName": "Paper Subtle",
+        "canonical": "#eef2f6",
+        "tonalRamp": [
+          "#1b2334",
+          "#2e3b54",
+          "#475569",
+          "#64748b",
+          "#94a3b8",
+          "#cbd5e1",
+          "#dce3ec",
+          "#eef2f6"
+        ]
+      },
+      "paper-border": {
+        "role": "neutral",
+        "displayName": "Paper Border",
+        "canonical": "#dce3ec",
+        "tonalRamp": [
+          "#1e273a",
+          "#242e42",
+          "#3a4863",
+          "#475569",
+          "#64748b",
+          "#94a3b8",
+          "#cbd5e1",
+          "#dce3ec"
+        ]
+      },
+      "paper-hairline": {
+        "role": "neutral",
+        "displayName": "Paper Hairline",
+        "canonical": "#eef2f6",
+        "tonalRamp": [
+          "#1b2334",
+          "#242e42",
+          "#3a4863",
+          "#64748b",
+          "#94a3b8",
+          "#cbd5e1",
+          "#dce3ec",
+          "#eef2f6"
+        ]
+      },
+      "input-border": {
+        "role": "neutral",
+        "displayName": "Input Border",
+        "canonical": "#64748b",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#94a3b8",
+          "#cbd5e1",
+          "#f1f5f9"
+        ]
+      },
+      "secondary-border": {
+        "role": "neutral",
+        "displayName": "Secondary Border",
+        "canonical": "#cbd5e1",
+        "tonalRamp": [
+          "#1b2334",
+          "#2e3b54",
+          "#475569",
+          "#64748b",
+          "#94a3b8",
+          "#cbd5e1",
+          "#e2e8f0",
+          "#f8fafc"
+        ]
+      },
+      "popover-ink": {
+        "role": "neutral",
+        "displayName": "Popover Ink",
+        "canonical": "#0f172a",
+        "tonalRamp": [
+          "#0b0f17",
+          "#0f172a",
+          "#1e273a",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#cbd5e1",
+          "#f4f7fb"
+        ]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Ink Primary",
+        "canonical": "#0f172a",
+        "tonalRamp": [
+          "#0b0f17",
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#cbd5e1",
+          "#f4f7fb"
+        ]
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Ink Secondary",
+        "canonical": "#475569",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#94a3b8",
+          "#cbd5e1",
+          "#f1f5f9"
+        ]
+      },
+      "ink-tertiary": {
+        "role": "neutral",
+        "displayName": "Ink Tertiary",
+        "canonical": "#334155",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#94a3b8",
+          "#cbd5e1",
+          "#f1f5f9"
+        ]
+      },
+      "ink-placeholder": {
+        "role": "neutral",
+        "displayName": "Ink Placeholder",
+        "canonical": "#64748b",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#94a3b8",
+          "#cbd5e1",
+          "#f1f5f9"
+        ]
+      },
+      "credit-teal": {
+        "role": "secondary",
+        "displayName": "Credit Teal",
+        "canonical": "#0a6c7d",
+        "tonalRamp": [
+          "#042f36",
+          "#06424d",
+          "#08505a",
+          "#0a6c7d",
+          "#1b9aaa",
+          "#45d0d6",
+          "#7fe3e6",
+          "#e6f9fa"
+        ]
+      },
+      "debt-orange": {
+        "role": "secondary",
+        "displayName": "Debt Orange",
+        "canonical": "#b03a0c",
+        "tonalRamp": [
+          "#421503",
+          "#662206",
+          "#8a2f05",
+          "#b03a0c",
+          "#d9622b",
+          "#ff9466",
+          "#ffb38a",
+          "#fff0e8"
+        ]
+      },
+      "sync-synced": {
+        "role": "tertiary",
+        "displayName": "Sync Synced Emerald",
+        "canonical": "#047857",
+        "tonalRamp": [
+          "#0d261f",
+          "#164e3b",
+          "#05523c",
+          "#065f46",
+          "#047857",
+          "#34d399",
+          "#a7f3d0",
+          "#ecfdf5"
+        ]
+      },
+      "sync-synced-bg": {
+        "role": "tertiary",
+        "displayName": "Sync Synced Background",
+        "canonical": "#ecfdf5",
+        "tonalRamp": [
+          "#0d261f",
+          "#164e3b",
+          "#05523c",
+          "#047857",
+          "#34d399",
+          "#6ee7b7",
+          "#a7f3d0",
+          "#ecfdf5"
+        ]
+      },
+      "sync-synced-border": {
+        "role": "tertiary",
+        "displayName": "Sync Synced Border",
+        "canonical": "#a7f3d0",
+        "tonalRamp": [
+          "#0d261f",
+          "#164e3b",
+          "#05523c",
+          "#047857",
+          "#34d399",
+          "#6ee7b7",
+          "#a7f3d0",
+          "#ecfdf5"
+        ]
+      },
+      "sync-pending": {
+        "role": "tertiary",
+        "displayName": "Sync Pending Amber",
+        "canonical": "#92400e",
+        "tonalRamp": [
+          "#2a1f0b",
+          "#6b470d",
+          "#71310c",
+          "#78350f",
+          "#92400e",
+          "#f59e0b",
+          "#fde68a",
+          "#fef3c7"
+        ]
+      },
+      "sync-pending-bg": {
+        "role": "tertiary",
+        "displayName": "Sync Pending Background",
+        "canonical": "#fef3c7",
+        "tonalRamp": [
+          "#2a1f0b",
+          "#6b470d",
+          "#78350f",
+          "#92400e",
+          "#f59e0b",
+          "#fbbf24",
+          "#fde68a",
+          "#fef3c7"
+        ]
+      },
+      "sync-pending-border": {
+        "role": "tertiary",
+        "displayName": "Sync Pending Border",
+        "canonical": "#fde68a",
+        "tonalRamp": [
+          "#2a1f0b",
+          "#6b470d",
+          "#78350f",
+          "#92400e",
+          "#f59e0b",
+          "#fbbf24",
+          "#fde68a",
+          "#fef3c7"
+        ]
+      },
+      "sync-error": {
+        "role": "tertiary",
+        "displayName": "Sync Error Rose",
+        "canonical": "#be123c",
+        "tonalRamp": [
+          "#2d0d17",
+          "#881337",
+          "#941033",
+          "#9f1239",
+          "#be123c",
+          "#fb7185",
+          "#fecdd3",
+          "#fff1f2"
+        ]
+      },
+      "sync-error-bg": {
+        "role": "tertiary",
+        "displayName": "Sync Error Background",
+        "canonical": "#fff1f2",
+        "tonalRamp": [
+          "#2d0d17",
+          "#881337",
+          "#9f1239",
+          "#be123c",
+          "#e11d48",
+          "#fda4af",
+          "#fecdd3",
+          "#fff1f2"
+        ]
+      },
+      "sync-error-border": {
+        "role": "tertiary",
+        "displayName": "Sync Error Border",
+        "canonical": "#fecdd3",
+        "tonalRamp": [
+          "#2d0d17",
+          "#881337",
+          "#9f1239",
+          "#be123c",
+          "#e11d48",
+          "#fda4af",
+          "#fecdd3",
+          "#fff1f2"
+        ]
+      },
+      "bank-private": {
+        "role": "secondary",
+        "displayName": "Bank Private Sky",
+        "canonical": "#0369a1",
+        "tonalRamp": [
+          "#0c1b2a",
+          "#1e3a5f",
+          "#0c4a6e",
+          "#0369a1",
+          "#0284c7",
+          "#38bdf8",
+          "#bae6fd",
+          "#e0f2fe"
+        ]
+      },
+      "bank-private-bg": {
+        "role": "secondary",
+        "displayName": "Bank Private Background",
+        "canonical": "#e0f2fe",
+        "tonalRamp": [
+          "#0c1b2a",
+          "#1e3a5f",
+          "#0c4a6e",
+          "#0369a1",
+          "#0284c7",
+          "#38bdf8",
+          "#bae6fd",
+          "#e0f2fe"
+        ]
+      },
+      "bank-private-border": {
+        "role": "secondary",
+        "displayName": "Bank Private Border",
+        "canonical": "#bae6fd",
+        "tonalRamp": [
+          "#0c1b2a",
+          "#1e3a5f",
+          "#0c4a6e",
+          "#0369a1",
+          "#0284c7",
+          "#38bdf8",
+          "#bae6fd",
+          "#e0f2fe"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Hero net balance figure on GroupBalanceCard (tabular lining numerals)."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Page titles (All expenses, Bank inbox, group names)."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Row titles, card titles, buttons, sidebar items, and share amounts."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Paid totals, subtitles, month headers, dates, and status pills."
+      }
+    },
+    "shadows": [
+      {
+        "name": "flat-border",
+        "value": "none",
+        "purpose": "Cards rely on 1px solid var(--color-surface-border) instead of drop shadows."
+      }
+    ],
+    "motion": [
+      {
+        "name": "transition-colors",
+        "value": "150ms cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Crisp hover and focus colour feedback on buttons and interactive rows."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary solid Ledger Navy action control.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">+ Add expense</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border: 0; border-radius: var(--radius-md, 8px); background: var(--color-action-primary, #1d3e8a); color: var(--color-text-inverse, #ffffff); font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-btn-primary:hover { background: var(--color-action-primary-hover, #16306d); } .ds-btn-primary:focus-visible { outline: 2px solid var(--color-focus-ring, #1d3e8a); outline-offset: 2px; } .ds-btn-primary:active { background: var(--color-action-primary-hover, #16306d); }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Outlined neutral action control used for Settle up and Split.",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\">Settle up</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--color-action-secondary-border, #cbd5e1); border-radius: var(--radius-md, 8px); background: var(--color-action-secondary-bg, #ffffff); color: var(--color-text-primary, #0f172a); font-size: 0.875rem; font-weight: 500; cursor: pointer; transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-btn-secondary:hover { background: var(--color-surface-canvas, #f5f7fa); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--color-focus-ring, #1d3e8a); outline-offset: 2px; } .ds-btn-secondary:active { background: var(--color-surface-subtle, #eef2f6); }"
+    },
+    {
+      "name": "Group Balance Card",
+      "kind": "card",
+      "refersTo": "ledger-card",
+      "description": "Hero balance card with the 4px leading Ledger Edge Rule.",
+      "html": "<section class=\"ds-balance-card\"><span class=\"ds-balance-label\">You are owed</span><div class=\"ds-balance-amount\">£42.50</div><button class=\"ds-balance-cta\" type=\"button\">Settle up</button></section>",
+      "css": ".ds-balance-card { display: flex; flex-direction: column; gap: 8px; padding: 20px; border: 1px solid var(--color-surface-border, #dce3ec); border-left: 4px solid var(--color-money-credit, #0a6c7d); border-radius: var(--radius-lg, 12px); background: var(--color-surface-card, #ffffff); color: var(--color-text-primary, #0f172a); } .ds-balance-label { font-size: 0.75rem; font-weight: 500; color: var(--color-money-credit, #0a6c7d); } .ds-balance-amount { font-size: 2rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; font-variant-numeric: tabular-nums lining-nums; color: var(--color-money-credit, #0a6c7d); } .ds-balance-cta { align-self: flex-start; margin-top: 4px; padding: 8px 12px; border: 1px solid var(--color-action-secondary-border, #cbd5e1); border-radius: var(--radius-md, 8px); background: var(--color-action-secondary-bg, #ffffff); color: var(--color-text-primary, #0f172a); font-size: 0.875rem; font-weight: 500; cursor: pointer; } .ds-balance-cta:hover { background: var(--color-surface-canvas, #f5f7fa); } .ds-balance-cta:focus-visible { outline: 2px solid var(--color-focus-ring, #1d3e8a); outline-offset: 2px; } .ds-balance-cta:active { background: var(--color-surface-subtle, #eef2f6); }"
+    },
+    {
+      "name": "Expense Row",
+      "kind": "custom",
+      "refersTo": "ledger-card",
+      "description": "Uniform 68px month-grouped ledger row with day-first date and credit share.",
+      "html": "<div class=\"ds-expense-row\" tabindex=\"0\"><div class=\"ds-date\"><strong>14</strong><span>Dec</span></div><div class=\"ds-meta\"><div class=\"ds-title\">Groceries</div><div class=\"ds-sub\">You paid £38.96</div></div><div class=\"ds-share\"><span>You lent</span><strong>£19.48</strong></div></div>",
+      "css": ".ds-expense-row { display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 12px; min-height: 68px; padding: 12px 16px; border-bottom: 1px solid var(--color-surface-hairline, #eef2f6); background: var(--color-surface-card, #ffffff); color: var(--color-text-primary, #0f172a); cursor: pointer; transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-expense-row:hover { background: var(--color-surface-subtle, #eef2f6); } .ds-expense-row:focus-visible { outline: 2px solid var(--color-focus-ring, #1d3e8a); outline-offset: -2px; } .ds-expense-row:active { background: var(--color-surface-subtle, #eef2f6); } .ds-date { display: flex; flex-direction: column; font-size: 0.75rem; line-height: 1.2; color: var(--color-text-secondary, #475569); font-variant-numeric: tabular-nums lining-nums; } .ds-date strong { font-size: 0.875rem; font-weight: 400; color: var(--color-text-primary, #0f172a); } .ds-title { font-size: 0.875rem; font-weight: 600; } .ds-sub { font-size: 0.75rem; color: var(--color-text-secondary, #475569); font-variant-numeric: tabular-nums lining-nums; } .ds-share { display: flex; flex-direction: column; align-items: flex-end; color: var(--color-money-credit, #0a6c7d); font-variant-numeric: tabular-nums lining-nums; } .ds-share span { font-size: 0.75rem; } .ds-share strong { font-size: 0.875rem; font-weight: 600; }"
+    },
+    {
+      "name": "Sync Status Pill",
+      "kind": "chip",
+      "refersTo": "sync-pill-synced",
+      "description": "Tinted status pill with dot for synced, pending, or error states.",
+      "html": "<span class=\"ds-sync-pill\"><span class=\"ds-sync-dot\"></span>Synced</span>",
+      "css": ".ds-sync-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border: 1px solid var(--color-sync-synced-border, #a7f3d0); border-radius: var(--radius-pill, 9999px); background: var(--color-sync-synced-bg, #ecfdf5); color: var(--color-sync-synced, #047857); font-size: 0.75rem; font-weight: 500; } .ds-sync-dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--color-sync-synced, #047857); } .ds-sync-pill:hover { border-color: var(--color-sync-synced, #047857); } .ds-sync-pill:focus-visible { outline: 2px solid var(--color-focus-ring, #1d3e8a); outline-offset: 2px; } .ds-sync-pill:active { background: var(--color-sync-synced-border, #a7f3d0); }"
+    },
+    {
+      "name": "Bank Inbox Row",
+      "kind": "custom",
+      "refersTo": "bank-inbox-badge",
+      "description": "Owner-private bank transaction row with right-aligned amount and actions.",
+      "html": "<div class=\"ds-inbox-row\"><div><div class=\"ds-inbox-merchant\">Sainsbury's</div><span class=\"ds-inbox-badge\">Private to you until split</span></div><div class=\"ds-inbox-right\"><strong>£28.40</strong><div class=\"ds-inbox-actions\"><button class=\"ds-inbox-ghost\" type=\"button\">Not shared</button><button class=\"ds-inbox-split\" type=\"button\">Split</button></div></div></div>",
+      "css": ".ds-inbox-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; border: 1px solid var(--color-surface-border, #dce3ec); border-radius: var(--radius-lg, 12px); background: var(--color-surface-card, #ffffff); color: var(--color-text-primary, #0f172a); } .ds-inbox-merchant { font-size: 0.875rem; font-weight: 600; margin-bottom: 4px; } .ds-inbox-badge { display: inline-block; padding: 2px 8px; border: 1px solid var(--color-bank-private-border, #bae6fd); border-radius: var(--radius-pill, 9999px); background: var(--color-bank-private-bg, #e0f2fe); color: var(--color-bank-private, #0369a1); font-size: 0.75rem; font-weight: 500; } .ds-inbox-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-variant-numeric: tabular-nums lining-nums; } .ds-inbox-actions { display: flex; gap: 8px; } .ds-inbox-ghost, .ds-inbox-split { padding: 4px 10px; border-radius: var(--radius-md, 8px); font-size: 0.75rem; font-weight: 500; cursor: pointer; } .ds-inbox-ghost { border: 0; background: transparent; color: var(--color-text-secondary, #475569); } .ds-inbox-ghost:hover { background: var(--color-surface-subtle, #eef2f6); color: var(--color-text-primary, #0f172a); } .ds-inbox-split { border: 1px solid var(--color-action-secondary-border, #cbd5e1); background: var(--color-action-secondary-bg, #ffffff); color: var(--color-text-primary, #0f172a); } .ds-inbox-split:hover { background: var(--color-surface-canvas, #f5f7fa); } .ds-inbox-ghost:focus-visible, .ds-inbox-split:focus-visible { outline: 2px solid var(--color-focus-ring, #1d3e8a); outline-offset: 2px; } .ds-inbox-ghost:active, .ds-inbox-split:active { background: var(--color-surface-subtle, #eef2f6); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Ledger Paper",
+    "overview": "JGExpenses Web adapts the cross-platform `Ledger Paper` design system (light default) and its `Midnight Ledger` dark pair for desktop and mobile browsers. Tokens are single-source W3C DTCG definitions in `../../design/tokens/*.tokens.json`, compiled via `moon run design:build` into Tailwind v4 `@theme` custom properties in `src/styles/tokens.css` and imported by `src/styles.css`.\n\nThe aesthetic is quiet, crisp, and accountable—built for reading shared financial records quickly without visual noise, marketing chrome, or ambiguous colour signals. Crisp white cards with hairline borders rest on a soft paper canvas; every monetary figure aligns vertically with tabular lining numerals; and status colour is reserved strictly for meaning (teal credit, orange debt, amber pending, emerald synced, rose error, sky owner-private bank inbox).",
+    "keyCharacteristics": [
+      "Crisp `1px` bordered cards on a calm canvas (`#f5f7fa` light / `#0b0f17` dark) with flat tonal layering instead of decorative shadows.",
+      "Colour-blind-safe credit/debt palette (teal and orange), always paired with explicit text labels (`You lent`, `You borrowed`, `You are owed`, `You owe`).",
+      "Offline-bundled `Geist Variable` typography (`@fontsource-variable/geist`) with a restrained 4-step `rem` scale and strict `tabular-nums lining-nums` on monetary values.",
+      "Full system preference fidelity: dark theme (`prefers-color-scheme: dark` and `[data-theme=\"dark\"]`), increased contrast (`prefers-contrast: more` meeting `7:1` pairs), and reduced transparency (`prefers-reduced-transparency: reduce`).",
+      "Strict sentence case everywhere in UI chrome and `en-GB` day-first date alignment."
+    ],
+    "rules": [
+      {
+        "name": "The Teal-and-Orange Money Rule",
+        "body": "Use teal for credit and orange for debt (never red/green) because red-green colour blindness collapses those hues; always pair colour with a plain-English label.",
+        "section": "colors"
+      },
+      {
+        "name": "The Semantic-Tokens-Only Rule",
+        "body": "Components in `src/ui/` and `src/components/` consume Tailwind semantic tokens (`bg-surface-card`, `text-text-secondary`, `text-money-credit`) generated in `src/styles/tokens.css`, never raw hex values.",
+        "section": "colors"
+      },
+      {
+        "name": "The Dark-Action-Fill Rule",
+        "body": "In dark mode, `action.primary` (`#2354cc`) is strictly a button fill; inline text links, ticks, and focus rings use `text.link` (`#7ab3ff`) to preserve contrast on dark surfaces.",
+        "section": "colors"
+      },
+      {
+        "name": "The No-Silent-Netting Rule",
+        "body": "Keep `You are owed` (teal) and `You owe` (orange) visibly separated; never combine debts across different people into one number.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do use semantic Tailwind tokens from `src/styles/tokens.css` (generated by `moon run design:build`) for every colour, spacing, radius, and type size.",
+      "Do pair credit teal (`#0a6c7d` / `#45d0d6`) and debt orange (`#b03a0c` / `#ff9466`) with plain-English labels (`You lent`, `You borrowed`, `You are owed`, `You owe`).",
+      "Do apply `tabular-nums lining-nums` on every monetary amount and keep uniform pence (`£35.46`).",
+      "Do use strict sentence case in UI chrome and `en-GB` day-first date alignment (`14 Dec`).",
+      "Do preserve `2px` visible keyboard focus rings (`outline-focus-ring`, `2px` offset) and `44 × 44 px` coarse-pointer touch targets (`TOUCH_TARGET_CLS`).",
+      "Do verify colour contrast changes with `moon run design:ci` (`design/check-contrast.mjs`) across light, dark, and increased-contrast modes."
+    ],
+    "donts": [
+      "Don't hardcode raw hex values or palette primitives inside `src/ui/` or `src/components/`.",
+      "Don't use green/red for credit/debt or use `sync.error` rose outside errors and destructive deletion.",
+      "Don't fade text with opacity to make it quieter—use `text-text-secondary`.",
+      "Don't rely on a pale fill alone to communicate selection; add a tick, edge bar, or solid `action.primary` fill plus accessible state.",
+      "Don't net debts across different people into a single summary figure or place a global sync button in the desktop sidebar footer.",
+      "Don't use Title Case, ALL CAPS, or technical FX jargon such as `\"Cached FX\"` (use `Est. rate`)."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "7db22e047e38b7d4a20d9ab194047ded43885735d4f5b80b7aa46c0f0423abe1"
+  }
+}
