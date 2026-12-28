@@ -18,6 +18,8 @@ export default defineConfig({
   testMatch: "**/*.e2e.ts",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
+  // The default is half the cores, which leaves the CI runner idle.
+  workers: process.env.CI ? "100%" : "50%",
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: `http://127.0.0.1:${port}`,
