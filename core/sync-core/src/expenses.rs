@@ -26,44 +26,6 @@ fn convert_at_existing_rate(expense: &Expense, amount: Money) -> Result<FxSnapsh
 }
 
 impl GroupSyncEngine {
-    /// Records a new equal-split expense into the offline outbox using the local FX table.
-    pub fn record_equal_expense(
-        &mut self,
-        actor_id: Uuid,
-        paid_by: Uuid,
-        description: String,
-        original_amount: Money,
-        participants: &[Uuid],
-        now: DateTime<Utc>,
-    ) -> Result<&GroupEvent, SyncError> {
-        let fx_snapshot = self.fx_table.convert_to_base(
-            original_amount,
-            self.committed.base_currency,
-            now.date_naive(),
-            FxSource::CachedEstimate,
-        )?;
-        let splits = split_equal_for_payer(fx_snapshot.base_amount_minor, participants, paid_by)?;
-
-        let event = GroupEvent {
-            event_id: Uuid::now_v7(),
-            group_id: self.committed.group_id,
-            seq: None,
-            actor_id,
-            created_at: now,
-            kind: EventKind::ExpenseCreated {
-                recurring_expense_id: None,
-                occurred_on: None,
-                expense_id: Uuid::now_v7(),
-                description,
-                paid_by,
-                original_amount,
-                fx_snapshot,
-                splits,
-            },
-        };
-        Ok(self.push_outbox_event(event))
-    }
-
     /// Records an expense with explicit pre-computed splits (e.g. from itemized receipt math).
     pub fn record_custom_expense(
         &mut self,
