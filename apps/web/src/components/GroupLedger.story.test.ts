@@ -156,7 +156,8 @@ describe("GroupLedger", () => {
           const synced = makeWorkspace({ totalPendingCount: 0 });
           s.resolve(AutoSyncGroups, synced);
           s.resolve(WorkspaceAtom.set(synced), Component.noop);
-          s.keepPending("poll");
+          // The poll does not start again for a change that is already being sent.
+          s.expectNone();
           expect(s.model.workspace.totalPendingCount).toBe(0);
         }),
       ),

@@ -1,4 +1,4 @@
-import { Component } from "@effect/ui";
+import { Component, Router } from "@effect/ui";
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing";
 import { Locator, Story, TestHost } from "@effect/ui/testing";
 import { Effect } from "effect";
@@ -103,7 +103,7 @@ describe("GroupLedger sync and resilience", () => {
           s.expectExact(AutoSyncGroups);
           // A failed background sync leaves no error behind.
           s.fail(AutoSyncGroups, bgFail);
-          s.keepPending("poll");
+          s.expectNone();
           expect(s.model.error).toBeNull();
 
           // With changes still pending, focus sends them rather than only pulling.
@@ -116,7 +116,7 @@ describe("GroupLedger sync and resilience", () => {
           s.send(GroupLedgerMessage.FocusedWindow()).expectExact(AutoSyncGroups);
           s.resolve(AutoSyncGroups, clean);
           s.resolve(WorkspaceAtom.set(clean), Component.noop);
-          s.keepPending("poll");
+          s.expectNone();
 
           s.send(GroupLedgerMessage.ChangedConnectivity({ online: false }));
           s.resolve(OnlineAtom.set(false), Component.noop);
@@ -139,15 +139,17 @@ describe("GroupLedger sync and resilience", () => {
           s.expectExact(LoadWorkspace);
           s.resolve(LoadWorkspace, clean);
           s.resolve(WorkspaceAtom.set(clean), Component.noop);
-          s.keepPending("poll");
+          s.loaded("poll", clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.send(GroupLedgerMessage.RefreshAged());
 
           s.send(GroupLedgerMessage.ChangedVisibility({ visible: false })).expectNone();
-          s.send(GroupLedgerMessage.ChangedVisibility({ visible: true })).expectExact(
-            SyncAllGroups,
-          );
-          s.resolve(SyncAllGroups, clean);
+          // The restarted poll is the only refresh, even though the window is focused as well.
+          s.send(GroupLedgerMessage.ChangedVisibility({ visible: true }));
+          s.send(GroupLedgerMessage.FocusedWindow()).expectNone();
+          s.loaded("poll", clean, { waiting: true }).expectNone();
+          s.loaded("poll", clean);
           s.resolve(WorkspaceAtom.set(clean), Component.noop);
-          s.keepPending("poll");
 
           s.send(GroupLedgerMessage.ChangedConnectivity({ online: false }));
           s.resolve(OnlineAtom.set(false), Component.noop);
@@ -170,14 +172,23 @@ describe("GroupLedger sync and resilience", () => {
           s.expectExact(LoadWorkspace);
           s.resolve(LoadWorkspace, clean);
           s.resolve(WorkspaceAtom.set(clean), Component.noop);
-          s.keepPending("poll");
+          s.loaded("poll", clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+
+          // Each successful refresh stands in for the next one for a few seconds.
+          s.send(GroupLedgerMessage.ChangedRoute({ route: AppRoute.All() })).expectNone();
+          s.send(GroupLedgerMessage.FocusedWindow()).expectNone();
+          s.send(GroupLedgerMessage.RefreshAged());
 
           // Navigating between Expenses and Bank inbox triggers pull-only refresh.
           s.send(GroupLedgerMessage.ChangedRoute({ route: AppRoute.Inbox() })).expectExact(
             RefreshWorkspace,
           );
+          // One that is still running counts too.
+          s.send(GroupLedgerMessage.FocusedWindow()).expectExact(RefreshWorkspace);
           s.resolve(RefreshWorkspace, clean);
           s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.send(GroupLedgerMessage.RefreshAged());
 
           s.send(
             GroupLedgerMessage.ChangedRoute({
@@ -186,6 +197,7 @@ describe("GroupLedger sync and resilience", () => {
           ).expectExact(RefreshWorkspace);
           s.resolve(RefreshWorkspace, clean);
           s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.send(GroupLedgerMessage.RefreshAged());
 
           // Navigating to Settings does not trigger a data refresh.
           s.send(GroupLedgerMessage.ChangedRoute({ route: AppRoute.Settings() })).expectNone();
@@ -195,6 +207,7 @@ describe("GroupLedger sync and resilience", () => {
           s.resolve(RefreshWorkspace, clean);
           s.resolve(WorkspaceAtom.set(clean), Component.noop);
 
+          s.loaded("poll", clean, { waiting: true }).expectNone();
           s.loaded("poll", clean);
           s.resolve(WorkspaceAtom.set(clean), Component.noop);
 
@@ -203,6 +216,88 @@ describe("GroupLedger sync and resilience", () => {
           s.resolve(OnlineAtom.set(false), Component.noop);
           s.send(GroupLedgerMessage.ChangedRoute({ route: AppRoute.Inbox() })).expectNone();
           s.send(GroupLedgerMessage.FocusedWindow()).expectNone();
+        }),
+      ),
+    );
+  });
+
+  it("refreshes the page a new group opens, however recent the last refresh", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = seedShared(yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.All() }));
+          const before = makeWorkspace();
+          s.resolve(LoadWorkspace, before);
+          s.resolve(WorkspaceAtom.set(before), Component.noop);
+          s.loaded("poll", before);
+          s.resolve(WorkspaceAtom.set(before), Component.noop);
+
+          // The group's own dialog reports it, which can come before its workspace.
+          s.send(GroupLedgerMessage.CreatedGroupSucceeded({ groupId: GROUP_TWINS }));
+          s.resolve(Router.Push, "navigated");
+          s.resolve(ShowToast, Component.noop);
+          s.send(
+            GroupLedgerMessage.ChangedRoute({
+              route: AppRoute.Group({ params: { groupId: GROUP_TWINS } }),
+            }),
+          ).expectExact(RefreshWorkspace);
+          s.fail(RefreshWorkspace, bgFail);
+        }),
+      ),
+    );
+  });
+
+  it("refreshes again after one that failed", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = seedShared(yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.All() }));
+          const clean = makeWorkspace();
+          s.resolve(LoadWorkspace, clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.loadFailed("poll", bgFail);
+
+          s.send(GroupLedgerMessage.FocusedWindow()).expectExact(RefreshWorkspace);
+          s.fail(RefreshWorkspace, bgFail);
+          s.send(GroupLedgerMessage.ChangedRoute({ route: AppRoute.Inbox() })).expectExact(
+            RefreshWorkspace,
+          );
+          s.fail(RefreshWorkspace, bgFail);
+        }),
+      ),
+    );
+  });
+
+  it("keeps a change made since the last poll while the next one runs and when it fails", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = seedShared(yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.All() }));
+          const before = makeWorkspace();
+          s.resolve(LoadWorkspace, before);
+          s.resolve(WorkspaceAtom.set(before), Component.noop);
+          s.loaded("poll", before);
+          s.resolve(WorkspaceAtom.set(before), Component.noop);
+
+          const after = makeWorkspace({ totalPendingCount: 1 });
+          s.send(GroupLedgerMessage.SucceededWorkspace({ workspace: after }));
+          s.resolve(WorkspaceAtom.set(after), Component.noop);
+          s.fail(AutoSyncGroups, bgFail);
+
+          // A refetch starts by repeating the last result.
+          s.loaded("poll", before, { waiting: true }).expectNone();
+          expect(s.model.workspace).toEqual(after);
+          s.loadFailed("poll", bgFail).expectNone();
+          expect(s.model.workspace).toEqual(after);
+
+          // An expired session still signs out.
+          s.loadFailed("poll", { _tag: "Unauthenticated", message: "Please sign in again." });
+          expect(s.model.workspace.auth.mode).toBe("unauthenticated");
+          s.expectHas(SignOut);
+          s.resolve(WorkspaceAtom.set(s.model.workspace), Component.noop);
+          s.resolve(PersistLastGroupId, undefined);
+          s.resolve(SignOut, before);
+          s.resolve(ShowToast, Component.noop);
         }),
       ),
     );

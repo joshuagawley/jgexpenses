@@ -108,6 +108,7 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   PolledWorkspaceSucceeded: { workspace: WorkspaceSnapshot },
   AutoSynced: { workspace: WorkspaceSnapshot },
   BackgroundRefreshFailed: {},
+  RefreshAged: {},
   RetriedWorkspaceLoad: {},
   ReloadedPage: {},
   SucceededWorkspace: {

@@ -125,20 +125,25 @@ export class PreviewSplitwiseQuery extends Query.Service<PreviewSplitwiseQuery>(
 export class WorkspacePollQuery extends Query.Service<WorkspacePollQuery>()(
   "ledger/WorkspacePoll",
   {
-    args: { pending: Schema.Boolean },
     success: WorkspaceSnapshot,
     error: QueryError,
     staleTime: "30 seconds",
     refetchInterval: "30 seconds",
-    // `pending` flips with every change, and a kept entry would show the workspace from before it.
+    // A kept entry would show the workspace from before the poll stopped.
     idleTimeToLive: 0,
   },
 ) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const sync = yield* ExpenseSync;
-      return ({ pending }) =>
-        (pending ? sync.syncAllGroups : sync.refreshWorkspace).pipe(Effect.mapError(toQueryError));
+      // Pulls first: `syncAllGroups` stops at the first group it cannot sync.
+      return () =>
+        sync.refreshWorkspace.pipe(
+          Effect.flatMap((workspace) =>
+            workspace.totalPendingCount > 0 ? sync.syncAllGroups : Effect.succeed(workspace),
+          ),
+          Effect.mapError(toQueryError),
+        );
     }),
   );
 }

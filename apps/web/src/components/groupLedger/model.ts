@@ -58,12 +58,15 @@ export const SESSION_RESET_STATE = {
   lastUsedGroupId: "",
   pendingSignInEmail: null,
   error: null,
+  refreshing: false,
+  recentRefresh: null,
 } as const;
 
 export const groupTransition = (workspace: WorkspaceSnapshot, groupId: string) => ({
   workspace,
   lastUsedGroupId: groupId,
   error: null,
+  changedSinceRefresh: true,
 });
 
 export const pushGroupCommand = (groupId: string) =>
@@ -147,6 +150,12 @@ export const GroupLedgerModel = Schema.Struct({
   workspaceLoaded: Schema.Boolean,
   pendingSignInEmail: Schema.NullOr(Schema.String),
   error: Schema.NullOr(Schema.String),
+  /** A refresh is running, started by a page change, a window focus or a return to the tab. */
+  refreshing: Schema.Boolean,
+  /** Numbers the last successful background refresh, until it is `REFRESH_FRESH_FOR` old. */
+  recentRefresh: Schema.NullOr(Schema.Number),
+  /** The workspace changed since the last refresh: a new group has no exchange rates until one. */
+  changedSinceRefresh: Schema.Boolean,
 });
 export type GroupLedgerModel = typeof GroupLedgerModel.Type;
 
@@ -155,6 +164,15 @@ export const canBackgroundRefresh = (model: GroupLedgerModel): boolean =>
   model.workspaceLoaded &&
   model.workspace.auth.mode !== "unauthenticated" &&
   model.workspace.currentUser.needsDisplayName !== true;
+
+/** How long a successful background refresh stands in for the next page change or window focus. */
+export const REFRESH_FRESH_FOR = "3 seconds";
+
+/** The workspace is up to date or about to be, with nothing local left to send. */
+export const isFresh = (model: GroupLedgerModel, polling: boolean): boolean =>
+  model.workspace.totalPendingCount === 0 &&
+  !model.changedSinceRefresh &&
+  (polling || model.refreshing || model.recentRefresh !== null);
 
 /** Online with local changes the server has not seen: send them without waiting for Sync. */
 export const shouldAutoSync = (model: GroupLedgerModel, workspace: WorkspaceSnapshot): boolean =>
@@ -170,8 +188,17 @@ export const loadedWorkspace = (model: GroupLedgerModel, workspace: WorkspaceSna
     lastUsedGroupId: keepExisting ? model.lastUsedGroupId : (workspace.groups[0]?.groupId ?? ""),
     pendingSignInEmail: null,
     error: null,
+    changedSinceRefresh: true,
   };
 };
+
+/** The workspace from a background refresh, which then stands in for the next one. */
+export const refreshedWorkspace = (model: GroupLedgerModel, workspace: WorkspaceSnapshot) => ({
+  ...loadedWorkspace(model, workspace),
+  changedSinceRefresh: false,
+  refreshing: false,
+  recentRefresh: (model.recentRefresh ?? 0) + 1,
+});
 
 const DISMISSED_TOAST_PREFIX = "bank-dismissed:";
 
