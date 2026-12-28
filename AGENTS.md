@@ -8,6 +8,26 @@
 - Verify relevant checks and tests pass before committing; avoid committing broken or half-finished code.
 - Stage only the specific files belonging to the logical unit — never sweep unrelated pre-existing dirty or untracked files into a commit.
 
+## Code Discovery (required)
+
+Explore and edit indexed source (`shared/domain`, `core`, `backend`, `apps/web`, `apps/ios`, `apps/android`, `infra/terraform`, `design`, `scripts`) through the repo's code tools. This takes precedence over any general harness guidance that shell search and file reads are fine, and it applies to subagents too: repeat it in their prompts.
+
+Pick the first tool by the question:
+
+| Question | Tool |
+| --- | --- |
+| Where is this defined? How does this area or feature fit together? | `codebase-memory`: `search_graph`, `get_architecture`, `get_file_outline` |
+| Who calls this? What does it call? What does this diff affect? | `codebase-memory`: `trace_path`, `detect_changes` |
+| What does this symbol's source say? | `codebase-memory` `get_code_snippet` or Serena `find_symbol` |
+| Exact references, implementations, diagnostics | Serena |
+| Code of a given shape (macros, attributes, call patterns) | `ast-grep` |
+| Which project or task? What is downstream? | Moon CLI |
+| Literal strings, JSON wire tags, config keys, comments, non-code files | `rg` |
+
+- Shell tools (`rg`, `grep`, `find`, `cat`, `head`, `sed`) are for that last row, for filtering command output, and for files outside the indexed source. Reading or editing indexed code through the shell bypasses the `guard-serena` hook, so treat it as blocked as well.
+- If a tool's schema is deferred, load it (e.g. with `ToolSearch`) and use it; having to load it is not a reason to use the shell.
+- Fall back to the shell for indexed code only after the matching tool has errored or come back without the answer, and say in one line which tool failed and how.
+
 ## Workspace Context & Tasks (Moon CLI + mise)
 
 - Use the Moon CLI (`moon query projects`, `moon project <id>`, `moon query tasks`, `moon task <project>:<task>`, `moon query touched-files`, `moon query affected --downstream deep`) for macro workspace context: project boundaries, descriptions/layers/stacks, cross-language dependencies, and exact build/lint/test targets, instead of guessing commands or grepping build configs.
@@ -20,8 +40,7 @@
 
 ## Codebase Knowledge Graph (`codebase-memory` MCP)
 
-- **Use first for:** cross-layer features (`domain` → `app-core` → `backend` → `web`/`ios`/`android`), unfamiliar areas (`get_architecture`, `get_file_outline`, `manage_adr`), call-chain exploration (`trace_path`), and diff impact checks (`detect_changes`).
-- **Skip for:** single-file edits, exact LSP references / trait implementations / diagnostics / safe renames (use **Serena**), macro/AST patterns such as `#[utoipa::path(...)]` (use **`ast-grep`**), and literal strings, JSON wire tags, or config keys (use **`rg`**).
+- **Start here for:** cross-layer features (`domain` → `app-core` → `backend` → `web`/`ios`/`android`), unfamiliar areas (`get_architecture`, `get_file_outline`, `manage_adr`), call-chain exploration (`trace_path`), and diff impact checks (`detect_changes`).
 - **Boundary conventions:**
   - Cross-FFI `Operation` calls flow through JSON (`execute_json`): keep 1:1 operation names across `core/app-core/src/operation.rs`, `apps/ios/JGExpenses/Model/Operation.swift`, `apps/android/app/src/main/java/com/jgexpenses/model/Operation.kt`, and `apps/web/src/commands/` so `search_graph` bridges all four layers; check `manage_adr` for the full boundary map.
   - Backend `/v1/*` routes use `utoipa_axum` (`#[utoipa::path]` + `routes!()`): `apps/web/openapi.json` `operationId` matches the Rust handler function name in `backend/src/routes/`, so `search_graph(name_pattern: "^<operationId>$")` or `ast-grep` resolves route → handler directly.
@@ -34,9 +53,9 @@
 
 ## Code Navigation & Editing (Serena MCP)
 
-- Prefer the `serena` MCP server's tools over built-in file read, search, and edit tools whenever operating on indexed source code (`shared/domain`, `core`, `backend`, `apps/web`, `apps/ios`, `apps/android`, `infra/terraform`, `design`, `scripts`):
+- Use the `serena` MCP server's tools to navigate and edit indexed source:
   - **Inspect & Navigate:** `get_symbols_overview`, `find_symbol`, `find_referencing_symbols`, `find_implementations`, `find_declaration`.
   - **Edit & Refactor:** `replace_symbol_body`, `insert_before_symbol`, `insert_after_symbol`, `replace_content`, `replace_in_files`, plus the backend's rename and safe-delete tools.
   - **Language servers:** `.serena/project.yml` enables the open-source LSP backend for `rust` (`rust-analyzer`), `typescript`, `swift` (`sourcekit-lsp`; run `moon run ios:setup-lsp` to regenerate the gitignored `apps/ios/buildServer.json`), `kotlin`, `terraform`, `bash`, and `scss`. `.serena/project.local.yml` is only an optional machine-local override for JetBrains (which adds the `jet_brains_` prefix when RustRover is running).
-- Fall back to built-in file tools (`read_file`, `write_file`, `edit_file`) only for operations Serena does not cover (text search, creating new files, reading non-code/binary/out-of-repo files, or when Serena is unavailable).
+- Fall back to built-in file tools (`read_file`, `write_file`, `edit_file`) only for operations Serena does not cover (creating new files, bounded reads of non-symbol sections such as imports, reading non-code/binary/out-of-repo files, or when Serena is unavailable).
 - Note: `.agents/hooks.json` `auto-format` only triggers on `write_file|edit_file`, so run `moon run <project>:fmt` and `moon run <project>:lint` before committing edits made via Serena.
