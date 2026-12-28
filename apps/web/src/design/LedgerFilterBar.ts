@@ -1,3 +1,4 @@
+import type { Renderer } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import { messages } from "#/i18n/index.ts";
 import {
@@ -21,6 +22,7 @@ import {
 export interface LedgerFilterBarProps<M> {
   readonly filter: LedgerFilter;
   readonly open: boolean;
+  readonly searchRef?: Renderer.Ref<HTMLInputElement> | undefined;
   readonly members: readonly FilterMember[];
   readonly currencies: readonly string[];
   readonly shownCount: number;
@@ -124,7 +126,7 @@ export const LedgerFilterBar = <M>(h: Html.H<M>, props: LedgerFilterBarProps<M>)
     .class("space-y-3 border-b border-surface-hairline px-4 py-3 lg:px-6")
     .children(
       h.div.class("flex gap-2").children(
-        h.input
+        (props.searchRef !== undefined ? h.input.ref(props.searchRef) : h.input)
           .attrs({
             type: "search",
             "aria-label": messages.ledger.search,

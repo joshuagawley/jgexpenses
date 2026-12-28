@@ -212,6 +212,23 @@ const renderOtherMember = <M>(h: Html.H<M>, member: MemberBalance, baseCurrency:
 const MemberHoverMessage = UiSchema.TaggedEnum({ Opened: {}, Closed: {} });
 
 /** A member's balance that shows who owes whom on hover, focus or tap. */
+const memberTriggerLabel = (member: MemberBalance, baseCurrency: string): string => {
+  const amount = formatMinor(member.netMinor, baseCurrency);
+  if (member.isMe) {
+    if (member.netMinor === 0)
+      return messages.balances.viewBreakdown(messages.balances.allSettledUp);
+    const summary =
+      member.netMinor > 0
+        ? messages.balances.youAreOwedAmount(amount)
+        : messages.balances.youOweAmount(amount);
+    return messages.balances.viewBreakdown(summary);
+  }
+  let status = messages.balances.settledUp;
+  if (member.netMinor > 0) status = messages.balances.isOwedAmount(amount);
+  else if (member.netMinor < 0) status = messages.balances.owesAmount(amount);
+  return messages.balances.viewBreakdown(`${member.name}, ${status}`);
+};
+
 const MemberHoverCard = Html.component({
   name: "MemberHoverCard",
   props: Schema.Struct({
@@ -229,16 +246,20 @@ const MemberHoverCard = Html.component({
   },
   view: (h, model) => {
     const { member, groupName, baseCurrency } = h.props;
+    const disclosure = ChevronRightIcon(h, 14, "shrink-0 text-text-tertiary");
     return HoverCard(h, {
       open: model.open,
       onOpen: MemberHoverMessage.Opened(),
       onClose: MemberHoverMessage.Closed(),
+      ariaLabel: memberTriggerLabel(member, baseCurrency),
       triggerClassName: member.isMe
         ? "-mx-2 -mt-1.5 px-2 py-1.5 hover:bg-surface-subtle"
         : `${OTHER_MEMBER_ROW_CLS} hover:bg-surface-subtle`,
       trigger: member.isMe
-        ? HeroBalance(h, member.netMinor, baseCurrency)
-        : renderOtherMember(h, member, baseCurrency),
+        ? h.div
+            .class("flex items-center justify-between gap-2")
+            .children(HeroBalance(h, member.netMinor, baseCurrency), disclosure)
+        : [...renderOtherMember(h, member, baseCurrency), disclosure],
       content: renderPopoverContent(h, member, groupName, baseCurrency),
     });
   },

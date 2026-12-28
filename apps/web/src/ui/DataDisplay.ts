@@ -180,6 +180,7 @@ export interface HoverCardProps<M, T, C> {
   readonly open: boolean;
   readonly onOpen: M;
   readonly onClose: M;
+  readonly ariaLabel?: string | undefined;
   readonly trigger: T;
   readonly content: C;
   readonly side?: "left" | "right" | undefined;
@@ -214,15 +215,18 @@ export const HoverCard = <M, R1 = never, R2 = never>(
       h.div.children(
         tooltip
           .trigger(
-            h.button
+            (props.ariaLabel !== undefined
+              ? h.button.attr("aria-label", props.ariaLabel)
+              : h.button
+            )
               .attr("type", "button")
               .class(
                 "w-full rounded-md text-left transition-colors",
                 FOCUS_RING_CLS,
                 props.triggerClassName ?? "",
               )
-              // A touch screen has no hover, so a tap opens it too.
-              .on("click", props.onOpen),
+              // A touch screen has no hover, so a tap toggles it too.
+              .on("click", props.open ? props.onClose : props.onOpen),
           )
           .children(props.trigger),
         tooltip

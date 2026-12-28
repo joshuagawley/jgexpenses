@@ -61,6 +61,9 @@ import {
   shouldAutoSync,
 } from "#/components/groupLedger/model.ts";
 import {
+  ExpenseDetailBack,
+  ExpenseRowButton,
+  LedgerSearchInput,
   MainContent,
   renderCompleteProfileView,
   renderSignInView,
@@ -294,7 +297,15 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
           ),
         ]),
     HtmlSubscription.shortcuts([
-      ...(model.shortcuts ? [{ key: "n", message: GroupLedgerMessage.OpenedAddModal() }] : []),
+      ...(model.shortcuts &&
+      model.route._tag !== "Groups" &&
+      !(!model.wideScreen && model.route._tag === "Home") &&
+      !isNonGroupRoute(model.route)
+        ? [
+            { key: "n", message: GroupLedgerMessage.OpenedAddModal() },
+            { key: "/", message: GroupLedgerMessage.PressedSearchShortcut() },
+          ]
+        : []),
       // Only while there is something to close: a matched key is taken from an open popover.
       ...(model.selectedEntryId === null
         ? []
@@ -415,11 +426,50 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     SkippedToContent: ($) =>
       $.run(HtmlCommand.focus(MainContent, () => GroupLedgerMessage.FocusedContent())),
     FocusedContent: ($) => $,
-    PressedEscape: ($) => $.evolve({ selectedEntryId: null }),
-    SelectedEntry: ($, { entryId }) =>
-      $.evolve({
-        selectedEntryId: $.model.selectedEntryId === entryId ? null : entryId,
-      }),
+    PressedEscape: ($) => {
+      const prevId = $.model.selectedEntryId;
+      if (prevId === null) return $;
+      const closed = $.evolve({ selectedEntryId: null });
+      return $.model.wideScreen
+        ? closed.run(
+            HtmlCommand.focus(ExpenseRowButton.at(prevId), () =>
+              GroupLedgerMessage.FocusedContent(),
+            ),
+          )
+        : closed;
+    },
+    PressedSearchShortcut: ($) => {
+      if (
+        !$.model.shortcuts ||
+        $.model.dialog !== null ||
+        !$.model.workspaceLoaded ||
+        $.model.workspace.auth.mode === "unauthenticated" ||
+        $.model.workspace.currentUser.needsDisplayName === true ||
+        $.model.route._tag === "Groups" ||
+        (!$.model.wideScreen && $.model.route._tag === "Home") ||
+        isNonGroupRoute($.model.route)
+      ) {
+        return $;
+      }
+      return $.run(HtmlCommand.focus(LedgerSearchInput, () => GroupLedgerMessage.FocusedContent()));
+    },
+    SelectedEntry: ($, { entryId }) => {
+      const prevId = $.model.selectedEntryId;
+      const nextId = prevId === entryId ? null : entryId;
+      const next = $.evolve({ selectedEntryId: nextId });
+      if (!$.model.wideScreen) return next;
+      if (nextId !== null) {
+        return next.run(
+          HtmlCommand.focus(ExpenseDetailBack, () => GroupLedgerMessage.FocusedContent()),
+        );
+      }
+      if (prevId !== null) {
+        return next.run(
+          HtmlCommand.focus(ExpenseRowButton.at(prevId), () => GroupLedgerMessage.FocusedContent()),
+        );
+      }
+      return next;
+    },
     ChangedLedgerFilter: ($, { filter }) => $.evolve({ ledgerFilter: filter }),
     ToggledLedgerFilters: ($) => $.evolve({ ledgerFiltersOpen: !$.model.ledgerFiltersOpen }),
     ToggledMobileBalancesSheet: ($, { open }) => $.evolve({ mobileBalancesOpen: open }),
@@ -431,6 +481,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         $.model.workspace.auth.mode === "unauthenticated" ||
         $.model.workspace.currentUser.needsDisplayName === true ||
         $.model.workspace.groups.length === 0 ||
+        $.model.route._tag === "Groups" ||
+        (!$.model.wideScreen && $.model.route._tag === "Home") ||
         isNonGroupRoute($.model.route)
       ) {
         return $;

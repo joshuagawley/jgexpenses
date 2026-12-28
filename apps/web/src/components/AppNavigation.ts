@@ -36,6 +36,8 @@ import {
   Card,
   CardHeader,
   EmptyState,
+  FOCUS_RING_CLS,
+  FOCUS_RING_INSET_CLS,
   Heading,
   Inline,
   NavList,
@@ -220,7 +222,8 @@ export const MobileTopBar = (h: Html.H<GroupLedgerMsg>, props: MobileTopBarProps
         h.a
           .attr("href", AppRoute.Groups.href())
           .class(
-            "inline-flex min-h-[44px] min-w-[44px] items-center gap-1 pr-2 text-body font-medium text-text-link",
+            "inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-md pr-2 text-body font-medium text-text-link",
+            FOCUS_RING_CLS,
           )
           .children(ChevronLeftIcon(h, 16), h.span.children(messages.pages.groups)),
       showSyncStatus &&
@@ -335,6 +338,7 @@ export const MobileGroupSummaryCard = (h: Html.H<GroupLedgerMsg>, group: GroupSn
         .attr("type", "button")
         .class(
           "flex min-h-[44px] w-full items-center justify-between border-t border-surface-hairline px-4 text-small font-semibold text-text-link hover:bg-surface-canvas",
+          FOCUS_RING_INSET_CLS,
         )
         .on("click", GroupLedgerMessage.ToggledMobileBalancesSheet({ open: true }))
         .children(
@@ -394,6 +398,7 @@ export const MobileOverallSummaryCard = (
         .attr("type", "button")
         .class(
           "flex min-h-[44px] w-full items-center justify-between border-t border-surface-hairline px-4 text-small font-semibold text-text-link hover:bg-surface-canvas",
+          FOCUS_RING_INSET_CLS,
         )
         .on("click", GroupLedgerMessage.ToggledMobileBalancesSheet({ open: true }))
         .children(
@@ -412,6 +417,7 @@ const renderMobileGroupRow = (h: Html.H<GroupLedgerMsg>, grp: GroupSnapshot) => 
     .attr("href", AppRoute.Group.href({ params: { groupId: grp.groupId } }))
     .class(
       "flex min-h-[68px] w-full items-center justify-between border-b border-surface-hairline px-4 py-3 text-left last:border-b-0 hover:bg-surface-canvas",
+      FOCUS_RING_INSET_CLS,
     )
     .children(
       h.div.children(

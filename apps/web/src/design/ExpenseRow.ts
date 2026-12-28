@@ -1,3 +1,4 @@
+import type { Renderer } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import { type DateParts, formatDateParts, formatMinor } from "#/design/MoneyText.ts";
 import { messages } from "#/i18n/index.ts";
@@ -16,6 +17,7 @@ export interface ExpenseListProps<M> {
   readonly selectedEntryId: string | null;
   readonly showGroupName: boolean;
   readonly onSelectEntry: (entry: LedgerEntry) => M;
+  readonly rowRef?: Renderer.Ref<HTMLButtonElement> | undefined;
   readonly onAddExpense?: M | undefined;
   readonly addExpenseLabel?: string | undefined;
 }
@@ -85,6 +87,8 @@ type DivElement<M> = ReturnType<typeof renderDateBlock<M>>;
 const renderLedgerRowShell = <M>(
   h: Html.H<M>,
   opts: {
+    readonly entryId: string;
+    readonly rowRef?: Renderer.Ref<HTMLButtonElement> | undefined;
     readonly isSelected: boolean;
     readonly onClick: M;
     readonly dateBlock: DivElement<M>;
@@ -92,7 +96,7 @@ const renderLedgerRowShell = <M>(
     readonly trailing: DivElement<M>;
   },
 ) =>
-  h.button
+  (opts.rowRef !== undefined ? h.button.ref(opts.rowRef.at(opts.entryId)) : h.button)
     .attr("type", "button")
     .class(
       "grid min-h-[68px] w-full grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-3 border-b border-surface-hairline px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-surface-canvas lg:gap-4 lg:px-6",
@@ -101,7 +105,7 @@ const renderLedgerRowShell = <M>(
         ? "bg-surface-subtle shadow-[inset_3px_0_0_var(--color-focus-ring)]"
         : "bg-transparent",
     )
-    .attr("aria-current", opts.isSelected ? "true" : "false")
+    .attr("aria-expanded", opts.isSelected ? "true" : "false")
     .on("click", opts.onClick)
     .children(opts.dateBlock, opts.body, opts.trailing);
 
@@ -118,6 +122,8 @@ const renderSettlementRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: Expen
   const metaParts = settlementMetaParts(entry, props.showGroupName);
   const hasMeta = metaParts.length > 0 || entry.unsynced;
   return renderLedgerRowShell(h, {
+    entryId: entry.id,
+    rowRef: props.rowRef,
     isSelected: props.selectedEntryId === entry.id,
     onClick: props.onSelectEntry(entry),
     dateBlock: renderDateBlock(h, item),
@@ -166,6 +172,8 @@ const renderExpenseRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseL
   const impactLabel = expenseImpactLabel(entry);
 
   return renderLedgerRowShell(h, {
+    entryId: entry.id,
+    rowRef: props.rowRef,
     isSelected: props.selectedEntryId === entry.id,
     onClick: props.onSelectEntry(entry),
     dateBlock: renderDateBlock(h, item),

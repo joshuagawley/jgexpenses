@@ -1,12 +1,12 @@
 import type { Html } from "@effect/ui/html";
 import { NavigationLinks } from "@effect/ui-kit";
-import { FOCUS_RING_CLS, type UiNode } from "#/ui/tokens.ts";
+import { FOCUS_RING_CLS, FOCUS_RING_INSET_CLS, type UiNode } from "#/ui/tokens.ts";
 
 const NAV_LINK_BASE_CLS = `flex w-full items-center rounded-md border px-2.5 py-2 text-left text-body transition-colors pointer-coarse:min-h-[44px] ${FOCUS_RING_CLS}`;
 
 const navLinkStateClass = (active: boolean): string =>
   active
-    ? "border-surface-border bg-surface-card font-semibold text-text-primary shadow-xs"
+    ? "border-surface-border bg-surface-card font-semibold text-text-primary shadow-[inset_3px_0_0_var(--color-focus-ring)]"
     : "border-transparent font-medium text-text-secondary hover:bg-surface-subtle hover:text-text-primary";
 
 interface NavItem<M> {
@@ -112,8 +112,9 @@ export const TabBar = <M>(h: Html.H<M>, props: TabBarProps<M>) =>
                       .attr("href", item.href)
                       .class(
                         "flex w-full flex-col items-center justify-center gap-1 text-small",
+                        FOCUS_RING_INSET_CLS,
                         item.active
-                          ? "font-semibold text-text-link"
+                          ? "font-semibold text-text-link shadow-[inset_0_2px_0_var(--color-focus-ring)]"
                           : "font-medium text-text-secondary",
                       ),
                     active: item.active,

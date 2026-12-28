@@ -46,7 +46,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -261,9 +264,16 @@ fun SyncStatusPill(state: AppState, onSync: () -> Unit) {
         state.isOffline || pending > 0 -> Triple(colors.syncPending, colors.syncPendingBg, colors.syncPendingBorder)
         else -> Triple(colors.syncSynced, colors.syncSyncedBg, colors.syncSyncedBorder)
     }
+    val syncNowLabel = stringResource(R.string.sync_now)
     Surface(
         onClick = onSync,
         enabled = !state.isSyncing,
+        modifier = Modifier.semantics {
+            liveRegion = LiveRegionMode.Polite
+            if (!state.isSyncing) {
+                onClick(label = syncNowLabel, action = { onSync(); true })
+            }
+        },
         shape = RoundedCornerShape(DesignTokens.radiusPill),
         color = bg,
         border = BorderStroke(1.dp, border),

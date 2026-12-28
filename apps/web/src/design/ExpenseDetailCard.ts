@@ -1,3 +1,4 @@
+import type { Renderer } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import { expenseImpactLabel, isZeroImpactExpense, whoPaid } from "#/design/ExpenseRow.ts";
 import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
@@ -19,7 +20,13 @@ import {
 export interface ExpenseDetailCardProps<M, R = never> {
   readonly entry: LedgerEntry;
   /** The way back from the right rail; the phone sheet has its own Close button. */
-  readonly back?: { readonly label: string; readonly onPress: M } | undefined;
+  readonly back?:
+    | {
+        readonly label: string;
+        readonly onPress: M;
+        readonly ref?: Renderer.Ref<HTMLButtonElement> | undefined;
+      }
+    | undefined;
   readonly onEdit?: M | undefined;
   readonly onDelete?: M | undefined;
   readonly receiptSlot?: UiChildren<M, R> | undefined;
@@ -87,6 +94,7 @@ export const ExpenseDetailCard = <M, R = never>(
             Button(h, {
               variant: "link",
               size: "sm",
+              ...(props.back.ref !== undefined ? { element: h.button.ref(props.back.ref) } : {}),
               onPress: props.back.onPress,
               children: `← ${props.back.label}`,
             }),

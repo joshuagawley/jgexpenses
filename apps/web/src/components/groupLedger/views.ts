@@ -64,12 +64,19 @@ import {
 
 /** Where the skip link goes. */
 export const MainContent = Html.ref("MainContent", "main");
+/** Back button in the desktop detail rail, focused when a ledger row opens it. */
+export const ExpenseDetailBack = Html.ref("ExpenseDetailBack", "button");
+/** Per-row ledger buttons, keyed by entry id so closing the detail rail restores focus. */
+export const ExpenseRowButton = Html.ref("ExpenseRowButton", "button");
+/** Ledger search input, focused by the `/` keyboard shortcut. */
+export const LedgerSearchInput = Html.ref("LedgerSearchInput", "input");
 
 const renderMainHeaderActions = (
   h: Html.H<GroupLedgerMsg>,
   route: AppRoute,
   activeGroup: GroupSnapshot | undefined,
   showRightRail: boolean,
+  showShortcuts: boolean,
 ) =>
   showRightRail &&
   activeGroup !== undefined &&
@@ -95,7 +102,17 @@ const renderMainHeaderActions = (
         variant: "primary",
         className: "max-lg:hidden",
         onPress: GroupLedgerMessage.OpenedAddModal(),
-        children: messages.ledger.add,
+        children: showShortcuts
+          ? [
+              h.span.children(messages.ledger.add),
+              h.kbd
+                .attr("aria-hidden", "true")
+                .class(
+                  "ml-0.5 rounded border border-current/35 px-1 py-0.5 font-sans text-small leading-none font-medium",
+                )
+                .children("N"),
+            ]
+          : messages.ledger.add,
       }),
     ],
   });
@@ -154,6 +171,7 @@ const renderLedger = (
       LedgerFilterBar(h, {
         filter: model.ledgerFilter,
         open: model.ledgerFiltersOpen,
+        searchRef: LedgerSearchInput,
         members: filterMembers(groups),
         currencies: filterCurrencies(entries),
         shownCount: shown.length,
@@ -169,6 +187,7 @@ const renderLedger = (
           entries: shown,
           selectedEntryId: model.selectedEntryId,
           showGroupName: isAll,
+          rowRef: ExpenseRowButton,
           onSelectEntry: (entry) => GroupLedgerMessage.SelectedEntry({ entryId: entry.id }),
           onAddExpense:
             model.workspace.groups.length > 0 && activeGroup !== undefined
@@ -322,7 +341,13 @@ const renderMainColumn = (
               autoFocus: model.navigated,
               children: pageTitleFor(model.route, activeGroup, model.wideScreen),
             }),
-            renderMainHeaderActions(h, model.route, activeGroup, opts.showRightRail),
+            renderMainHeaderActions(
+              h,
+              model.route,
+              activeGroup,
+              opts.showRightRail,
+              model.shortcuts,
+            ),
           ],
         }),
 
@@ -348,7 +373,13 @@ const renderMainColumn = (
                     autoFocus: model.navigated,
                     children: pageTitleFor(model.route, activeGroup, model.wideScreen),
                   }),
-                  action: renderMainHeaderActions(h, model.route, activeGroup, opts.showRightRail),
+                  action: renderMainHeaderActions(
+                    h,
+                    model.route,
+                    activeGroup,
+                    opts.showRightRail,
+                    model.shortcuts,
+                  ),
                 }),
               renderRouteBody(h, model, activeGroup, opts.joiningInvite),
             ],
@@ -388,6 +419,7 @@ const renderRightRail = (
         back: {
           label: messages.balances.title,
           onPress: GroupLedgerMessage.SelectedEntry({ entryId: null }),
+          ref: ExpenseDetailBack,
         },
         onEdit: GroupLedgerMessage.OpenedEditModal({ entryId: selectedEntry.id }),
         onDelete: GroupLedgerMessage.RequestedDeleteEntry({ entryId: selectedEntry.id }),

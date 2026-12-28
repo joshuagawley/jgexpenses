@@ -432,6 +432,7 @@ export const en = {
     youOweTo: (amount: string, name: string) => `You owe ${amount} to ${name}`,
     isOwedBy: (amount: string, name: string) => `Is owed ${amount} by ${name}`,
     owesTo: (amount: string, name: string) => `Owes ${amount} to ${name}`,
+    viewBreakdown: (summary: string) => `${summary}. View breakdown`,
   },
   settleUp: {
     title: "Settle up",

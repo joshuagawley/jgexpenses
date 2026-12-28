@@ -38,6 +38,7 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   SkippedToContent: {},
   FocusedContent: {},
   PressedEscape: {},
+  PressedSearchShortcut: {},
 
   // Ledger navigation & selection
   SelectedEntry: { entryId: Schema.NullOr(Schema.String) },
