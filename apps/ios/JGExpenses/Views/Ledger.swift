@@ -71,11 +71,16 @@ struct Avatar: View {
 
 struct SyncStatusPill: View {
     @Environment(AppModel.self) private var model
+    @State private var showsTroubles = false
 
     var body: some View {
         let tone = self.tone
         Button {
-            Task { await model.sync() }
+            if failed > 0 {
+                showsTroubles = true
+            } else {
+                Task { await model.sync() }
+            }
         } label: {
             // Within the button, as a frame around it would not make it any easier to tap.
             HStack(spacing: 6) {
@@ -98,7 +103,30 @@ struct SyncStatusPill: View {
         }
         .buttonStyle(.plain)
         .disabled(model.isSyncing)
-        .accessibilityHint("Syncs now")
+        .accessibilityHint(failed > 0 ? "Shows sync errors" : "Syncs now")
+        .sheet(isPresented: $showsTroubles) {
+            NavigationStack {
+                CardList {
+                    Troubles(groups: model.workspace?.groups ?? [])
+                    Section {
+                        Button("Retry sync") {
+                            showsTroubles = false
+                            Task { await model.sync() }
+                        }
+                        .disabled(model.isSyncing || model.isOffline)
+                    }
+                }
+                .ledgerBackground()
+                .navigationTitle("Could not sync")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showsTroubles = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
     }
 
     private var pending: Int { model.workspace?.totalPendingCount ?? 0 }
@@ -231,6 +259,7 @@ private struct ExpenseRow: View {
                     Text(detail).monospacedDigit().foregroundStyle(Theme.textSecondary)
                 }
                 if entry.unsynced { Text("• Unsynced").foregroundStyle(Theme.pending) }
+                if entry.concurrentEditFlagged { Text("• Check shares").foregroundStyle(Theme.pending) }
             }
             .font(.footnote)
             .lineLimit(nil)

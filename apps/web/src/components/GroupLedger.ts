@@ -21,6 +21,7 @@ import {
   JoinGroupByInvite,
   LedgerCommandsLayer,
   LoadWorkspace,
+  PersistLastGroupId,
   RecordSettlement,
   RefreshWorkspace,
   RemoveGroupMember,
@@ -101,6 +102,7 @@ const shellProps = {
   route: AppRoute,
   initialTheme: Schema.optional(ThemePreference),
   initialShortcuts: Schema.optional(Schema.Boolean),
+  initialLastUsedGroupId: Schema.optional(Schema.String),
 };
 
 const toFailureMsg = (error: QueryError): GroupLedgerMsg =>
@@ -110,10 +112,11 @@ const toFailureMsg = (error: QueryError): GroupLedgerMsg =>
 
 const matchWorkspace = <R, K extends Command.Kind>(
   cmd: Command.Unmatched<WorkspaceSnapshot, QueryError, R, K>,
+  toast?: { readonly id: string; readonly title: string },
 ) =>
   cmd.pipe(
     Command.match({
-      onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace }),
+      onSuccess: (workspace) => GroupLedgerMessage.SucceededWorkspace({ workspace, toast }),
       onFailure: toFailureMsg,
     }),
   );
@@ -172,6 +175,9 @@ const makeScheduleChange = (change: ScheduleChange) => {
       );
   }
 };
+
+const persistLastGroupId = (groupId: string) =>
+  PersistLastGroupId.make({ groupId }).pipe(Command.asNoop);
 
 const signOutQuietly = () =>
   SignOut.make().pipe(
@@ -241,7 +247,10 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       online: true,
       visible: true,
       wideScreen: true,
-      lastUsedGroupId: $.props.route._tag === "Group" ? $.props.route.params.groupId : "",
+      lastUsedGroupId:
+        $.props.route._tag === "Group"
+          ? $.props.route.params.groupId
+          : ($.props.initialLastUsedGroupId ?? ""),
       mobileBalancesOpen: false,
       selectedEntryId: null,
       ...NO_LEDGER_FILTER_STATE,
@@ -295,18 +304,23 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
   ],
   update: {
     ChangedRoute: ($, { route }) => {
+      const nextGroupId = route._tag === "Group" ? route.params.groupId : $.model.lastUsedGroupId;
       const evolved = $.evolve({
         ...NO_LEDGER_FILTER_STATE,
         route,
         navigated: true,
-        lastUsedGroupId: route._tag === "Group" ? route.params.groupId : $.model.lastUsedGroupId,
+        lastUsedGroupId: nextGroupId,
         mobileBalancesOpen: false,
         selectedEntryId: null,
         error: null,
       });
+      const persisted =
+        route._tag === "Group" && route.params.groupId !== $.model.lastUsedGroupId
+          ? evolved.run(persistLastGroupId(route.params.groupId))
+          : evolved;
       const next =
         canBackgroundRefresh($.model) && isDataRoute(route)
-          ? evolved.run(
+          ? persisted.run(
               RefreshWorkspace.make().pipe(
                 Command.match({
                   onSuccess: (workspace) =>
@@ -318,7 +332,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
                 }),
               ),
             )
-          : evolved;
+          : persisted;
       return clearErrorToast($, next);
     },
     ChangedConnectivity: ($, { online }) => {
@@ -369,7 +383,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         ...(userChanged ? SESSION_RESET_STATE : {}),
         ...loadedWorkspace(base, workspace),
       });
-      const shown = clearErrorToast($, evolved);
+      const cleared = userChanged ? evolved.run(persistLastGroupId("")) : evolved;
+      const shown = clearErrorToast($, cleared);
       return shouldAutoSync(base, workspace)
         ? shown.run(matchBackground(AutoSyncGroups.make()))
         : shown;
@@ -387,6 +402,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       }).run(
         SessionErrorAtom.set(null),
         WorkspaceAtom.set(signedOutWorkspace),
+        persistLastGroupId(""),
         signOutQuietly(),
         errorToast(reason),
       );
@@ -441,22 +457,29 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         target.kind === "settlement"
           ? matchWorkspace(
               DeleteOfflineSettlement.make({ groupId: target.groupId, settlementId: target.id }),
+              { id: `entry-deleted:${target.id}`, title: messages.entry.paymentDeleted },
             )
           : matchWorkspace(
               DeleteOfflineExpense.make({ groupId: target.groupId, expenseId: target.id }),
+              { id: `entry-deleted:${target.id}`, title: messages.entry.expenseDeleted },
             ),
       );
     },
     OpenedCreateGroupModal: ($) => $.evolve({ dialog: OpenDialog.CreateGroup(), error: null }),
-    CreatedGroupSucceeded: ($, { groupId }) =>
-      clearErrorToast(
+    CreatedGroupSucceeded: ($, { groupId }) => {
+      const base = $.evolve({
+        lastUsedGroupId: groupId,
+        dialog: null,
+        error: null,
+      }).run(
+        pushGroupCommand(groupId),
+        toastSuccess(`group-created:${groupId}`, messages.groups.created),
+      );
+      return clearErrorToast(
         $,
-        $.evolve({
-          lastUsedGroupId: groupId,
-          dialog: null,
-          error: null,
-        }).run(pushGroupCommand(groupId)),
-      ),
+        groupId !== $.model.lastUsedGroupId ? base.run(persistLastGroupId(groupId)) : base,
+      );
+    },
     OpenedInviteModal: ($, { groupId }) =>
       $.evolve({ dialog: OpenDialog.Invite({ groupId }), error: null }),
     OpenedGroupSettingsModal: ($, { groupId }) =>
@@ -498,29 +521,30 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         );
       }
       const nextGroupId = workspace.groups[0]?.groupId ?? "";
+      const base = $.evolve({
+        ...groupTransition(workspace, nextGroupId),
+        dialog: null,
+        selectedEntryId: null,
+      }).run(
+        WorkspaceAtom.set(workspace),
+        nextGroupId ? pushGroupCommand(nextGroupId) : AppNavigation.All.push().pipe(Command.asNoop),
+      );
       return clearErrorToast(
         $,
-        $.evolve({
-          ...groupTransition(workspace, nextGroupId),
-          dialog: null,
-          selectedEntryId: null,
-        }).run(
-          WorkspaceAtom.set(workspace),
-          nextGroupId
-            ? pushGroupCommand(nextGroupId)
-            : AppNavigation.All.push().pipe(Command.asNoop),
-        ),
+        nextGroupId !== $.model.lastUsedGroupId ? base.run(persistLastGroupId(nextGroupId)) : base,
       );
     },
     OpenedImportSplitwiseModal: ($, { groupId }) =>
       $.evolve({ dialog: OpenDialog.ImportSplitwise({ groupId }), error: null }),
-    ImportedSplitwiseSucceeded: ($, { groupId }) =>
-      clearErrorToast(
+    ImportedSplitwiseSucceeded: ($, { groupId }) => {
+      const base = $.evolve({ lastUsedGroupId: groupId, dialog: null, error: null }).run(
+        pushGroupCommand(groupId),
+      );
+      return clearErrorToast(
         $,
-        $.evolve({ lastUsedGroupId: groupId, dialog: null, error: null }).run(
-          pushGroupCommand(groupId),
-        ),
-      ),
+        groupId !== $.model.lastUsedGroupId ? base.run(persistLastGroupId(groupId)) : base,
+      );
+    },
     RequestedSettleGroup: ($, { groupId, withUserId }) =>
       $.evolve({
         dialog: OpenDialog.SettleUp({ groupId, withUserId }),
@@ -528,14 +552,22 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         error: null,
       }),
     SubmittedSettleUp: ($, args) =>
-      $.evolve({ dialog: null, error: null }).run(matchWorkspace(RecordSettlement.make(args))),
+      $.evolve({ dialog: null, error: null }).run(
+        matchWorkspace(RecordSettlement.make(args), {
+          id: "settlement-recorded",
+          title: messages.settleUp.recorded,
+        }),
+      ),
     SubmittedEditSettlement: ($, { groupId, settlementId, amountMinor }) => {
       const entry = findEntry($.model.workspace, settlementId);
       const closed = $.evolve({ dialog: null, error: null });
       return entry?.amountMinor === amountMinor
         ? closed
         : closed.run(
-            matchWorkspace(UpdateOfflineSettlement.make({ groupId, settlementId, amountMinor })),
+            matchWorkspace(UpdateOfflineSettlement.make({ groupId, settlementId, amountMinor }), {
+              id: `settlement-updated:${settlementId}`,
+              title: messages.settleUp.updated,
+            }),
           );
     },
     OpenedScheduledModal: ($, { groupId }) =>
@@ -573,10 +605,12 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     },
     OpenedRecurringExpenseForm: ($, { groupId, editing }) =>
       $.evolve({ dialog: OpenDialog.RecurringExpense({ groupId, editing }), error: null }),
-    SavedExpenseDialog: ($, { groupId }) =>
-      $.evolve({ dialog: null, lastUsedGroupId: groupId, error: null }).run(
+    SavedExpenseDialog: ($, { groupId }) => {
+      const base = $.evolve({ dialog: null, lastUsedGroupId: groupId, error: null }).run(
         pushGroupCommand(groupId),
-      ),
+      );
+      return groupId !== $.model.lastUsedGroupId ? base.run(persistLastGroupId(groupId)) : base;
+    },
     ClosedDialog: ($) => $.evolve({ dialog: null, error: null }),
     ClickedSplitBank: ($, { bankId }) => {
       const [only, ...others] = $.model.workspace.groups;
@@ -593,11 +627,12 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     PickedSplitBankGroup: ($, { bankId, groupId }) => {
       const transaction = $.model.workspace.bankInbox.find((row) => row.id === bankId);
       if (transaction === undefined) return $.evolve({ dialog: null });
-      return $.evolve({
+      const base = $.evolve({
         dialog: OpenDialog.SplitBankExpense({ transaction, groupId }),
         lastUsedGroupId: groupId,
         error: null,
       });
+      return groupId !== $.model.lastUsedGroupId ? base.run(persistLastGroupId(groupId)) : base;
     },
     ClickedDismissBank: ($, { bankId }) =>
       $.evolve({ error: null }).run(
@@ -678,7 +713,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       $.evolve({ error: null }).run(matchWorkspace(AddMemberByEmail.make(args))),
     SubmittedDisplayName: ($, args) =>
       $.evolve({ error: null }).run(matchWorkspace(UpdateDisplayName.make(args))),
-    ClickedSignOut: ($) => $.evolve(SESSION_RESET_STATE).run(matchWorkspace(SignOut.make())),
+    ClickedSignOut: ($) =>
+      $.evolve(SESSION_RESET_STATE).run(persistLastGroupId(""), matchWorkspace(SignOut.make())),
     RequestedJoinInvite: ($, args) =>
       $.evolve({ error: null }).run(
         JoinGroupByInvite.make(args).pipe(
@@ -688,14 +724,16 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
           }),
         ),
       ),
-    JoinedGroupSucceeded: ($, { workspace, groupId }) =>
-      clearErrorToast(
+    JoinedGroupSucceeded: ($, { workspace, groupId }) => {
+      const base = $.evolve(groupTransition(workspace, groupId)).run(
+        WorkspaceAtom.set(workspace),
+        pushGroupCommand(groupId),
+      );
+      return clearErrorToast(
         $,
-        $.evolve(groupTransition(workspace, groupId)).run(
-          WorkspaceAtom.set(workspace),
-          pushGroupCommand(groupId),
-        ),
-      ),
+        groupId !== $.model.lastUsedGroupId ? base.run(persistLastGroupId(groupId)) : base,
+      );
+    },
     ClickedDismissFailedSync: ($, args) =>
       $.evolve({ error: null }).run(matchWorkspace(DismissFailedSync.make(args))),
     ClickedSync: ($) => {
@@ -732,9 +770,10 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       }
       return $;
     },
-    SucceededWorkspace: ($, { workspace }) => {
+    SucceededWorkspace: ($, { workspace, toast }) => {
       const next = $.evolve(loadedWorkspace($.model, workspace)).run(WorkspaceAtom.set(workspace));
-      const shown = clearErrorToast($, next);
+      const toasted = toast ? next.run(toastSuccess(toast.id, toast.title)) : next;
+      const shown = clearErrorToast($, toasted);
       return shouldAutoSync($.model, workspace)
         ? shown.run(matchBackground(AutoSyncGroups.make()))
         : shown;
@@ -749,7 +788,12 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         ...SESSION_RESET_STATE,
         workspace: signedOutWorkspace,
         error: reason,
-      }).run(WorkspaceAtom.set(signedOutWorkspace), signOutQuietly(), errorToast(reason));
+      }).run(
+        WorkspaceAtom.set(signedOutWorkspace),
+        persistLastGroupId(""),
+        signOutQuietly(),
+        errorToast(reason),
+      );
     },
   },
   view: (h, model) => {

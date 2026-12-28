@@ -55,6 +55,8 @@ export interface DesktopSidebarProps {
   readonly activeGroupId: string | undefined;
   readonly groups: readonly GroupSnapshot[];
   readonly inboxCount: number;
+  readonly online?: boolean | undefined;
+  readonly totalPendingCount?: number | undefined;
   readonly loading?: boolean | undefined;
 }
 
@@ -80,6 +82,18 @@ const renderSidebarGroups = (
     ariaLabel: messages.pages.groups,
     items: props.groups.map((grp) => {
       const isActive = isGroupView && props.activeGroupId === grp.groupId;
+      const hasFailed = grp.failedItems.length > 0;
+      const hasPending = grp.pendingCount > 0;
+      let dotClass = isActive ? "bg-action-primary" : "bg-surface-border";
+      if (hasFailed) {
+        dotClass = "bg-sync-error";
+      } else if (hasPending) {
+        dotClass = "bg-sync-pending";
+      }
+      const statusParts: string[] = [];
+      if (hasFailed) statusParts.push(messages.sync.failed(grp.failedItems.length));
+      if (hasPending) statusParts.push(messages.sync.unsynced(grp.pendingCount));
+      const statusNote = statusParts.join(", ");
       return {
         key: grp.groupId,
         href: AppRoute.Group.href({ params: { groupId: grp.groupId } }),
@@ -88,10 +102,8 @@ const renderSidebarGroups = (
         leading: h.span
           .class("grid h-4 w-4 shrink-0 place-items-center")
           .children(
-            h.span.class(
-              "h-2 w-2 rounded-full",
-              isActive ? "bg-action-primary" : "bg-surface-border",
-            ),
+            h.span.class("h-2 w-2 rounded-full", dotClass),
+            statusNote.length > 0 && h.span.class("sr-only").children(statusNote),
           ),
       };
     }),
@@ -100,10 +112,7 @@ const renderSidebarGroups = (
 
 export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarProps) => {
   const isGroupView =
-    props.route._tag === "Home" ||
-    props.route._tag === "Group" ||
-    props.route._tag === "Groups" ||
-    props.route._tag === "NotFound";
+    props.route._tag === "Home" || props.route._tag === "Group" || props.route._tag === "Groups";
 
   return h.aside
     .attr("aria-label", messages.pages.primaryNavigation)
@@ -156,7 +165,20 @@ export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarP
         ],
       }),
       renderSidebarGroups(h, props, isGroupView),
-      h.div.class("mt-auto pt-6").children(
+      h.div.class("mt-auto flex flex-col gap-2 pt-6").children(
+        props.online === false &&
+          h.div
+            .attr("role", "status")
+            .class("px-2.5")
+            .children(
+              StatusDot(h, {
+                tone: "warning",
+                label:
+                  (props.totalPendingCount ?? 0) > 0
+                    ? messages.sync.offlineUnsynced(props.totalPendingCount ?? 0)
+                    : messages.sync.offline,
+              }),
+            ),
         NavList(h, {
           key: "sidebar-settings",
           ariaLabel: messages.pages.accountAndSettings,
@@ -184,8 +206,7 @@ export interface MobileTopBarProps {
 export const MobileTopBar = (h: Html.H<GroupLedgerMsg>, props: MobileTopBarProps) => {
   const showLedgerActions =
     props.route._tag !== "Inbox" && props.route._tag !== "Settings" && props.route._tag !== "Join";
-  const inGroupDetail =
-    props.route._tag === "Home" || props.route._tag === "Group" || props.route._tag === "NotFound";
+  const inGroupDetail = props.route._tag === "Home" || props.route._tag === "Group";
 
   if (!inGroupDetail && !showLedgerActions) return false;
 
@@ -233,10 +254,7 @@ export interface MobileTabBarProps {
 
 export const MobileTabBar = (h: Html.H<GroupLedgerMsg>, props: MobileTabBarProps) => {
   const isGroupsTab =
-    props.route._tag === "Home" ||
-    props.route._tag === "Groups" ||
-    props.route._tag === "Group" ||
-    props.route._tag === "NotFound";
+    props.route._tag === "Home" || props.route._tag === "Groups" || props.route._tag === "Group";
   const groupsHref =
     props.route._tag !== "Group" && props.route._tag !== "Home" && props.activeGroupId
       ? AppRoute.Group.href({ params: { groupId: props.activeGroupId } })

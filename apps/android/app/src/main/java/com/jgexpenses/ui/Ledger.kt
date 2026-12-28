@@ -322,6 +322,9 @@ private fun ExpenseRow(entry: LedgerEntry, showsGroup: Boolean, onOpen: () -> Un
         if (entry.unsynced) {
             Text(stringResource(R.string.entry_unsynced), color = LocalLedgerColors.current.pending, style = small)
         }
+        if (entry.concurrentEditFlagged) {
+            Text(stringResource(R.string.entry_check_shares), color = LocalLedgerColors.current.pending, style = small)
+        }
     }
     val share = @Composable {
         val isSettlement = entry.kind == EntryKind.Settlement

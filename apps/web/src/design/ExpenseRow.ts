@@ -159,7 +159,12 @@ const renderExpenseRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseL
           .class(
             "mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-small text-text-secondary tabular-nums",
           )
-          .children(h.span.children(metaParts.join(" · ")), renderUnsyncedBadge(h, entry.unsynced)),
+          .children(
+            h.span.children(metaParts.join(" · ")),
+            renderUnsyncedBadge(h, entry.unsynced),
+            entry.concurrentEditFlagged &&
+              StatusDot(h, { tone: "warning", label: messages.ledger.checkShares, nowrap: true }),
+          ),
       ),
     trailing: h.div.class("shrink-0 text-right leading-snug tabular-nums").children(
       Text(h, {

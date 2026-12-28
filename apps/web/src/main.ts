@@ -5,7 +5,11 @@ import { BrowserHost, BrowserRouter } from "@effect/ui/html";
 import { Effect, Layer } from "effect";
 import { DevTools } from "effect/devtools";
 import { FetchHttpClient } from "effect/http";
-import { readSavedShortcuts, readSavedTheme } from "#/commands/WorkspaceCommands.ts";
+import {
+  readSavedLastGroupId,
+  readSavedShortcuts,
+  readSavedTheme,
+} from "#/commands/WorkspaceCommands.ts";
 import { GroupLedger } from "#/components/GroupLedger.ts";
 import { registerServiceWorker } from "#/pwa/registerSw.ts";
 import { AppRoute } from "#/routes.ts";
@@ -36,6 +40,7 @@ const initialProps = Effect.all({
   route: Router.props(AppRoute).pipe(Effect.map((p) => p.route)),
   initialTheme: readSavedTheme,
   initialShortcuts: readSavedShortcuts,
+  initialLastUsedGroupId: readSavedLastGroupId,
 });
 
 // Streams spans to a local Effect DevTools server (ws://localhost:34437) in dev builds only.

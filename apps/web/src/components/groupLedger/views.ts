@@ -39,7 +39,7 @@ import { LedgerFilterBar, NoLedgerMatches } from "#/design/LedgerFilterBar.ts";
 import { ReceiptItemAssignerFeature, SettingsViewFeature } from "#/features/appFeatures.ts";
 import { messages } from "#/i18n/index.ts";
 import { problemText } from "#/i18n/problem.ts";
-import type { AppRoute } from "#/routes.ts";
+import { AppRoute } from "#/routes.ts";
 import { filterCurrencies, filterEntries, filterMembers } from "#/state/ledgerFilter.ts";
 import type { GroupSnapshot, WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 import {
@@ -48,7 +48,17 @@ import {
   findEntry,
   type LedgerEntry,
 } from "#/state/ledgerSelectors.ts";
-import { Alert, Button, Card, CardHeader, EmptyState, Heading, Inline, Stack } from "#/ui/index.ts";
+import {
+  Alert,
+  Button,
+  buttonClasses,
+  Card,
+  CardHeader,
+  EmptyState,
+  Heading,
+  Inline,
+  Stack,
+} from "#/ui/index.ts";
 
 /** Where the skip link goes. */
 export const MainContent = Html.ref("MainContent", "main");
@@ -162,6 +172,15 @@ const renderRouteBody = (
         onDismiss: (bankId) => GroupLedgerMessage.ClickedDismissBank({ bankId }),
         onSplit: (bankId) => GroupLedgerMessage.ClickedSplitBank({ bankId }),
       });
+    case "NotFound":
+      return EmptyState(h, {
+        className: "p-6 py-6",
+        message: messages.pages.notFoundDescription,
+        action: h.a
+          .attr("href", AppRoute.Groups.href())
+          .class(buttonClasses({ variant: "primary" }))
+          .children(messages.pages.backToGroups),
+      });
     default:
       if (model.workspace.groups.length === 0) {
         return renderEmptyGroupsState(h);
@@ -239,8 +258,14 @@ const renderMainColumn = (
     readonly showGroupSummary: boolean;
     readonly joiningInvite: boolean;
   },
-) =>
-  h.main
+) => {
+  const failedItems = failedItemsForRoute(model, activeGroup);
+  const showFailedGroupName =
+    model.route._tag === "All" ||
+    model.route._tag === "Groups" ||
+    failedItems.some((item) => item.groupId !== activeGroup?.groupId);
+
+  return h.main
     .ref(MainContent)
     .attr("tabindex", "-1")
     .class("flex flex-col gap-4 focus:outline-none")
@@ -249,13 +274,9 @@ const renderMainColumn = (
 
       model.route._tag === "All" && MobileOverallSummaryCard(h, model.workspace.groups),
 
-      renderUnreadableGroupsBanner(h, model.workspace),
+      model.route._tag !== "NotFound" && renderUnreadableGroupsBanner(h, model.workspace),
 
-      renderFailedSyncBanner(
-        h,
-        failedItemsForRoute(model, activeGroup),
-        model.route._tag === "All",
-      ),
+      renderFailedSyncBanner(h, failedItems, showFailedGroupName),
 
       model.route._tag === "Groups"
         ? MobileGroupsIndex(h, model.workspace.groups, model.navigated)
@@ -276,6 +297,7 @@ const renderMainColumn = (
             ],
           }),
     );
+};
 
 const renderEntryReceiptSlot = (
   h: Html.H<GroupLedgerMsg>,
@@ -386,8 +408,7 @@ export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedg
   const selectedEntry = findEntry(model.workspace, model.selectedEntryId);
   const inboxCount = model.workspace.bankInbox.length;
   const showRightRail = !isNonGroupRoute(model.route);
-  const showGroupSummary =
-    model.route._tag === "Home" || model.route._tag === "Group" || model.route._tag === "NotFound";
+  const showGroupSummary = model.route._tag === "Home" || model.route._tag === "Group";
 
   return h.div
     .attrs({
@@ -426,6 +447,8 @@ export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedg
             activeGroupId: activeGroup?.groupId,
             groups: model.workspace.groups,
             inboxCount,
+            online: model.online,
+            totalPendingCount: model.workspace.totalPendingCount,
             loading: !model.workspaceLoaded,
           }),
 

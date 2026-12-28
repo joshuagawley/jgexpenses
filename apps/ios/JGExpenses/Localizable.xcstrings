@@ -306,6 +306,9 @@
         }
       }
     },
+    "• Check shares" : {
+
+    },
     "• Unsynced" : {
 
     },
@@ -1300,6 +1303,9 @@
     "Resume" : {
 
     },
+    "Retry sync" : {
+
+    },
     "Revoke" : {
 
     },
@@ -1437,6 +1443,9 @@
           }
         }
       }
+    },
+    "Shows sync errors" : {
+
     },
     "Sign in to join the group you were invited to." : {
 

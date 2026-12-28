@@ -51,6 +51,7 @@ import com.jgexpenses.model.AppModel
 import com.jgexpenses.model.AppState
 import com.jgexpenses.model.AuthMode
 import com.jgexpenses.model.BreakdownLine
+import com.jgexpenses.model.FailedItem
 import com.jgexpenses.model.Group
 import com.jgexpenses.model.Impact
 import com.jgexpenses.model.LedgerEntry
@@ -76,7 +77,9 @@ private fun Modifier.leadingEdgeRule(color: Color) = drawBehind {
 
 @Composable
 fun GroupsScreen(
+    model: AppModel,
     groups: List<Group>,
+    unreadableGroupIds: List<String>,
     /** The group shown beside this list, if one is. */
     openGroupId: String?,
     onCreate: () -> Unit,
@@ -86,6 +89,7 @@ fun GroupsScreen(
     Modifier.listWidth(),
     contentPadding = PaddingValues(bottom = DesignTokens.spacingLg),
 ) {
+    troubles(model, groups, groups.filter { it.groupId in unreadableGroupIds })
     if (groups.isEmpty()) {
         item(key = "empty") {
             LedgerCard(Modifier.padding(DesignTokens.spacingMd)) {
@@ -110,8 +114,19 @@ fun GroupsScreen(
                 groups.forEachIndexed { index, group ->
                     val isSelected = group.groupId == openGroupId
                     ListItem(
-                        supportingContent = if (group.pendingCount > 0) {
-                            { UnsyncedNote(group.pendingCount) }
+                        supportingContent = if (group.pendingCount > 0 || group.failedItems.isNotEmpty()) {
+                            {
+                                Column {
+                                    UnsyncedNote(group.pendingCount)
+                                    if (group.failedItems.isNotEmpty()) {
+                                        Text(
+                                            stringResource(R.string.sync_failed_count, group.failedItems.size),
+                                            color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                }
+                            }
                         } else {
                             null
                         },
@@ -329,23 +344,33 @@ private fun LazyListScope.troubles(model: AppModel, groups: List<Group>, unreada
     if (failed.isEmpty()) return
     item(key = "failed-header") { SectionHeader(stringResource(R.string.sync_failed_title)) }
     item(key = "failed-card") {
+        val scope = rememberCoroutineScope()
+        var dismissing by remember { mutableStateOf<FailedItem?>(null) }
         LedgerCard(Modifier.padding(horizontal = DesignTokens.spacingMd)) {
             failed.forEachIndexed { index, item ->
-                val scope = rememberCoroutineScope()
                 ListItem(
                     supportingContent = {
                         Text(item.reason(LocalResources.current), color = MaterialTheme.colorScheme.error)
                     },
                     trailingContent = {
-                        TextButton({
-                            scope.launch {
-                                model.perform(Operation.DismissFailedSync(item.groupId, item.eventId))
-                            }
-                        }) { Text(stringResource(R.string.action_dismiss)) }
+                        TextButton({ dismissing = item }) { Text(stringResource(R.string.action_dismiss)) }
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 ) { Text(if (groups.size > 1) "${item.groupName}: ${item.summary}" else item.summary) }
                 if (index < failed.lastIndex) HairlineDivider()
+            }
+        }
+        dismissing?.let { item ->
+            ConfirmDialog(
+                title = stringResource(R.string.sync_dismiss_title, item.summary),
+                action = stringResource(R.string.action_dismiss),
+                text = stringResource(R.string.sync_dismiss_detail),
+                destructive = true,
+                onClose = { dismissing = null },
+            ) {
+                scope.launch {
+                    model.perform(Operation.DismissFailedSync(item.groupId, item.eventId))
+                }
             }
         }
     }

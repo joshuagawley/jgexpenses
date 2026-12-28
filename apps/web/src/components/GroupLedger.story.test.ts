@@ -13,6 +13,7 @@ import {
   ImportBankStatement,
   JoinGroupByInvite,
   LoadWorkspace,
+  PersistLastGroupId,
   RecordSettlement,
   RefreshWorkspace,
   RestoreBankTx,
@@ -103,6 +104,8 @@ describe("settlement corrections", () => {
           expect(s.model.dialog).toBeNull();
           s.resolve(UpdateOfflineSettlement, workspace);
           s.resolve(WorkspaceAtom.set(workspace), Component.noop);
+          s.expectExact(toastSuccess(`settlement-updated:${payment.id}`, "Payment updated"));
+          s.resolve(ShowToast, Component.noop);
 
           // Saving without a change records nothing.
           s.send(
@@ -113,6 +116,8 @@ describe("settlement corrections", () => {
           s.send(GroupLedgerMessage.ConfirmedDeleteEntry()).expectExact(DeleteOfflineSettlement);
           s.resolve(DeleteOfflineSettlement, workspace);
           s.resolve(WorkspaceAtom.set(workspace), Component.noop);
+          s.expectExact(toastSuccess(`entry-deleted:${payment.id}`, "Payment deleted"));
+          s.resolve(ShowToast, Component.noop);
         }),
       ),
     );
@@ -195,6 +200,8 @@ describe("GroupLedger", () => {
           };
           s.resolve(RecordSettlement, settled);
           s.resolve(WorkspaceAtom.set(settled), Component.noop);
+          s.expectHas(toastSuccess("settlement-recorded", "Settlement recorded"));
+          s.resolve(ShowToast, Component.noop);
           s.fail(AutoSyncGroups, bgFail);
           expect(s.model.workspace.groups[0]?.yourNetMinor).toBe(0);
         }),
@@ -324,8 +331,12 @@ describe("GroupLedger", () => {
 
           s.send(GroupLedgerMessage.CreatedGroupSucceeded({ groupId: GROUP_LISBON })).expectExact(
             AppNavigation.Group.push({ params: { groupId: GROUP_LISBON } }),
+            toastSuccess(`group-created:${GROUP_LISBON}`, "Group created"),
+            PersistLastGroupId.make({ groupId: GROUP_LISBON }),
           );
           s.resolve(Router.Push, "navigated");
+          s.resolve(ShowToast, Component.noop);
+          s.resolve(PersistLastGroupId, undefined);
           expect(s.model.dialog).toBeNull();
           expect(s.model.lastUsedGroupId).toBe(GROUP_LISBON);
 

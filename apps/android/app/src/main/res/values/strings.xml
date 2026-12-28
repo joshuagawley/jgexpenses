@@ -270,6 +270,8 @@
         <item quantity="other">Other members may see %2$s until %1$d unsynced changes sync.</item>
     </plurals>
     <string name="sync_failed_title">Could not sync</string>
+    <string name="sync_dismiss_title">Dismiss “%1$s”?</string>
+    <string name="sync_dismiss_detail">This change was not saved to the group and will be removed from this device.</string>
     <!-- %1$s is the names of one or more groups. -->
     <string name="sync_unreadable">The copy of %1$s saved on this device could not be read, so it is being reloaded from the server. Changes you had not synced may be missing.</string>
 
@@ -314,6 +316,7 @@
     <!-- Marks an expense that repeats. -->
     <string name="entry_repeats">Repeats</string>
     <string name="entry_unsynced">• Unsynced</string>
+    <string name="entry_check_shares">• Check shares</string>
     <!-- Labels a payment's amount. -->
     <string name="entry_settled">Settled</string>
     <!-- Your part of an expense, with the amount below. So is the next one. -->

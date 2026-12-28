@@ -107,7 +107,10 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   BackgroundRefreshFailed: {},
   RetriedWorkspaceLoad: {},
   ReloadedPage: {},
-  SucceededWorkspace: { workspace: WorkspaceSnapshot },
+  SucceededWorkspace: {
+    workspace: WorkspaceSnapshot,
+    toast: Schema.optional(Schema.Struct({ id: Schema.String, title: Schema.String })),
+  },
   FailedWorkspace: { reason: Schema.String },
   SessionExpired: { reason: Schema.String },
 });

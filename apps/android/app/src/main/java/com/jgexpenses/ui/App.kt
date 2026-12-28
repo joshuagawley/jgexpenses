@@ -183,7 +183,9 @@ private fun MainScreen(
     }
     val groups: @Composable () -> Unit = {
         GroupsScreen(
+            model,
             workspace.groups,
+            workspace.unreadableGroupIds,
             openGroupId.takeIf { showsPanes },
             onCreate = { sheet = Sheet.NewGroup },
             onJoin = { sheet = Sheet.JoinGroup },

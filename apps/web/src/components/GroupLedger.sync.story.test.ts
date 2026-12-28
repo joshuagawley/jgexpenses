@@ -9,6 +9,7 @@ import {
   DismissFailedSync,
   GroupLedgerMessage,
   LoadWorkspace,
+  PersistLastGroupId,
   RefreshWorkspace,
   readSavedTheme,
   ShowToast,
@@ -272,6 +273,7 @@ describe("GroupLedger sync and resilience", () => {
           expect(signedOut.groups).toEqual([]);
           expect(s.model.error).toBe(expiredMessage);
           s.resolve(WorkspaceAtom.set(signedOut), Component.noop);
+          s.resolve(PersistLastGroupId, undefined);
           s.resolve(SignOut, oidcWs);
           s.resolve(ShowToast, Component.noop);
 
@@ -279,6 +281,7 @@ describe("GroupLedger sync and resilience", () => {
           s.send(GroupLedgerMessage.SyncedSessionError({ reason: expiredMessage }));
           s.resolve(SessionErrorAtom.set(null), Component.noop);
           s.resolve(WorkspaceAtom.set(s.model.workspace), Component.noop);
+          s.resolve(PersistLastGroupId, undefined);
           s.resolve(SignOut, oidcWs);
           s.resolve(ShowToast, Component.noop);
           expect(s.model.error).toBe(expiredMessage);
@@ -462,6 +465,7 @@ describe("GroupLedger sync and resilience", () => {
           expect(s.model.dialog).toBeNull();
           s.expectHas(toastError("Please sign in again."));
           s.resolve(WorkspaceAtom.set(s.model.workspace), Component.noop);
+          s.resolve(PersistLastGroupId, undefined);
           s.resolve(SignOut, workspace);
           s.resolve(ShowToast, Component.noop);
         }),

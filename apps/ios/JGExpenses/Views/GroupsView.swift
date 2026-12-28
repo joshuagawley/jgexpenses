@@ -12,6 +12,7 @@ struct GroupsView: View {
         let groups = model.workspace?.groups ?? []
         NavigationSplitView {
             List(selection: $openId) {
+                Troubles(groups: groups)
                 CardSections {
                     ForEach(groups) { group in
                         NavigationLink(value: group.id) {
@@ -19,6 +20,11 @@ struct GroupsView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(group.name).fontWeight(.semibold)
                                     UnsyncedNote(count: group.pendingCount)
+                                    if !group.failedItems.isEmpty {
+                                        Text("\(group.failedItems.count) could not sync")
+                                            .font(.footnote)
+                                            .foregroundStyle(Theme.error)
+                                    }
                                 }
                             } trailing: {
                                 NetBalance(netMinor: group.yourNetMinor, currency: group.baseCurrency)
@@ -259,7 +265,7 @@ extension BreakdownLine {
 }
 
 /// Changes the server turned down, and saved copies that could not be read.
-private struct Troubles: View {
+struct Troubles: View {
     let groups: [Group]
     @Environment(AppModel.self) private var model
     @State private var dismissing: FailedItem?

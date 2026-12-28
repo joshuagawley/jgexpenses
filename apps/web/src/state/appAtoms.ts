@@ -38,6 +38,21 @@ export const saveShortcuts = (
     kv.set(SHORTCUTS_STORAGE_KEY, enabled ? "on" : "off"),
   ).pipe(Effect.ignore);
 
+export const LAST_GROUP_STORAGE_KEY = "jgexpenses:lastGroupId";
+
+export const readSavedLastGroupId: Effect.Effect<string, never, KeyValueStore.KeyValueStore> =
+  KeyValueStore.KeyValueStore.use((kv) => kv.get(LAST_GROUP_STORAGE_KEY)).pipe(
+    Effect.map((saved) => saved ?? ""),
+    Effect.orElseSucceed(() => ""),
+  );
+
+export const saveLastGroupId = (
+  groupId: string,
+): Effect.Effect<void, never, KeyValueStore.KeyValueStore> =>
+  KeyValueStore.KeyValueStore.use((kv) =>
+    groupId ? kv.set(LAST_GROUP_STORAGE_KEY, groupId) : kv.remove(LAST_GROUP_STORAGE_KEY),
+  ).pipe(Effect.ignore);
+
 export const workspaceAtom = Atom.make<WorkspaceSnapshot>(emptyWorkspace).pipe(Atom.keepAlive);
 export const WorkspaceAtom = UiAtom.share(workspaceAtom, {
   name: "Workspace",

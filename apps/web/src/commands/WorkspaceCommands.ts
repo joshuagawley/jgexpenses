@@ -12,13 +12,15 @@ import {
 } from "#/queries/ledgerQueries.ts";
 import { Inputs } from "#/services/expenseSync/inputs.ts";
 import { Outputs } from "#/services/expenseSync/outputs.ts";
-import { saveShortcuts, saveTheme, ThemePreference } from "#/state/appAtoms.ts";
+import { saveLastGroupId, saveShortcuts, saveTheme, ThemePreference } from "#/state/appAtoms.ts";
 import { AccountExportResponse, GroupInviteInfo } from "#/state/ledgerSelectors.ts";
 
 export * from "#/commands/messages.ts";
 export {
+  readSavedLastGroupId,
   readSavedShortcuts,
   readSavedTheme,
+  saveLastGroupId,
   saveShortcuts,
   saveTheme,
   ThemePreference,
@@ -278,6 +280,23 @@ export class PersistShortcuts extends Command.Service<PersistShortcuts>()(
   );
 }
 
+export class PersistLastGroupId extends Command.Service<PersistLastGroupId>()(
+  "ledger/PersistLastGroupId",
+  {
+    args: { groupId: Schema.String },
+    success: Schema.Void,
+    mode: "queue",
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const kv = yield* KeyValueStore.KeyValueStore;
+      return ({ groupId }) =>
+        Effect.provideService(saveLastGroupId(groupId), KeyValueStore.KeyValueStore, kv);
+    }),
+  );
+}
+
 export const ToastAction = Schema.Union([
   Schema.Struct({
     _tag: Schema.Literal("add"),
@@ -370,6 +389,7 @@ const syncCommandLayers = [
 export const LedgerCommandsLayer = Layer.mergeAll(
   PersistTheme.layer,
   PersistShortcuts.layer,
+  PersistLastGroupId.layer,
   ShowToast.layer,
   ...syncCommandLayers,
 );

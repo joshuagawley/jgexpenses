@@ -25,12 +25,16 @@ export const activeGroupForRoute = (
   route: AppRoute,
   lastUsedGroupId: string,
 ): GroupSnapshot | undefined => {
+  if (route._tag === "NotFound") return undefined;
   if (route._tag === "Group") return findGroup(workspace, route.params.groupId);
   return findGroup(workspace, lastUsedGroupId);
 };
 
 export const isNonGroupRoute = (route: AppRoute): boolean =>
-  route._tag === "Inbox" || route._tag === "Settings" || route._tag === "Join";
+  route._tag === "Inbox" ||
+  route._tag === "Settings" ||
+  route._tag === "Join" ||
+  route._tag === "NotFound";
 
 export const isDataRoute = (route: AppRoute): boolean =>
   route._tag === "Home" ||
@@ -75,6 +79,8 @@ export const pageTitleFor = (route: AppRoute, activeGroup: GroupSnapshot | undef
       return messages.pages.groups;
     case "Join":
       return messages.pages.joinGroup;
+    case "NotFound":
+      return messages.pages.notFound;
     default:
       return activeGroup?.name ?? messages.pages.expenses;
   }
@@ -180,8 +186,12 @@ export const failedItemsForRoute = (
   model: GroupLedgerModel,
   activeGroup: GroupSnapshot | undefined,
 ): readonly FailedSyncItem[] => {
-  if (isNonGroupRoute(model.route) || model.route._tag === "Groups") return [];
-  if (model.route._tag === "All") {
+  if (isNonGroupRoute(model.route)) return [];
+  if (
+    model.route._tag === "All" ||
+    model.route._tag === "Groups" ||
+    (model.wideScreen && model.workspace.totalFailedCount > 0)
+  ) {
     return model.workspace.groups.flatMap((g) => g.failedItems);
   }
   return activeGroup?.failedItems ?? [];

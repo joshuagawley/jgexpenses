@@ -24,6 +24,12 @@ const syncToneClass = <M>(props: SyncStatusPillProps<M>): string => {
   return "border-sync-synced-border bg-sync-synced-bg text-sync-synced";
 };
 
+const syncDotClass = <M>(props: SyncStatusPillProps<M>): string => {
+  if (props.hasError || failedCount(props) > 0) return "bg-sync-error";
+  if (props.online === false || props.pendingCount > 0) return "bg-sync-pending";
+  return "bg-sync-synced";
+};
+
 const syncStatusLabel = <M>(props: SyncStatusPillProps<M>): string => {
   if (props.syncing) return messages.sync.syncing;
   if (props.online === false) {
@@ -41,15 +47,24 @@ const syncStatusLabel = <M>(props: SyncStatusPillProps<M>): string => {
  */
 export const SyncStatusPill = <M>(h: Html.H<M>, props: SyncStatusPillProps<M>) => {
   const isOffline = props.online === false;
+  const isDisabled = props.syncing || isOffline;
+  const label = syncStatusLabel(props);
 
   return h.button
     .attr("type", "button")
+    .attr("aria-busy", props.syncing ? "true" : undefined)
+    .attr("aria-label", isDisabled ? label : messages.sync.pressToSync(label))
     .class(
-      "rounded-pill border px-3 py-1.5 text-small font-semibold tabular-nums transition-opacity enabled:hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
+      "inline-flex items-center gap-1.5 rounded-pill border px-3 py-1.5 text-small font-semibold tabular-nums transition-opacity enabled:hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
       TOUCH_TARGET_CLS,
       syncToneClass(props),
     )
-    .disabled(props.syncing || isOffline)
+    .disabled(isDisabled)
     .on("click", props.onClick)
-    .children(syncStatusLabel(props));
+    .children(
+      h.span
+        .attr("aria-hidden", "true")
+        .class("h-1.5 w-1.5 shrink-0 rounded-full", syncDotClass(props)),
+      h.span.attr("aria-live", "polite").children(label),
+    );
 };
