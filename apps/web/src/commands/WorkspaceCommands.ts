@@ -11,15 +11,9 @@ import {
   ScheduledSettlementsQuery,
 } from "#/queries/ledgerQueries.ts";
 import { Inputs } from "#/services/expenseSync/inputs.ts";
+import { Outputs } from "#/services/expenseSync/outputs.ts";
 import { saveShortcuts, saveTheme, ThemePreference } from "#/state/appAtoms.ts";
-import {
-  AccountExportResponse,
-  GroupInviteInfo,
-  RecurringExpenseInfo,
-  ScheduledSettlementInfo,
-  SplitwiseImportSummary,
-  WorkspaceSnapshot,
-} from "#/state/ledgerSelectors.ts";
+import { AccountExportResponse, GroupInviteInfo } from "#/state/ledgerSelectors.ts";
 
 export * from "#/commands/messages.ts";
 export {
@@ -127,23 +121,6 @@ export const ApplyReceiptSplit = workspaceCommand(
 // Non-workspace domain commands
 // ---------------------------------------------------------------------------
 
-const InGroupResult = Schema.Struct({
-  workspace: WorkspaceSnapshot,
-  groupId: Schema.String,
-});
-
-const ScheduleSavedResult = Schema.Struct({
-  workspace: WorkspaceSnapshot,
-  schedule: ScheduledSettlementInfo,
-  materializedCount: Schema.Number,
-});
-
-const RecurringSavedResult = Schema.Struct({
-  workspace: WorkspaceSnapshot,
-  recurringExpense: RecurringExpenseInfo,
-  materializedCount: Schema.Number,
-});
-
 export const SendEmailOtp = syncCommand("SendEmailOtp", Inputs.sendEmailOtp, Schema.Null, (s, a) =>
   s.sendEmailOtp(a),
 );
@@ -162,7 +139,7 @@ export const ExportAccountData = syncCommand("ExportAccountData", {}, AccountExp
   ),
 );
 
-export const CreateGroup = syncCommand("CreateGroup", Inputs.createGroup, InGroupResult, (s, a) =>
+export const CreateGroup = syncCommand("CreateGroup", Inputs.createGroup, Outputs.inGroup, (s, a) =>
   s.createGroup(a),
 );
 
@@ -185,31 +162,21 @@ export const RevokeGroupInvite = syncCommand(
 export const RemoveGroupMember = syncCommand(
   "RemoveGroupMember",
   Inputs.removeMember,
-  Schema.Struct({
-    workspace: WorkspaceSnapshot,
-    removedSelf: Schema.Boolean,
-    groupDeleted: Schema.Boolean,
-  }),
+  Outputs.memberRemoved,
   (s, a) => s.removeMember(a),
 );
 
 export const JoinGroupByInvite = syncCommand(
   "JoinGroupByInvite",
   Inputs.joinByInvite,
-  InGroupResult,
+  Outputs.inGroup,
   (s, a) => s.joinByInvite(a),
 );
 
 export const ImportBankStatement = syncCommand(
   "ImportBankStatement",
   Inputs.file,
-  Schema.Struct({
-    workspace: WorkspaceSnapshot,
-    bankName: Schema.String,
-    importedCount: Schema.Number,
-    duplicateCount: Schema.Number,
-    skippedCount: Schema.Number,
-  }),
+  Outputs.bankStatementImported,
   (s, a) => s.importBankStatement(a),
 );
 
@@ -224,17 +191,14 @@ export const ReadSplitwiseFile = syncCommand(
 export const ImportSplitwise = syncCommand(
   "ImportSplitwise",
   Inputs.importSplitwise,
-  Schema.Struct({
-    workspace: WorkspaceSnapshot,
-    summary: SplitwiseImportSummary,
-  }),
+  Outputs.splitwiseImported,
   (s, a) => s.importSplitwise(a),
 );
 
 export const CreateScheduledSettlement = syncCommand(
   "CreateScheduledSettlement",
   Inputs.createScheduledSettlement,
-  ScheduleSavedResult,
+  Outputs.scheduledSettlementSaved,
   (s, a) => s.createScheduledSettlement(a),
   { invalidates: ({ groupId }) => [ScheduledSettlementsQuery.entry({ groupId })] },
 );
@@ -242,7 +206,7 @@ export const CreateScheduledSettlement = syncCommand(
 export const UpdateScheduledSettlement = syncCommand(
   "UpdateScheduledSettlement",
   Inputs.updateScheduledSettlement,
-  ScheduleSavedResult,
+  Outputs.scheduledSettlementSaved,
   (s, a) => s.updateScheduledSettlement(a),
   { invalidates: ({ groupId }) => [ScheduledSettlementsQuery.entry({ groupId })] },
 );
@@ -250,7 +214,7 @@ export const UpdateScheduledSettlement = syncCommand(
 export const DeleteScheduledSettlement = syncCommand(
   "DeleteScheduledSettlement",
   Inputs.deleteScheduledSettlement,
-  Schema.Struct({ workspace: WorkspaceSnapshot, scheduleId: Schema.String }),
+  Outputs.scheduledSettlementDeleted,
   (s, a) => s.deleteScheduledSettlement(a),
   { invalidates: ({ groupId }) => [ScheduledSettlementsQuery.entry({ groupId })] },
 );
@@ -258,7 +222,7 @@ export const DeleteScheduledSettlement = syncCommand(
 export const CreateRecurringExpense = syncCommand(
   "CreateRecurringExpense",
   Inputs.createRecurringExpense,
-  RecurringSavedResult,
+  Outputs.recurringExpenseSaved,
   (s, a) => s.createRecurringExpense(a),
   { invalidates: ({ groupId }) => [RecurringExpensesQuery.entry({ groupId })] },
 );
@@ -266,7 +230,7 @@ export const CreateRecurringExpense = syncCommand(
 export const UpdateRecurringExpense = syncCommand(
   "UpdateRecurringExpense",
   Inputs.updateRecurringExpense,
-  RecurringSavedResult,
+  Outputs.recurringExpenseSaved,
   (s, a) => s.updateRecurringExpense(a),
   { invalidates: ({ groupId }) => [RecurringExpensesQuery.entry({ groupId })] },
 );
@@ -274,7 +238,7 @@ export const UpdateRecurringExpense = syncCommand(
 export const DeleteRecurringExpense = syncCommand(
   "DeleteRecurringExpense",
   Inputs.deleteRecurringExpense,
-  Schema.Struct({ workspace: WorkspaceSnapshot, recurringExpenseId: Schema.String }),
+  Outputs.recurringExpenseDeleted,
   (s, a) => s.deleteRecurringExpense(a),
   { invalidates: ({ groupId }) => [RecurringExpensesQuery.entry({ groupId })] },
 );

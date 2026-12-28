@@ -13,13 +13,12 @@ import { formatMinor } from "#/design/MoneyText.ts";
 import { ImportSplitwiseFeatureEvents } from "#/features/appFeatures.ts";
 import { messages } from "#/i18n/index.ts";
 import { PreviewSplitwiseQuery } from "#/queries/ledgerQueries.ts";
+import { Outputs } from "#/services/expenseSync/outputs.ts";
 import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
 import {
   type GroupSnapshot,
   type MemberBalance,
-  SplitwiseImportSummary,
   SplitwisePreview,
-  WorkspaceSnapshot,
 } from "#/state/ledgerSelectors.ts";
 import {
   Alert,
@@ -38,7 +37,7 @@ const ImportSplitwiseMessage = UiSchema.TaggedEnum({
   LoadedPreview: { preview: SplitwisePreview },
   PickedMember: { index: Schema.Number, userId: Schema.String },
   Submitted: {},
-  Imported: { workspace: WorkspaceSnapshot, summary: SplitwiseImportSummary },
+  Imported: Outputs.splitwiseImported.fields,
   Failed: CommandFailedFields,
   Cancelled: {},
 });

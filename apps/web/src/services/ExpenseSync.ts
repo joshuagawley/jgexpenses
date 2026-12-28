@@ -4,6 +4,7 @@ import { messages } from "#/i18n/index.ts";
 import { makeAppHost } from "#/services/appHost.ts";
 import { type ExpenseSyncError, fromAppError, localError } from "#/services/expenseSync/errors.ts";
 import type { InputOf } from "#/services/expenseSync/inputs.ts";
+import { Outputs } from "#/services/expenseSync/outputs.ts";
 import { loadLedgerCore } from "#/state/ledgerCore.ts";
 import {
   AccountExportResponse,
@@ -12,24 +13,10 @@ import {
   ReceiptPreview,
   RecurringExpenseInfo,
   ScheduledSettlementInfo,
-  SplitwiseImportSummary,
   SplitwisePreview,
   WorkspaceSnapshot,
 } from "#/state/ledgerSelectors.ts";
 import { check_upload, WasmApp } from "#/wasm/jgexpenses_core_wasm.js";
-
-const workspace = { workspace: WorkspaceSnapshot };
-const InGroup = Schema.Struct({ ...workspace, groupId: Schema.String });
-const ScheduleSaved = Schema.Struct({
-  ...workspace,
-  schedule: ScheduledSettlementInfo,
-  materializedCount: Schema.Number,
-});
-const RecurringSaved = Schema.Struct({
-  ...workspace,
-  recurringExpense: RecurringExpenseInfo,
-  materializedCount: Schema.Number,
-});
 
 const bytesToBase64 = (bytes: Uint8Array): string => {
   const withNative = bytes as Uint8Array & { readonly toBase64?: () => string };
@@ -165,17 +152,10 @@ const makeExpenseSync = Effect.gen(function* () {
     importBankStatement: ({ file }: InputOf<"file">) =>
       readFile("statement", file, (f) => HtmlFiles.readAsText(f)).pipe(
         Effect.flatMap((content) =>
-          execute(
-            "importBankStatement",
-            Schema.Struct({
-              ...workspace,
-              bankName: Schema.String,
-              importedCount: Schema.Number,
-              duplicateCount: Schema.Number,
-              skippedCount: Schema.Number,
-            }),
-            { fileName: file.name, content },
-          ),
+          execute("importBankStatement", Outputs.bankStatementImported, {
+            fileName: file.name,
+            content,
+          }),
         ),
       ),
     readSplitwiseFile: ({ file }: InputOf<"file">) =>
@@ -194,20 +174,13 @@ const makeExpenseSync = Effect.gen(function* () {
       ),
     importSplitwise: operation<InputOf<"importSplitwise">>()(
       "importSplitwise",
-      Schema.Struct({ ...workspace, summary: SplitwiseImportSummary }),
+      Outputs.splitwiseImported,
     ),
 
-    createGroup: operation<InputOf<"createGroup">>()("createGroup", InGroup),
+    createGroup: operation<InputOf<"createGroup">>()("createGroup", Outputs.inGroup),
     renameGroup: operation<InputOf<"renameGroup">>()("renameGroup", WorkspaceSnapshot),
     deleteGroup: operation<InputOf<"group">>()("deleteGroup", WorkspaceSnapshot),
-    removeMember: operation<InputOf<"removeMember">>()(
-      "removeMember",
-      Schema.Struct({
-        ...workspace,
-        removedSelf: Schema.Boolean,
-        groupDeleted: Schema.Boolean,
-      }),
-    ),
+    removeMember: operation<InputOf<"removeMember">>()("removeMember", Outputs.memberRemoved),
     listInvites: operation<InputOf<"group">>()("listInvites", Schema.Array(GroupInviteInfo)),
     createInvite: operation<InputOf<"group">>()("createInvite", GroupInviteInfo),
     revokeInvite: operation<InputOf<"revokeInvite">>()("revokeInvite", Schema.Null),
@@ -215,7 +188,7 @@ const makeExpenseSync = Effect.gen(function* () {
       "addMemberByEmail",
       WorkspaceSnapshot,
     ),
-    joinByInvite: operation<InputOf<"joinByInvite">>()("joinByInvite", InGroup),
+    joinByInvite: operation<InputOf<"joinByInvite">>()("joinByInvite", Outputs.inGroup),
 
     listScheduledSettlements: operation<InputOf<"group">>()(
       "listScheduledSettlements",
@@ -223,15 +196,15 @@ const makeExpenseSync = Effect.gen(function* () {
     ),
     createScheduledSettlement: operation<InputOf<"createScheduledSettlement">>()(
       "createScheduledSettlement",
-      ScheduleSaved,
+      Outputs.scheduledSettlementSaved,
     ),
     updateScheduledSettlement: operation<InputOf<"updateScheduledSettlement">>()(
       "updateScheduledSettlement",
-      ScheduleSaved,
+      Outputs.scheduledSettlementSaved,
     ),
     deleteScheduledSettlement: operation<InputOf<"deleteScheduledSettlement">>()(
       "deleteScheduledSettlement",
-      Schema.Struct({ ...workspace, scheduleId: Schema.String }),
+      Outputs.scheduledSettlementDeleted,
     ),
 
     listRecurringExpenses: operation<InputOf<"group">>()(
@@ -240,15 +213,15 @@ const makeExpenseSync = Effect.gen(function* () {
     ),
     createRecurringExpense: operation<InputOf<"createRecurringExpense">>()(
       "createRecurringExpense",
-      RecurringSaved,
+      Outputs.recurringExpenseSaved,
     ),
     updateRecurringExpense: operation<InputOf<"updateRecurringExpense">>()(
       "updateRecurringExpense",
-      RecurringSaved,
+      Outputs.recurringExpenseSaved,
     ),
     deleteRecurringExpense: operation<InputOf<"deleteRecurringExpense">>()(
       "deleteRecurringExpense",
-      Schema.Struct({ ...workspace, recurringExpenseId: Schema.String }),
+      Outputs.recurringExpenseDeleted,
     ),
 
     uploadReceipt: ({ file, ...ids }: InputOf<"uploadReceipt">) =>

@@ -2,13 +2,10 @@ import { UiSchema } from "@effect/ui";
 import { Schema } from "effect";
 import { AppRoute } from "#/routes.ts";
 import { Inputs } from "#/services/expenseSync/inputs.ts";
+import { Outputs } from "#/services/expenseSync/outputs.ts";
 import { ThemePreference } from "#/state/appAtoms.ts";
 import { LedgerFilter } from "#/state/ledgerFilter.ts";
-import {
-  RecurringExpenseInfo,
-  ScheduledSettlementInfo,
-  WorkspaceSnapshot,
-} from "#/state/ledgerSelectors.ts";
+import { RecurringExpenseInfo, WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 
 export { ThemePreference };
 
@@ -69,16 +66,10 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   OpenedScheduledModal: Inputs.group,
   SubmittedScheduleChange: { change: ScheduleChange },
   SavedScheduledSettlement: {
-    workspace: WorkspaceSnapshot,
-    schedule: ScheduledSettlementInfo,
-    materializedCount: Schema.Number,
+    ...Outputs.scheduledSettlementSaved.fields,
     verb: Schema.Literals(["saved", "updated"]),
   },
-  SavedRecurringExpense: {
-    workspace: WorkspaceSnapshot,
-    recurringExpense: RecurringExpenseInfo,
-    materializedCount: Schema.Number,
-  },
+  SavedRecurringExpense: Outputs.recurringExpenseSaved.fields,
   OpenedRecurringExpenseForm: {
     groupId: Schema.String,
     editing: Schema.NullOr(RecurringExpenseInfo),
@@ -94,13 +85,7 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   DismissedBankSucceeded: { workspace: WorkspaceSnapshot, ...Inputs.bankRow },
   UndidDismissBank: Inputs.bankRow,
   RequestedImportBankStatement: Inputs.file,
-  ImportedBankStatementSucceeded: {
-    workspace: WorkspaceSnapshot,
-    bankName: Schema.String,
-    importedCount: Schema.Number,
-    duplicateCount: Schema.Number,
-    skippedCount: Schema.Number,
-  },
+  ImportedBankStatementSucceeded: Outputs.bankStatementImported.fields,
 
   // Auth & profile gate (root screens)
   RequestedSendEmailOtp: Inputs.sendEmailOtp,
@@ -113,7 +98,7 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
 
   // Sync & workspace loading
   RequestedJoinInvite: Inputs.joinByInvite,
-  JoinedGroupSucceeded: { workspace: WorkspaceSnapshot, groupId: Schema.String },
+  JoinedGroupSucceeded: Outputs.inGroup.fields,
   ClickedDismissFailedSync: Inputs.dismissFailedSync,
   ClickedSync: {},
   FocusedWindow: {},

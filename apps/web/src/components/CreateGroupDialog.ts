@@ -4,8 +4,8 @@ import { Option, Schema } from "effect";
 import { CreateGroup, toastError } from "#/commands/WorkspaceCommands.ts";
 import { CommandFailedFields } from "#/components/dialogHelpers.ts";
 import { messages } from "#/i18n/index.ts";
+import { Outputs } from "#/services/expenseSync/outputs.ts";
 import { SessionErrorAtom, WorkspaceAtom } from "#/state/appAtoms.ts";
-import { WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
 import {
   Alert,
   DialogFooter,
@@ -40,7 +40,7 @@ const CreateGroupMessage = UiSchema.TaggedEnum({
   BlurredName: {},
   SelectedCurrency: { value: Schema.Literals(["GBP", "EUR", "USD"]) },
   Submitted: {},
-  Created: { workspace: WorkspaceSnapshot, groupId: Schema.String },
+  Created: Outputs.inGroup.fields,
   Failed: CommandFailedFields,
   Cancelled: {},
   KeptEditing: {},

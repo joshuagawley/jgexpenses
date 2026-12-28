@@ -13,6 +13,7 @@ import { CommandFailedFields, recurringSavedToast } from "#/components/dialogHel
 import { formatMinor } from "#/design/MoneyText.ts";
 import { messages } from "#/i18n/index.ts";
 import { DayRateQuery } from "#/queries/ledgerQueries.ts";
+import { Outputs } from "#/services/expenseSync/outputs.ts";
 import {
   AMOUNT_LIMIT_MESSAGE,
   exampleAmount,
@@ -144,11 +145,7 @@ const AddExpenseMessage = UiSchema.TaggedEnum({
   KeptEditing: {},
   Discarded: {},
   SavedExpense: { workspace: WorkspaceSnapshot },
-  SavedRecurring: {
-    workspace: WorkspaceSnapshot,
-    recurringExpense: RecurringExpenseInfo,
-    materializedCount: Schema.Number,
-  },
+  SavedRecurring: Outputs.recurringExpenseSaved.fields,
   Failed: CommandFailedFields,
 });
 
