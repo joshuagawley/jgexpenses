@@ -227,7 +227,7 @@ fun GroupScreen(
                             )
                         }
                         HairlineDivider()
-                        LabeledRow(stringResource(R.string.schedules_title), Modifier.clickable(onClick = onSchedules)) {
+                        LabeledRow(stringResource(R.string.schedules_row_label), Modifier.clickable(onClick = onSchedules)) {
                             val active = group.activeScheduledCount + group.activeRecurringCount
                             Text(
                                 if (active > 0) {
@@ -243,8 +243,8 @@ fun GroupScreen(
                     }
                 }
             }
-            troubles(model, listOf(group), if (isUnreadable) listOf(group) else emptyList())
         }
+        troubles(model, listOf(group), if (isUnreadable) listOf(group) else emptyList())
         ledger(group.entries, shown, filter, { filter = it }, { choosesFilters = true }, showsGroup = false, onOpen)
     }
     if (showsBalances) {
@@ -321,6 +321,19 @@ private fun GroupBalancesSheet(group: Group, onClose: () -> Unit) {
                         }
                     }
                     if (index < ordered.lastIndex) HairlineDivider()
+                }
+            }
+            item(key = "footer") {
+                Column(
+                    Modifier.padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSmMd),
+                    verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
+                ) {
+                    Text(
+                        stringResource(R.string.balances_simplified_hint),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    UnsyncedNote(group.pendingCount)
                 }
             }
         }
@@ -458,8 +471,8 @@ fun AllExpensesScreen(
                     }
                 }
             }
-            troubles(model, workspace.groups, workspace.groups.filter { it.groupId in workspace.unreadableGroupIds })
         }
+        troubles(model, workspace.groups, workspace.groups.filter { it.groupId in workspace.unreadableGroupIds })
         ledger(entries, shown, filter, { filter = it }, { choosesFilters = true }, showsGroup = true, onOpen)
     }
     if (choosesFilters) {

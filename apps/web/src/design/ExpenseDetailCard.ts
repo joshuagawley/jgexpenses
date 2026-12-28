@@ -1,5 +1,5 @@
 import type { Html } from "@effect/ui/html";
-import { whoPaid } from "#/design/ExpenseRow.ts";
+import { expenseImpactLabel, isZeroImpactExpense, whoPaid } from "#/design/ExpenseRow.ts";
 import { formatDateParts, formatMinor } from "#/design/MoneyText.ts";
 import { messages } from "#/i18n/index.ts";
 import { fxRateLabel, type LedgerEntry } from "#/state/ledgerSelectors.ts";
@@ -71,9 +71,9 @@ export const ExpenseDetailCard = <M, R = never>(
       ? `${formatMinor(entry.amountMinor, entry.currency)} (${formatMinor(entry.baseAmountMinor, entry.baseCurrency)})`
       : formatMinor(entry.amountMinor, entry.currency);
 
+  const zeroImpact = isZeroImpactExpense(entry);
   const impactTone = entry.impactType === "credit" ? "credit" : "debt";
-  const impactLabel =
-    entry.impactType === "credit" ? messages.entry.youLent : messages.entry.youBorrowed;
+  const impactLabel = expenseImpactLabel(entry);
 
   return Card(h, {
     padding: "md",
@@ -155,11 +155,18 @@ export const ExpenseDetailCard = <M, R = never>(
             ),
           }),
           Divider(h, { spacing: "md" }),
-          KeyValueRow(h, {
-            label: impactLabel,
-            value: formatMinor(entry.impactMinor, entry.baseCurrency),
-            tone: impactTone,
-          }),
+          zeroImpact
+            ? Text(h, {
+                as: "p",
+                variant: "small",
+                tone: "secondary",
+                children: impactLabel,
+              })
+            : KeyValueRow(h, {
+                label: impactLabel,
+                value: formatMinor(entry.impactMinor, entry.baseCurrency),
+                tone: impactTone,
+              }),
         ),
       fxRate !== null &&
         h.div
@@ -198,6 +205,14 @@ export const ExpenseDetailCard = <M, R = never>(
                 children: formatMinor(entry.baseAmountMinor, entry.baseCurrency),
               }),
             }),
+            entry.fxIsEstimate &&
+              Text(h, {
+                as: "p",
+                variant: "small",
+                tone: "secondary",
+                className: "pt-1",
+                children: messages.entry.estimatedRateNote,
+              }),
           ),
       props.receiptSlot !== undefined && h.div.children(props.receiptSlot),
     ],

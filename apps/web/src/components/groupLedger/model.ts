@@ -82,7 +82,7 @@ export const pageTitleFor = (route: AppRoute, activeGroup: GroupSnapshot | undef
     case "NotFound":
       return messages.pages.notFound;
     default:
-      return activeGroup?.name ?? messages.pages.expenses;
+      return activeGroup?.name ?? messages.pages.groups;
   }
 };
 
@@ -105,6 +105,7 @@ export const OpenDialog = UiSchema.TaggedEnum({
   EditEntry: { entryId: Schema.String },
   DeleteEntry: { entryId: Schema.String },
   CreateGroup: {},
+  JoinByCode: {},
   Invite: { groupId: Schema.String },
   ManageGroup: { groupId: Schema.String },
   SplitBank: { bankId: Schema.String },

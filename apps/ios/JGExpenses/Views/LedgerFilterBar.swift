@@ -15,14 +15,19 @@ struct LedgerFilterBar: View {
                 Label("Filters", systemImage: "line.3.horizontal.decrease")
             }
             if filter.isActive {
-                HStack {
-                    Text("Showing \(shownCount) of \(totalCount)")
-                        .monospacedDigit()
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text("Showing \(shownCount) of \(totalCount)")
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.textSecondary)
+                        Spacer()
+                        ActionButton("Clear filters") { filter = LedgerFilter() }
+                    }
+                    .frame(minHeight: 44)
+                    Text("Balances show full ledger")
+                        .font(.footnote)
                         .foregroundStyle(Theme.textSecondary)
-                    Spacer()
-                    ActionButton("Clear filters") { filter = LedgerFilter() }
                 }
-                .frame(minHeight: 44)
             }
         }
     }

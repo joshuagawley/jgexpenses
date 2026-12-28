@@ -689,9 +689,12 @@ describe("GroupLedger", () => {
             Locator.inside(rightRail, HtmlLocator.role("button", { name: "← Balances" })),
           );
 
-          // GroupBalanceCard shows "Scheduled" with "2 active" badge and opens the modal.
+          // GroupBalanceCard shows "Repeating & scheduled" with "2 active" badge and opens the modal.
           yield* play.click(
-            Locator.inside(rightRail, HtmlLocator.role("button", { name: /Scheduled.*2 active/ })),
+            Locator.inside(
+              rightRail,
+              HtmlLocator.role("button", { name: /Repeating & scheduled.*2 active/ }),
+            ),
           );
           yield* play.expect(HtmlLocator.role("dialog", { name: "Scheduled · Twins" })).toExist();
           yield* play.expect(Locator.text("Every month · Next 1 Feb 2027")).toExist();

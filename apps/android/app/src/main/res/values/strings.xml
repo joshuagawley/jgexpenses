@@ -52,6 +52,7 @@
 
     <!-- The schedules sheet -->
     <string name="schedules_title">Scheduled</string>
+    <string name="schedules_row_label">Repeating &amp; scheduled</string>
     <string name="schedules_expenses">Expenses</string>
     <string name="schedules_no_expenses">Nothing repeats yet. Add rent, bills or anything else you share regularly.</string>
     <string name="schedules_add_expense">Add expense</string>
@@ -249,6 +250,7 @@
     <string name="balances_count">Group balances (%1$d)</string>
     <string name="balances_overall">Overall balances</string>
     <string name="balances_view_all">View all</string>
+    <string name="balances_simplified_hint">Balances are simplified to minimise payments between members.</string>
     <!-- How many schedules are active. -->
     <string name="schedules_active">%1$d active</string>
     <string name="schedules_set_up">Set up</string>
@@ -285,13 +287,14 @@
     <string name="settle_edit">Edit payment</string>
 
     <!-- The ledger -->
-    <string name="ledger_empty">No expenses yet. Add one offline to get started.</string>
+    <string name="ledger_empty">No expenses yet. Add one to get started — it works offline too.</string>
     <string name="ledger_no_matches">Nothing in this ledger matches your search and filters.</string>
     <string name="filter_title">Filters</string>
     <string name="filter_title_count">Filters (%1$d)</string>
     <string name="filter_search">Search</string>
     <string name="filter_search_hint">Description or merchant</string>
     <string name="filter_showing">Showing %1$d of %2$d</string>
+    <string name="filter_balances_full_ledger">Balances show full ledger</string>
     <string name="filter_clear">Clear filters</string>
     <string name="filter_member">Member</string>
     <string name="filter_all_members">All members</string>
@@ -322,6 +325,8 @@
     <!-- Your part of an expense, with the amount below. So is the next one. -->
     <string name="entry_you_lent">You lent</string>
     <string name="entry_you_borrowed">You borrowed</string>
+    <string name="entry_not_involved">Not involved</string>
+    <string name="entry_paid_for_self">Paid for self</string>
     <string name="entry_combined_edits">This expense was edited in two places at once, and the edits were combined. Check the shares.</string>
     <string name="entry_date">Date</string>
     <string name="entry_group">Group</string>
@@ -329,6 +334,7 @@
     <string name="entry_total">Total</string>
     <string name="entry_converted">Converted</string>
     <string name="entry_converted_estimate">Converted (est. rate)</string>
+    <string name="entry_estimated_rate_note">Estimated offline rate — updates when synced.</string>
     <string name="entry_exchange_rate">Exchange rate</string>
     <string name="entry_schedule">Schedule</string>
     <string name="entry_scheduled_settlement">Scheduled settlement</string>

@@ -16,3 +16,12 @@ export const adoptInvitePath = (): void => {
   const address = joinHash(globalThis.window.location.pathname);
   if (address !== null) globalThis.window.history.replaceState(null, "", address);
 };
+
+/** Pulls an invite code from a full URL, a `/join/<code>` path, or a raw code. */
+export const parseInviteCode = (raw: string): string | null => {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  const fromPath = /(?:^|#|\/)join\/([\w-]+)\/?(?:[?#].*)?$/.exec(trimmed)?.[1];
+  if (fromPath !== undefined) return fromPath;
+  return /^[\w-]+$/.test(trimmed) ? trimmed : null;
+};

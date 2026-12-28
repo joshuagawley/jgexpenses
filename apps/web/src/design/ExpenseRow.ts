@@ -60,6 +60,18 @@ export const whoPaid = (entry: LedgerEntry, amount: string): string =>
     ? messages.entry.youPaid(amount)
     : messages.entry.personPaid(entry.payerName, amount);
 
+/** True for an expense whose net effect on you is zero (either uninvolved or paid for yourself). */
+export const isZeroImpactExpense = (entry: LedgerEntry): boolean =>
+  entry.kind === "expense" && (entry.impactType === "settled" || entry.impactMinor === 0);
+
+/** Label describing your part of an expense. */
+export const expenseImpactLabel = (entry: LedgerEntry): string => {
+  if (isZeroImpactExpense(entry)) {
+    return entry.payerIsMe ? messages.entry.paidForSelf : messages.entry.notInvolved;
+  }
+  return entry.impactType === "credit" ? messages.entry.youLent : messages.entry.youBorrowed;
+};
+
 const renderUnsyncedBadge = <M>(h: Html.H<M>, unsynced: boolean) =>
   unsynced
     ? StatusDot(h, { tone: "warning", label: messages.entry.unsynced, nowrap: true })
@@ -143,9 +155,12 @@ const renderExpenseRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseL
   if (entry.recurringExpenseId) metaParts.push(messages.entry.repeats);
   if (entry.fxIsEstimate) metaParts.push(messages.entry.estimatedRate);
 
-  const impactTone = entry.impactType === "credit" ? "credit" : "debt";
-  const impactLabel =
-    entry.impactType === "credit" ? messages.entry.youLent : messages.entry.youBorrowed;
+  const zeroImpact = isZeroImpactExpense(entry);
+  let impactTone: "secondary" | "credit" | "debt" = "secondary";
+  if (!zeroImpact) {
+    impactTone = entry.impactType === "credit" ? "credit" : "debt";
+  }
+  const impactLabel = expenseImpactLabel(entry);
 
   return renderLedgerRowShell(h, {
     isSelected: props.selectedEntryId === entry.id,
@@ -175,13 +190,14 @@ const renderExpenseRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseL
         nowrap: true,
         children: impactLabel,
       }),
-      Text(h, {
-        as: "div",
-        weight: "semibold",
-        tone: impactTone,
-        nowrap: true,
-        children: formatMinor(entry.impactMinor, entry.baseCurrency),
-      }),
+      !zeroImpact &&
+        Text(h, {
+          as: "div",
+          weight: "semibold",
+          tone: impactTone,
+          nowrap: true,
+          children: formatMinor(entry.impactMinor, entry.baseCurrency),
+        }),
     ),
   });
 };

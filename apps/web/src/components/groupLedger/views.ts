@@ -58,6 +58,7 @@ import {
   Heading,
   Inline,
   Stack,
+  Text,
 } from "#/ui/index.ts";
 
 /** Where the skip link goes. */
@@ -101,15 +102,42 @@ const renderMainHeaderActions = (
   });
 
 const renderEmptyGroupsState = (h: Html.H<GroupLedgerMsg>) =>
-  EmptyState(h, {
-    className: "p-6 py-6",
-    message: messages.groups.noneCreate,
-    action: Button(h, {
-      variant: "primary",
-      className: "px-4 py-2",
-      onPress: GroupLedgerMessage.OpenedCreateGroupModal(),
-      children: messages.groups.add,
-    }),
+  Stack(h, {
+    gap: "md",
+    align: "center",
+    className: "p-6 text-center",
+    children: [
+      EmptyState(h, {
+        className: "p-0",
+        message: messages.groups.noneCreate,
+        action: Inline(h, {
+          gap: "sm",
+          justify: "center",
+          wrap: true,
+          children: [
+            Button(h, {
+              variant: "primary",
+              className: "px-4 py-2",
+              onPress: GroupLedgerMessage.OpenedCreateGroupModal(),
+              children: messages.groups.add,
+            }),
+            Button(h, {
+              variant: "secondary",
+              className: "px-4 py-2",
+              onPress: GroupLedgerMessage.OpenedJoinByCodeModal(),
+              children: messages.groups.joinWithCode,
+            }),
+          ],
+        }),
+      }),
+      Text(h, {
+        as: "p",
+        variant: "small",
+        tone: "secondary",
+        className: "max-w-[42ch]",
+        children: messages.groups.emptyOrientation,
+      }),
+    ],
   });
 
 const renderLedger = (

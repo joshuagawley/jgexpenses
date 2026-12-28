@@ -466,6 +466,11 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       );
     },
     OpenedCreateGroupModal: ($) => $.evolve({ dialog: OpenDialog.CreateGroup(), error: null }),
+    OpenedJoinByCodeModal: ($) => $.evolve({ dialog: OpenDialog.JoinByCode(), error: null }),
+    SubmittedJoinByCode: ($, { code }) =>
+      $.evolve({ dialog: null, error: null }).run(
+        AppNavigation.Join.push({ params: { code } }).pipe(Command.asNoop),
+      ),
     CreatedGroupSucceeded: ($, { groupId }) => {
       const base = $.evolve({
         lastUsedGroupId: groupId,

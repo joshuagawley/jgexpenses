@@ -365,6 +365,13 @@ export const GroupBalanceCard = <M>(h: Html.H<M>, props: GroupBalanceCardProps<M
             : hoverCard(member),
         ),
       }),
+      Text(h, {
+        as: "p",
+        variant: "small",
+        tone: "secondary",
+        className: "mt-3",
+        children: messages.balances.simplifiedDebtsHint,
+      }),
     ],
   });
 };
@@ -413,9 +420,10 @@ export const computeOverallBalances = (
 export const formatTotals = (
   totals: readonly CurrencyTotals[],
   side: "owedToYouMinor" | "youOweMinor",
+  fallbackCurrency?: string,
 ): string => {
   const nonZero = totals.filter((t) => t[side] !== 0);
-  if (nonZero.length === 0) return formatMinor(0, totals[0]?.currency);
+  if (nonZero.length === 0) return formatMinor(0, totals[0]?.currency ?? fallbackCurrency);
   return nonZero.map((t) => formatMinor(t[side], t.currency)).join(" + ");
 };
 
@@ -433,6 +441,9 @@ export interface OverallBalancesCardProps<M> {
  */
 export const OverallBalancesCard = <M>(h: Html.H<M>, props: OverallBalancesCardProps<M>) => {
   const { people, totals } = computeOverallBalances(props.groups);
+  const fallbackCurrency = props.groups[0]?.baseCurrency;
+  const owedZero = totals.every((t) => t.owedToYouMinor === 0);
+  const oweZero = totals.every((t) => t.youOweMinor === 0);
 
   return Card(h, {
     padding: "lg",
@@ -443,23 +454,30 @@ export const OverallBalancesCard = <M>(h: Html.H<M>, props: OverallBalancesCardP
         className: "mb-3",
         children: messages.balances.overall,
       }),
-      Stack(h, {
-        gap: "sm-md",
-        children: [
-          Stat(h, {
-            label: messages.balances.youAreOwed,
-            value: formatTotals(totals, "owedToYouMinor"),
-            size: "lg",
-            tone: "credit",
+      people.length === 0
+        ? Text(h, {
+            as: "div",
+            variant: "title",
+            weight: "bold",
+            children: messages.balances.allSettledUp,
+          })
+        : Stack(h, {
+            gap: "sm-md",
+            children: [
+              Stat(h, {
+                label: messages.balances.youAreOwed,
+                value: formatTotals(totals, "owedToYouMinor", fallbackCurrency),
+                size: "lg",
+                tone: owedZero ? "secondary" : "credit",
+              }),
+              Stat(h, {
+                label: messages.balances.youOwe,
+                value: formatTotals(totals, "youOweMinor", fallbackCurrency),
+                size: "lg",
+                tone: oweZero ? "secondary" : "debt",
+              }),
+            ],
           }),
-          Stat(h, {
-            label: messages.balances.youOwe,
-            value: formatTotals(totals, "youOweMinor"),
-            size: "lg",
-            tone: "debt",
-          }),
-        ],
-      }),
       renderUnsyncedNotice(h, {
         pendingCount: props.totalPendingCount,
         onSyncNow: props.onSyncNow,

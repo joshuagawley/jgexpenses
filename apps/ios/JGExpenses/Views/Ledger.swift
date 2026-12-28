@@ -204,7 +204,7 @@ struct LedgerSections: View {
             Section {
                 Text(
                     entries.isEmpty
-                        ? "No expenses yet. Add one offline to get started."
+                        ? "No expenses yet. Add one to get started — it works offline too."
                         : "Nothing in this ledger matches your search and filters."
                 )
                 .foregroundStyle(Theme.textSecondary)
@@ -267,11 +267,15 @@ private struct ExpenseRow: View {
     }
 
     private func share(alignment: HorizontalAlignment) -> some View {
-        VStack(alignment: alignment, spacing: 2) {
+        let zeroImpact = entry.isZeroImpactExpense
+        let impact: Impact = (entry.kind == .settlement || zeroImpact) ? .settled : entry.impactType
+        return VStack(alignment: alignment, spacing: 2) {
             Text(entry.shareLabel).font(.footnote.weight(.medium))
-            Text(entry.shareAmount).fontWeight(.semibold).monospacedDigit().amountLine()
+            if !zeroImpact {
+                Text(entry.shareAmount).fontWeight(.semibold).monospacedDigit().amountLine()
+            }
         }
-        .foregroundStyle(Theme.money(entry.kind == .settlement ? .settled : entry.impactType))
+        .foregroundStyle(Theme.money(impact))
     }
 }
 
@@ -320,8 +324,15 @@ struct AdaptiveFields<Content: View>: View {
 }
 
 extension LedgerEntry {
+    var isZeroImpactExpense: Bool {
+        kind == .expense && (impactType == .settled || impactMinor == 0)
+    }
+
     var shareLabel: String {
         if kind == .settlement { return String(localized: "Settled") }
+        if isZeroImpactExpense {
+            return payerIsMe ? String(localized: "Paid for self") : String(localized: "Not involved")
+        }
         return impactType == .credit ? String(localized: "You lent") : String(localized: "You borrowed")
     }
 
@@ -386,6 +397,11 @@ struct EntryDetailSheet: View {
                             value: Money.format(entry.baseAmountMinor, entry.baseCurrency))
                     }
                     if let rate = entry.rateLabel { LabeledContent("Exchange rate", value: rate) }
+                    if entry.fxIsEstimate {
+                        Text("Estimated offline rate — updates when synced.")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
                     if entry.scheduledSettlementId != nil {
                         LabeledContent("Schedule", value: String(localized: "Scheduled settlement"))
                     }
@@ -400,9 +416,15 @@ struct EntryDetailSheet: View {
                             LabeledContent(
                                 share.name, value: Money.format(share.amountMinor, entry.baseCurrency))
                         }
-                        LabeledContent(entry.shareLabel, value: entry.shareAmount)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(Theme.money(entry.impactType))
+                        if entry.isZeroImpactExpense {
+                            Text(entry.shareLabel)
+                                .font(.footnote)
+                                .foregroundStyle(Theme.textSecondary)
+                        } else {
+                            LabeledContent(entry.shareLabel, value: entry.shareAmount)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(Theme.money(entry.impactType))
+                        }
                     } header: {
                         Text("Shares").textCase(nil)
                     }

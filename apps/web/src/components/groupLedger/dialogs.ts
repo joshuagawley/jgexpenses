@@ -17,6 +17,7 @@ import { CreateGroupDialog } from "#/components/CreateGroupDialog.ts";
 import { GroupSettingsDialog } from "#/components/GroupSettingsDialog.ts";
 import { type GroupLedgerModel, unsyncedWarning } from "#/components/groupLedger/model.ts";
 import { InviteMembersDialog } from "#/components/InviteMembersDialog.ts";
+import { JoinByCodeDialog } from "#/components/JoinByCodeDialog.ts";
 import { SettlementDialog } from "#/components/SettlementDialog.ts";
 import { SplitBankDialog } from "#/components/SplitBankDialog.ts";
 import { ImportSplitwiseFeature, ScheduledDialogFeature } from "#/features/appFeatures.ts";
@@ -201,6 +202,15 @@ export const renderDialog = (
         props: {},
         onEmit: {
           Created: ({ groupId }) => GroupLedgerMessage.CreatedGroupSucceeded({ groupId }),
+          Cancelled: () => closed,
+        },
+      });
+    case "JoinByCode":
+      return JoinByCodeDialog(h, {
+        key: "join-by-code",
+        props: {},
+        onEmit: {
+          Submitted: ({ code }) => GroupLedgerMessage.SubmittedJoinByCode({ code }),
           Cancelled: () => closed,
         },
       });

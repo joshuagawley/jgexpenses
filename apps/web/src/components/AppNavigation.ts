@@ -375,33 +375,45 @@ export const MobileOverallSummaryCard = (
   h: Html.H<GroupLedgerMsg>,
   groups: readonly GroupSnapshot[],
 ) => {
-  const { totals } = computeOverallBalances(groups);
+  const { people, totals } = computeOverallBalances(groups);
+  const fallbackCurrency = groups[0]?.baseCurrency;
+  const owedZero = totals.every((t) => t.owedToYouMinor === 0);
+  const oweZero = totals.every((t) => t.youOweMinor === 0);
   return Card(h, {
     padding: "none",
     overflowHidden: true,
     className: "lg:hidden",
     children: [
-      Inline(h, {
-        align: "start",
-        justify: "between",
-        gap: "sm-md",
-        className: "p-4",
-        children: [
-          Stat(h, {
-            label: messages.balances.youAreOwed,
-            value: formatTotals(totals, "owedToYouMinor"),
-            size: "lg",
-            tone: "credit",
+      people.length === 0
+        ? h.div.class("p-4").children(
+            Text(h, {
+              as: "div",
+              variant: "title",
+              weight: "bold",
+              children: messages.balances.allSettledUp,
+            }),
+          )
+        : Inline(h, {
+            align: "start",
+            justify: "between",
+            gap: "sm-md",
+            className: "p-4",
+            children: [
+              Stat(h, {
+                label: messages.balances.youAreOwed,
+                value: formatTotals(totals, "owedToYouMinor", fallbackCurrency),
+                size: "lg",
+                tone: owedZero ? "secondary" : "credit",
+              }),
+              Stat(h, {
+                label: messages.balances.youOwe,
+                value: formatTotals(totals, "youOweMinor", fallbackCurrency),
+                size: "lg",
+                tone: oweZero ? "secondary" : "debt",
+                align: "right",
+              }),
+            ],
           }),
-          Stat(h, {
-            label: messages.balances.youOwe,
-            value: formatTotals(totals, "youOweMinor"),
-            size: "lg",
-            tone: "debt",
-            align: "right",
-          }),
-        ],
-      }),
       h.button
         .attr("type", "button")
         .class(

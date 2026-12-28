@@ -51,6 +51,8 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   RequestedDeleteEntry: { entryId: Schema.String },
   ConfirmedDeleteEntry: {},
   OpenedCreateGroupModal: {},
+  OpenedJoinByCodeModal: {},
+  SubmittedJoinByCode: { code: Schema.String },
   CreatedGroupSucceeded: { groupId: Schema.String },
   OpenedInviteModal: Inputs.group,
   OpenedGroupSettingsModal: Inputs.group,

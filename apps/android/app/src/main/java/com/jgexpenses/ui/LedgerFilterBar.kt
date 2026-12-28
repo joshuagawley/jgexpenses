@@ -59,13 +59,16 @@ fun LedgerFilterBar(
         }
     }
     if (filter.isActive) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Hint(stringResource(R.string.filter_showing, shownCount, totalCount))
-            TextButton({ onChange(LedgerFilter()) }) { Text(stringResource(R.string.filter_clear)) }
+        Column {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Hint(stringResource(R.string.filter_showing, shownCount, totalCount))
+                TextButton({ onChange(LedgerFilter()) }) { Text(stringResource(R.string.filter_clear)) }
+            }
+            Hint(stringResource(R.string.filter_balances_full_ledger))
         }
     }
 }

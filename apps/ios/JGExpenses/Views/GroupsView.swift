@@ -110,8 +110,8 @@ struct GroupView: View {
                 // While searching, the results come first.
                 if !filter.hasText {
                     balances(group)
-                    Troubles(groups: [group])
                 }
+                Troubles(groups: [group])
                 LedgerSections(
                     entries: group.entries, filter: $filter, isChoosingFilters: $isChoosingFilters,
                     selected: $selected)
@@ -195,7 +195,7 @@ struct GroupView: View {
             DisclosureRow(value: activeSchedules > 0 ? "\(activeSchedules) active" : "Set up") {
                 sheet = .schedules
             } label: {
-                Text("Scheduled")
+                Text("Repeating & scheduled")
             }
         } header: {
             SyncedHeader(title: "Your balance")
@@ -237,7 +237,10 @@ private struct GroupBalancesSheet: View {
                         .accessibilityElement(children: .combine)
                     }
                 } footer: {
-                    if group.pendingCount > 0 { UnsyncedNote(count: group.pendingCount) }
+                    VStack(alignment: .leading, spacing: DesignTokens.spacingXs) {
+                        Text("Balances are simplified to minimise payments between members.")
+                        if group.pendingCount > 0 { UnsyncedNote(count: group.pendingCount) }
+                    }
                 }
             }
             .ledgerBackground()
@@ -339,8 +342,8 @@ struct AllExpensesView: View {
                     // While searching, the results come first.
                     if !filter.hasText {
                         balances(workspace)
-                        Troubles(groups: workspace.groups)
                     }
+                    Troubles(groups: workspace.groups)
                     LedgerSections(
                         entries: entries, showsGroup: true, filter: $filter,
                         isChoosingFilters: $isChoosingFilters, selected: $selected)

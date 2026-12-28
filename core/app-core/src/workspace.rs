@@ -413,10 +413,10 @@ impl Projection<'_> {
             base_amount_minor: e.fx_snapshot.base_amount_minor,
             fx_rate_value: is_foreign.then(|| e.fx_snapshot.rate.to_string()),
             fx_is_estimate: is_foreign && e.fx_snapshot.source == FxSource::CachedEstimate,
-            impact_type: if net >= 0 {
-                Impact::Credit
-            } else {
-                Impact::Debt
+            impact_type: match net.cmp(&0) {
+                std::cmp::Ordering::Greater => Impact::Credit,
+                std::cmp::Ordering::Less => Impact::Debt,
+                std::cmp::Ordering::Equal => Impact::Settled,
             },
             impact_minor: net.abs(),
             unsynced: self.pending.contains(&e.expense_id),
@@ -784,6 +784,36 @@ mod tests {
             found(&json!({"text": "coffee", "to": "2026-12-13"})),
             [EXPENSE]
         );
+    }
+
+    #[test]
+    fn marks_zero_impact_expenses_as_settled() {
+        let mut uninvolved = expense(EXPENSE, "EUR", 1000, false, "2026-12-13");
+        uninvolved["paid_by"] = json!(BOB);
+        uninvolved["splits"] = json!([{"user_id": BOB, "amount_minor": 1000}]);
+
+        let mut self_only = expense(DELETED, "EUR", 800, false, "2026-12-14");
+        self_only["paid_by"] = json!(ME);
+        self_only["splits"] = json!([{"user_id": ME, "amount_minor": 800}]);
+
+        let group = view(
+            &json!({EXPENSE: uninvolved, DELETED: self_only}),
+            &json!({}),
+            &json!({}),
+            &json!({}),
+        );
+        let entries = group["entries"].as_array().unwrap();
+        let entry_for = |id: &str| entries.iter().find(|e| e["id"] == id).unwrap();
+
+        let other_only = entry_for(EXPENSE);
+        assert_eq!(other_only["payerIsMe"], false);
+        assert_eq!(other_only["impactType"], "settled");
+        assert_eq!(other_only["impactMinor"], 0);
+
+        let mine_only = entry_for(DELETED);
+        assert_eq!(mine_only["payerIsMe"], true);
+        assert_eq!(mine_only["impactType"], "settled");
+        assert_eq!(mine_only["impactMinor"], 0);
     }
 
     #[test]

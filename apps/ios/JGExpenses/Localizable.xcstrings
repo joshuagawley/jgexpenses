@@ -403,6 +403,12 @@
     "Assign each item, then apply to update the expense shares." : {
 
     },
+    "Balances are simplified to minimise payments between members." : {
+
+    },
+    "Balances show full ledger" : {
+
+    },
     "Bank inbox" : {
 
     },
@@ -774,6 +780,9 @@
     "estimated rate" : {
 
     },
+    "Estimated offline rate — updates when synced." : {
+
+    },
     "EUR (€)" : {
       "shouldTranslate" : false
     },
@@ -1067,7 +1076,7 @@
         }
       }
     },
-    "No expenses yet. Add one offline to get started." : {
+    "No expenses yet. Add one to get started — it works offline too." : {
 
     },
     "No groups yet" : {
@@ -1091,6 +1100,9 @@
     },
     "None" : {
       "comment" : "No filters are on."
+    },
+    "Not involved" : {
+
     },
     "Not shared" : {
 
@@ -1191,6 +1203,9 @@
     "Paid by" : {
 
     },
+    "Paid for self" : {
+
+    },
     "Paste the invite someone sent you." : {
 
     },
@@ -1268,6 +1283,9 @@
 
     },
     "Repeat" : {
+
+    },
+    "Repeating & scheduled" : {
 
     },
     "Repeating expense" : {

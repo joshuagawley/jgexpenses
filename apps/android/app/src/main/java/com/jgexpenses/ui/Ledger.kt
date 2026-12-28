@@ -328,13 +328,19 @@ private fun ExpenseRow(entry: LedgerEntry, showsGroup: Boolean, onOpen: () -> Un
     }
     val share = @Composable {
         val isSettlement = entry.kind == EntryKind.Settlement
-        val impact = if (isSettlement) Impact.Settled else entry.impactType
-        val color = LocalLedgerColors.current.of(impact)
-        val label = if (isSettlement) R.string.entry_settled else impact.label
+        val zeroImpact = entry.isZeroImpactExpense
+        val impact = if (isSettlement || zeroImpact) Impact.Settled else entry.impactType
+        val color = if (zeroImpact) muted else LocalLedgerColors.current.of(impact)
+        val label = when {
+            isSettlement -> R.string.entry_settled
+            zeroImpact && entry.payerIsMe -> R.string.entry_paid_for_self
+            zeroImpact -> R.string.entry_not_involved
+            else -> impact.label
+        }
         Text(stringResource(label), color = color, style = MaterialTheme.typography.labelMedium)
         if (isSettlement) {
             MoneyText(entry.amountMinor, entry.currency, color)
-        } else {
+        } else if (!zeroImpact) {
             MoneyText(entry.impactMinor, entry.baseCurrency, color)
         }
     }
@@ -367,6 +373,9 @@ private fun ExpenseRow(entry: LedgerEntry, showsGroup: Boolean, onOpen: () -> Un
 }
 
 private const val LARGE_TEXT_SCALE = 1.5f
+
+private val LedgerEntry.isZeroImpactExpense
+    get() = kind == EntryKind.Expense && (impactType == Impact.Settled || impactMinor == 0L)
 
 private val Impact.label
     get() = if (this == Impact.Credit) R.string.entry_you_lent else R.string.entry_you_borrowed
@@ -405,6 +414,14 @@ fun EntryDetailSheet(model: AppModel, entry: LedgerEntry, group: Group, onClose:
                     }
                 }
                 entry.rateLabel?.let { LabeledRow(stringResource(R.string.entry_exchange_rate)) { Text(it) } }
+                if (entry.fxIsEstimate) {
+                    Text(
+                        stringResource(R.string.entry_estimated_rate_note),
+                        Modifier.padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingXs),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 if (entry.scheduledSettlementId != null) {
                     LabeledRow(stringResource(R.string.entry_schedule)) {
                         Text(stringResource(R.string.entry_scheduled_settlement))
@@ -426,9 +443,19 @@ fun EntryDetailSheet(model: AppModel, entry: LedgerEntry, group: Group, onClose:
                     LabeledRow(share.name) { MoneyText(share.amountMinor, entry.baseCurrency) }
                 }
                 item {
-                    LabeledRow(stringResource(entry.impactType.label)) {
-                        val color = LocalLedgerColors.current.of(entry.impactType)
-                        MoneyText(entry.impactMinor, entry.baseCurrency, color)
+                    if (entry.isZeroImpactExpense) {
+                        val label = if (entry.payerIsMe) R.string.entry_paid_for_self else R.string.entry_not_involved
+                        Text(
+                            stringResource(label),
+                            Modifier.padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        LabeledRow(stringResource(entry.impactType.label)) {
+                            val color = LocalLedgerColors.current.of(entry.impactType)
+                            MoneyText(entry.impactMinor, entry.baseCurrency, color)
+                        }
                     }
                 }
             }
