@@ -43,6 +43,7 @@ import {
 import { queryErrorOf, recurringSavedToast } from "#/components/dialogHelpers.ts";
 import {
   activeGroupForRoute,
+  attended,
   canBackgroundRefresh,
   clearErrorToast,
   closeWorkspaceErrorToast,
@@ -54,6 +55,8 @@ import {
   isDataRoute,
   isFresh,
   isNonGroupRoute,
+  isPolling,
+  isPollPaused,
   loadedWorkspace,
   NO_LEDGER_FILTER_STATE,
   OpenDialog,
@@ -99,6 +102,7 @@ import {
   WorkspaceAtom,
 } from "#/state/appAtoms.ts";
 import { emptyWorkspace, findEntry, type WorkspaceSnapshot } from "#/state/ledgerSelectors.ts";
+import { idleChanges } from "#/state/userActivity.ts";
 import { Button, CenteredPage, Heading, Text, ToastViewport } from "#/ui/index.ts";
 
 /** A press of Undo on a toast; `count` tells two presses for the same row apart. */
@@ -223,7 +227,7 @@ const GroupLedgerDef = Html.component({
   queries: {
     poll: {
       query: WorkspacePollQuery,
-      args: ({ model }) => (canBackgroundRefresh(model) && model.visible ? {} : undefined),
+      args: ({ model }) => (isPolling(model) ? {} : undefined),
       onChange: (result) => {
         // A refetch starts by repeating the last result, from before any change made since.
         if (result.waiting) return undefined;
@@ -251,6 +255,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       navigated: false,
       online: true,
       visible: true,
+      idle: false,
       wideScreen: true,
       lastUsedGroupId:
         $.props.route._tag === "Group"
@@ -291,6 +296,10 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       GroupLedgerMessage.ChangedWideScreen({ wideScreen }),
     ),
     HtmlSubscription.onWindow("focus", () => GroupLedgerMessage.FocusedWindow()),
+    Subscription.make(
+      "idle",
+      idleChanges.pipe(Stream.map((idle) => GroupLedgerMessage.ChangedIdle({ idle }))),
+    ),
     ...(props.undoneDismissal === undefined
       ? []
       : [
@@ -376,6 +385,14 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
           matchWorkspace(SyncAllGroups.make()),
         );
       }
+      const next = { ...$.model, online };
+      // A paused poll does not start again by itself, so catch up once.
+      if (reconnected && next.visible && isPollPaused(next)) {
+        return $.evolve({ online, refreshing: true }).run(
+          OnlineAtom.set(online),
+          matchBackground(RefreshWorkspace.make()),
+        );
+      }
       return $.evolve({ online }).run(OnlineAtom.set(online));
     },
     ChangedVisibility: ($, { visible }) => {
@@ -386,9 +403,9 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         );
       }
       // The poll runs only while visible, so it fetches as it starts again.
-      const pollStarts = visible && !$.model.visible && canBackgroundRefresh($.model);
-      return $.evolve({ visible, refreshing: pollStarts || $.model.refreshing });
+      return $.evolve(visible ? attended($.model, true) : { visible });
     },
+    ChangedIdle: ($, { idle }) => $.evolve(idle ? { idle } : attended($.model)),
     ChangedWideScreen: ($, { wideScreen }) => $.evolve({ wideScreen }),
     SyncedTheme: ($, { theme }) => $.evolve({ theme }),
     SyncedShortcuts: ($, { enabled }) => $.evolve({ shortcuts: enabled }),
@@ -816,6 +833,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     },
     FocusedWindow: ($) => {
       if (!canBackgroundRefresh($.model)) return $;
+      if (isPollPaused($.model) && $.model.visible) return $.evolve(attended($.model));
       if ($.model.workspace.totalPendingCount > 0) {
         return $.run(matchBackground(AutoSyncGroups.make()));
       }

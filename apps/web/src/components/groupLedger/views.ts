@@ -27,6 +27,7 @@ import {
   failedItemsForRoute,
   type GroupLedgerModel,
   isNonGroupRoute,
+  isPollPaused,
   pageTitleFor,
 } from "#/components/groupLedger/model.ts";
 import { JoinGroupView } from "#/components/JoinGroupView.ts";
@@ -548,6 +549,7 @@ export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedg
         totalPendingCount: model.workspace.totalPendingCount,
         totalFailedCount: model.workspace.totalFailedCount,
         online: model.online,
+        paused: isPollPaused(model),
         hasError: model.error !== null,
       }),
 
@@ -562,6 +564,7 @@ export const renderWorkspaceShell = (h: Html.H<GroupLedgerMsg>, model: GroupLedg
             groups: model.workspace.groups,
             inboxCount,
             online: model.online,
+            paused: isPollPaused(model),
             totalPendingCount: model.workspace.totalPendingCount,
             loading: !model.workspaceLoaded,
           }),
