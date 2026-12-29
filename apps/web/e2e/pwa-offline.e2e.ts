@@ -37,6 +37,28 @@ test("manifest and icons are served with valid metadata", async ({ request }) =>
   }
 });
 
+test("built wasm is served precompressed and sw.js does not precache the compressed copies", async ({
+  request,
+}) => {
+  const swSource = await (await request.get("/sw.js")).text();
+  expect(swSource).not.toMatch(/\.(?:br|gz)"/);
+
+  const wasmPath = swSource.match(/\/assets\/[^"]+\.wasm/)?.[0] ?? "";
+  for (const [encoding, extension] of [
+    ["br", "br"],
+    ["gzip", "gz"],
+  ] as const) {
+    const [negotiated, copy] = await Promise.all([
+      request.head(wasmPath, { headers: { "accept-encoding": encoding } }),
+      request.head(`${wasmPath}.${extension}`, { headers: { "accept-encoding": "identity" } }),
+    ]);
+    expect(negotiated.headers()["content-encoding"]).toBe(encoding);
+    expect(negotiated.headers()["content-type"]).toBe("application/wasm");
+    expect(copy.status()).toBe(200);
+    expect(negotiated.headers()["content-length"]).toBe(copy.headers()["content-length"]);
+  }
+});
+
 test("launches cold offline from the service worker cache and syncs offline edits on reconnect", async ({
   page,
   context,

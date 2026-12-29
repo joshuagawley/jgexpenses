@@ -1,7 +1,9 @@
 use crate::routes::test_support::json;
 use axum::{
+    Router,
     body::Body,
-    http::{Request, StatusCode},
+    http::{HeaderValue, Request, StatusCode},
+    response::Response,
 };
 use http_body_util::BodyExt;
 use sqlx::PgPool;
@@ -184,6 +186,81 @@ async fn serves_app_link_files_as_json_ahead_of_the_spa() {
     }
 }
 
+async fn get_accepting(app: &Router, uri: &str, accept_encoding: &str) -> Response {
+    let request = Request::builder()
+        .uri(uri)
+        .header("accept-encoding", accept_encoding)
+        .body(Body::empty())
+        .unwrap();
+    app.clone().oneshot(request).await.unwrap()
+}
+
+async fn assert_static_asset(
+    app: &Router,
+    path: &str,
+    accept: &str,
+    encoding: Option<&str>,
+    content_type: &str,
+    body: &str,
+) {
+    let response = get_accepting(app, path, accept).await;
+    let label = format!("{path} accepting {accept}");
+    assert_eq!(response.status(), StatusCode::OK, "{label}");
+    let headers = response.headers();
+    assert_eq!(
+        headers.get("content-encoding").map(HeaderValue::as_bytes),
+        encoding.map(str::as_bytes),
+        "{label}"
+    );
+    assert_eq!(headers["content-type"], content_type, "{label}");
+    assert_eq!(headers["vary"], "accept-encoding", "{label}");
+    assert_eq!(
+        headers["cache-control"], "public, max-age=31536000, immutable",
+        "{label}"
+    );
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(bytes, body.as_bytes(), "{label}");
+}
+
+/// The `/assets` contract: compressed copies are served as written, with the same headers as the
+/// uncompressed file.
+async fn assert_precompressed_assets(app: &Router, dir: &std::path::Path) {
+    let assets = dir.join("assets");
+    // Marker bytes, not real streams: receiving them proves the file was served as written.
+    std::fs::write(assets.join("app-abc123.js.br"), "js-br").unwrap();
+    std::fs::write(assets.join("app-abc123.js.gz"), "js-gz").unwrap();
+    std::fs::write(assets.join("core-abc123.wasm.br"), "wasm-br").unwrap();
+    let css = "body{margin:0}".repeat(100);
+    std::fs::write(assets.join("plain-abc123.css"), &css).unwrap();
+
+    let browser = "gzip, deflate, br, zstd";
+    let (js, js_type) = ("/assets/app-abc123.js", "text/javascript");
+    let (wasm, wasm_type) = ("/assets/core-abc123.wasm", "application/wasm");
+    let plain = "/assets/plain-abc123.css";
+    for (path, accept, encoding, content_type, body) in [
+        (js, browser, Some("br"), js_type, "js-br"),
+        (js, "gzip", Some("gzip"), js_type, "js-gz"),
+        (js, "identity", None, js_type, "console.log('cached');"),
+        (wasm, browser, Some("br"), wasm_type, "wasm-br"),
+        (wasm, "identity", None, wasm_type, "\0asm\x01\0\0\0"),
+        (plain, "identity", None, "text/css", css.as_str()),
+    ] {
+        assert_static_asset(app, path, accept, encoding, content_type, body).await;
+    }
+
+    // A file without a compressed copy is still compressed per request.
+    let on_the_fly = get_accepting(app, plain, "br").await;
+    assert_eq!(on_the_fly.status(), StatusCode::OK);
+    assert_eq!(on_the_fly.headers()["content-encoding"], "br");
+    assert_eq!(on_the_fly.headers()["vary"], "accept-encoding");
+    let compressed = on_the_fly.into_body().collect().await.unwrap().to_bytes();
+    assert!(compressed.len() < css.len());
+
+    let missing = get_accepting(app, "/assets/app-old999.js", "br, gzip").await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    assert!(!missing.headers().contains_key("cache-control"));
+}
+
 #[tokio::test]
 async fn compresses_responses_and_sets_static_cache_headers() {
     let dir = std::env::temp_dir().join(format!("jgexpenses_cache_{}", uuid::Uuid::new_v4()));
@@ -209,18 +286,9 @@ async fn compresses_responses_and_sets_static_cache_headers() {
     state.inner_mut().static_dir = Some(dir.to_string_lossy().into_owned());
     let app = build_router(state);
 
-    let gzip_resp = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("GET")
-                .uri("/openapi.json")
-                .header("accept-encoding", "gzip")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    assert_precompressed_assets(&app, &dir).await;
+
+    let gzip_resp = get_accepting(&app, "/openapi.json", "gzip").await;
     assert_eq!(gzip_resp.status(), StatusCode::OK);
     assert_eq!(
         gzip_resp
