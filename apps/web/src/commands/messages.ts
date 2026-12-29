@@ -30,6 +30,7 @@ export const GroupLedgerMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
   ChangedConnectivity: { online: Schema.Boolean },
   ChangedVisibility: { visible: Schema.Boolean },
+  ChangedIdle: { idle: Schema.Boolean },
   ChangedWideScreen: { wideScreen: Schema.Boolean },
   SyncedTheme: { theme: ThemePreference },
   SyncedShortcuts: { enabled: Schema.Boolean },

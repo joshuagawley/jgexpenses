@@ -379,6 +379,7 @@ export const en = {
     synced: "Synced",
     pressToSync: (status: string) => `${status} — press to sync now`,
     offline: "Offline",
+    paused: "Updates paused",
     unsynced: (count: number) => `${count} unsynced`,
     offlineUnsynced: (count: number) => `Offline · ${count} unsynced`,
     failed: (count: number) => `${count} could not sync`,

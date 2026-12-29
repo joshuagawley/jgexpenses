@@ -21,6 +21,7 @@ import {
   WORKSPACE_ERROR_TOAST_ID,
 } from "#/commands/WorkspaceCommands.ts";
 import { GroupLedgerNoDeps } from "#/components/GroupLedger.ts";
+import { isPolling } from "#/components/groupLedger/model.ts";
 import { GROUP_TWINS, makeWorkspace } from "#/components/ledgerTestHelpers.ts";
 import { SignInView } from "#/components/SignInView.ts";
 import type { QueryError } from "#/queries/ledgerQueries.ts";
@@ -154,6 +155,62 @@ describe("GroupLedger sync and resilience", () => {
           s.send(GroupLedgerMessage.ChangedConnectivity({ online: false }));
           s.resolve(OnlineAtom.set(false), Component.noop);
           s.send(GroupLedgerMessage.ChangedVisibility({ visible: true })).expectNone();
+        }),
+      ),
+    );
+  });
+
+  it("rests the poll while nobody uses the page, and refreshes once on the next use", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const s = seedShared(
+            yield* Story.make(GroupLedgerNoDeps, { route: AppRoute.Settings() }),
+          );
+          const clean = makeWorkspace();
+          s.expectExact(LoadWorkspace);
+          s.resolve(LoadWorkspace, clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.loaded("poll", clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          s.send(GroupLedgerMessage.RefreshAged());
+
+          // The restarted poll is the only refresh, whichever of the two events comes first.
+          const idleEnds = GroupLedgerMessage.ChangedIdle({ idle: false });
+          const focus = GroupLedgerMessage.FocusedWindow();
+          for (const events of [
+            [idleEnds, focus],
+            [focus, idleEnds],
+          ]) {
+            s.send(GroupLedgerMessage.ChangedIdle({ idle: true })).expectNone();
+            expect(isPolling(s.model)).toBe(false);
+            for (const event of events) s.send(event).expectNone();
+            expect(isPolling(s.model)).toBe(true);
+            s.loaded("poll", clean, { waiting: true }).expectNone();
+            s.loaded("poll", clean);
+            s.resolve(WorkspaceAtom.set(clean), Component.noop);
+            s.send(GroupLedgerMessage.RefreshAged());
+          }
+
+          // Coming back online refreshes even though the poll stays at rest.
+          s.send(GroupLedgerMessage.ChangedIdle({ idle: true }));
+          s.send(GroupLedgerMessage.ChangedConnectivity({ online: false }));
+          s.resolve(OnlineAtom.set(false), Component.noop);
+          s.send(GroupLedgerMessage.ChangedConnectivity({ online: true })).expectExact(
+            OnlineAtom.set(true),
+            RefreshWorkspace,
+          );
+          s.resolve(OnlineAtom.set(true), Component.noop);
+          s.resolve(RefreshWorkspace, clean);
+          s.resolve(WorkspaceAtom.set(clean), Component.noop);
+          expect(isPolling(s.model)).toBe(false);
+
+          // A change waiting to be sent keeps the poll going.
+          const pending = makeWorkspace({ totalPendingCount: 1 });
+          s.send(GroupLedgerMessage.SucceededWorkspace({ workspace: pending }));
+          s.resolve(WorkspaceAtom.set(pending), Component.noop);
+          s.fail(AutoSyncGroups, bgFail);
+          expect(isPolling(s.model)).toBe(true);
         }),
       ),
     );

@@ -8,6 +8,8 @@ export interface SyncStatusPillProps<M> {
   readonly failedCount?: number | undefined;
   readonly syncing: boolean;
   readonly online?: boolean;
+  /** Background updates have stopped until the page is used again. */
+  readonly paused?: boolean | undefined;
   readonly hasError: boolean;
   readonly onClick: M;
 }
@@ -38,7 +40,8 @@ const syncStatusLabel = <M>(props: SyncStatusPillProps<M>): string => {
       : messages.sync.offline;
   }
   if (failedCount(props) > 0) return messages.sync.failed(failedCount(props));
-  return props.pendingCount > 0 ? messages.sync.unsynced(props.pendingCount) : messages.sync.synced;
+  if (props.pendingCount > 0) return messages.sync.unsynced(props.pendingCount);
+  return props.paused ? messages.sync.paused : messages.sync.synced;
 };
 
 /**
@@ -65,6 +68,6 @@ export const SyncStatusPill = <M>(h: Html.H<M>, props: SyncStatusPillProps<M>) =
       h.span
         .attr("aria-hidden", "true")
         .class("h-1.5 w-1.5 shrink-0 rounded-full", syncDotClass(props)),
-      h.span.attr("aria-live", "polite").children(label),
+      h.span.attr("aria-live", props.paused ? "off" : "polite").children(label),
     );
 };

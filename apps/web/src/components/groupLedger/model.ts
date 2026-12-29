@@ -138,6 +138,8 @@ export const GroupLedgerModel = Schema.Struct({
   navigated: Schema.Boolean,
   online: Schema.Boolean,
   visible: Schema.Boolean,
+  /** No input for `IDLE_AFTER_MS`, so the background poll rests until the next one. */
+  idle: Schema.Boolean,
   /** Wide enough for the right rail, which replaces the phone sheet. */
   wideScreen: Schema.Boolean,
   lastUsedGroupId: Schema.String,
@@ -164,6 +166,20 @@ export const canBackgroundRefresh = (model: GroupLedgerModel): boolean =>
   model.workspaceLoaded &&
   model.workspace.auth.mode !== "unauthenticated" &&
   model.workspace.currentUser.needsDisplayName !== true;
+
+/** Only for lack of input: a change still waiting to be sent keeps the poll going. */
+export const isPollPaused = (model: GroupLedgerModel): boolean =>
+  canBackgroundRefresh(model) && model.idle && model.workspace.totalPendingCount === 0;
+
+export const isPolling = (model: GroupLedgerModel): boolean =>
+  canBackgroundRefresh(model) && model.visible && !isPollPaused(model);
+
+/** Someone is at the page, so the poll runs, and fetches at once if it had stopped. */
+export const attended = (model: GroupLedgerModel, visible = model.visible) => {
+  const present = { visible, idle: false };
+  const pollStarts = isPolling({ ...model, ...present }) && !isPolling(model);
+  return { ...present, refreshing: pollStarts || model.refreshing };
+};
 
 /** How long a successful background refresh stands in for the next page change or window focus. */
 export const REFRESH_FRESH_FOR = "3 seconds";

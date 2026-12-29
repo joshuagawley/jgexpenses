@@ -54,6 +54,8 @@ export interface DesktopSidebarProps {
   readonly groups: readonly GroupSnapshot[];
   readonly inboxCount: number;
   readonly online?: boolean | undefined;
+  /** Nobody has used the page for a while, so what others change is not shown yet. */
+  readonly paused?: boolean | undefined;
   readonly totalPendingCount?: number | undefined;
   readonly loading?: boolean | undefined;
 }
@@ -185,6 +187,11 @@ export const DesktopSidebar = (h: Html.H<GroupLedgerMsg>, props: DesktopSidebarP
                         : messages.sync.offline,
                   }),
                 ),
+            // Not a live region: it comes and goes with use of the page, and needs no announcement.
+            props.paused === true &&
+              h.div
+                .class("px-2.5")
+                .children(StatusDot(h, { tone: "neutral", label: messages.sync.paused })),
             NavList(h, {
               key: "sidebar-settings",
               as: "div",
@@ -208,6 +215,7 @@ export interface MobileTopBarProps {
   readonly totalPendingCount: number;
   readonly totalFailedCount: number;
   readonly online: boolean;
+  readonly paused?: boolean | undefined;
   readonly hasError: boolean;
 }
 
@@ -241,6 +249,7 @@ export const MobileTopBar = (h: Html.H<GroupLedgerMsg>, props: MobileTopBarProps
           failedCount: props.totalFailedCount,
           syncing: h.isRunning(SyncAllGroups),
           online: props.online,
+          paused: props.paused,
           hasError: props.hasError,
           onClick: GroupLedgerMessage.ClickedSync(),
         }),
