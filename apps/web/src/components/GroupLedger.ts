@@ -1,7 +1,7 @@
 import { Command, Component, Head, Router, Subscription, UiSchema } from "@effect/ui";
 import { Html, HtmlCommand, HtmlHead, HtmlSubscription } from "@effect/ui/html";
 import { Toaster, ToasterRelay, ToastProvider } from "@effect/ui-kit";
-import { Cause, Layer, Schema, Stream } from "effect";
+import { Cause, Effect, Layer, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import type { ScheduleChange } from "#/commands/messages.ts";
 import {
@@ -52,11 +52,14 @@ import {
   GroupLedgerModel,
   groupTransition,
   isDataRoute,
+  isFresh,
   isNonGroupRoute,
   loadedWorkspace,
   NO_LEDGER_FILTER_STATE,
   OpenDialog,
   pushGroupCommand,
+  REFRESH_FRESH_FOR,
+  refreshedWorkspace,
   SESSION_RESET_STATE,
   shouldAutoSync,
 } from "#/components/groupLedger/model.ts";
@@ -220,11 +223,10 @@ const GroupLedgerDef = Html.component({
   queries: {
     poll: {
       query: WorkspacePollQuery,
-      args: ({ model }) =>
-        canBackgroundRefresh(model) && model.visible
-          ? { pending: model.workspace.totalPendingCount > 0 }
-          : undefined,
+      args: ({ model }) => (canBackgroundRefresh(model) && model.visible ? {} : undefined),
       onChange: (result) => {
+        // A refetch starts by repeating the last result, from before any change made since.
+        if (result.waiting) return undefined;
         if (AsyncResult.isSuccess(result)) {
           return GroupLedgerMessage.PolledWorkspaceSucceeded({ workspace: result.value });
         }
@@ -262,6 +264,9 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       workspaceLoaded: false,
       pendingSignInEmail: null,
       error: null,
+      refreshing: false,
+      recentRefresh: null,
+      changedSinceRefresh: false,
     }).run(matchWorkspace(LoadWorkspace.make())),
   head: ({ model }) => {
     const activeGroup = activeGroupForRoute(
@@ -296,6 +301,16 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
             ),
           ),
         ]),
+    ...(model.recentRefresh === null
+      ? []
+      : [
+          Subscription.make(
+            `refresh-age:${model.recentRefresh}`,
+            Stream.fromEffect(
+              Effect.sleep(REFRESH_FRESH_FOR).pipe(Effect.as(GroupLedgerMessage.RefreshAged())),
+            ),
+          ),
+        ]),
     HtmlSubscription.shortcuts([
       ...(model.shortcuts &&
       model.route._tag !== "Groups" &&
@@ -321,8 +336,13 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
   update: {
     ChangedRoute: ($, { route }) => {
       const nextGroupId = route._tag === "Group" ? route.params.groupId : $.model.lastUsedGroupId;
+      const refreshes =
+        canBackgroundRefresh($.model) &&
+        isDataRoute(route) &&
+        !isFresh($.model, $.queries.poll.waiting);
       const evolved = $.evolve({
         ...NO_LEDGER_FILTER_STATE,
+        ...(refreshes ? { refreshing: true } : {}),
         route,
         navigated: true,
         lastUsedGroupId: nextGroupId,
@@ -334,21 +354,7 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         route._tag === "Group" && route.params.groupId !== $.model.lastUsedGroupId
           ? evolved.run(persistLastGroupId(route.params.groupId))
           : evolved;
-      const next =
-        canBackgroundRefresh($.model) && isDataRoute(route)
-          ? persisted.run(
-              RefreshWorkspace.make().pipe(
-                Command.match({
-                  onSuccess: (workspace) =>
-                    GroupLedgerMessage.PolledWorkspaceSucceeded({ workspace }),
-                  onFailure: (error) =>
-                    error._tag === "Unauthenticated"
-                      ? GroupLedgerMessage.SessionExpired({ reason: error.message })
-                      : GroupLedgerMessage.BackgroundRefreshFailed(),
-                }),
-              ),
-            )
-          : persisted;
+      const next = refreshes ? persisted.run(matchBackground(RefreshWorkspace.make())) : persisted;
       return clearErrorToast($, next);
     },
     ChangedConnectivity: ($, { online }) => {
@@ -373,17 +379,15 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
       return $.evolve({ online }).run(OnlineAtom.set(online));
     },
     ChangedVisibility: ($, { visible }) => {
-      const evolved = $.evolve({ visible });
       if (visible && $.model.online && !$.model.workspaceLoaded && $.model.error !== null) {
         return $.evolve({ visible, error: null }).run(
           matchWorkspace(LoadWorkspace.make()),
           closeWorkspaceErrorToast,
         );
       }
-      if (visible && canBackgroundRefresh($.model)) {
-        return evolved.run(matchWorkspace(SyncAllGroups.make()));
-      }
-      return evolved;
+      // The poll runs only while visible, so it fetches as it starts again.
+      const pollStarts = visible && !$.model.visible && canBackgroundRefresh($.model);
+      return $.evolve({ visible, refreshing: pollStarts || $.model.refreshing });
     },
     ChangedWideScreen: ($, { wideScreen }) => $.evolve({ wideScreen }),
     SyncedTheme: ($, { theme }) => $.evolve({ theme }),
@@ -533,6 +537,8 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
         lastUsedGroupId: groupId,
         dialog: null,
         error: null,
+        // This can arrive before the workspace that holds the group.
+        changedSinceRefresh: true,
       }).run(
         pushGroupCommand(groupId),
         toastSuccess(`group-created:${groupId}`, messages.groups.created),
@@ -599,9 +605,12 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     OpenedImportSplitwiseModal: ($, { groupId }) =>
       $.evolve({ dialog: OpenDialog.ImportSplitwise({ groupId }), error: null }),
     ImportedSplitwiseSucceeded: ($, { groupId }) => {
-      const base = $.evolve({ lastUsedGroupId: groupId, dialog: null, error: null }).run(
-        pushGroupCommand(groupId),
-      );
+      const base = $.evolve({
+        lastUsedGroupId: groupId,
+        dialog: null,
+        error: null,
+        changedSinceRefresh: true,
+      }).run(pushGroupCommand(groupId));
       return clearErrorToast(
         $,
         groupId !== $.model.lastUsedGroupId ? base.run(persistLastGroupId(groupId)) : base,
@@ -807,23 +816,24 @@ export const GroupLedgerNoDeps = GroupLedgerDef.make({
     },
     FocusedWindow: ($) => {
       if (!canBackgroundRefresh($.model)) return $;
-      return $.run(
-        $.model.workspace.totalPendingCount > 0
-          ? matchBackground(AutoSyncGroups.make())
-          : matchBackground(RefreshWorkspace.make()),
-      );
+      if ($.model.workspace.totalPendingCount > 0) {
+        return $.run(matchBackground(AutoSyncGroups.make()));
+      }
+      if (isFresh($.model, $.queries.poll.waiting)) return $;
+      return $.evolve({ refreshing: true }).run(matchBackground(RefreshWorkspace.make()));
     },
     PolledWorkspaceSucceeded: ($, { workspace }) =>
       clearErrorToast(
         $,
-        $.evolve(loadedWorkspace($.model, workspace)).run(WorkspaceAtom.set(workspace)),
+        $.evolve(refreshedWorkspace($.model, workspace)).run(WorkspaceAtom.set(workspace)),
       ),
     AutoSynced: ($, { workspace }) =>
       clearErrorToast(
         $,
-        $.evolve(loadedWorkspace($.model, workspace)).run(WorkspaceAtom.set(workspace)),
+        $.evolve(refreshedWorkspace($.model, workspace)).run(WorkspaceAtom.set(workspace)),
       ),
-    BackgroundRefreshFailed: ($) => $,
+    BackgroundRefreshFailed: ($) => $.evolve({ refreshing: false }),
+    RefreshAged: ($) => $.evolve({ recentRefresh: null }),
     RetriedWorkspaceLoad: ($) =>
       clearErrorToast($, $.evolve({ error: null }).run(matchWorkspace(LoadWorkspace.make()))),
     ReloadedPage: ($) => {

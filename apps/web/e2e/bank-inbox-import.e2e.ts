@@ -1,5 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
-import { createGroup, holdReplies, pickFile, sync, uniqueGroupName } from "#e2e/support.ts";
+import {
+  createGroup,
+  holdReplies,
+  pickFile,
+  returnToTab,
+  sync,
+  uniqueGroupName,
+} from "#e2e/support.ts";
 
 const openInbox = async (page: Page) => {
   await page.getByRole("link", { name: "Bank inbox" }).click();
@@ -114,14 +121,12 @@ const openSplitForm = async (page: Page) => {
   return { group, merchant, dialog };
 };
 
-const refresh = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
-
 test("keeps the split form open when its row leaves the inbox", async ({ page }) => {
   const { dialog } = await openSplitForm(page);
   await dialog.getByRole("textbox", { name: "Description" }).fill("Shampoo");
 
   await page.route("**/v1/bank-inbox", (route) => route.fulfill({ json: { transactions: [] } }));
-  await refresh(page);
+  await returnToTab(page);
   await expect(page.getByRole("link", { name: /^Bank inbox \d/, includeHidden: true })).toHaveCount(
     0,
   );
@@ -158,7 +163,7 @@ test("opens the group after a split even when a refresh lands during the save", 
 
   const release = await holdReplies(page, "GET", "**/v1/groups");
   const inbox = page.waitForResponse("**/v1/bank-inbox");
-  await refresh(page);
+  await returnToTab(page);
   await inbox;
   await page.waitForTimeout(300);
   await page.evaluate(() => Object.assign(Reflect.get(window, "slow"), { armed: true }));

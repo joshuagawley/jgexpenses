@@ -120,3 +120,19 @@ export const holdReplies = async (page: Page, method: string, url: string) => {
   });
   return release;
 };
+
+const setVisibility = (page: Page, state: "hidden" | "visible") =>
+  page.evaluate((next) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => next });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => next === "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    // The browser reports both when the user comes back to a tab.
+    if (next === "visible") window.dispatchEvent(new Event("focus"));
+  }, state);
+
+/** Leaves the tab and comes back to it, which starts a new background poll. */
+export const returnToTab = async (page: Page) => {
+  await setVisibility(page, "hidden");
+  await page.waitForTimeout(500);
+  await setVisibility(page, "visible");
+};

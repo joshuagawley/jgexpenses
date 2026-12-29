@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createGroup, uniqueGroupName } from "#e2e/support.ts";
+import { createGroup, returnToTab, uniqueGroupName } from "#e2e/support.ts";
 
 /** A promise that something else settles. */
 const signal = () => {
@@ -29,6 +29,8 @@ test("a refresh that began before a group was created keeps the expense being ty
     { times: 1 },
   );
   await page.getByRole("link", { name: "All expenses" }).first().click();
+  // A new page alone does not refresh so soon after the last one.
+  await returnToTab(page);
   await held.promise;
 
   const group = uniqueGroupName();
