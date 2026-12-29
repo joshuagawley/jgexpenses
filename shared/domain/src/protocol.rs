@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::{FxRate, GroupEvent, Problem};
 
-pub const DEFAULT_SYNC_PAGE_LIMIT: u32 = 200;
+pub const DEFAULT_SYNC_PAGE_LIMIT: u32 = 500;
 pub const MAX_SYNC_PAGE_LIMIT: u32 = 500;
 
 /// Wire payload pushed by offline clients to `POST /v1/groups/{group_id}/sync`.
