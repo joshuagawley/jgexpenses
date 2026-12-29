@@ -156,6 +156,8 @@ const renderEmptyGroupsState = (h: Html.H<GroupLedgerMsg>) =>
     ],
   });
 
+const selectEntry = (entry: LedgerEntry) => GroupLedgerMessage.SelectedEntry({ entryId: entry.id });
+
 const renderLedger = (
   h: Html.H<GroupLedgerMsg>,
   model: GroupLedgerModel,
@@ -188,7 +190,7 @@ const renderLedger = (
           selectedEntryId: model.selectedEntryId,
           showGroupName: isAll,
           rowRef: ExpenseRowButton,
-          onSelectEntry: (entry) => GroupLedgerMessage.SelectedEntry({ entryId: entry.id }),
+          onSelectEntry: selectEntry,
           onAddExpense:
             model.workspace.groups.length > 0 && activeGroup !== undefined
               ? GroupLedgerMessage.OpenedAddModal()

@@ -41,5 +41,17 @@ describe("formatDateParts", () => {
   it("orders the day and month as the region does", () => {
     expect(formatDateParts("2026-10-04").dayMonth).toBe("4 Oct");
     expect(formatDateParts("2026-10-04", "en-US").dayMonth).toBe("Oct 4");
+    expect(formatDateParts("2026-10-04").dayMonth).toBe("4 Oct");
+  });
+
+  it("gives every time of a UTC day the same parts, and the next day its own", () => {
+    const parts = formatDateParts("2026-12-31T00:00:00Z");
+    expect(parts).toMatchObject({ day: "31", monthShort: "Dec", monthYear: "December 2026" });
+    expect(formatDateParts("2026-12-31T23:59:59Z")).toEqual(parts);
+    expect(formatDateParts("2027-01-01T00:00:00Z")).toMatchObject({
+      day: "01",
+      monthYear: "January 2027",
+    });
+    expect(formatDateParts("1969-12-31").day).toBe("31");
   });
 });

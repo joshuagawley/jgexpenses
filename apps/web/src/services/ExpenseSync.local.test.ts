@@ -214,6 +214,22 @@ describe("ExpenseSync local data", () => {
       }),
     ));
 
+  it("gives back the same entries until they change", () =>
+    run((kv) =>
+      openApp(kv, (sync) =>
+        Effect.gen(function* () {
+          const first = yield* sync.recordExpense(dinner);
+          expect(yield* sync.loadWorkspace).toBe(first);
+
+          const second = yield* sync.recordExpense({ ...dinner, description: "Taxi" });
+          const kept = first.groups[0]?.entries[0];
+          expect(kept?.title).toBe(dinner.description);
+          expect(second.groups[0]?.entries).toHaveLength(2);
+          expect(second.groups[0]?.entries).toContain(kept);
+        }),
+      ),
+    ));
+
   it("sets an unreadable saved group aside instead of overwriting it", () =>
     run((kv) =>
       Effect.gen(function* () {
