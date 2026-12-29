@@ -1,11 +1,25 @@
-use axum::{Json as JsonBody, extract::Path as UrlPath, http::StatusCode, routing::get};
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+    },
+    time::Duration,
+};
+
+use axum::{
+    Json as JsonBody,
+    extract::Path as UrlPath,
+    http::StatusCode,
+    routing::{MethodRouter, get},
+};
+use chrono::{DateTime, Datelike, Days, NaiveDate, TimeDelta, Utc, Weekday};
 use jgexpenses_domain::{
     Currency, Decimal, EventKind, Expense, FxRate, GroupState, Money, RecurrenceFrequency,
     ScheduledSettlementStatus, SplitShare, SplitSpec, SyncRequest, SyncResponse, WeightedShare,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::PgPool;
+use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::{ListRecurringExpensesResponse, SavedRecurringExpenseResponse, record_after_saving};
@@ -111,6 +125,25 @@ impl Flat {
     async fn record(&self, now: &str) -> usize {
         let counts = self.state.store.record_due_for_group(self.group, at(now));
         counts.await.unwrap().expenses
+    }
+
+    /// Fetches missing rates from `feed`, a route that answers for one date.
+    async fn use_feed(&mut self, feed: MethodRouter) {
+        let feed = axum::Router::new().route("/v1/{date}", feed);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, feed).await.unwrap() });
+        let store = self.state.store.clone();
+        self.state.inner_mut().fx_ingestor =
+            FxIngestor::new(FrankfurterFxProvider::new(&url), store, true);
+    }
+
+    /// The dates of the stored rates, one for each currency.
+    async fn stored_days(&self) -> Vec<NaiveDate> {
+        sqlx::query_scalar("SELECT rate_date FROM fx_rates ORDER BY rate_date")
+            .fetch_all(self.state.store.pool())
+            .await
+            .unwrap()
     }
 
     async fn store_rate(&self, date: &str, rate: Decimal) {
@@ -339,23 +372,15 @@ async fn an_expense_without_a_rate_waits_and_holds_nothing_else_up(pool: PgPool)
 #[sqlx::test(migrations = "./migrations")]
 async fn the_daily_run_fetches_the_rate_for_each_due_date(pool: PgPool) {
     let mut flat = Flat::new(pool).await;
-    let feed = axum::Router::new().route(
-        "/v1/{date}",
-        get(|UrlPath(date): UrlPath<String>| async move {
-            let rate = if date.starts_with("2026-03") {
-                0.8
-            } else {
-                0.9
-            };
-            JsonBody(json!({ "base": "EUR", "date": date, "rates": { "GBP": rate } }))
-        }),
-    );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/v1", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, feed).await.unwrap() });
-    let store = flat.state.store.clone();
-    flat.state.inner_mut().fx_ingestor =
-        FxIngestor::new(FrankfurterFxProvider::new(&url), store, true);
+    flat.use_feed(get(|UrlPath(date): UrlPath<String>| async move {
+        let rate = if date.starts_with("2026-03") {
+            0.8
+        } else {
+            0.9
+        };
+        JsonBody(json!({ "base": "EUR", "date": date, "rates": { "GBP": rate } }))
+    }))
+    .await;
 
     let rent = flat.rent(Currency::EUR, "2026-03-02");
     flat.create(rent, TODAY).await.unwrap();
@@ -367,6 +392,117 @@ async fn the_daily_run_fetches_the_rate_for_each_due_date(pool: PgPool) {
         .map(|e| e.fx_snapshot.base_amount_minor)
         .collect();
     assert_eq!(base, [801, 901]);
+}
+
+/// A euro is worth as many pence as the day of the month, so mixing up days would show.
+fn rates_of(date: &str) -> JsonBody<Value> {
+    let rate = f64::from(day(date).day()) / 100.0;
+    JsonBody(json!({ "base": "EUR", "date": date, "rates": { "GBP": rate, "USD": 1.1 } }))
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_backlog_fetches_a_few_days_at_once_and_each_day_once(pool: PgPool) {
+    #[derive(Default)]
+    struct Feed {
+        asked: Mutex<Vec<String>>,
+        running: AtomicUsize,
+        peak: AtomicUsize,
+    }
+    let mut flat = Flat::new(pool).await;
+    let feed = Arc::new(Feed::default());
+    let serving = Arc::clone(&feed);
+    flat.use_feed(get(move |UrlPath(date): UrlPath<String>| async move {
+        serving.asked.lock().unwrap().push(date.clone());
+        let running = serving.running.fetch_add(1, SeqCst) + 1;
+        serving.peak.fetch_max(running, SeqCst);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        serving.running.fetch_sub(1, SeqCst);
+        rates_of(&date)
+    }))
+    .await;
+
+    // Something is due every day for five weeks, in two currencies.
+    for currency in [Currency::EUR, Currency::USD] {
+        for start in 2..=8 {
+            let mut weekly = flat.rent(currency, &format!("2026-03-0{start}"));
+            weekly.frequency = RecurrenceFrequency::Weekly;
+            flat.create(weekly, TODAY).await.unwrap();
+        }
+    }
+    let (_, counts) = flat.state.record_all_due(at(TODAY)).await.unwrap();
+    assert_eq!(counts.expenses, 70);
+
+    let mut asked = feed.asked.lock().unwrap().clone();
+    asked.sort();
+    let weekdays: Vec<_> = day("2026-03-02")
+        .iter_days()
+        .take_while(|d| *d <= day(TODAY))
+        .filter(|d| !matches!(d.weekday(), Weekday::Sat | Weekday::Sun))
+        .map(|d| d.to_string())
+        .collect();
+    assert_eq!(asked, weekdays);
+    let peak = feed.peak.load(SeqCst);
+    assert!((2..=4).contains(&peak), "{peak}");
+    for expense in flat.expenses().await {
+        let used = expense.fx_snapshot.rate_date;
+        assert!(expense.occurred_on - used <= TimeDelta::days(2), "{used}");
+        if expense.original_amount.currency == Currency::EUR {
+            let pence = Decimal::new(i64::from(used.day()), 2);
+            assert_eq!(expense.fx_snapshot.rate, pence, "{used}");
+        }
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_day_the_feed_refuses_holds_up_only_what_follows_it(pool: PgPool) {
+    let mut flat = Flat::new(pool).await;
+    let busy = Arc::new(AtomicBool::new(true));
+    let refusing = Arc::clone(&busy);
+    flat.use_feed(get(move |UrlPath(date): UrlPath<String>| async move {
+        if refusing.load(SeqCst) && date.starts_with("2026-02") {
+            return Err(StatusCode::TOO_MANY_REQUESTS);
+        }
+        Ok(rates_of(&date))
+    }))
+    .await;
+    let rent = flat.rent(Currency::EUR, "2026-01-06");
+    let rent = flat.create(rent, TODAY).await.unwrap();
+
+    let (_, counts) = flat.state.record_all_due(at(TODAY)).await.unwrap();
+    assert_eq!(counts.expenses, 1);
+    let waiting = flat.state.store.get_recurring_expense(flat.group, rent);
+    let next = waiting.await.unwrap().next_run_date;
+    assert_eq!(next, Some(day("2026-02-06")));
+
+    busy.store(false, SeqCst);
+    let (_, counts) = flat.state.record_all_due(at(TODAY)).await.unwrap();
+    assert_eq!(counts.expenses, 2);
+    let expenses = flat.expenses().await;
+    let own_rate = |e: &Expense| e.fx_snapshot.rate_date == e.occurred_on;
+    assert!(expenses.iter().all(own_rate), "{expenses:?}");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn giving_up_on_slow_rates_keeps_whole_days(pool: PgPool) {
+    let mut flat = Flat::new(pool).await;
+    let asked = Arc::new(AtomicUsize::new(0));
+    let counting = Arc::clone(&asked);
+    flat.use_feed(get(move |UrlPath(date): UrlPath<String>| async move {
+        counting.fetch_add(1, SeqCst);
+        if date != "2025-11-05" {
+            std::future::pending::<()>().await;
+        }
+        rates_of(&date)
+    }))
+    .await;
+    // Six months, of which only the first is answered.
+    let rent = flat.rent(Currency::EUR, "2025-11-05");
+    flat.create(rent, TODAY).await.unwrap();
+
+    let run = flat.state.record_all_due(at(TODAY));
+    assert!(timeout(Duration::from_secs(2), run).await.is_err());
+    assert_eq!(asked.load(SeqCst), 5);
+    assert_eq!(flat.stored_days().await, [day("2025-11-05"); 2]);
 }
 
 #[sqlx::test(migrations = "./migrations")]

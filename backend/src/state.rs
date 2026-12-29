@@ -1,10 +1,16 @@
-use std::{ops::Deref, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Deref,
+    sync::Arc,
+    time::Duration,
+};
 
 use chrono::{DateTime, Utc};
 use sqlx::{
     PgPool, SqlSafeStr,
     migrate::{Migration, MigrationType, Migrator},
 };
+use tokio::task::JoinSet;
 
 use uuid::Uuid;
 
@@ -13,7 +19,7 @@ use crate::{
     config::AppConfig,
     due_items::DueCounts,
     error::ApiError,
-    fx::{FrankfurterFxProvider, FxIngestor},
+    fx::{FrankfurterFxProvider, FxIngestor, rate_day},
     oidc::OidcVerifier,
     pg_store::PgLedgerStore,
     receipts::{ConfiguredReceiptParser, ReceiptObjectStore},
@@ -71,6 +77,9 @@ pub struct AppStateInner {
 /// How long a request waits for exchange rates. What it misses stays due for the daily run.
 const RATE_FETCH_LIMIT: Duration = Duration::from_secs(20);
 
+/// How many days' exchange rates are downloaded at once.
+const MAX_RATE_FETCHES: usize = 4;
+
 #[derive(Clone)]
 pub struct AppState(Arc<AppStateInner>);
 
@@ -94,10 +103,33 @@ impl AppState {
         group_ids: Option<&[Uuid]>,
         now: DateTime<Utc>,
     ) -> Result<(), ApiError> {
+        // One download covers every currency for a day, and a weekend uses Friday's, so only
+        // dates with rates of their own run at once.
+        let mut days: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
         for (from, to, date) in self.store.rates_for_due_expenses(group_ids, now).await? {
-            self.fx_ingestor.rate_on(from, to, date).await?;
+            if let Some(day) = rate_day(date, now) {
+                days.entry((to, day)).or_default().insert(from);
+            }
         }
-        Ok(())
+        let mut days = days.into_iter();
+        let mut running = JoinSet::new();
+        loop {
+            while running.len() < MAX_RATE_FETCHES
+                && let Some(((to, day), currencies)) = days.next()
+            {
+                let ingestor = self.fx_ingestor.clone();
+                running.spawn(async move {
+                    for from in currencies {
+                        ingestor.rate_on(from, to, day).await?;
+                    }
+                    Ok::<_, ApiError>(())
+                });
+            }
+            let Some(finished) = running.join_next().await else {
+                return Ok(());
+            };
+            finished.map_err(|e| ApiError::Internal(format!("rate fetch: {e}").into()))??;
+        }
     }
 
     /// As [`Self::fetch_due_rates`], for a request that someone is waiting on.
