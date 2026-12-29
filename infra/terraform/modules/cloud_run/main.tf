@@ -272,8 +272,10 @@ resource "google_cloud_run_v2_service" "app" {
           port = 8080
         }
         initial_delay_seconds = 1
-        period_seconds        = 5
-        failure_threshold     = 12
+        # Startup takes about a second, so a slower check makes many cold starts wait for a second try.
+        period_seconds    = 1
+        timeout_seconds   = 1
+        failure_threshold = 60
       }
 
       liveness_probe {

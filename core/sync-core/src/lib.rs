@@ -99,18 +99,10 @@ impl GroupSyncEngine {
         &self.failed
     }
 
-    pub fn failed_count(&self) -> usize {
-        self.failed.len()
-    }
-
     pub fn dismiss_failed(&mut self, event_id: Uuid) -> bool {
         let before = self.failed.len();
         self.failed.retain(|fc| fc.event.event_id != event_id);
         self.failed.len() < before
-    }
-
-    pub fn clear_failed(&mut self) {
-        self.failed.clear();
     }
 
     pub fn upsert_fx_rate(&mut self, rate: FxRate) {

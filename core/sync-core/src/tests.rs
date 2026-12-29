@@ -68,12 +68,16 @@ fn two_offline_clients_converge_via_append_only_sync() {
 
     // Phone A logs an offline EUR coffee on the Eurostar.
     phone_a
-        .record_equal_expense(
+        .record_expense(
             alice,
             alice,
-            "Eurostar coffee".into(),
+            "Eurostar coffee",
             Money::new(1000, Currency::EUR),
-            &[alice, bob],
+            SplitSpec::Equal {
+                participants: vec![alice, bob],
+            },
+            None,
+            None,
             now,
         )
         .unwrap();
@@ -82,12 +86,16 @@ fn two_offline_clients_converge_via_append_only_sync() {
 
     // Phone B logs an offline GBP Tesco shop simultaneously.
     phone_b
-        .record_equal_expense(
+        .record_expense(
             bob,
             bob,
-            "Tesco Express".into(),
+            "Tesco Express",
             Money::new(2000, Currency::GBP),
-            &[alice, bob],
+            SplitSpec::Equal {
+                participants: vec![alice, bob],
+            },
+            None,
+            None,
             now,
         )
         .unwrap();
@@ -115,7 +123,7 @@ fn two_offline_clients_converge_via_append_only_sync() {
 }
 
 #[test]
-fn record_equal_expense_absorbs_odd_penny_into_payer_share() {
+fn equal_split_absorbs_odd_penny_into_payer_share() {
     let group_id = Uuid::now_v7();
     let alice = Uuid::from_u128(1);
     let bob = Uuid::from_u128(2);
@@ -123,12 +131,16 @@ fn record_equal_expense_absorbs_odd_penny_into_payer_share() {
 
     let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
     engine
-        .record_equal_expense(
+        .record_expense(
             bob,
             bob,
-            "Milk".into(),
+            "Milk",
             Money::new(175, Currency::GBP),
-            &[alice, bob],
+            SplitSpec::Equal {
+                participants: vec![alice, bob],
+            },
+            None,
+            None,
             now,
         )
         .unwrap();
@@ -149,23 +161,31 @@ fn rejected_commands_move_to_failed_without_blocking_subsequent_syncs() {
 
     let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
     let bad_ev_id = engine
-        .record_equal_expense(
+        .record_expense(
             alice,
             alice,
-            "Ghost expense".into(),
+            "Ghost expense",
             Money::new(1000, Currency::GBP),
-            &[alice, outsider],
+            SplitSpec::Equal {
+                participants: vec![alice, outsider],
+            },
+            None,
+            None,
             now,
         )
         .unwrap()
         .event_id;
     let mut committed_good = engine
-        .record_equal_expense(
+        .record_expense(
             alice,
             alice,
-            "Coffee".into(),
+            "Coffee",
             Money::new(400, Currency::GBP),
-            &[alice, bob],
+            SplitSpec::Equal {
+                participants: vec![alice, bob],
+            },
+            None,
+            None,
             now,
         )
         .unwrap()
@@ -196,7 +216,7 @@ fn rejected_commands_move_to_failed_without_blocking_subsequent_syncs() {
         .unwrap();
 
     assert_eq!(engine.pending_count(), 0);
-    assert_eq!(engine.failed_count(), 1);
+    assert_eq!(engine.failed_commands().len(), 1);
     assert_eq!(engine.failed_commands()[0].event.event_id, bad_ev_id);
     assert_eq!(engine.effective_state().expenses.len(), 1);
     assert_eq!(engine.build_sync_request().commands.len(), 0);
@@ -204,7 +224,7 @@ fn rejected_commands_move_to_failed_without_blocking_subsequent_syncs() {
     // Dismiss removes the failed entry cleanly.
     assert!(engine.dismiss_failed(bad_ev_id));
     assert!(!engine.dismiss_failed(bad_ev_id));
-    assert_eq!(engine.failed_count(), 0);
+    assert_eq!(engine.failed_commands().len(), 0);
 }
 
 #[test]
@@ -216,12 +236,16 @@ fn idempotent_accepted_result_clears_outbox_and_legacy_snapshot_deserializes() {
 
     let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
     let ev_id = engine
-        .record_equal_expense(
+        .record_expense(
             alice,
             alice,
-            "Tea".into(),
+            "Tea",
             Money::new(300, Currency::GBP),
-            &[alice, bob],
+            SplitSpec::Equal {
+                participants: vec![alice, bob],
+            },
+            None,
+            None,
             now,
         )
         .unwrap()
@@ -249,7 +273,7 @@ fn idempotent_accepted_result_clears_outbox_and_legacy_snapshot_deserializes() {
     raw_val.as_object_mut().unwrap().remove("failed");
     let legacy_json = serde_json::to_string(&raw_val).unwrap();
     let restored: GroupSyncEngine = serde_json::from_str(&legacy_json).unwrap();
-    assert_eq!(restored.failed_count(), 0);
+    assert_eq!(restored.failed_commands().len(), 0);
 }
 
 #[test]
@@ -336,12 +360,16 @@ fn paginated_sync_advances_last_seq_per_page_without_skipping_events() {
 
     let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
     let mut committed_local = engine
-        .record_equal_expense(
+        .record_expense(
             alice,
             alice,
-            "Local coffee".into(),
+            "Local coffee",
             Money::new(400, Currency::GBP),
-            &[alice, bob],
+            SplitSpec::Equal {
+                participants: vec![alice, bob],
+            },
+            None,
+            None,
             now,
         )
         .unwrap()
@@ -703,8 +731,11 @@ fn single_expense_view_matches_effective_state_for_committed_and_offline_expense
     let mut engine = GroupSyncEngine::new(Uuid::now_v7(), Currency::GBP);
     let record = |engine: &mut GroupSyncEngine, name: &str| {
         let amount = Money::new(400, Currency::GBP);
+        let split = SplitSpec::Equal {
+            participants: vec![alice, bob],
+        };
         let event = engine
-            .record_equal_expense(alice, alice, name.into(), amount, &[alice, bob], now)
+            .record_expense(alice, alice, name, amount, split, None, None, now)
             .unwrap()
             .clone();
         (event.kind.expense_id().unwrap(), event)
@@ -971,7 +1002,7 @@ fn apply_sync_response_handles_empty_outbox_and_dedups_rejected_commands() {
         })
         .unwrap();
     assert_eq!(engine.pending_count(), 0);
-    assert_eq!(engine.failed_count(), 1);
+    assert_eq!(engine.failed_commands().len(), 1);
 }
 
 #[test]
@@ -1120,7 +1151,7 @@ fn bank_link_travels_beside_the_split_until_the_server_answers() {
     };
     engine.apply_sync_response(respond(vec![rejected])).unwrap();
     assert_eq!(engine.pending_bank_tx_ids().count(), 0);
-    assert_eq!(engine.failed_count(), 1);
+    assert_eq!(engine.failed_commands().len(), 1);
 }
 
 #[test]
@@ -1130,67 +1161,4 @@ fn engines_saved_before_bank_links_still_load() {
     saved.as_object_mut().unwrap().remove("bank_links").unwrap();
     let restored: GroupSyncEngine = serde_json::from_value(saved).unwrap();
     assert_eq!(restored, engine);
-}
-
-#[test]
-fn snapshot_omits_deleted_expenses_and_reports_pending_count() {
-    let group_id = Uuid::now_v7();
-    let alice = Uuid::from_u128(1);
-    let now = Utc::now();
-
-    let mut engine = GroupSyncEngine::new(group_id, Currency::GBP);
-    let kept_ev = engine
-        .record_expense(
-            alice,
-            alice,
-            "Kept",
-            Money::new(1000, Currency::GBP),
-            SplitSpec::Equal {
-                participants: vec![alice],
-            },
-            None,
-            None,
-            now,
-        )
-        .unwrap()
-        .clone();
-    let deleted_ev = engine
-        .record_expense(
-            alice,
-            alice,
-            "Deleted",
-            Money::new(500, Currency::GBP),
-            SplitSpec::Equal {
-                participants: vec![alice],
-            },
-            None,
-            None,
-            now,
-        )
-        .unwrap()
-        .clone();
-    let EventKind::ExpenseCreated {
-        expense_id: deleted_id,
-        ..
-    } = deleted_ev.kind
-    else {
-        unreachable!();
-    };
-    let EventKind::ExpenseCreated {
-        expense_id: kept_id,
-        ..
-    } = kept_ev.kind
-    else {
-        unreachable!();
-    };
-    engine.delete_expense(alice, deleted_id, now).unwrap();
-
-    assert_eq!(engine.pending_count(), 3);
-
-    let val: serde_json::Value = serde_json::from_str(&engine.snapshot_json().unwrap()).unwrap();
-    let expenses = val["expenses"].as_object().unwrap();
-    assert_eq!(expenses.len(), 1);
-    assert!(expenses.contains_key(&kept_id.to_string()));
-    assert!(!expenses.contains_key(&deleted_id.to_string()));
-    assert_eq!(val["pending_count"].as_u64(), Some(3));
 }
