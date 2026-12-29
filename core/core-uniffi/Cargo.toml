@@ -17,7 +17,6 @@ bindgen = ["uniffi/cli"]
 
 [dependencies]
 async-trait = "0.1"
-chrono.workspace = true
 futures-timer = "3"
 jgexpenses-app-core.workspace = true
 jgexpenses-domain.workspace = true
