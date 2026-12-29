@@ -98,9 +98,41 @@ impl GroupLog {
         .bind(self.group_id)
         .fetch_all(&mut **tx)
         .await?;
+        Ok(self.fold(&rows)?)
+    }
 
+    /// Folds the whole log if anyone who left is not back in `members`, or returns `None`
+    /// without loading it.
+    async fn state_if_anyone_left(
+        &self,
+        tx: &mut Tx<'_>,
+        members: &HashSet<Uuid>,
+    ) -> Result<Option<GroupState>, ApiError> {
+        let members: Vec<Uuid> = members.iter().copied().collect();
+        let rows = sqlx::query(
+            "SELECT seq, event_id, actor_id, payload, created_at
+             FROM group_events
+             WHERE group_id = $1
+               AND EXISTS (
+                   SELECT 1 FROM group_events
+                   WHERE group_id = $1 AND kind = 'member_left'
+                     AND (payload->>'user_id')::uuid <> ALL($2)
+               )
+             ORDER BY seq ASC",
+        )
+        .bind(self.group_id)
+        .bind(&members)
+        .fetch_all(&mut **tx)
+        .await?;
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(self.fold(&rows)?))
+    }
+
+    fn fold(&self, rows: &[PgRow]) -> Result<GroupState, sqlx::Error> {
         let mut state = GroupState::new(self.group_id, self.base_currency);
-        for row in &rows {
+        for row in rows {
             state.apply_owned(event_from_row(self.group_id, row)?);
         }
         Ok(state)
@@ -243,10 +275,10 @@ impl GroupLog {
         }
 
         let mut known = Self::known_events(tx, &commands).await?;
-        // Only edits to existing expenses and settlements can disturb a settled balance, so only they pay
-        // for folding the log.
+        // Only edits to existing expenses and settlements can disturb the settled balance of someone
+        // who left, so only they pay for folding the log, and only if someone has left.
         let mut state = if commands.iter().any(|c| rewrites_balances(&c.kind)) {
-            Some(self.state(tx).await?)
+            self.state_if_anyone_left(tx, &members).await?
         } else {
             None
         };
