@@ -101,6 +101,16 @@ export interface DateParts {
   readonly monthYear: string;
 }
 
+const DAY_MS = 86_400_000;
+const regionDateParts = new Map<number, DateParts>();
+
+const datePartsIn = (d: Date, formats: ReturnType<typeof dateFormats>): DateParts => ({
+  day: String(d.getUTCDate()).padStart(2, "0"),
+  monthShort: formats.monthShort.format(d),
+  dayMonth: formats.dayMonth.format(d),
+  monthYear: formats.monthYear.format(d),
+});
+
 export const formatDateParts = (isoDate: string, locale?: string): DateParts => {
   const d = new Date(isoDate);
   if (Number.isNaN(d.getTime())) {
@@ -111,13 +121,13 @@ export const formatDateParts = (isoDate: string, locale?: string): DateParts => 
       monthYear: messages.dates.unknown,
     };
   }
-  const formats = locale === undefined ? REGION_DATE_FORMATS : dateFormats(locale);
-  return {
-    day: String(d.getUTCDate()).padStart(2, "0"),
-    monthShort: formats.monthShort.format(d),
-    dayMonth: formats.dayMonth.format(d),
-    monthYear: formats.monthYear.format(d),
-  };
+  if (locale !== undefined) return datePartsIn(d, dateFormats(locale));
+  const day = Math.floor(d.getTime() / DAY_MS);
+  const known = regionDateParts.get(day);
+  if (known !== undefined) return known;
+  const parts = datePartsIn(d, REGION_DATE_FORMATS);
+  regionDateParts.set(day, parts);
+  return parts;
 };
 
 const toneClass = (tone: MoneyTone): string => {

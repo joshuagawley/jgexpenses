@@ -16,6 +16,7 @@ export interface ExpenseListProps<M> {
   readonly entries: readonly LedgerEntry[];
   readonly selectedEntryId: string | null;
   readonly showGroupName: boolean;
+  /** Declare it outside the view: rows are built again whenever it changes. */
   readonly onSelectEntry: (entry: LedgerEntry) => M;
   readonly rowRef?: Renderer.Ref<HTMLButtonElement> | undefined;
   readonly onAddExpense?: M | undefined;
@@ -24,25 +25,27 @@ export interface ExpenseListProps<M> {
 
 type EntryDate = Pick<DateParts, "day" | "monthShort">;
 
-interface MonthEntryItem extends EntryDate {
-  readonly entry: LedgerEntry;
+interface RowOptions<M> {
+  readonly isSelected: boolean;
+  readonly showGroupName: boolean;
+  readonly rowRef: Renderer.Ref<HTMLButtonElement> | undefined;
+  readonly onSelectEntry: (entry: LedgerEntry) => M;
 }
 
 interface MonthGroup {
   readonly monthYear: string;
-  readonly items: MonthEntryItem[];
+  readonly items: LedgerEntry[];
 }
 
 const groupEntriesByMonth = (entries: readonly LedgerEntry[]): MonthGroup[] => {
   const byMonth = new Map<string, MonthGroup>();
   for (const entry of entries) {
-    const { day, monthShort, monthYear } = formatDateParts(entry.isoDate);
-    const item: MonthEntryItem = { entry, day, monthShort };
+    const { monthYear } = formatDateParts(entry.isoDate);
     const existing = byMonth.get(monthYear);
     if (existing) {
-      existing.items.push(item);
+      existing.items.push(entry);
     } else {
-      byMonth.set(monthYear, { monthYear, items: [item] });
+      byMonth.set(monthYear, { monthYear, items: [entry] });
     }
   }
   return Array.from(byMonth.values());
@@ -119,16 +122,15 @@ const settlementMetaParts = (entry: LedgerEntry, showGroupName: boolean): string
   return parts;
 };
 
-const renderSettlementRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseListProps<M>) => {
-  const { entry } = item;
+const renderSettlementRow = <M>(h: Html.H<M>, entry: LedgerEntry, props: RowOptions<M>) => {
   const metaParts = settlementMetaParts(entry, props.showGroupName);
   const hasMeta = metaParts.length > 0 || entry.unsynced;
   return renderLedgerRowShell(h, {
     entryId: entry.id,
     rowRef: props.rowRef,
-    isSelected: props.selectedEntryId === entry.id,
+    isSelected: props.isSelected,
     onClick: props.onSelectEntry(entry),
-    dateBlock: renderDateBlock(h, item),
+    dateBlock: renderDateBlock(h, formatDateParts(entry.isoDate)),
     body: h.div
       .class("min-w-0")
       .children(
@@ -155,8 +157,7 @@ const renderSettlementRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: Expen
   });
 };
 
-const renderExpenseRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseListProps<M>) => {
-  const { entry } = item;
+const renderExpenseRow = <M>(h: Html.H<M>, entry: LedgerEntry, props: RowOptions<M>) => {
   const paidFormatted =
     entry.currency !== entry.baseCurrency
       ? `${formatMinor(entry.amountMinor, entry.currency)} (${formatMinor(entry.baseAmountMinor, entry.baseCurrency)})`
@@ -178,9 +179,9 @@ const renderExpenseRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseL
   return renderLedgerRowShell(h, {
     entryId: entry.id,
     rowRef: props.rowRef,
-    isSelected: props.selectedEntryId === entry.id,
+    isSelected: props.isSelected,
     onClick: props.onSelectEntry(entry),
-    dateBlock: renderDateBlock(h, item),
+    dateBlock: renderDateBlock(h, formatDateParts(entry.isoDate)),
     body: h.div
       .class("min-w-0")
       .children(
@@ -217,6 +218,30 @@ const renderExpenseRow = <M>(h: Html.H<M>, item: MonthEntryItem, props: ExpenseL
   });
 };
 
+/** One ledger row. `h.lazy` calls it, so it must depend only on its arguments. */
+const renderRow = <M>(
+  h: Html.H<M>,
+  entry: LedgerEntry,
+  isSelected: boolean,
+  showGroupName: boolean,
+  rowRef: Renderer.Ref<HTMLButtonElement> | undefined,
+  onSelectEntry: (entry: LedgerEntry) => M,
+) => {
+  const options = { isSelected, showGroupName, rowRef, onSelectEntry };
+  return h.li
+    .key(entry.id)
+    .class("border-b border-surface-hairline last:group-last/month:border-b-0")
+    .children(
+      entry.kind === "settlement"
+        ? renderSettlementRow(h, entry, options)
+        : renderExpenseRow(h, entry, options),
+    );
+};
+
+/** Heights of a month heading and a one-line row, which months off screen are taken to have. */
+const HEADING_PX = 31;
+const ROW_PX = 69;
+
 /**
  * Month-grouped list of uniform-height ledger rows (`ExpenseRow` in `design/DESIGN.md`).
  * Day-first UK dates left-aligned with month dividers, calm paid total in metadata,
@@ -246,19 +271,20 @@ export const ExpenseList = <M>(h: Html.H<M>, props: ExpenseListProps<M>) => {
       return h.section
         .key(group.monthYear)
         .attr("aria-labelledby", headingId)
-        .class("group/month")
+        .class("group/month [content-visibility:auto]")
+        .style({ containIntrinsicBlockSize: `auto ${HEADING_PX + group.items.length * ROW_PX}px` })
         .children(
           ListSectionHeader(h, { id: headingId, label: group.monthYear }),
           h.ul.children(
-            ...group.items.map((item) =>
-              h.li
-                .key(item.entry.id)
-                .class("border-b border-surface-hairline last:group-last/month:border-b-0")
-                .children(
-                  item.entry.kind === "settlement"
-                    ? renderSettlementRow(h, item, props)
-                    : renderExpenseRow(h, item, props),
-                ),
+            ...group.items.map((entry) =>
+              h.lazy(
+                renderRow<M>,
+                entry,
+                props.selectedEntryId === entry.id,
+                props.showGroupName,
+                props.rowRef,
+                props.onSelectEntry,
+              ),
             ),
           ),
         );

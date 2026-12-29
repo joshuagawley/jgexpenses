@@ -16,6 +16,7 @@ import {
   SplitwisePreview,
   WorkspaceSnapshot,
 } from "#/state/ledgerSelectors.ts";
+import { shareWorkspace } from "#/state/shareWorkspace.ts";
 import { check_upload, WasmApp } from "#/wasm/jgexpenses_core_wasm.js";
 
 const bytesToBase64 = (bytes: Uint8Array): string => {
@@ -30,6 +31,8 @@ const bytesToBase64 = (bytes: Uint8Array): string => {
   }
   return btoa(chunks.join(""));
 };
+
+const decodeWorkspaceJson = Schema.decodeUnknownEffect(Schema.fromJsonString(WorkspaceSnapshot));
 
 /**
  * Typed access to the shared Rust app (`core/app-core`), which does the work. Operations and
@@ -47,6 +50,20 @@ const makeExpenseSync = Effect.gen(function* () {
     (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
   );
 
+  let shown: { readonly json: string; readonly workspace: WorkspaceSnapshot } | undefined;
+
+  /** Keeps the objects of the last workspace that did not change, so views can skip them. */
+  const decodeWorkspace = (json: string) => {
+    if (shown?.json === json) return Effect.succeed(shown.workspace);
+    return decodeWorkspaceJson(json).pipe(
+      Effect.map((decoded) => {
+        const workspace = shown === undefined ? decoded : shareWorkspace(shown.workspace, decoded);
+        shown = { json, workspace };
+        return workspace;
+      }),
+    );
+  };
+
   const execute = <S extends Schema.Decoder<unknown>>(
     op: string,
     result: S,
@@ -60,9 +77,10 @@ const makeExpenseSync = Effect.gen(function* () {
         }),
       ),
       Effect.flatMap((json) =>
-        Schema.decodeUnknownEffect(Schema.fromJsonString(result))(json).pipe(
-          Effect.mapError((err) => localError(`Invalid local result: ${err.message}`)),
-        ),
+        (Object.is(result, WorkspaceSnapshot)
+          ? (decodeWorkspace(json) as Effect.Effect<S["Type"], Schema.SchemaError>)
+          : Schema.decodeUnknownEffect(Schema.fromJsonString(result))(json)
+        ).pipe(Effect.mapError((err) => localError(`Invalid local result: ${err.message}`))),
       ),
       Effect.tapError(({ reason }) =>
         reason._tag === "OperationError" && reason.kind === "LocalStateError"
