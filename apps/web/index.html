@@ -16,7 +16,17 @@
     <title>JGExpenses — Offline-First Shared Expense Tracker</title>
   </head>
   <body class="bg-surface-canvas font-sans text-text-primary antialiased">
-    <div id="app"></div>
+    <div id="app" class="peer"></div>
+    <!-- The card of `LoadingFrostOverlay`, which needs only the stylesheet. It shows until the app draws its own. -->
+    <div class="fixed inset-0 z-40 grid place-items-center px-4 peer-[:not(:empty)]:hidden">
+      <div class="w-full max-w-[340px] space-y-3 rounded-lg border border-surface-border/80 bg-surface-card/85 p-6 shadow-lg">
+        <div class="text-title tracking-tight font-bold text-text-primary">JGExpenses</div>
+        <div class="flex items-center gap-2">
+          <span aria-hidden="true" class="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-surface-border border-t-action-primary motion-reduce:animate-none"></span>
+          <p class="text-body text-text-secondary">Loading…</p>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
