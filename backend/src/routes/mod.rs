@@ -206,8 +206,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/docs/", get(|| async { Html(DOCS_HTML) }));
 
     let router = if let Some(dir) = state.static_dir.as_deref() {
-        let assets_router: Router<AppState> =
-            Router::new().fallback_service(ServeDir::new(format!("{dir}/assets")));
+        // The web build writes .br and .gz copies here; files without one use `CompressionLayer`.
+        let assets_router: Router<AppState> = Router::new().fallback_service(
+            ServeDir::new(format!("{dir}/assets"))
+                .precompressed_br()
+                .precompressed_gzip(),
+        );
         let static_router: Router<AppState> = Router::new()
             .nest("/assets", assets_router)
             .fallback_service(
