@@ -1,5 +1,5 @@
-import { Effect, Schema } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { Cause, Duration, Effect, Schema, Stream } from "effect";
+import { HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import {
   identitySendOtp,
@@ -20,6 +20,32 @@ const decodeRequest = Schema.decodeUnknownSync(
   ),
 );
 
+/** The longest silence in the middle of a response. A slow download may take longer in all. */
+const SILENCE_LIMIT = Duration.seconds(30);
+
+/**
+ * How long to wait for a response to start. The browser sets no limit of its own.
+ *
+ * The server allows itself 45 s to read a receipt, and 35 s to fetch exchange rates for a new
+ * repeating expense. A read waits 15 s for one at most, and a sync never does. Sending the body
+ * gets a second for every 10 KB on top.
+ */
+const answerLimit = (method: string, path: string, body: string | null) =>
+  Duration.seconds(
+    (method === "GET" || path.endsWith("/sync") ? 30 : 60) + (body?.length ?? 0) / 10_000,
+  );
+
+const readText = (response: HttpClientResponse.HttpClientResponse) =>
+  response.stream.pipe(
+    Stream.timeoutOrElse({
+      duration: SILENCE_LIMIT,
+      orElse: () => Stream.fail(new Cause.TimeoutError("The response stopped arriving")),
+    }),
+    Stream.decodeText,
+    Stream.mkString,
+    Effect.catchReason("HttpClientError", "EmptyBodyError", () => Effect.succeed("")),
+  );
+
 /** Lends the page's HTTP client, storage and sign-in SDK to the Rust app. */
 export const makeAppHost: Effect.Effect<
   AppHost,
@@ -39,8 +65,9 @@ export const makeAppHost: Effect.Effect<
       );
       return run(
         http.execute(request).pipe(
+          Effect.timeout(answerLimit(method, path, body)),
           Effect.flatMap((response) =>
-            Effect.map(response.text, (text) =>
+            Effect.map(readText(response), (text) =>
               JSON.stringify({
                 status: response.status,
                 body: text,
