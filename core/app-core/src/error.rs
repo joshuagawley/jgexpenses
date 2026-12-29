@@ -102,7 +102,7 @@ macro_rules! bug_from {
 
 bug_from!(serde_json::Error, uuid::Error);
 
-/// Failures inside the ledger engine and its JSON formats.
+/// Failures inside the ledger engine.
 macro_rules! ledger_from {
     ($($source:ty),+ $(,)?) => {
         $(impl From<$source> for AppError {
@@ -116,7 +116,6 @@ macro_rules! ledger_from {
 ledger_from!(
     jgexpenses_domain::DomainError,
     jgexpenses_sync_core::SyncError,
-    jgexpenses_sync_core::json::JsonApiError,
 );
 
 impl From<jgexpenses_sync_core::SplitwiseError> for AppError {

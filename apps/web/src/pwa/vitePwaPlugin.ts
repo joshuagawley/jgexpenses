@@ -10,6 +10,7 @@ export interface PrecacheEntry {
 }
 
 const EXCLUDED_FILES = new Set(["sw.js", ".DS_Store"]);
+const EXCLUDED_EXTENSIONS = new Set([".map", ".br", ".gz"]);
 
 const walkDirectory = (
   rootDir: string,
@@ -18,7 +19,7 @@ const walkDirectory = (
 ): void => {
   for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
     const { name } = entry;
-    if (EXCLUDED_FILES.has(name) || name.endsWith(".map")) {
+    if (EXCLUDED_FILES.has(name) || EXCLUDED_EXTENSIONS.has(path.extname(name))) {
       continue;
     }
     const fullPath = path.join(currentDir, name);
