@@ -17,7 +17,13 @@ use super::{PgLedgerStore, member_from_row};
 impl PgLedgerStore {
     pub async fn list_groups(&self, actor_id: Uuid) -> Result<Vec<GroupSummary>, ApiError> {
         let rows = sqlx::query(
-            "SELECT g.id, g.name, g.base_currency, g.current_seq
+            "SELECT g.id, g.name, g.base_currency, g.current_seq,
+                    (SELECT COUNT(*) FROM scheduled_settlements s
+                     WHERE s.group_id = g.id AND s.status = 'active')
+                        AS active_scheduled_settlement_count,
+                    (SELECT COUNT(*) FROM recurring_expenses r
+                     WHERE r.group_id = g.id AND r.status = 'active')
+                        AS active_recurring_expense_count
              FROM groups g
              INNER JOIN group_members gm ON gm.group_id = g.id
              WHERE gm.user_id = $1
@@ -57,8 +63,6 @@ impl PgLedgerStore {
                 .push(member_from_row(row)?);
         }
 
-        let mut active_counts = self.active_schedule_counts(&group_ids).await?;
-
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
             let group_id: Uuid = row.try_get("id")?;
@@ -66,15 +70,15 @@ impl PgLedgerStore {
             let base_raw: String = row.try_get("base_currency")?;
             let base_currency = parse_db_currency(&base_raw, "invalid currency in db")?;
             let current_seq: i64 = row.try_get("current_seq")?;
-            let (settlements, recurring) = active_counts.remove(&group_id).unwrap_or_default();
             out.push(GroupSummary {
                 group_id,
                 name,
                 base_currency,
                 current_seq,
                 members: members_by_group.remove(&group_id).unwrap_or_default(),
-                active_scheduled_settlement_count: settlements,
-                active_recurring_expense_count: recurring,
+                active_scheduled_settlement_count: row
+                    .try_get("active_scheduled_settlement_count")?,
+                active_recurring_expense_count: row.try_get("active_recurring_expense_count")?,
             });
         }
         Ok(out)

@@ -26,6 +26,155 @@ async fn seed_dev_fixtures_is_idempotent_and_lists_users(pool: PgPool) {
     assert_ne!(groups.len(), 0);
 }
 
+async fn insert_schedules(
+    pool: &PgPool,
+    group_id: Uuid,
+    from: Uuid,
+    to: Uuid,
+    statuses: [&[&str]; 2],
+) -> sqlx::Result<()> {
+    let [settlements, recurring] = statuses;
+    for status in settlements {
+        sqlx::query(
+            "INSERT INTO scheduled_settlements
+                 (id, group_id, from_user, to_user, base_amount_minor, frequency, start_date,
+                  status, created_by)
+             VALUES ($1, $2, $3, $4, 100, 'weekly', '2026-01-01', $5, $3)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(group_id)
+        .bind(from)
+        .bind(to)
+        .bind(*status)
+        .execute(pool)
+        .await?;
+    }
+    for status in recurring {
+        sqlx::query(
+            "INSERT INTO recurring_expenses
+                 (id, group_id, description, paid_by, amount_minor, currency, split,
+                  participants, frequency, start_date, status, created_by)
+             VALUES ($1, $2, 'Rent', $3, 100, 'GBP', '{}', ARRAY[$3], 'weekly', '2026-01-01',
+                     $4, $3)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(group_id)
+        .bind(from)
+        .bind(*status)
+        .execute(pool)
+        .await?;
+    }
+    Ok(())
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn list_groups_orders_groups_and_members_and_counts_only_active_schedules(pool: PgPool) {
+    let store = PgLedgerStore::new(pool.clone());
+    let mut users = Vec::new();
+    for name in ["alice", "bob", "carol"] {
+        let user = store
+            .upsert_oidc_user(
+                &format!("oidc|{name}"),
+                name,
+                &format!("{name}@example.com"),
+                true,
+            )
+            .await
+            .unwrap();
+        users.push(user.summary.user_id);
+    }
+    let [alice, bob, carol] = users[..] else {
+        unreachable!()
+    };
+
+    // Ids run against creation and joining order, so sorting by id alone would fail.
+    let [first, second, third, hidden] = [4, 3, 1, 2].map(Uuid::from_u128);
+    for (group_id, owner, created_at) in [
+        (first, alice, "2026-01-01T00:00:00Z"),
+        (second, bob, "2026-01-02T00:00:00Z"),
+        (third, alice, "2026-01-03T00:00:00Z"),
+        (hidden, bob, "2026-01-01T12:00:00Z"),
+    ] {
+        store
+            .create_group(group_id, "Trip".into(), Currency::GBP, owner, Vec::new())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE groups SET created_at = $2::text::timestamptz WHERE id = $1")
+            .bind(group_id)
+            .bind(created_at)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    for (group_id, user_id, joined_at) in [
+        (first, alice, "2026-01-03T00:00:00Z"),
+        (first, bob, "2026-01-02T00:00:00Z"),
+        (first, carol, "2026-01-01T00:00:00Z"),
+        (second, bob, "2026-01-02T00:00:00Z"),
+        (second, alice, "2026-01-03T00:00:00Z"),
+        (hidden, carol, "2026-01-03T00:00:00Z"),
+    ] {
+        sqlx::query(
+            "INSERT INTO group_members (group_id, user_id, joined_at)
+             VALUES ($1, $2, $3::text::timestamptz)
+             ON CONFLICT (group_id, user_id) DO UPDATE SET joined_at = EXCLUDED.joined_at",
+        )
+        .bind(group_id)
+        .bind(user_id)
+        .bind(joined_at)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let (active, paused, completed) = ("active", "paused", "completed");
+    insert_schedules(
+        &pool,
+        first,
+        alice,
+        bob,
+        [&[active, active, paused], &[active, paused, completed]],
+    )
+    .await
+    .unwrap();
+    insert_schedules(
+        &pool,
+        second,
+        bob,
+        alice,
+        [&[paused], &[active, active, active]],
+    )
+    .await
+    .unwrap();
+    insert_schedules(&pool, hidden, bob, carol, [&[active], &[active]])
+        .await
+        .unwrap();
+
+    let listed: Vec<_> = store
+        .list_groups(alice)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|group| {
+            let members: Vec<_> = group.members.iter().map(|m| m.user_id).collect();
+            (
+                group.group_id,
+                members,
+                group.active_scheduled_settlement_count,
+                group.active_recurring_expense_count,
+            )
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (first, vec![carol, bob, alice], 2, 1),
+            (second, vec![bob, alice], 0, 3),
+            (third, vec![alice], 0, 0),
+        ]
+    );
+}
+
 #[sqlx::test(migrations = "./migrations")]
 async fn group_lifecycle_members_and_invites(pool: PgPool) {
     let store = PgLedgerStore::new(pool);
