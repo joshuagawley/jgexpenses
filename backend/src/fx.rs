@@ -173,7 +173,7 @@ pub fn latest_expected_ecb_date(now: DateTime<Utc>) -> NaiveDate {
 }
 
 /// The weekday whose rate applies to `date`, unless the ECB had none that early.
-fn rate_day(date: NaiveDate, now: DateTime<Utc>) -> Option<NaiveDate> {
+pub(crate) fn rate_day(date: NaiveDate, now: DateTime<Utc>) -> Option<NaiveDate> {
     let day = last_weekday(date.min(latest_expected_ecb_date(now)));
     (day >= FIRST_ECB_DATE).then_some(day)
 }
